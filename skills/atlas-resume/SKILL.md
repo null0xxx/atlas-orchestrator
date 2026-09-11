@@ -5,36 +5,33 @@ description: Use at session start (and after compaction) to resume an interrupte
 
 # atlas-resume — on-disk run resumption (F1 / P11)
 
-**Invoke this skill directly (`/kimi-atlas:atlas-resume`) whenever you suspect an unfinished run —
-this manual invocation is the MANDATORY, load-bearing recovery path, never merely a backup to an
-assumed-working hook.** A `SessionStart` hook (`hooks/session-resume.sh`) also exists and prints a
-pointer when it finds an unfinished `.atlas/*/state.json`; a live probe against a real Claude Code
-CLI empirically confirmed that hook's stdout does land in a started session's context (see
-`probe/probe_cc_sessionstart_injection.sh`), but only for the `startup` source, on one CLI version,
-via one throwaway scratch plugin — not a guarantee across every build, every one of the hook's five
-registered sources, or every real user's plugin-loading configuration. Do not wait for that pointer
-to appear before resuming by hand; run this skill on suspicion alone.
+**Invoke this skill directly whenever you suspect an unfinished run — this manual invocation is
+the MANDATORY, load-bearing recovery path.** In the opencode port there is **no SessionStart hook
+and no automatic pointer** (the Claude Code port's `hooks/session-resume.sh` does not exist here),
+so this manual invocation is the *only* recovery path — never merely a backup to an
+assumed-working hook. Do not wait for any automatic signal to appear before resuming by hand; run
+this skill on suspicion alone.
 
 This is a **pure instruction**. It injects **no live state** — it only tells you *where the durable
 ledger lives on disk* so you can find it yourself. kimi-atlas keeps its authoritative run state on
 disk (never in context), because the full orchestrator prompt is **not guaranteed to survive
 compaction**. This skill body IS re-injected at session start and after compaction, so it is the
-reliable pointer back to that on-disk state. On the 256K models a multi-node run compacts often (the
-root reads every node's return into its own context), but **on the 1M `k3`/Kimi-3 model compaction is
+reliable pointer back to that on-disk state. On smaller-context models a multi-node run compacts often (the
+root reads every node's return into its own context), but **on large-context models compaction is
 RARE** — this resumption then covers turn-kills and crashes more than compaction. It stays
-load-bearing (correctness must survive it either way), just no longer the common path at 1M.
+load-bearing (correctness must survive it either way), just no longer the common path on those models.
 
 ## What to do at session start
 
 **Script-call convention** — every script call in this file (both paths below) runs as
-`python3 -c "from scripts import <mod>; …"`. The Claude Code **SessionStart** hook
-(`hooks/init-env.sh`) already exports `PYTHONPATH` (**set to** `${ATLAS_PLUGIN_ROOT}`, the plugin
+`python3 -c "from scripts import <mod>; …"`. The **INIT export** convention (see the `atlas`
+skill's platform-facts section) sets `PYTHONPATH` (**set to** `${ATLAS_PLUGIN_ROOT}`, the plugin
 root, **and nothing else**, so `from scripts import <mod>` resolves against the plugin rather than
-against any directory the environment names; the ambient value is replaced, not
-appended, and is preserved separately as `ATLAS_ORIG_PYTHONPATH` for the target's own build),
-`PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1`, all for the **REST OF THE SESSION**, before this skill's own body ever runs — this skill itself fires
-at session start, so there is no earlier point a per-invocation prefix could be protecting
-against. `PYTHONSAFEPATH=1` remains mandatory in that exported environment: the working directory
+against any directory the environment names), `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1`,
+exported ONCE at the start of a run into opencode's **persistent `Bash` shell session**. If this
+skill runs standalone at session start (no atlas run has exported them yet), run that export
+FIRST — before any script call below — then locate the newest ledger. `PYTHONSAFEPATH=1` remains
+mandatory in that exported environment: the working directory
 here is the user's own project, and without it that directory would outrank `PYTHONPATH`, letting
 the project replace `scripts/ctxstore.py` or `scripts/resume.py` with its own. `PYTHONNOUSERSITE=1`
 closes the channel the other two do not reach: `site` imports `usercustomize` from the user site
@@ -43,9 +40,8 @@ inside the interpreter before any of this skill's own code does. **The claim sto
 than it used to read:** `$PYTHONHOME` relocates the stdlib itself and is **still open
 session-wide**, so "cannot be steered by whatever the environment held" would be false — three of
 the four resolution channels are closed, not all four. Do **not** add a
-per-invocation prefix back: Kimi CLI's `${KIMI_SKILL_DIR}` token has no Claude Code equivalent and
-is unbound here, so a reintroduced prefix would shadow the session's correct values with a broken
-relative path instead of reinforcing them.
+per-invocation prefix back: a reintroduced prefix would shadow the session's correct values with a
+broken relative path instead of reinforcing them.
 
 1. **Look in the current working directory only.** If there is **no `.atlas/` here, do nothing** —
    stop silently and proceed with the session normally.
@@ -79,7 +75,7 @@ relative path instead of reinforcing them.
     untrusted — remove it (`uniontree.cleanup` / `git worktree remove --force`); the re-dispatched
     node will re-create a clean one at its baseline.
 
-7g. **Re-enter the outer machine.** Resume `/kimi-atlas:atlas-weave` at **SCHEDULE** (the frontier is now
+7g. **Re-enter the outer machine.** Resume the **atlas-weave** machine at **SCHEDULE** (the frontier is now
     re-derived) with the **same** `run_id` and the same frozen packet + `success_criteria` (never
     re-derive them). Continue draining the pool → INTEGRATE → AGGREGATE → OUTPUT. Honor every gate:
     never auto-apply the union; stop at the OUTPUT gate exactly as a fresh run would.
@@ -93,7 +89,7 @@ relative path instead of reinforcing them.
     (never re-derive), the `stages` ledger + `current_state`, `refine_passes`, `verify_cmd`,
     `scope_paths`, `baseline_sha`, and `log.jsonl`.
 
-5s. **Resume from the last recorded stage.** Re-enter the `/kimi-atlas:atlas` state machine at the stage
+5s. **Resume from the last recorded stage.** Re-enter the **atlas** state machine at the stage
     **after** the last one recorded `done`, in the **same** run (same `run_id`). Do not start a new
     run, re-run completed stages, or re-capture intent. The pass counter is the count of `REFINE`
     entries in the ledger, read from disk, never from memory.
