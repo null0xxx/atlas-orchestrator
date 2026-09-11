@@ -100,6 +100,18 @@ export PYTHONPATH=/home/secc/kimi-atlas
 export ATLAS_ORIG_PYTHONPATH="${ATLAS_ORIG_PYTHONPATH:-}"   # empty marker: proccap.target_env strips the pinned PYTHONPATH for the target's own build (parity with the old hook)
 ```
 
+**⛔ SUBSTITUTION RULE — read before ANY `python3 … <<'PY'` call.** Inside a **quoted**
+heredoc (`<<'PY'`) bash does **NOT** expand `$ATLAS_SESSION_ID`: the python code receives the
+literal characters `"$ATLAS_SESSION_ID"`, which creates a ledger directory *literally named*
+`$ATLAS_SESSION_ID` and strands the whole run (observed live on the opencode port). So:
+- **On the command line** (outside the heredoc, e.g. `python3 - "$ATLAS_SESSION_ID"`) keep the
+  template and let bash expand it — that is correct and intended.
+- **Inside a quoted heredoc**, SUBSTITUTE the actual run id value yourself, every time —
+  write the real id (`e.g. "e43c3f3d-…"`), never the literal `$ATLAS_SESSION_ID` template.
+- Same rule for `${ATLAS_PLUGIN_ROOT}` inside heredocs: substitute the literal path
+  `/home/secc/kimi-atlas`.
+- If you are not certain of the run id, print it first: `echo "$ATLAS_SESSION_ID"`.
+
 THREE variables are one posture: `PYTHONPATH` — **set to** `${ATLAS_PLUGIN_ROOT}` **and nothing
 else**, so `from scripts import <mod>` resolves and the scripts find `references/schemas.json`
 relative to themselves — `PYTHONSAFEPATH=1`, and `PYTHONNOUSERSITE=1`. `PYTHONSAFEPATH=1` is **mandatory on every invocation**: without it the
