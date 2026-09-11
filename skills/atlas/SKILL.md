@@ -529,8 +529,12 @@ PY
 > `ctxstore.write_artifact(".atlas","$ATLAS_SESSION_ID","review_root", "<root>")`.
 
 Then branch on the run mode:
-- **Interactive (a human is present):** present the plan preview and call **one**
-  `question` tool — Approve / Adjust scope / Cancel. On *Adjust*, revise the plan (still pre-CODE)
+- **Interactive (a human is present):** present the plan preview and **STOP — await the user's
+  textual answer**. Prefer the `question` tool (Approve / Adjust scope / Cancel) when you can call
+  it, but NEVER depend on it: models observed on the opencode port end the turn without calling it,
+  and the run then stalls with no visible prompt. The text gate is the equally-sanctioned fallback:
+  end your reply spelling out the exact options (`Approve` / `Adjust scope` / `Cancel`) and stop;
+  the user's next message IS the answer. On *Adjust*, revise the plan (still pre-CODE)
   and re-present once. On *Cancel*, record the sanctioned jump —
   `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","OUTPUT", verdict="UNVERIFIED", cancelled=True)` —
   and go straight to **OUTPUT** with status `⚠️ UNVERIFIED` and no code change (no final-status
@@ -731,8 +735,9 @@ PY
 > reviewed tree (a deleted branch or a pruned worktree is the ordinary cause) and that **re-running
 > against a resolvable baseline is the whole remedy**. **In the interactive lane the coder has
 > already written the user's real tree** (`review_root = "."`, and CODED completed before this
-> block), so the residual change is live on disk: **call the `question` gate — Apply /
-> Refine further / Discard — exactly as OUTPUT does**, and never merge or reset without an explicit
+> block), so the residual change is live on disk: **gate it — Apply / Refine further / Discard —
+> exactly as OUTPUT does** (prefer the `question` tool; if your turn would end without calling it,
+> spell the three options out as plain text and STOP — the user's next message is the answer), and never merge or reset without an explicit
 > answer. Headless has nothing to gate; its work is confined to the isolated worktree or sandbox.
 > *(Both round-3 judges found the earlier draft skipped this gate and left an interactive user with
 > a modified tree, a bare status line and no sanctioned choice. The pre-CODE Cancel route it cited
@@ -1375,8 +1380,10 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
     line, not decoration: anything read here would enter the orchestrator's context on the very turn
     it prints the verdict, which is exactly the class of defect this floor exists to close.
 - **Do NOT auto-apply** any change to a real tree.
-  - **Interactive:** after the block, call the `question` tool — Apply / Refine further / Discard —
-    **before any merge**. (Sanctioned pause 3.) Never merge without an explicit answer. If a
+  - **Interactive:** after the block, gate — Apply / Refine further / Discard — **before any
+    merge**: prefer the `question` tool, but if your turn would end without calling it, spell the
+    three options out as plain text and STOP — the user's next message is the answer. (Sanctioned
+    pause 3.) Never merge without an explicit answer. If a
     rollback is warranted (the headless-only `git reset` is unavailable on the real tree), the same
     gate offers the human an explicit **revert / keep / discard** choice on the residual change —
     kimi-atlas never auto-resets an interactive tree.
