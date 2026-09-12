@@ -241,3 +241,98 @@ must be re-run against committed state before the programme's *next* stage, not 
   tests** when the challenge ran, so the whole `make check-open-defects` path could have been mutated
   green. Closure-receipt tests now reach `verify_closure`; `main` itself is still untested end to end,
   and that is recorded debt, not a solved problem.
+
+---
+
+## 10. R1's own 6-lens challenge — held before a line was written
+
+R1 was carried with the note *"the remedy changes the blocking set and needs its own
+6-lens challenge."* This is that challenge, run against the **candidate remedy** on the
+page, in the S3-v2 order: design → adversarial challenge → build.
+
+### The defect, re-executed at this HEAD
+
+`SKILL.md:876-881` runs **this plugin's own** `check_artifact_naming` over every `.md`
+the coder changed **in the target repository**, and a single finding sets
+`docs_clean = False` → `floorsynth.synth_docs` → a **CRITICAL** → `final_status`
+UNVERIFIED. Measured now, not recalled:
+
+| target file | atlas's verdict |
+| --- | --- |
+| `CONTRIBUTING.md` | must be all lowercase; must be kebab-case |
+| `SECURITY.md`, `CODE_OF_CONDUCT.md` | same |
+| `docs/api_reference.md` | must be kebab-case |
+| `docs/notes.md` | generic filename not allowed |
+| `docs/adr/0001-record.md`, `README.md` | clean |
+
+### The fact the original note missed, and it decides the remedy
+
+GitHub recognises `CONTRIBUTING.md`, `SECURITY.md` and `CODE_OF_CONDUCT.md` **only at
+those exact uppercase names**. So the defect's `fix` string —
+*"fix artifact naming … so check_artifact_naming passes"* — is handed to the REFINE loop
+as a **trusted instruction to an autonomous coder**, and obeying it **breaks the target
+repository's community-health files**. This is not a noisy predicate. It is a predicate
+that *instructs damage in someone else's repo*, which ranks it with the manufactured-RED
+class this project treats as its worst (`S3 v2`, `H2`).
+
+### The candidate remedy
+
+`docs_clean` keeps its place in the PASS bar. **`verdict.gate` is FROZEN and is not
+touched.** What changes is the question `docs_clean` answers: the naming convention is
+enforced **only against the repository that declares it**, and against a foreign target
+the same findings go to the existing **P3 advisory channel** — reported to the human,
+never merged into the gate, never reaching `fix_instructions`. Separately,
+`EXCLUSION_SET` gains the GitHub community-health names, because this repo's *own*
+`make check-strict` would otherwise reject a correctly-named `SECURITY.md` if one were
+ever added here.
+
+### The six lenses
+
+**1 · CORRECTNESS.** Does the remedy answer an answerable question? Searched for a naming
+rule that is safe to impose on an arbitrary repo: there is none. `lowercase` is wrong for
+GitHub health files, `kebab-case` is wrong for the `snake_case` convention most Python
+projects use, and `non-generic` is wrong for the many repos that ship `docs/notes.md`
+deliberately. **A foreign repo's naming convention is not knowable from outside it**, so
+the only correct blocking scope is the repo that owns the convention. ✅ SURVIVES.
+
+**2 · CODE-QUALITY.** The alternative — widening `EXCLUSION_SET` until the false
+positives stop — was rejected: it treats three symptoms and leaves `api_reference.md` and
+`notes.md` red, and it makes *this* repo's checker less honest to buy silence in someone
+else's. The chosen shape adds no new mechanism: the advisory channel, its `safewrap`
+rendering and its firewall tests already exist for `lintlens`. ✅ SURVIVES.
+
+**3 · SECURITY.** Does moving a predicate out of the blocking set open a hole? `docs-naming`
+inspects `.md` *filenames*; it carries no security property, and `sast`, `pathcheck` and
+the SECURITY critic are untouched. The change strictly **reduces** attack surface in one
+respect: a naming finding derived from target-controlled paths no longer becomes a
+*trusted* instruction to the coder. Advisory text keeps the `safewrap.wrap_untrusted`
+treatment `lintlens` established. ✅ SURVIVES — and improves.
+
+**4 · TEST-ADEQUACY.** `docs_clean` is in `MANDATORY_FLAG_KEYS`, so it may never simply
+disappear: an absent-or-NULL key is itself a blocking defect, and that must stay true. The
+remedy therefore keeps the key always present and always computed. Both arms must be
+pinned — enforced when the convention is owned, advisory when it is not — or the remedy
+installs exactly the **A7 vacuous pin** this programme exists to remove. ⚠️ **CONDITION,
+not a refutation:** the build is not done until both arms have killing mutations.
+
+**5 · DOES-IT-RUN.** The edit stays inside an existing heredoc; no fourteenth heredoc is
+introduced, so R3's pinned count of thirteen is unaffected. The opencode mirror must move
+in the same commit or the two runtimes diverge — a failure mode this repo has already paid
+for. ⚠️ **CONDITION:** mirror in the same commit.
+
+**6 · REQUIREMENTS-COVERAGE.** The requirement was *"naming/inventory clean for any DOCS
+touched."* It was written when atlas only ever reviewed itself, and it silently generalised
+when atlas gained foreign targets. The remedy restores the requirement's original, true
+scope rather than deleting it. ✅ SURVIVES.
+
+### Verdict
+
+**BUILD**, with the two conditions from lenses 4 and 5 binding.
+
+**Proof boundary, stated rather than implied.** Self-review is detected by comparing the
+real path of `review_root` with `ATLAS_PLUGIN_ROOT`. A review of this repo inside an
+**isolated worktree** (H2's shape) has a different real path and so is classified foreign:
+the naming findings degrade to advisory there. That is a **loss of enforcement, never a
+manufactured RED**, and it is the safe direction. The alternative — matching on repository
+identity rather than path — needs the git remote, which `make ci` may not reach and the
+review path must not depend on.

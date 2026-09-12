@@ -28,6 +28,7 @@ Plus one walk-level exemption for the vendored skill tree:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -46,7 +47,50 @@ from scripts import skillpkgs  # noqa: E402  (path shim precedes this import)
 # Project fixtures whose filenames are fixed by convention — exempt from all
 # naming rules (DS-9) so uppercase docs (README.md, SKILL.md, …) never fail CI.
 EXCLUSION_SET = {"README.md", "SKILL.md", "LICENSE", "Makefile", "PLAN.md", "AGENTS.md",
-                 "CHANGELOG.md"}
+                 "CHANGELOG.md",
+                 # GitHub's community-health files. These are NOT a style
+                 # preference to be overridden: GitHub surfaces each one only at
+                 # this exact uppercase name, so "fixing" the name silently
+                 # disables the feature (the security-reporting link, the
+                 # contributing banner, the code-of-conduct notice). Renaming
+                 # them is damage, and a gate must never ask for damage.
+                 "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md",
+                 "SUPPORT.md", "GOVERNANCE.md"}
+
+
+def convention_is_owned_by(review_root) -> bool:
+    """True iff ``review_root`` IS the repository that declares this convention.
+
+    R1. The rules above are *this project's* — lowercase, kebab-case, no generic
+    stems. A foreign repository never agreed to them, and there is no naming rule
+    that is safe to impose on an arbitrary repo: `lowercase` is wrong for GitHub's
+    health files, `kebab-case` is wrong for the `snake_case` most Python projects
+    use, and `notes.md` is a deliberate filename in many. So these rules may
+    *block* only here; elsewhere their findings are advisory.
+
+    This matters more than tidiness. ``floorsynth.synth_docs``'s ``fix`` string is
+    handed to the REFINE loop as a TRUSTED instruction to an autonomous coder, so a
+    finding against a foreign repo used to mean "rename the user's files".
+
+    Ownership is decided by real path against ``ATLAS_PLUGIN_ROOT``, which the
+    plugin's own SessionStart hook exports and a target repository cannot set.
+
+    FAILS SAFE, deliberately: an unset or unresolvable root returns ``False``, i.e.
+    advisory. The cost of a false ``False`` is lost enforcement on this repo; the
+    cost of a false ``True`` is a manufactured CRITICAL on honest work in someone
+    else's. Those are not symmetric.
+
+    PROOF BOUNDARY: a review of THIS repo inside an isolated worktree has a
+    different real path and is classified foreign. Enforcement degrades there; a
+    RED is never manufactured there.
+    """
+    declared = os.environ.get("ATLAS_PLUGIN_ROOT")
+    if not declared:
+        return False
+    try:
+        return os.path.realpath(review_root) == os.path.realpath(declared)
+    except (OSError, ValueError, TypeError):
+        return False
 
 # Files predating these conventions: exempt from recommended-prefix warnings but
 # still bound by the structural rules (lowercase, kebab-case, .md, non-generic).

@@ -873,17 +873,29 @@ pathcheck_defects = pathcheck.cross_check(diff, ctx, review_root)
 sast_defects = sast.scan(st.get("scope_paths") or [], review_root)
 
 # PASS-bar item 5: naming/inventory clean for any DOCS touched (.md only -- check_file errors on non-.md).
+# R1: this naming convention is THIS repository's, so it may only BLOCK this
+# repository. Against a foreign target the same findings go to the advisory
+# channel, because `synth_docs`'s fix string reaches the coder as a TRUSTED
+# instruction and obeying it there renames the user's CONTRIBUTING.md /
+# SECURITY.md -- names GitHub recognises only exactly. 6-lens challenge:
+# docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md S10.
+_owns_convention = check_artifact_naming.convention_is_owned_by(review_root)
 docs_clean = True
+docs_naming_advisory = []
 for rel in list(changed_files) + list(test_files):
     if rel.endswith(".md"):
         errs, _ = check_artifact_naming.check_file(pathlib.Path(review_root), rel)
         if errs:
-            docs_clean = False
+            if _owns_convention:
+                docs_clean = False
+            else:
+                docs_naming_advisory.extend(errs)
 evidence = {"verify_cmd": cmd, "runcheck": rc, "runcheck_green": runcheck.green(rc),
             "lint_defects": lint_defects, "reqcoverage_defects": reqcoverage_defects,
             "pathcheck_defects": pathcheck_defects, "sast_defects": sast_defects,
             "astlens_defects": astlens_defects, "syntaxlens_defects": syntaxlens_defects,
             "lintlens_advisory": lintlens_advisory,
+            "docs_naming_advisory": docs_naming_advisory,
             "docs_clean": docs_clean}
 ctxstore.write_artifact_atomic(".atlas", run, "det_evidence.json", evidence)
 print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": docs_clean,
@@ -1321,6 +1333,16 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
           a["message"]) for a in adv)
       sys.stdout.write(safewrap.wrap_untrusted("lintlens-advisory",
           "Advisory lint (NOT a gate -- informational only):\n" + lines) + "\n")
+  # R1. Same firewall, same reason: these are filenames from the TARGET repo, so
+  # they are untrusted text, and the convention behind them is not the target's.
+  # The wording is explicit that nothing should be renamed, because the blocking
+  # version of this message used to tell an autonomous coder exactly that.
+  docs_adv = _ev.get("docs_naming_advisory", [])
+  if docs_adv:
+      sys.stdout.write(safewrap.wrap_untrusted("docs-naming-advisory",
+          "Advisory doc naming (NOT a gate). This convention is atlas's own and "
+          "this repository never adopted it -- do NOT rename anything on this "
+          "basis:\n" + "\n".join("- " + str(d) for d in docs_adv)) + "\n")
   ctxstore.advance(".atlas", "$ATLAS_SESSION_ID", "OUTPUT", verdict=status)
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
   print(json.dumps({"status": status, "missing": verdict.missing_stages(st)}))
