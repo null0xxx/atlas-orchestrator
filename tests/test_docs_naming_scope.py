@@ -248,3 +248,56 @@ class TestSelfVerificationIsNotClaimedToBlock(unittest.TestCase):
                 self.assertEqual(text.count("**Self-verify before returning.**"), 1)
                 blocking = text.split("## ⚠️ MECHANICALLY CHECKED")[0]
                 self.assertNotIn("Self-verify before returning", blocking)
+
+
+class TestTheNonGitLaneNeedsNoFallbackBase(unittest.TestCase):
+    """R2. `references/orchestration.md` documented a persistence-base fallback
+    for non-git targets — `${ATLAS_PLUGIN_ROOT}/atlas-runs/wd_<sha>/` — that had
+    no implementation and no caller, and could not have one: 59 literal `".atlas"`
+    arguments in the SKILL and both resume globs address that base directly, so a
+    run taking the branch would crash at INIT. It arrived as a Kimi-era decision
+    record naming `${KIMI_CODE_HOME}` and was translated into a Conventions
+    section as though it described behaviour.
+
+    It was filed as an owner decision — build it or drop it. Measurement dissolved
+    the fork instead: there is no problem for it to solve. `.atlas/` is a
+    directory, not a git object.
+
+    Killed by: restoring the fallback sentence, or by `ctxstore` growing a git
+    dependency in its state path.
+    """
+
+    def test_the_full_state_path_runs_in_a_non_git_target(self):
+        import subprocess
+        from scripts import ctxstore
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertNotEqual(
+                subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
+                               cwd=tmp, capture_output=True).returncode, 0,
+                "fixture is inside a git repo — the case under test is the other one")
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                ctxstore.init_run(".atlas", "sess-r2-nongit-0001", {
+                    "intent": "x", "success_criteria": ["y"], "scope_paths": ["."],
+                    "verify_cmd": "true", "baseline_sha": ""})
+                ctxstore.advance(".atlas", "sess-r2-nongit-0001", "INTENT_CAPTURED")
+                state = ctxstore.get_state(".atlas", "sess-r2-nongit-0001")
+            finally:
+                os.chdir(cwd)
+            self.assertEqual(state.get("current_state"), "INTENT_CAPTURED")
+
+    def test_the_withdrawn_fallback_is_recorded_not_erased(self):
+        text = (_ROOT / "references" / "orchestration.md").read_text(encoding="utf-8")
+        self.assertIn("~~fall back to", text, "the fold must stay visible")
+        self.assertIn("withdrawn 2026-09-12 (R2), measured", text)
+
+    def test_the_separate_open_proposal_is_not_swept_up_with_it(self):
+        """§5's out-of-review-tree base answers a TRUST-BOUNDARY question, not a
+        git-presence one. They share a path shape and nothing else, and the R2
+        note's instruction was explicitly not to delete it."""
+        text = (_ROOT / "references" / "orchestration.md").read_text(encoding="utf-8")
+        self.assertIn("2026-07-27-honest-red-workstream.md", text)
+        proposal = (_ROOT / "docs" / "superpowers" / "plans"
+                    / "2026-07-27-honest-red-workstream.md").read_text(encoding="utf-8")
+        self.assertIn("atlas-runs/wd_<sha256(realpath review_root)[:12]>", proposal)
