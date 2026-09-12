@@ -6,7 +6,9 @@
 ![tests](https://img.shields.io/badge/tests-passing-brightgreen)
 ![skills](https://img.shields.io/badge/skill%20packages-114-blue)
 
-atlas-orchestrator turns a rough coding request into elite, human-gated, *verified* implemented code — and gives your Claude Code a curated library of 115 ready-to-use official skills it can select and apply at the right moment. It is five composable capabilities:
+**[atlasorchestrator.online](https://atlasorchestrator.online/)** — what it does and why, without the source.
+
+atlas-orchestrator turns a rough coding request into elite, human-gated, *verified* implemented code — and gives your Claude Code a curated library of 114 ready-to-use official skills it can select and apply at the right moment. It is five composable capabilities:
 
 - **atlas** — the single-change core. One root SKILL drives a deterministic `INIT → … → OUTPUT` state machine over subagents Claude Code dispatches by name, gated by a **6-lens verification harness** and a **pure quality backbone** that owns the pass/fail decision.
 - **ATLAS-WEAVE** — the multi-agent meta-machine. It decomposes a larger change into a **file-disjoint plan-DAG**, drains it with a **flat pool of ≤3 concurrent node runs**, and merges results through a **combined-tree differential gate** — degrading *byte-identically* to a single atlas run when the work doesn't decompose.
@@ -84,8 +86,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v4.5.1 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.5.1
+git clone --branch v4.6.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.6.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted

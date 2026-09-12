@@ -6,7 +6,9 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v4.5.1 · MIT` · `114 skills built in`
+`Claude Code plugin` · `v4.6.0 · MIT` · `114 skills built in`
+
+**[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
 > **Source of truth.** This page orients; [`README.md`](../README.md) and
 > [`AGENTS.md`](../AGENTS.md) are authoritative where they disagree with it.

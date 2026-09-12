@@ -95,7 +95,15 @@ and should have been three releases.
    `git ls-files`.
 
    The same applies to everything else this project asserts about itself from outside the tree: the
-   release notes, the marketplace entry, the pinned links.
+   release notes, the marketplace entry, the pinned links, and the homepage
+   (<https://atlasorchestrator.online/>) — which states its own version and skill count and can
+   drift exactly as the About did.
+
+9. **`make validate-manifest`.** It is deliberately NOT in `make ci`: it needs the `claude` binary,
+   and `ci` must stay runnable with nothing but python3 and git. It is also the only check that
+   validates the two manifests against **Claude Code's own schema** rather than this repo's idea of
+   it — `check-plugin-manifest` never did, so an unrecognised field would have shipped silently.
+   `--strict` fails on fields the runtime would merely ignore.
 
 ## What the gates do and do not prove
 

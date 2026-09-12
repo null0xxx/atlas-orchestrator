@@ -9,6 +9,7 @@
       "name": "atlas-orchestrator",
       "source": "./",
       "description": "Many-agent, quality-calibrated orchestrator: deterministic state machine, 7 named subagent roles with enforced tool grants, 6-lens verification harness, human-gated output. No LLM ever computes pass/fail.",
+      "homepage": "https://atlasorchestrator.online/",
       "author": {
         "name": "atlas-orchestrator"
       },

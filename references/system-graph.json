@@ -1,5 +1,5 @@
 {
- "_generated": "graphify regenerated 2026-07-23 on faa48be — the current whole-system map (universal-floor P1/P2/P3 added)",
+ "_generated": "graphify regenerated 2026-07-23 on faa48be — the current whole-system map (universal-floor P1/P2/P3 added). HAND-CORRECTED 2026-09-12: `graphify` no longer exists in this repository, so this file cannot be regenerated and is maintained by hand. The skill counts it carried were stale \u2014 115 / 712 against a measured 114 / 657 \u2014 and were corrected in place. Treat every other number here as a 2026-07-23 snapshot until re-measured.",
  "meta": {
   "subsystems": 10,
   "nodes": 99,
@@ -35,7 +35,7 @@
   },
   {
    "id": "skill-system",
-   "summary": "The skill-system vendors 115 official skill packages into the plugin and makes the right one addressable at the right moment. A four-stage pipeline runs offline: skillextract unpacks the bundled `Skills/` zips byte-identically into a committed `skills/<name>/` tree anchored by a sha256 manifest; skillregistry distils each package's SKILL.md into a compact, machine-readable registry; skillselect ranks that registry against a task intent (advisory-only, V6) at the atlas GROUNDED stage and persists `.atlas/<run_id>/skills.json`. skillpkgs is a small shared walk that exempts skill-package payload markdown from the two doc gates. Each SKILL.md is third-party UNTRUSTED DATA (SAFE-2), parsed for classification/confinement, never interpreted as instructions.",
+   "summary": "The skill-system vendors 114 official skill packages into the plugin and makes the right one addressable at the right moment. A four-stage pipeline runs offline: skillextract unpacks the bundled `Skills/` zips byte-identically into a committed `skills/<name>/` tree anchored by a sha256 manifest; skillregistry distils each package's SKILL.md into a compact, machine-readable registry; skillselect ranks that registry against a task intent (advisory-only, V6) at the atlas GROUNDED stage and persists `.atlas/<run_id>/skills.json`. skillpkgs is a small shared walk that exempts skill-package payload markdown from the two doc gates. Each SKILL.md is third-party UNTRUSTED DATA (SAFE-2), parsed for classification/confinement, never interpreted as instructions.",
    "nodes": 5,
    "edges": 15
   },
@@ -396,14 +396,14 @@
    "subsystem": "skill-system",
    "path": "references/skill-registry.json",
    "kind": "doc",
-   "responsibility": "Committed registry (version 2, 115 skills): {name, category, description, triggers, path} per skill — the GROUNDED ranking input."
+   "responsibility": "Committed registry (version 2, 114 skills): {name, category, description, triggers, path} per skill — the GROUNDED ranking input."
   },
   {
    "id": "skills-manifest.json",
    "subsystem": "skill-system",
    "path": "references/skills-manifest.json",
    "kind": "doc",
-   "responsibility": "Committed sha256 integrity manifest (version 2, 115 skills / 712 files): per-file path+sha256+bytes, the anchor for --verify and the source of each package's category."
+   "responsibility": "Committed sha256 integrity manifest (version 2, 114 skills / 657 files): per-file path+sha256+bytes, the anchor for --verify and the source of each package's category."
   },
   {
    "id": "bench.scorer",
@@ -1904,7 +1904,7 @@
   },
   {
    "subsystem": "skill-system",
-   "invariant": "Count reconciliation: registry-count == manifest-skill-count and manifest file_count == summed member count are asserted by the audits; 117 zips → 115 packages (2 coalesced duplicates), skills/ holds 115 vendored + 3 first-party dirs (atlas, atlas-weave, atlas-resume)."
+   "invariant": "Count reconciliation: registry-count == manifest-skill-count and manifest file_count == summed member count are asserted by the audits; skills/ holds 114 vendored + 3 first-party dirs (atlas, atlas-weave, atlas-resume) = 117. Re-measured 2026-09-12: manifest and registry both report 114, manifest file_count 657. The zip-to-package derivation this line used to state is NOT re-measurable here — `Skills/` is untracked — so it is dropped rather than carried forward unverified."
   },
   {
    "subsystem": "skill-system",

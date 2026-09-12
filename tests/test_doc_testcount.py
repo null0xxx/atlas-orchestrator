@@ -10,7 +10,7 @@ forbids the drift-prone phrasings from ever reappearing: the shields.io badge
 patterns). The patterns are deliberately narrow — they require the literal word
 "test(s)" next to the number, or a test-*suite* phrase immediately wrapping a
 bare parenthesised number, so unrelated counts such as "22 tracked docs",
-"115 skills", "712 files", "6-lens", or "v1.0.0" are ignored.
+"114 skills", "657 files", "6-lens", or "v1.0.0" are ignored.
 """
 import pathlib
 import re

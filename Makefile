@@ -99,6 +99,15 @@ floorsynth-edit: predcov-controls-write predcov-write ## After ANY scripts/floor
 
 ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 
+# NOT in `ci`: it needs the `claude` binary, and `make ci` must stay runnable with
+# nothing but python3 + git. Run it before a release — it is the only check that
+# validates the manifests against CLAUDE CODE's schema rather than this repo's own
+# idea of it, and `--strict` fails on fields the runtime would silently ignore.
+validate-manifest: ## Validate plugin + marketplace manifests with Claude Code's own validator (needs `claude`)
+	@command -v claude >/dev/null 2>&1 || { echo "validate-manifest: the 'claude' binary is not on PATH — skipping is NOT the same as passing" >&2; exit 1; }
+	claude plugin validate .claude-plugin/plugin.json --strict
+	claude plugin validate .claude-plugin/marketplace.json --strict
+
 install-hooks: ## Install the opt-in local gates (pre-commit and pre-push, both run make ci)
 	./scripts/install-hooks.sh
 
