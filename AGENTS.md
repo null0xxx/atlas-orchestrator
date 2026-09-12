@@ -11,7 +11,7 @@ what exists, how to verify it, and what is still open. For depth, follow the lin
 
 **atlas-orchestrator** — a many-agent, quality-calibrated orchestrator plugin for **Claude Code CLI** with
 **114 vendored official skill packages** built in. Public repo:
-<https://github.com/null0xxx/atlas-orchestrator> (v4.2.0, MIT). **Two** load paths are now
+<https://github.com/null0xxx/atlas-orchestrator> (v4.2.1, MIT). **Two** load paths are now
 live-confirmed, and which one you want depends on whether the session will EDIT this repo:
 
 - **Persistent install (use atlas-orchestrator ON other projects).** Confirmed working 2026-08-24 on
@@ -168,7 +168,7 @@ not sufficient — everything must stay green on all three lanes.
   surface the residual for human revert/keep/discard at OUTPUT. Events → `hooks.jsonl` (via
   `hooks/telemetry.sh` + `scripts/ctxevents.py`), never `log.jsonl`.
 
-## Open items (as of v4.2.0)
+## Open items (as of v4.2.1)
 
 - **H5 (half open) — a second `/atlas` request in one session cannot run.** One session is one
   `$ATLAS_SESSION_ID` and the run id IS the session id, so request 2 addresses request 1's finished

@@ -193,3 +193,19 @@ most:
   ships users a version they cannot clone. Measured: seventeen bumps, two tags, in one day.
   Gate: `make check-release-discipline`.
 - **`make ci` runs alone**, in its own command, and you read its exit status. See 2.3.
+- **A green local run is not evidence about the remote.** Read `gh run list` after every
+  push. Measured 2026-09-12: CI ran red on **four consecutive pushes** and nobody looked.
+  The cause was invisible locally by construction — `actions/checkout` clones shallow, so
+  `check-open-defects` could not resolve any closure sha and called every honest receipt
+  forged. A local clone has full history and can never reproduce it.
+
+### 2.7 "Cannot verify" and "is false" are different findings
+
+Both may fail. Only one of them tells the operator what to do, and reporting the wrong one
+hides the real cause.
+
+**Paid for:** the shallow-clone case above printed `UNBACKED CLOSURE CLAIM(S)` and accused
+twenty-odd genuine receipts of forgery. It now prints `CLOSURE RECEIPTS COULD NOT BE
+VERIFIED` and names the remedy. It still exits non-zero — an unverifiable ledger is not a
+passing one, and treating "cannot check" as "checked" is the false green the gate exists to
+prevent.

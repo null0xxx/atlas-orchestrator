@@ -11,6 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # `make check-open-defects` verifies every `closed:<sha>` receipt by
+          # resolving that commit and reading its message. The default shallow
+          # clone (fetch-depth: 1) has no history to resolve into, so the gate
+          # could not check a single receipt -- and this workflow ran RED on four
+          # consecutive pushes before anyone read the result.
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

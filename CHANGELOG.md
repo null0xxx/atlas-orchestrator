@@ -4,6 +4,42 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.1] — 2026-09-12
+
+### Fixed — CI had been red for four consecutive pushes, and the gate was accusing itself
+`v4.2.0` shipped with a **green local `make ci` and a red GitHub CI**, and the same was true of
+the three pushes before it. Nobody noticed because only the local pipeline was being read.
+
+The cause is invisible locally by construction. `actions/checkout@v4` clones with
+`fetch-depth: 1`, so the runner has exactly **one commit** — and `check-open-defects` verifies every
+`closed:<sha>` receipt by resolving that commit and reading its message. With no history to resolve
+into, it reported all twenty-five receipts as:
+
+```
+UNBACKED CLOSURE CLAIM(S)
+  x A1: closure sha adb087bf1015 does not resolve in this repository.
+        A closure receipt must point at a real commit.
+```
+
+Every one of those receipts is genuine. The gate accused its own honest ledger of forgery and buried
+the real cause. A full clone can never reproduce it.
+
+**Both halves are fixed, and the second matters more.** `check.yml` now sets `fetch-depth: 0`, with
+the reason written beside it so it does not read as a performance mistake and get tidied away. And
+`check_open_defects` now distinguishes *"cannot verify"* from *"is false"*: a shallow clone prints
+`CLOSURE RECEIPTS COULD NOT BE VERIFIED`, names the remedy, and **still exits non-zero** — an
+unverifiable ledger is not a passing one, and treating "cannot check" as "checked" is exactly the
+false green this gate exists to prevent.
+
+Pinned by `tests/test_open_defects_shallow.py`, which makes a real shallow clone, copies the
+**working tree's** script into it (a clone carries the committed one, so the test would otherwise
+pass while ignoring the change under test), and asserts all three properties. Two killing mutations.
+
+### Added — read the remote CI result
+`docs/release-policy.md` step 7 and `docs/engineering-rules.md` §2.6–2.7. A green local run is not
+evidence about the remote: the runner has a different shell set, a different Python, and — until
+this release — a different amount of git history.
+
 ## [4.2.0] — 2026-09-12
 
 ### Fixed — a convention may only block the repository that declares it (R1)

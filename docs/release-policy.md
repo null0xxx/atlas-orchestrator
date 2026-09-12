@@ -71,6 +71,20 @@ and should have been three releases.
 6. Publish the GitHub Release (`gh release create vX`). **Not enforced by any gate**
    — `make ci` is offline by design and cannot see the remote. It is a checklist
    item, written here rather than assumed.
+7. **Read the REMOTE CI result.** `gh run list --limit 3` — then look at it.
+   ```bash
+   gh run list --limit 3          # status, conclusion, headSha
+   gh run view <id> --log-failed  # when it is not "success"
+   ```
+   **Measured 2026-09-12: this workflow ran RED on four consecutive pushes and
+   nobody noticed**, because only the local pipeline was being read. The cause was
+   a genuine divergence a local run structurally cannot see —
+   `actions/checkout@v4` clones shallow, so `check-open-defects` could not resolve
+   a single closure sha and reported every honest receipt as forged.
+
+   **A green local `make ci` is not evidence about the remote**, and the two
+   differ in ways that matter: the runner has a different shell set, a different
+   Python, and — until this was fixed — a different amount of git history.
 
 ## What the gates do and do not prove
 

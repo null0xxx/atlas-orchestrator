@@ -221,6 +221,32 @@ def render(items: list[dict], states: dict[str, str] | None = None) -> list[str]
 _CLOSED_RE = re.compile(r"^closed:(?P<sha>[0-9a-f]{7,40})$")
 
 
+def repository_is_shallow(root: Path = _ROOT) -> bool:
+    """True when this clone has a truncated history.
+
+    WHY THIS FUNCTION EXISTS, measured. `actions/checkout@v4` clones with
+    ``fetch-depth: 1`` by default, so on GitHub the working tree has exactly ONE
+    commit and NO closure sha resolves. This gate then reported every single
+    receipted closure as *"does not resolve ... A closure receipt must point at a
+    real commit"* -- accusing twenty-odd honest receipts of being forged, and
+    burying the real cause, which is that there is nothing here to check them
+    against. It ran red on four consecutive pushes saying that.
+
+    "I cannot verify this" and "this is fake" are different findings and must read
+    differently. Both still FAIL -- an unverifiable ledger is not a passing one,
+    and treating "cannot check" as "checked" is the false green this whole file
+    exists to prevent -- but only one of them tells the operator what to do.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+            capture_output=True, text=True,
+        )
+    except OSError:
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
 def verify_closure(state: str, item_id: str, root: Path = _ROOT) -> str | None:
     """Return an error string if a `closed:<sha>` claim is not backed. None = OK.
 
@@ -243,6 +269,13 @@ def verify_closure(state: str, item_id: str, root: Path = _ROOT) -> str | None:
     except OSError as exc:
         return "%s: cannot run git to verify %s (%s)" % (item_id, sha, exc)
     if proc.returncode != 0:
+        if repository_is_shallow(root):
+            return ("%s: closure sha %s cannot be checked -- this is a SHALLOW "
+                    "clone, so the history the receipt points into is not present. "
+                    "This is NOT a claim that the receipt is false; it is a refusal "
+                    "to pass without checking. Fetch the full history "
+                    "(`git fetch --unshallow`, or `fetch-depth: 0` on "
+                    "actions/checkout) and run again." % (item_id, sha))
         return ("%s: closure sha %s does not resolve in this repository. A closure "
                 "receipt must point at a real commit." % (item_id, sha))
     body = proc.stdout
@@ -297,12 +330,28 @@ def main(argv=None) -> int:
         if err:
             receipt_errors.append(err)
     if receipt_errors:
-        print("UNBACKED CLOSURE CLAIM(S)\n")
+        # The HEADER has to be as honest as the lines under it. On a shallow clone
+        # every receipt is unverifiable and none is unbacked, and shouting
+        # "UNBACKED CLOSURE CLAIM(S)" there accuses twenty honest receipts of
+        # forgery while hiding the real cause -- which is exactly what this gate did
+        # on four consecutive CI runs before anyone read the output.
+        shallow = repository_is_shallow()
+        if shallow:
+            print("CLOSURE RECEIPTS COULD NOT BE VERIFIED\n")
+        else:
+            print("UNBACKED CLOSURE CLAIM(S)\n")
         for e in receipt_errors:
             print("  x %s" % e)
-        print("\nA closed item must carry `closed:<git-sha>` whose commit names it. "
-              "Marking something closed by editing this file is exactly the bypass "
-              "this check exists to refuse.")
+        if shallow:
+            print("\nThis is a refusal to pass without checking, NOT a finding that "
+                  "the receipts are false. Nothing is being alleged about them: the "
+                  "history they point into is simply absent from this clone. Run "
+                  "`git fetch --unshallow`, or set `fetch-depth: 0` on "
+                  "actions/checkout, and run again.")
+        else:
+            print("\nA closed item must carry `closed:<git-sha>` whose commit names "
+                  "it. Marking something closed by editing this file is exactly the "
+                  "bypass this check exists to refuse.")
         return 1
 
     if os.environ.get("ATLAS_OPEN_DEFECTS_UPDATE") == "1":
