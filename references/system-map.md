@@ -85,6 +85,7 @@ The 6-lens gate that decides whether a code change is elite (`OK`) or degrades t
 | Coverage / scope-creep heuristic | `scripts/reqcoverage.py:96` `coverage()` |
 | Path-grounding cross-check | `scripts/pathcheck.py:37` `cross_check()` |
 | Diff capture strategy | `scripts/difftool.py:114` `capture()` |
+| Whose change is it (H2/R3) | `scripts/presnap.py` `snapshot()` / `changed()` — two temp-index snapshots either side of the coder, so the user's pre-existing dirt appears on both sides and cancels. Consumed by the pre-build `full_paths_pre_build` capture; any failure returns `None` and the `difftool` path above runs unchanged |
 | Critic framing / severity guidance | `agents/{correctness,code-quality,security}-critic.md` |
 | Rubric / PASS-bar prose | `references/rubric.md` |
 | Multi-node roll-up (ATLAS-WEAVE) | `scripts/verdict.py:151` `aggregate()`, `:166` `coverage_partition()` |

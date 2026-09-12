@@ -336,3 +336,111 @@ the naming findings degrade to advisory there. That is a **loss of enforcement, 
 manufactured RED**, and it is the safe direction. The alternative — matching on repository
 identity rather than path — needs the git remote, which `make ci` may not reach and the
 review path must not depend on.
+
+---
+
+## 11. R3's 6-lens challenge — the design survives, two cheaper forms do not
+
+R3 was carried as *"the git-object snapshot for H2. Measured to pass the h2 plan's own
+killing test with zero hashing code. Not buildable today … **Unchallenged.**"* This is
+that challenge. Everything below was executed, not reasoned about.
+
+### The blocker that was not one
+
+> *"needs a 14th heredoc (bumps the pinned 13)"*
+
+`tests/test_skill_floor_contract.py::TestEveryHeredocParses` asserts the count is 13, and
+its own comment records the history: *"11 at plan time; 12 with the Step-3.4 block; 13
+with the v1.5.2.1 plan-preview block."* It is an **inventory pin** — it forbids adding a
+heredoc *silently*, not at all. Two deliberate increments are already recorded in it.
+**Refuted:** this never blocked R3.
+
+### The residual that closed itself
+
+> *"take the snapshot once per run (H2's freshness rule is inverted relative to R1's)"*
+
+A snapshot re-taken on a REFINE pass captures the coder's own work as the baseline, making
+that work invisible — a false green. This residual is **already closed** by C1's fix
+earlier in this programme: `baseline_sha` is in `ctxstore.FROZEN_PACKET_FIELDS` and the
+packet freezes at `TRIAGED`, so a second write raises `FrozenPacketError`. The snapshot is
+taken before `TRIAGED` and cannot be re-taken. Two items that looked unrelated were the
+same item.
+
+### The residual that is real, and generalises
+
+> *"gate on the git return code exactly as `difftool._run` does (`rc in (0,1)`, never on
+> empty stdout — an absent sha exits 128 with empty stdout = a FALSE GREEN)"*
+
+Confirmed and **sharper than filed**: `git stash create` on a clean tree exits **0** with
+**empty stdout**. So empty output is ambiguous between "nothing to snapshot" and "the call
+failed", and only the return code separates them. This is the same lesson that produced
+this session's release rule — *never infer a verdict from the shape of the output* — and
+it was re-learned the hard way while running these very measurements: a `git … | head -2`
+pipeline reported `rc=0` for a command that had printed `fatal:`.
+
+### Two cheaper forms, both REFUTED by measurement
+
+**Form A — `git stash create` as the baseline.** It captures modified *tracked* files and
+**not untracked files**. Measured: a repo with a dirty tracked file and an untracked
+`notes.txt` produces a snapshot whose tree holds only the tracked file. H2's measured case
+*is* untracked files (`notes.txt`, `data.csv` → 3 blocking HIGH), so Form A does not
+address the defect at all. **DEAD.**
+
+**Form B — one temp-index snapshot used as the diff baseline.** A temporary index
+(`GIT_INDEX_FILE=<temp> git read-tree HEAD && git add -A .`) *does* capture untracked
+files, leaves the user's real index and worktree untouched, and yields a commit via
+`git commit-tree`. Measured, and then measured again as a baseline:
+`git diff --name-only <snapshot>` reports `notes.txt` and `data.csv` as **deletions** —
+because they exist in the snapshot commit and are untracked in the worktree, so git's
+tracked-file comparison sees them disappear. Form B does not merely fail to help; it
+**manufactures new findings**. **DEAD.**
+
+### Form C — two snapshots, `diff-tree` between them. SURVIVES.
+
+Snapshot **A** pre-coder, snapshot **B** post-coder, both via a temporary index, and
+`git diff-tree -r A B` for the change set. Measured on the full H2 case — user's staged
+file, user's unstaged edit, two untracked files, plus a coder that modifies one file, adds
+one, and deletes an out-of-scope test:
+
+| | reported |
+| --- | --- |
+| today (`HEAD` baseline + untracked walk) | `M src/app.py`, **`A src/staged.py`**, `D tests/test_a.py`, **+ `notes.txt`, `data.csv`** |
+| Form C (`diff-tree A B`) | `M src/app.py`, `A src/new.py`, `D tests/test_a.py` |
+
+Exactly the coder's three changes. The user's dirt is invisible; **the out-of-scope
+deletion stays visible**, so A6's false-green scenario is still caught; the user's index is
+byte-identical afterwards. No hashing code, no worktree mutation, no cleanup.
+
+### The six lenses on Form C
+
+**1 · CORRECTNESS.** Answers the right question — "what did the coder change?" — instead of
+today's proxy "what differs from the last commit?", which is only the same question in a
+clean tree. ✅
+
+**2 · CODE-QUALITY.** `git commit-tree … -p HEAD` writes unreferenced objects. `git gc`
+keeps loose objects for two weeks by default, far beyond a run. No refs, no cleanup path,
+nothing to leak. ✅
+
+**3 · SECURITY.** It does **not** close T4-F8, and must not claim to: the coder runs at uid 0
+with `Bash`, so it can write into `.git/objects` and into the `.atlas/` record of the sha.
+It raises the cost of forgery from "edit a JSON file" to "forge a git object graph AND the
+record naming it" — an improvement, not a boundary. The H2 plan's own residual stands
+unchanged. ⚠️ **Stated, not solved.**
+
+**4 · TEST-ADEQUACY.** This is the evidence pipeline that feeds the FROZEN gate, and this
+repo's two worst regressions (v1.5.3's silent false green, S3's manufactured RED) both
+lived here. Every existing lane — non-git target, unresolvable baseline, sandbox
+`review_root`, monorepo subdirectory — must be pinned **byte-identical** before the new
+path is switched on. ⚠️ **CONDITION.**
+
+**5 · DOES-IT-RUN.** Ordering is load-bearing: `.atlas/` must be in `.git/info/exclude`
+*before* snapshot A, or the run's own state enters the snapshot. ⚠️ **CONDITION.**
+
+**6 · REQUIREMENTS-COVERAGE.** H2's requirement is *"the user's pre-existing dirt must not
+be attributed to the coder."* Form C satisfies it directly rather than by suppressing the
+predicate — which is what A6 falsified. ✅
+
+### Verdict
+
+**BUILD Form C**, conditions from lenses 4 and 5 binding, and lens 3's boundary recorded
+rather than closed.

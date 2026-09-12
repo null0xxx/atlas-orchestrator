@@ -248,11 +248,26 @@ class TestStep45FoldIsStructural(unittest.TestCase):
                          "expected exactly one pre-build full_paths assignment in Step 2")
         v = assigns[0].value
         self.assertIsInstance(v, ast.IfExp, "the pre-build capture must be gated inline")
-        self.assertEqual(ast.unparse(v.test),
+        # H2/R3 nested a preferred source in FRONT of the difftool capture: the
+        # coder's own change set from two snapshots. The invariant this test exists
+        # for is unchanged and is now asserted one level in — the difftool fallback
+        # still carries its own gate inline, so a non-git review_root still yields
+        # `[]` rather than a whole-repo capture. Both layers are pinned, because a
+        # nested gate is exactly the kind that gets orphaned by the next edit.
+        self.assertEqual(ast.unparse(v.test), "_snap_paths is not None",
+                         "the snapshot path must be preferred by an explicit "
+                         "`is not None` — `if _snap_paths` would discard the "
+                         "empty-list answer, which is a real finding "
+                         "(floorsynth.empty_diff_defect), not a missing one")
+        self.assertEqual(ast.unparse(v.body), "_snap_paths")
+        fallback = v.orelse
+        self.assertIsInstance(fallback, ast.IfExp,
+                              "the difftool fallback must stay gated inline")
+        self.assertEqual(ast.unparse(fallback.test),
                          "difftool.git_tree_has_baseline(review_root, _baseline)")
-        self.assertEqual(ast.unparse(v.body),
+        self.assertEqual(ast.unparse(fallback.body),
                          "difftool.change_paths(_baseline, review_root)")
-        self.assertEqual(ast.unparse(v.orelse), "[]")
+        self.assertEqual(ast.unparse(fallback.orelse), "[]")
 
     def _gate_results_literal(self):
         for node in ast.walk(self.tree):
@@ -529,8 +544,15 @@ class TestEveryHeredocParses(unittest.TestCase):
         # 11 at plan time; 12 with the Step-3.4 validate-and-persist block;
         # 13 with the v1.5.2.1 plan-preview persist block (C1: a multi-line
         # preview cannot live in a one-line Python literal, so it is now read
-        # from a path in argv like every other foreign-text sink).
-        self.assertEqual(len(bodies), 13)
+        # from a path in argv like every other foreign-text sink);
+        # 14 with the H2/R3 pre-coder snapshot at the top of CODED. That one
+        # cannot share an existing block: it must run AFTER review_root exists
+        # (the headless worktree is created in the step above) and BEFORE the
+        # coder is dispatched, and no block spans that seam. R3 filed this
+        # increment as a BLOCKER ("bumps the pinned 13"); it is not one. This
+        # assertion forbids adding a heredoc SILENTLY, and the four increments
+        # recorded here are what "deliberately" looks like.
+        self.assertEqual(len(bodies), 14)
         for i, b in enumerate(bodies):
             with self.subTest(block=i):
                 ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")

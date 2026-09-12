@@ -564,6 +564,28 @@ Then branch on the run mode:
   immediately to **CODED**. Do not stop.
 
 ### CODED
+- **Snapshot the pre-coder tree (H2) — BEFORE the coder is dispatched, exactly once per run.**
+  This is the *before* half of "what did the coder change?". It must be taken after `review_root`
+  exists (the headless worktree is created above) and before the coder writes a byte; taken later
+  it would capture the coder's own work as the baseline and make that work invisible — a false
+  green. It is also why `.atlas/` goes into `.git/info/exclude` at INTENT_CAPTURED and not here:
+  reversed, every run would snapshot its own ledger. The write is guarded so a resume that
+  re-enters this step keeps the original rather than re-taking it. A non-git target, or any git
+  failure, records `""` and VERIFIED silently uses the existing `difftool` path.
+  ```
+  python3 - <<'PY'
+  from scripts import ctxstore, presnap
+  run = "$ATLAS_SESSION_ID"
+  root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
+  kept = (ctxstore.read_artifact(".atlas", run, "presnap_before") or "").strip()
+  if kept:
+      print("PRESNAP_BEFORE=%s KEPT" % kept)
+  else:
+      sha = presnap.snapshot(root) or ""
+      ctxstore.write_artifact(".atlas", run, "presnap_before", sha)
+      print("PRESNAP_BEFORE=%s NEW" % sha)
+  PY
+  ```
 - **Memory guard:** before spawning, confirm ≥3 GB `available` (`free -m`); if tight, wait/serialize
   (never exceed 3 concurrent agents — here peak is orchestrator + 1 coder).
 - **Dispatch `elite-coder`** via `Agent(subagent_type="atlas-orchestrator:elite-coder", …)`: the runtime
@@ -784,7 +806,7 @@ avail=$(free -m | awk '/^Mem:/ {print $7}')
 echo "AVAIL_MB=${avail}"; [ "${avail:-0}" -lt 3072 ] && echo "LOW_MEM — wait/serialize before launching runcheck"
 python3 - <<'PY'
 import json, pathlib
-from scripts import ctxstore, runcheck, astlens, syntaxlens, quality, reqcoverage, pathcheck, check_artifact_naming, sast, lintlens
+from scripts import ctxstore, runcheck, astlens, syntaxlens, quality, reqcoverage, pathcheck, check_artifact_naming, sast, lintlens, presnap
 from scripts import difftool
 run = "$ATLAS_SESSION_ID"
 st = ctxstore.get_state(".atlas", run)
@@ -818,8 +840,23 @@ except Exception:
 # all: Step 4+5 then re-derives, which is exactly today's behaviour, so the degraded path is
 # never worse than before -- and this block never aborts a run over it.
 _baseline = (st.get("baseline_sha") or "").strip()
-full_paths_pre_build = (difftool.change_paths(_baseline, review_root)
-                        if difftool.git_tree_has_baseline(review_root, _baseline) else [])
+# H2/R3: ask "what did the CODER change?", not "what differs from HEAD?". Those are
+# the same question only in a clean tree. In a tree the user was working in, every
+# file they had modified, staged or left untracked also differs from HEAD, and
+# out_of_scope_defects attributes all of it to the coder -- measured live, four
+# ordinary dirty paths produced 3 blocking HIGH on an honest run. presnap.changed
+# diffs the pre-coder snapshot against one taken NOW (post-coder, PRE-build, so the
+# build's own artifacts are never counted), and the user's dirt appears on both
+# sides and cancels. A DELETION by the coder still survives -- A6 proved losing that
+# is a false green. Any failure returns None and the original path below runs
+# unchanged, so this can only ever NARROW a finding set, never substitute for it.
+_snap_before = (ctxstore.read_artifact(".atlas", run, "presnap_before") or "").strip()
+_snap_after = presnap.snapshot(review_root) if _snap_before else None
+_snap_paths = (presnap.changed(_snap_before, _snap_after, review_root)
+               if _snap_after else None)
+full_paths_pre_build = (_snap_paths if _snap_paths is not None
+                        else (difftool.change_paths(_baseline, review_root)
+                              if difftool.git_tree_has_baseline(review_root, _baseline) else []))
 try:
     ctxstore.write_artifact_confined(".atlas", run, "full_paths.json",
                                      {"baseline": _baseline, "paths": full_paths_pre_build})
