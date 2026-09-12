@@ -161,7 +161,7 @@
     "n": 10,
     "rule": "one top-level def emitting a dict with \"id\" + a CONSTANT \"severity\" in rubric.BLOCKING",
     "source": "scripts/floorsynth.py",
-    "source_sha256": "d557d0f43939f0c23262d33f59a0b288ae85ced0ae9e8fe1e996d9118d403242"
+    "source_sha256": "edb34a4c0a664c400aaca41a201c4a268f42abe408c3f7f8ceb206ce7f2b906a"
   },
   "errors": [],
   "fire_provenance": {

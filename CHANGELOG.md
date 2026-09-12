@@ -4,6 +4,67 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] — 2026-09-12
+
+**The declared open-defect population is now zero.** All sixteen items the 2026-07-31 sweep and the
+2026-07-19 analysis left open are closed, each with a git receipt that resolves and names it.
+
+### Fixed — A3, A4, A9: three findings, one property
+**A consent gate may only offer what something can actually perform.** Each of these was a menu
+option with no implementation behind it, and an orchestrator explicitly forbidden from improvising
+one.
+
+- **A3 — "widen scope" named a door that does not exist.** `scope_paths` has **exactly one writer in
+  the entire system**, `ctxstore.init_run`; nothing at any gate can widen it. The phrase appeared at
+  three sites in `floorsynth.py` — and the third is copied **verbatim into the coder's *trusted*
+  `fix_instructions[]`** by `safewrap.coder_redispatch_packet`, so this was not documentation, it was
+  an instruction an agent acts on. Replaced with the performable destination: **the human accepts
+  ⚠️ UNVERIFIED with the defect recorded, or cancels, resolves it outside the run, and re-invokes.**
+  No command is prescribed — the h2a ledger measured that prescribing `git stash push -u` is inert in
+  two states and destructive in three. The old sentences are **superseded in place, not deleted**.
+  A fourth site was subtler: the gate option was *labelled* `Adjust scope` while the branch revised
+  the **plan**. Now labelled for what it does.
+- **A4 — `Refine further` named an edge the machine does not have.** `fsm.legal_transition("OUTPUT", …)`
+  is `False` for **every** stage; `OUTPUT` has no outgoing transition at all. Removed from both menus,
+  with the honest statement that a further pass requires a new run. Its other half: `revert` is
+  offered on the interactive lane, where `rollback_driver.sanctioned_rollback` **refuses to act** —
+  it fires only inside `.atlas/<run_id>/worktree`. The gate now says plainly that reverting an
+  interactive run is the **human's** action.
+- **A9 — the host appends a free-text option to every question.** Claude Code states it outright
+  (*"Users will always be able to select 'Other'"*), and the same was measured on the precursor
+  runtime, so **this defect survived the platform change**. The gates had arms for their listed
+  options only, leaving a dismissal or unmatched answer with **no defined behaviour at a consent
+  gate**. Closed both ways the finding recommended: the label says it, and the rule says it —
+  **unmatched, empty or dismissed is a Cancel pre-CODE and a Discard at OUTPUT**, never a proceed.
+
+### Fixed — a safety claim that was true of one lane and stated of both
+`docs/overview.md` said *"All work happens in an isolated worktree."* `README.md` states it correctly:
+that is the **headless** lane; interactive runs edit your tree after you approve the plan. A reader of
+the overview believed their tree was never touched. Both lanes are now named, in all three places the
+overview asserted it.
+
+### Pinned
+`tests/test_output_gate_honesty.py` asserts the **property**, not the wording: no menu offers an
+option the machine cannot perform, every gate defines its unmatched-answer route, and the premises
+are pinned too (`OUTPUT` has no outgoing edge; `scope_paths` has one writer) so the prose is
+revisited deliberately if the machine changes. Three killing mutations verified — re-adding
+`Refine further`, restoring `Adjust scope`, dropping the unmatched-route clause — each RED, clean
+green.
+
+Two things the pin had to learn on the way, both recorded in its own source: a menu is a line that
+*offers* (`" / "`-separated), not any line mentioning the tool; and a markdown option list **wraps**,
+so the window is whitespace-normalised. A line-scoped check reported a missing arm that was plainly
+present two words later — a false RED, which this project treats as worse than a miss.
+
+### The coupled edit A3 required
+`tests/test_floorsynth.py` asserted `assertIn("widen scope", d["fix"])` — **authored deliberately to
+catch this edit, and it did.** Replaced, not deleted: the new pin asserts the actor, the place and
+the honest outcome as three separate assertions so a dropped clause cannot pass, plus a regression
+guard that the retired phrase never returns. Its class docstring restated the falsehood with no
+assertion reading it — it would have survived as a **fresh** doc fiction after the code was correct.
+
+**Open defects: 3 → 0.**
+
 ## [3.8.0] — 2026-09-12
 
 ### Fixed — a NEW defect, found while decoupling A3: `make predcov` silently produced nothing

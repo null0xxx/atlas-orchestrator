@@ -249,9 +249,21 @@ def out_of_scope_defects(full_paths, scope_paths) -> list[dict]:
     fires V7. This id is deliberately NOT in ``ORCHESTRATOR_DEFECT_IDS``: the
     in-loop resolution is the coder's (revert the out-of-scope part), so REFINE
     correctly hands the ``fix`` to the coder; the ``fix`` also names the other
-    resolution — the HUMAN widening scope at the OUTPUT gate — because
-    ``scope_paths`` is frozen and a legitimate edit correctly ends UNVERIFIED
-    with the defect visible, never silently cleared. Wired ONLY when
+    resolution — the HUMAN resolving it OUTSIDE the run — because ``scope_paths``
+    is frozen and a legitimate edit correctly ends UNVERIFIED with the defect
+    visible, never silently cleared.
+
+    **A3 (2026-09-12), superseding the sentence this paragraph used to carry.** It
+    said *"the HUMAN widening scope at the OUTPUT gate"*. There is no such door:
+    ``scope_paths`` has exactly ONE writer in the whole system —
+    ``ctxstore.init_run`` — and the OUTPUT gate offers Apply / Discard, never a
+    scope edit. The remedy named a mutation no code performs, at a gate that does
+    not offer it. The true and performable destination is stated instead: the human
+    **accepts ⚠️ UNVERIFIED with the defect on the record, or cancels, resolves it
+    outside the run, and re-invokes.** No command is prescribed — the h2a ledger
+    measured that prescribing ``git stash push -u`` is inert in two states and
+    destructive in three. The old sentence is superseded in place, not deleted:
+    this repo records folds, it does not absorb them. Wired ONLY when
     ``difftool.git_tree_has_baseline`` holds (fold T2-F2): on a non-git tree or
     an unresolvable baseline this fold contributes ``[]``, because a non-git
     capture renders every pre-existing file as new.
@@ -262,8 +274,10 @@ def out_of_scope_defects(full_paths, scope_paths) -> list[dict]:
     (whole-branch review, Important-2). That is the correct terminal state,
     not a defect: an unreviewed file inside the executed tree (a root
     ``conftest.py`` pytest auto-loads is the canonical shape) is precisely the
-    S3 class, and the human gate resolves it — widen scope or remove the file
-    deliberately. The ``fix`` therefore forbids deleting a pre-existing file:
+    S3 class, and the human resolves it outside the run — accept ⚠️ UNVERIFIED
+    with the defect recorded, or cancel, deal with the file, and re-invoke. (A3:
+    this used to read *"widen scope or remove the file deliberately"*; widening
+    scope is not a thing any code can do — see the supersession above.) The ``fix`` therefore forbids deleting a pre-existing file:
     the in-loop hazard was a coder "reverting" a user's scratch file to go
     green. A snapshot-at-INIT exclusion was rejected: the snapshot would be
     gate input living in the same writable ``.atlas/`` (the T4-F8 class).
@@ -342,8 +356,10 @@ def out_of_scope_defects(full_paths, scope_paths) -> list[dict]:
                    "created or modified that file during this task, revert your own "
                    "change; otherwise it pre-existed this run — LEAVE IT ENTIRELY "
                    "UNTOUCHED, and never touch a file you did not author; this "
-                   "defect is then resolved by the human, who may widen scope at "
-                   "the OUTPUT gate; do not edit scope_paths"
+                   "defect is NOT yours to clear and NOT yours to work around — the "
+                   "human resolves it outside this run, by accepting the UNVERIFIED "
+                   "result with this defect on the record or by cancelling and "
+                   "re-invoking; do not edit scope_paths"
                    % (safe_path, safe_scopes),
         })
     return out

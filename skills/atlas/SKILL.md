@@ -521,8 +521,27 @@ PY
 
 Then branch on the run mode:
 - **Interactive (a human is present):** present the plan preview and call **one**
-  `AskUserQuestion` — Approve / Adjust scope / Cancel. On *Adjust*, revise the plan (still pre-CODE)
-  and re-present once. On *Cancel*, record the sanctioned jump —
+  `AskUserQuestion` — **Approve / Adjust plan / Cancel — or type anything else to cancel**. On
+  *Adjust*, revise the plan (still pre-CODE) and re-present once. On *Cancel*, record the sanctioned
+  jump —
+
+  > **A3 — the option was labelled "Adjust scope" and the branch revises the PLAN.** `scope_paths`
+  > has exactly one writer in the whole system (`ctxstore.init_run`); nothing here or at OUTPUT can
+  > widen it. A human choosing "Adjust scope" expecting the frozen scope to change got a plan
+  > revision instead. The label now names what the branch does.
+  >
+  > **A9 — every answer that is not one of the three offered options routes to Cancel.** The host
+  > appends a free-text option to *every* `AskUserQuestion` (Claude Code: *"Users will always be
+  > able to select 'Other' to provide custom text input"*; the same was measured on the precursor
+  > runtime). The gate had arms for Approve, Adjust and Cancel only, so a dismissal or a typed
+  > answer matching none of them had **no defined behaviour at a consent gate**. Two complementary
+  > closures, both prose-only: the label states it (*"or type anything else to cancel"*), and the
+  > rule states it — **an unmatched, empty, or dismissed answer is a Cancel.** Never re-present, and
+  > never proceed: the gate's own contract is to call **one** `AskUserQuestion`, and proceeding
+  > without a matched approval is the one outcome a consent gate must not have.
+  > *(Deliberately fenced: this adds an arm; it does not create a fall-through. The checkpoint
+  > below remains predicated on an explicit approval.)*
+
   `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","OUTPUT", verdict="UNVERIFIED", cancelled=True)` —
   and go straight to **OUTPUT** with status `⚠️ UNVERIFIED` and no code change (no final-status
   recompute: the `cancelled=True` marker sanctions the machine jump past CODED/VERIFIED, and the
@@ -721,7 +740,7 @@ PY
 > against a resolvable baseline is the whole remedy**. **In the interactive lane the coder has
 > already written the user's real tree** (`review_root = "."`, and CODED completed before this
 > block), so the residual change is live on disk: **call the `AskUserQuestion` gate — Apply /
-> Refine further / Discard — exactly as OUTPUT does**, and never merge or reset without an explicit
+> Discard — exactly as OUTPUT does**, and never merge or reset without an explicit
 > answer. Headless has nothing to gate; its work is confined to the isolated worktree or sandbox.
 > *(Both round-3 judges found the earlier draft skipped this gate and left an interactive user with
 > a modified tree, a bare status line and no sanctioned choice. The pre-CODE Cancel route it cited
@@ -1362,7 +1381,30 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
     line, not decoration: anything read here would enter the orchestrator's context on the very turn
     it prints the verdict, which is exactly the class of defect this floor exists to close.
 - **Do NOT auto-apply** any change to a real tree.
-  - **Interactive:** after the block, call `AskUserQuestion` — Apply / Refine further / Discard —
+  - **Interactive:** after the block, call `AskUserQuestion` — **Apply / Discard — or type anything
+    else to discard** —
+
+    > **A4 — `Refine further` named an edge the state machine does not have.** `OUTPUT` has **no
+    > outgoing transitions at all**: `fsm.legal_transition("OUTPUT", *)` is `False` for every stage.
+    > Offering it invited the orchestrator to improvise a move the machine refuses, at the one gate
+    > where improvising is most expensive. **A further pass requires a new run** — creating a real
+    > post-OUTPUT refine would need a declared `OUTPUT → CODED` edge plus a stale-verdict
+    > normalization rule, i.e. a machine change with its own challenge, not a menu item.
+    >
+    > **A9 applies here too**: an unmatched, empty or dismissed answer is a **Discard** — never an
+    > Apply. The same host-appended free-text option exists at this gate, and this is the gate that
+    > touches the user's tree.
+    >
+    > **`revert` at this gate is the HUMAN's action, not the tool's.**
+    > `rollback_driver.sanctioned_rollback` returns `True` only for a target inside
+    > `.atlas/<run_id>/worktree`, so on an interactive run — the one where your real tree was
+    > touched — no code path can perform it, and `SKILL.md` forbids the orchestrator from
+    > improvising one. State the residual and the exact paths; **do not offer to undo what nothing
+    > here can undo.**
+    >
+    > **The cancelled/discarded OUTPUT record must be the LAST ledger line — append nothing after
+    > it.** A record written past a terminal state is what `floorsynth.stale_verdict_defects` exists
+    > to catch, and an orchestrator that "tidies up" after the gate manufactures exactly that shape.
     **before any merge**. (Sanctioned pause 3.) Never merge without an explicit answer. If a
     rollback is warranted (the headless-only `git reset` is unavailable on the real tree), the same
     gate offers the human an explicit **revert / keep / discard** choice on the residual change —

@@ -284,8 +284,12 @@ class TestOutOfScopeDefects(unittest.TestCase):
     scope_paths — the reviewed tree must equal the executed tree. HIGH rather
     than CRITICAL because the legitimate case exists (a cross-cutting edit);
     HIGH already blocks AND fires V7. The fix is coder-actionable (NOT an
-    orchestrator id): revert the out-of-scope change, or the human widens scope
-    at the OUTPUT gate. Wired ONLY on a git tree with a resolvable baseline
+    orchestrator id): revert the out-of-scope change, or the human resolves it
+    OUTSIDE the run — accept ⚠️ UNVERIFIED with the defect recorded, or cancel
+    and re-invoke. (A3, 2026-09-12: this docstring used to say "the human widens
+    scope at the OUTPUT gate". No assertion read it, so correcting the code alone
+    would have left it standing as a fresh doc fiction — which is why A3 lists it
+    as a coupled edit rather than a tidy-up.) Wired ONLY on a git tree with a resolvable baseline
     (difftool.git_tree_has_baseline) — elsewhere the fold contributes []."""
 
     def test_out_of_scope_file_fires_once_per_path(self):
@@ -361,12 +365,27 @@ class TestOutOfScopeDefects(unittest.TestCase):
         self.assertIn("lib/x.py", d["fix"])
         self.assertIn("revert", d["fix"].lower())
         self.assertIn("scope", d["fix"])
-        # The second resolution is the HUMAN widening scope at the gate — never
-        # the coder editing the frozen scope_paths (SKILL.md:309). Both ACTIONS
-        # are pinned literally: one word ("human") survives a dropped clause.
+        # A3 (2026-09-12). This block used to assert `assertIn("widen scope", ...)`
+        # — authored deliberately to catch exactly this edit, and it did. The
+        # sentence it guarded named a door that does not exist: `scope_paths` has
+        # ONE writer in the system (`ctxstore.init_run`) and the OUTPUT gate offers
+        # Apply / Discard, never a scope edit. This string is copied VERBATIM into
+        # the coder's TRUSTED `fix_instructions[]` by
+        # `safewrap.coder_redispatch_packet`, so the wrong destination was not
+        # documentation — it was an instruction an agent acts on.
+        #
+        # The replacement pins the TRUE destination with the same rigour: the actor,
+        # the place, and the honest outcome, each as its own assertion so a dropped
+        # clause cannot pass.
         self.assertIn("human", d["fix"].lower())
-        self.assertIn("widen scope", d["fix"])
+        self.assertIn("outside this run", d["fix"])
+        self.assertIn("UNVERIFIED", d["fix"])
         self.assertIn("do not edit scope_paths", d["fix"])
+        # Regression guard: the door that does not exist must never come back.
+        self.assertNotIn("widen scope", d["fix"])
+        # And the coder must be told the defect is not its to work around — the
+        # in-loop hazard is a coder "helping" by touching a file it did not author.
+        self.assertIn("not yours to clear", d["fix"].lower())
         # Whole-branch Important-2: the fix must forbid deleting a file that
         # pre-existed the run (untracked at baseline) — the in-loop hazard was
         # a coder "reverting" a user's scratch file to go green.

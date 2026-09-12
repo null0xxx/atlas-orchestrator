@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v3.8.0 · MIT` · `114 skills built in`
+`Claude Code plugin` · `v4.0.0 · MIT` · `114 skills built in`
 
 > **Note:** this page still describes some details from the plugin's original Kimi Code era and
 > has not been fully rewritten for the current Claude Code / opencode architecture — see
@@ -37,7 +37,7 @@ ahead — so the process is inspectable and repeatable, not improvised.
 |---|-------|--------------|
 | 01 | **Intent** | Captures exactly what you asked and freezes it, so the goal can't drift mid-run. |
 | 02 | **Ground** | A read-only scout maps the relevant parts of your repo before a line is touched. |
-| 03 | **Code** | A coder agent writes the change in an **isolated worktree** — never your real files. |
+| 03 | **Code** | A coder agent writes the change. **Headless runs** work entirely inside an **isolated worktree** and never touch your real files. **Interactive runs** edit your tree only after you approve the plan at the pre-CODE gate — approval first, always. |
 | 04 | **Verify** | The 6-lens harness scores the result against the frozen intent. |
 | 05 | **Gate** | You see the verdict and the diff. Nothing lands on your tree without your word. |
 
@@ -53,7 +53,7 @@ This is the "many-agent" part, and it's the reason the verdict can be trusted. a
 subagents — each in its own **fresh context**, each with one job — and collects what they return:
 
 - a **scout** that surveys the repo, read-only, before anything is changed;
-- a **coder** that implements the change in the isolated worktree;
+- a **coder** that implements the change (in the isolated worktree headlessly, or in your tree after you approved the plan);
 - independent **critics** for correctness, code quality, and security — each judging in isolation,
   none seeing the others' verdicts;
 - for split work, an **integration critic** that inspects the seams where parallel changes meet.
@@ -136,7 +136,7 @@ A run is not throwaway chat — it is recorded, on disk, as structured JSON unde
 | | | |
 |---|---|---|
 | **Pure gate** | The model never grades its own work | Pass/fail is a deterministic function. A model can propose a fix; it cannot vote itself a passing grade. |
-| **Human-gated** | Nothing touches your tree without you | All work happens in an isolated worktree. You review the verdict and the diff, then keep, revert, or discard. No silent auto-apply. |
+| **Human-gated** | Nothing touches your tree without you | **Headless runs** happen entirely in an isolated worktree. **Interactive runs** touch your tree only after you approve the plan, and never before. Either way you review the verdict and the diff at the `OUTPUT` gate and decide — **no silent auto-apply, and no automatic revert of your tree either**: `rollback_driver` fires only inside `.atlas/<run_id>/worktree`, so reverting an interactive run is yours to do, deliberately. |
 | **Self-proven** | Built and verified by its own harness | The plugin's own skills were implemented and checked by the same 6-lens gate it ships — which caught real defects before merge. Its full test suite is green on every commit. |
 | **Deterministic** | Same inputs, same verdict — every time | The decision cores are pure, standard-library-only, and carry no hidden state. Reruns don't drift, and the reasoning behind a verdict is inspectable. |
 
