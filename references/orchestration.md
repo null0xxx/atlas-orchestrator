@@ -16,19 +16,19 @@ Only the root orchestrator may: dispatch subagents (`Agent`), ask the user (`Ask
 
 ## Subagent roles (dispatched by name)
 
-| kimi-atlas role | `subagent_type` | permission | duty |
+| atlas-orchestrator role | `subagent_type` | permission | duty |
 |---|---|---|---|
-| `context-scout` | `kimi-atlas:context-scout` | read-only + read-only Bash | ground the run in repo facts; **return JSON, write nothing** |
-| `elite-coder` | `kimi-atlas:elite-coder` | edits + Bash | implement the change under the elite mandate; self-verify |
-| `correctness-critic` | `kimi-atlas:correctness-critic` | read-only | lens 1 — logic/edge/error defects; **return JSON** |
-| `code-quality-critic` | `kimi-atlas:code-quality-critic` | read-only | lens 2 — readability/structure/dead code; **return JSON** |
-| `security-critic` | `kimi-atlas:security-critic` | read-only | lens 3 — injection/secrets/unsafe shell/untrusted-content; **return JSON** |
+| `context-scout` | `atlas-orchestrator:context-scout` | read-only + read-only Bash | ground the run in repo facts; **return JSON, write nothing** |
+| `elite-coder` | `atlas-orchestrator:elite-coder` | edits + Bash | implement the change under the elite mandate; self-verify |
+| `correctness-critic` | `atlas-orchestrator:correctness-critic` | read-only | lens 1 — logic/edge/error defects; **return JSON** |
+| `code-quality-critic` | `atlas-orchestrator:code-quality-critic` | read-only | lens 2 — readability/structure/dead code; **return JSON** |
+| `security-critic` | `atlas-orchestrator:security-critic` | read-only | lens 3 — injection/secrets/unsafe shell/untrusted-content; **return JSON** |
 
 The read-only subagents' own `tools:` frontmatter carries no `Write`/`Edit`, so they return their result as JSON in their final message and the **root persists it**.
 
 ## Dispatch protocol
 
-Dispatch is **by name**: each `${ATLAS_PLUGIN_ROOT}/agents/<role>.md` file is itself the dispatchable subagent definition — Claude Code auto-discovers it, its frontmatter `name:` field is the `subagent_type` value, and its markdown body is auto-loaded by the runtime as that subagent's system prompt. The orchestrator (1) calls `Agent(subagent_type="kimi-atlas:<role>", prompt=<task packet ONLY>)` — no role reference and no role body belong in the prompt, because the runtime already loaded the role before the subagent's turn starts. **The orchestrator never opens the role file itself** — it never needed to: the body reaches the subagent once, auto-loaded into its own short-lived context, instead of sitting resident in the root and being re-emitted on every pass. Frontmatter `tools:`/`model:` on each role file **are the real, enforced permission set** for that subagent.
+Dispatch is **by name**: each `${ATLAS_PLUGIN_ROOT}/agents/<role>.md` file is itself the dispatchable subagent definition — Claude Code auto-discovers it, its frontmatter `name:` field is the `subagent_type` value, and its markdown body is auto-loaded by the runtime as that subagent's system prompt. The orchestrator (1) calls `Agent(subagent_type="atlas-orchestrator:<role>", prompt=<task packet ONLY>)` — no role reference and no role body belong in the prompt, because the runtime already loaded the role before the subagent's turn starts. **The orchestrator never opens the role file itself** — it never needed to: the body reaches the subagent once, auto-loaded into its own short-lived context, instead of sitting resident in the root and being re-emitted on every pass. Frontmatter `tools:`/`model:` on each role file **are the real, enforced permission set** for that subagent.
 
 ## Task packet (immutable intent)
 

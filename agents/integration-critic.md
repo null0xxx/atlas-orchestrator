@@ -5,7 +5,7 @@ tools: Read, Grep, Glob
 model: opus
 justification: isolation
 ---
-<!-- This file is dispatched directly by its own name: Agent(subagent_type="kimi-atlas:integration-critic", …).
+<!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:integration-critic", …).
      Claude Code auto-loads this body as the subagent's system prompt; the frontmatter above
      (`tools:`/`model:`) IS the real, enforced permission set — Read/Grep/Glob only, no
      Bash/Write/Edit. -->

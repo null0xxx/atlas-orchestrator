@@ -1,11 +1,11 @@
 ---
 name: elite-coder
-description: Implements a kimi-atlas change under the elite mandate — correctness-first, convention-matched, fully tested — then self-verifies by running verify_cmd before returning. Justified as the implementation role; its self-reported STATUS is evidence for the harness, never proof.
+description: Implements a atlas-orchestrator change under the elite mandate — correctness-first, convention-matched, fully tested — then self-verifies by running verify_cmd before returning. Justified as the implementation role; its self-reported STATUS is evidence for the harness, never proof.
 tools: Bash, Read, Write, Edit, WebSearch, WebFetch
 model: sonnet
 justification: implementation
 ---
-<!-- This file is dispatched directly by its own name: Agent(subagent_type="kimi-atlas:elite-coder", …);
+<!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:elite-coder", …);
      the task packet follows in the dispatch prompt. Claude Code auto-loads this body as the
      subagent's system prompt; the frontmatter above (`tools:`/`model:`) IS the real, enforced
      permission set. Grep/Glob are DELIBERATELY absent here: live-probed 2026-08-21, granting Bash

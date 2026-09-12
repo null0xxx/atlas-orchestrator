@@ -1,19 +1,24 @@
-# kimi-atlas — verified, human-gated code for Kimi Code
+# atlas-orchestrator — verified, human-gated code for Claude Code
 
 > **Rough request in. Verified code out. Or an honest "not yet."**
 >
-> A many-agent orchestrator for Kimi Code that turns a loose coding request into implemented,
+> A many-agent orchestrator for Claude Code that turns a loose coding request into implemented,
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Kimi Code plugin` · `v1.1.0 · MIT` · `115 skills built in`
+`Claude Code plugin` · `v2.0.0 · MIT` · `115 skills built in`
+
+> **Note:** this page still describes some details from the plugin's original Kimi Code era and
+> has not been fully rewritten for the current Claude Code / opencode architecture — see
+> `CHANGELOG.md`'s `[2.0.0]` entry. Treat the README and AGENTS.md as the current source of truth
+> where this page disagrees with them.
 
 ---
 
 ## The problem it solves
 
 AI coding tools are always confident. That's the problem — the same model that *writes* the code
-also *grades* it, so "done" only means "the model feels good about it." kimi-atlas takes the grading
+also *grades* it, so "done" only means "the model feels good about it." atlas-orchestrator takes the grading
 away from the model and hands it to math: the pass/fail decision is a pure function, not an opinion.
 
 Every run ends in one of two honest verdicts:
@@ -43,7 +48,7 @@ reports honestly rather than pretending.
 
 ## An orchestra, not a soloist
 
-This is the "many-agent" part, and it's the reason the verdict can be trusted. kimi-atlas is an
+This is the "many-agent" part, and it's the reason the verdict can be trusted. atlas-orchestrator is an
 **orchestrator**: a root conductor that never writes code itself. It dispatches specialized
 subagents — each in its own **fresh context**, each with one job — and collects what they return:
 
@@ -143,7 +148,7 @@ Inside Kimi Code — no clone, no build. It fetches the latest release, register
 the standard third-party trust prompt.
 
 ```text
-/plugins install https://github.com/null0xxx/kimi-atlas
+/plugins install https://github.com/null0xxx/atlas-orchestrator
 /plugins reload
 ```
 
@@ -155,7 +160,7 @@ Then start a run: `/atlas` · `/atlas-weave` · `/atlas-resume`.
 
 ## Honest scope
 
-kimi-atlas is for real implementation work you want verified — not throwaway snippets, and not a
+atlas-orchestrator is for real implementation work you want verified — not throwaway snippets, and not a
 standalone IDE. It lives inside Kimi Code. When it genuinely can't verify a change, it labels the
 result `UNVERIFIED` instead of guessing. **That restraint is the feature.**
 

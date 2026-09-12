@@ -1,7 +1,7 @@
 # ATLAS-WEAVE — Multi-Agent Extension Design
 
 > **Status: DESIGN (approved in principle, 2026-07-16).** The destination architecture for
-> turning kimi-atlas from a single-change orchestrator into a **many-agent, high-quality**
+> turning atlas-orchestrator from a single-change orchestrator into a **many-agent, high-quality**
 > system that preserves atlas's quality-calibrated discipline. Built **phased** (§9); every
 > phase is independently valuable and each degrades cleanly to today's atlas. This document is
 > the brainstorming deliverable that `writing-plans` consumes; it is grounded in the verified

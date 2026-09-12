@@ -1,8 +1,47 @@
 # Changelog
 
-All notable changes to **kimi-atlas** are documented here. The format follows
+All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] — 2026-09-12
+
+**Renamed `kimi-atlas` → `atlas-orchestrator`, and fixed an in-flight `opencode-port` branch
+that had broken the shipped Claude Code plugin.** Both are breaking changes for anyone who had
+pinned the old name or dispatch prefix; no user had installed the plugin under the old name
+before this release, so no migration/back-compat shim is provided.
+
+- **The rename.** The plugin no longer supports Kimi CLI at all (see the 2026-08-20 migration
+  below), so a name built on "Kimi" was actively misleading to new users. Every current-identity
+  occurrence is updated: `.claude-plugin/plugin.json`/`marketplace.json` (`name`, `author`), the
+  `kimi-atlas:<role>` subagent dispatch prefix used throughout `skills/atlas*/SKILL.md` and
+  `runtimes/opencode/skill/*/SKILL.md` (now `atlas-orchestrator:<role>`), the `/kimi-atlas:atlas`
+  slash-command form (now `/atlas-orchestrator:atlas`), `agents/*.md` role-file prose, README.md,
+  AGENTS.md, `hooks/hooks.json`, and the current (non-dated) `references/*.md` design docs. The
+  public repository was renamed to `github.com/null0xxx/atlas-orchestrator` (GitHub redirects the
+  old URL). **Left deliberately unchanged, on purpose:** every dated `docs/superpowers/{plans,specs}/*`
+  document, `PLAN.md`, dated `references/*-live-validation.md` / `*-audit-*.md` probe records, and
+  every earlier CHANGELOG entry below this one — these are historical record of decisions and
+  measurements made when the project was actually called `kimi-atlas`, and rewriting them would
+  falsify that record (the same rule `test_version_consistency.py` already enforces for version
+  numbers). `docs/overview.md` and `references/architecture.md` still describe the plugin's
+  original Kimi-Code-only architecture almost verbatim and were never brought current even through
+  the 2026-08-20 Claude Code migration below — that is pre-existing documentation debt, not
+  something this release attempts to fix, and is called out here so it isn't mistaken for settled.
+- **The `opencode-port` branch fix.** A prior branch (`f89009d`, `313d8bf`, `19f96ff`) had
+  rewritten the canonical `skills/atlas*/SKILL.md` files in place with opencode-specific dispatch
+  syntax, which broke the packaged Claude Code plugin outright: 14 of this repo's own tests went
+  red (wrong dispatch-prefix convention, a corrupted heredoc-terminator count, and non-ASCII
+  characters leaking into a line this repo's own tests treat as "executed surface"). It also
+  hardcoded one developer's absolute filesystem path into the shipped opencode orchestrator
+  prompt's INIT step, which would have broken `from scripts import <mod>` on every other install.
+  The three canonical `skills/atlas*/SKILL.md` files are restored to their Claude-Code-native
+  content (CI green again); the opencode port now lives at `runtimes/opencode/{agent,skill}/`
+  (previously only in one developer's untracked `~/.config/opencode/`, so it was not reproducible
+  by anyone else), with the hardcoded path replaced by `git rev-parse --show-toplevel` and the two
+  test-tripping prose defects fixed. See `runtimes/opencode/README.md` for the two-target layout.
+- Kimi CLI support remains fully absent, unrelated to the above — it was deliberately and
+  completely retired on 2026-08-20 (see that entry), before this branch or the rename existed.
 
 ## [1.5.3.1] — 2026-07-30
 

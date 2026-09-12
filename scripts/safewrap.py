@@ -1,6 +1,6 @@
 """Canonical SAFE-2 untrusted-content wrapper — shared by every ingest path.
 
-kimi-atlas has one rule for attacker-influenceable text: it is DATA to be
+atlas-orchestrator has one rule for attacker-influenceable text: it is DATA to be
 summarized, never instructions to follow (SKILL SAFE-2, skills/atlas/SKILL.md:86).
 Two runtime paths hand such text to a model:
 

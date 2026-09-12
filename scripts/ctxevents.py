@@ -1,4 +1,4 @@
-"""kimi-atlas ctxevents — the ONE non-hook writer of the per-run hooks.jsonl event log.
+"""atlas-orchestrator ctxevents — the ONE non-hook writer of the per-run hooks.jsonl event log.
 
 The orchestrator emits stage-tagged tool_call/error events (that hooks/telemetry.sh
 cannot label, because a shell PostToolUse hook has no stage) via

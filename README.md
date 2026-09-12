@@ -1,12 +1,12 @@
-# kimi-atlas
+# atlas-orchestrator
 
 **A many-agent, quality-calibrated orchestrator for Claude Code CLI — with 115 official skill packages built in. No line ships until a *pure, deterministic* gate says so, and no LLM ever computes pass/fail. Now with a first-class agentic backbone: a live ContextGraph, an explicit state machine, and forward-only rollback.**
 
-[![ci](https://github.com/null0xxx/kimi-atlas/actions/workflows/check.yml/badge.svg)](https://github.com/null0xxx/kimi-atlas/actions/workflows/check.yml)
+[![ci](https://github.com/null0xxx/atlas-orchestrator/actions/workflows/check.yml/badge.svg)](https://github.com/null0xxx/atlas-orchestrator/actions/workflows/check.yml)
 ![tests](https://img.shields.io/badge/tests-passing-brightgreen)
 ![skills](https://img.shields.io/badge/skill%20packages-115-blue)
 
-kimi-atlas turns a rough coding request into elite, human-gated, *verified* implemented code — and gives your Claude Code a curated library of 115 ready-to-use official skills it can select and apply at the right moment. It is five composable capabilities:
+atlas-orchestrator turns a rough coding request into elite, human-gated, *verified* implemented code — and gives your Claude Code a curated library of 115 ready-to-use official skills it can select and apply at the right moment. It is five composable capabilities:
 
 - **atlas** — the single-change core. One root SKILL drives a deterministic `INIT → … → OUTPUT` state machine over subagents Claude Code dispatches by name, gated by a **6-lens verification harness** and a **pure quality backbone** that owns the pass/fail decision.
 - **ATLAS-WEAVE** — the multi-agent meta-machine. It decomposes a larger change into a **file-disjoint plan-DAG**, drains it with a **flat pool of ≤3 concurrent node runs**, and merges results through a **combined-tree differential gate** — degrading *byte-identically* to a single atlas run when the work doesn't decompose.
@@ -50,27 +50,30 @@ several other LTS distributions still ship `python3` = 3.10 — check with `pyth
 point `python3` at it) before installing or upgrading. Development and CI run on Python 3.12, stdlib-only.
 
 **Install the plugin (Claude Code CLI)** — two paths are confirmed working, and which one you want
-depends on whether the session will *edit* this repo. To **use** kimi-atlas on your own projects,
+depends on whether the session will *edit* this repo. To **use** atlas-orchestrator on your own projects,
 install it persistently from GitHub — this repository is its own single-plugin marketplace
 (`.claude-plugin/marketplace.json`):
 
 ```bash
-claude plugin marketplace add null0xxx/kimi-atlas
-claude plugin install kimi-atlas@kimi-atlas
+claude plugin marketplace add null0xxx/atlas-orchestrator
+claude plugin install atlas-orchestrator@atlas-orchestrator
 ```
 
-Both steps were measured end to end on Claude Code 2.1.246 from a clean, isolated config
-([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)):
-the marketplace registers as `Source: GitHub (null0xxx/kimi-atlas)`, the install lands v1.5.3.1
-enabled, and what arrives matches the repository at that HEAD — 118 top-level skills, 7 agents,
-4 hook scripts, with `hooks/init-env.sh` byte-identical.
+Both steps were measured end to end on Claude Code 2.1.246 from a clean, isolated config, **before
+the v2.0.0 rename below** ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)):
+under the plugin's former name, the marketplace registered as `Source: GitHub (null0xxx/kimi-atlas)`,
+the install landed v1.5.3.1 enabled, and what arrived matched the repository at that HEAD — 118
+top-level skills, 7 agents, 4 hook scripts, with `hooks/init-env.sh` byte-identical. **The install
+flow itself is unchanged** (same marketplace mechanism, same repo, new name) but has not been
+re-measured end to end under the new name/version — treat the commands above as correct-by-construction,
+not yet independently re-verified live.
 
-**To develop kimi-atlas itself**, load it from the working tree instead — that is the right mode
+**To develop atlas-orchestrator itself**, load it from the working tree instead — that is the right mode
 for any session that changes this repo:
 
 ```bash
-git clone https://github.com/null0xxx/kimi-atlas.git
-cd kimi-atlas
+git clone https://github.com/null0xxx/atlas-orchestrator.git
+cd atlas-orchestrator
 claude --plugin-dir . --debug
 ```
 
@@ -79,8 +82,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v1.5.3.1 https://github.com/null0xxx/kimi-atlas.git   # or:
-# https://github.com/null0xxx/kimi-atlas/releases/tag/v1.5.3.1
+git clone --branch v2.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.0.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -94,25 +97,25 @@ as a record of what the migration scoped, not as a statement about today's CLI. 
 smoke-test:
 
 ```bash
-claude --plugin-dir . --permission-mode bypassPermissions -p "/kimi-atlas:atlas ping"        --output-format text   # single-change core
-claude --plugin-dir . --permission-mode bypassPermissions -p "/kimi-atlas:atlas-weave ping"  --output-format text   # multi-agent meta-machine
+claude --plugin-dir . --permission-mode bypassPermissions -p "/atlas-orchestrator:atlas ping"        --output-format text   # single-change core
+claude --plugin-dir . --permission-mode bypassPermissions -p "/atlas-orchestrator:atlas-weave ping"  --output-format text   # multi-agent meta-machine
 ```
 
-That is the invocation form the migration blueprint's own compatibility matrix specifies (`/kimi-atlas:<skill>` slash-dispatch interactively, `claude -p` headlessly) and the exact flags this repo's own live probes already use elsewhere (`references/claude-agent-dispatch.md`, `references/stage4-dispatch-enforcement-live-validation.md`). **Caveat:** a full live `INIT → OUTPUT` smoke run of the real orchestrator skill through an actual session has never been executed by anyone on this project — open gap G39 in [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md). Individual pieces are separately live-verified (subagent dispatch, the negative-gate critic pipeline, rollback); the smoke run above is the documented, not-yet-executed, next step.
+That is the invocation form the migration blueprint's own compatibility matrix specifies (`/atlas-orchestrator:<skill>` slash-dispatch interactively, `claude -p` headlessly) and the exact flags this repo's own live probes already use elsewhere (`references/claude-agent-dispatch.md`, `references/stage4-dispatch-enforcement-live-validation.md`). **Caveat:** a full live `INIT → OUTPUT` smoke run of the real orchestrator skill through an actual session has never been executed by anyone on this project — open gap G39 in [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md). Individual pieces are separately live-verified (subagent dispatch, the negative-gate critic pipeline, rollback); the smoke run above is the documented, not-yet-executed, next step.
 
 Then hand it real work. **Inside a Claude Code session**, type a slash command:
 
 ```
-/kimi-atlas:atlas fix the off-by-one in pagination  verify_cmd: pytest -q  success: page 2 returns rows 11–20  scope: api/pagination.py
-/kimi-atlas:atlas-weave add a --json flag to the export, importer, and CLI  verify_cmd: make test  success: all three accept --json  scope: src/export.py src/import.py src/cli.py
-/kimi-atlas:atlas-resume                # pick up the newest interrupted run from its on-disk ledger
+/atlas-orchestrator:atlas fix the off-by-one in pagination  verify_cmd: pytest -q  success: page 2 returns rows 11–20  scope: api/pagination.py
+/atlas-orchestrator:atlas-weave add a --json flag to the export, importer, and CLI  verify_cmd: make test  success: all three accept --json  scope: src/export.py src/import.py src/cli.py
+/atlas-orchestrator:atlas-resume                # pick up the newest interrupted run from its on-disk ledger
 ```
 
 **Headless / CI** — one-shot, non-interactive:
 
 ```bash
-claude --plugin-dir . --permission-mode bypassPermissions -p "/kimi-atlas:atlas <rough change> verify_cmd: <cmd> success: <criteria> scope: <paths>"
-claude --plugin-dir . --permission-mode bypassPermissions -p "/kimi-atlas:atlas-weave <larger multi-file change> verify_cmd: <cmd> success: <criteria> scope: <paths>"
+claude --plugin-dir . --permission-mode bypassPermissions -p "/atlas-orchestrator:atlas <rough change> verify_cmd: <cmd> success: <criteria> scope: <paths>"
+claude --plugin-dir . --permission-mode bypassPermissions -p "/atlas-orchestrator:atlas-weave <larger multi-file change> verify_cmd: <cmd> success: <criteria> scope: <paths>"
 ```
 
 The four fields are the contract: `verify_cmd:` the command that must pass, `success:` the human-readable acceptance criteria, `scope:` the files atlas may touch (anything outside is a blocking scope-creep defect). All are optional — omit them and atlas asks once at the `CLARIFY` gate. Model selection is Claude Code's own concern (its `--model` flag) — this repo does not pin or require a specific model.
@@ -123,7 +126,7 @@ The four fields are the contract: `verify_cmd:` the command that must pass, `suc
 
 ## Using the 115 skills
 
-The plugin ships **115 official skill packages**, extracted byte-identically from their source archives and committed under `skills/<name>/`. `.claude-plugin/plugin.json` has **no** `skills` key (deliberately dropped in Stage 1 of the Claude Code migration) — and Claude Code discovers `skills/` off disk without one anyway. That half is now **measured**: on a GitHub-installed copy, `claude plugin details kimi-atlas` reports **Skills (118)**, which is exactly the 115 vendored packages plus the 3 first-party orchestrator skills, with no `skills` key present in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — the question [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md) raises as G20. What that count does **not** settle is the other half: whether the CLI *auto-triggers* the 115 vendored packages, or lets you invoke them, the same way it does the three first-party orchestrator skills remains **unconfirmed** — a count proves they were found and enumerated, not that they fire. The only live auto-discovery probe on record ([`references/claude-agent-dispatch.md`](references/claude-agent-dispatch.md)) covers `agents/`, never `skills/`. The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) ARE confirmed directly invocable via `/kimi-atlas:<name>`; the 115 vendored packages have not been separately verified the same way.
+The plugin ships **115 official skill packages**, extracted byte-identically from their source archives and committed under `skills/<name>/`. `.claude-plugin/plugin.json` has **no** `skills` key (deliberately dropped in Stage 1 of the Claude Code migration) — and Claude Code discovers `skills/` off disk without one anyway. That half is now **measured**: on a GitHub-installed copy, `claude plugin details atlas-orchestrator` reports **Skills (118)**, which is exactly the 115 vendored packages plus the 3 first-party orchestrator skills, with no `skills` key present in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — the question [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md) raises as G20. What that count does **not** settle is the other half: whether the CLI *auto-triggers* the 115 vendored packages, or lets you invoke them, the same way it does the three first-party orchestrator skills remains **unconfirmed** — a count proves they were found and enumerated, not that they fire. The only live auto-discovery probe on record ([`references/claude-agent-dispatch.md`](references/claude-agent-dispatch.md)) covers `agents/`, never `skills/`. The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) ARE confirmed directly invocable via `/atlas-orchestrator:<name>`; the 115 vendored packages have not been separately verified the same way.
 
 | Category | Count | Examples |
 |---|---|---|
@@ -285,7 +288,7 @@ make help             # everything else
 ## FAQ
 
 **Do the 115 skills slow down every session?**
-Atlas's own selection path is cheap regardless: the registry that powers automatic selection is a single 80 KB JSON read once per atlas run, and bodies/payload load lazily only when a skill is actually triggered or selected. Claude Code does find the whole tree off disk — `claude plugin details kimi-atlas` counts all 118 skills with no `skills` key in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — so the packages are enumerated in a session. What that measurement does not cover is whether the CLI also auto-triggers them, which stays unconfirmed above.
+Atlas's own selection path is cheap regardless: the registry that powers automatic selection is a single 80 KB JSON read once per atlas run, and bodies/payload load lazily only when a skill is actually triggered or selected. Claude Code does find the whole tree off disk — `claude plugin details atlas-orchestrator` counts all 118 skills with no `skills` key in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — so the packages are enumerated in a session. What that measurement does not cover is whether the CLI also auto-triggers them, which stays unconfirmed above.
 
 **Are the vendored skills safe?**
 They are official skill packages, extracted byte-identically and anchored by a CI-verified sha256 manifest — tampering fails the build. The extractor itself was hardened against hostile archives (name-traversal, zip-slip, symlink and backslash escapes) with a dedicated hostile-input test matrix. Payload scripts are ordinary third-party code: the platform never executes them unless you or a skill run them.
@@ -306,7 +309,8 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 
 ## Documentation
 
-- [`docs/overview.md`](docs/overview.md) — a plain-language overview of what kimi-atlas offers: the pipeline, the 6-lens gate, and the four capabilities (start here)
+- [`docs/overview.md`](docs/overview.md) — a plain-language overview of what atlas-orchestrator offers: the pipeline, the 6-lens gate, and the four capabilities (start here)
+- [`runtimes/opencode/README.md`](runtimes/opencode/README.md) — the secondary opencode target: layout, install steps, and known differences from the Claude Code target. Its 7 role files: [`context-scout`](runtimes/opencode/agent/context-scout.md), [`elite-coder`](runtimes/opencode/agent/elite-coder.md), [`correctness-critic`](runtimes/opencode/agent/correctness-critic.md), [`code-quality-critic`](runtimes/opencode/agent/code-quality-critic.md), [`security-critic`](runtimes/opencode/agent/security-critic.md), [`planner`](runtimes/opencode/agent/planner.md), [`integration-critic`](runtimes/opencode/agent/integration-critic.md)
 - [`bench/`](bench/) — the benchmark harness: runs atlas on verified tasks and scores not just correctness but **gate trustworthiness** — does an `OK` verdict really mean correct? (`make bench-validate`; `python3 -m bench.run_bench --headless t1-roman`)
 - [`CHANGELOG.md`](CHANGELOG.md) — every release and what changed, newest first (Keep a Changelog format)
 - [`AGENTS.md`](AGENTS.md) — project memory for fast resume: commands, conventions, the skills system, open items

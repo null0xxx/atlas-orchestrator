@@ -896,7 +896,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--root",
         type=pathlib.Path,
         default=_ROOT,
-        help="Plugin root (default: the kimi-atlas repo root).",
+        help="Plugin root (default: the atlas-orchestrator repo root).",
     )
     parser.add_argument(
         "--fixtures-root",
