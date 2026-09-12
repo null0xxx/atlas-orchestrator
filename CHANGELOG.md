@@ -4,6 +4,56 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] — 2026-09-12
+
+### Fixed — v3.1.0's ratchet was not a proof, and a 6-lens challenge measured it
+The open-defect ratchet shipped one release ago with a terminal state that carried no evidence.
+`sed -i 's/\topen\t/\tclosed\t/' .open-defects-baseline.txt` — **no env var, no code change** —
+printed *"16 item(s), 0 still open"*, exited 0, and left the whole suite green. Three of six lenses
+found it independently; I re-executed it before accepting it.
+
+`closed` is therefore no longer a state, it is a **claim with evidence**: the baseline must carry
+`closed:<git-sha>`, the sha must resolve in this repository, and that commit's message must name the
+item. Verified on every run, not only on regeneration — because the bypass was an edit to the frozen
+file, which regeneration never sees. This does not prove a fix is correct; nothing here could. It
+proves a human action stands behind the word, which is exactly what `sed` bypassed.
+
+**Its first real use immediately caught a falsified record.** A1 — the one item the source sweep
+marks DONE — cites commit `2871bfd`, which **does not resolve in this repository**. Its evidence is
+present (`tests/test_output_missing_stage_is_reported_not_written.py`), so the work looks real and
+the *receipt* is what is broken. A1 is carried as **open** until it is verified and closed with a
+receipt that resolves. Grandfathering it would have been the first exception, and the first
+exception is how this kind of mechanism dies.
+
+### Added — the programme this ratchet exists for, and its challenge
+`docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md`: the ordered plan for
+closing every declared open item and adopting what is worth taking from gentle-ai. Challenged by six
+isolated lenses **before a line of it was executed**, per the S3 v2 precedent where a pre-build
+challenge returned `DO_NOT_BUILD` and that was recorded as the process working.
+
+Six `PROCEED_WITH_CHANGES`, one item-level `DO_NOT_BUILD`. What it killed, all re-executed by the
+author before acceptance:
+
+- **G3 (engram at GROUNDING) — `DO_NOT_BUILD`.** The plan's fence said "never in the gate". False on
+  the shipped runtime: GROUNDING's own `context.json` is consumed by `pathcheck.cross_check`
+  (`SKILL.md:843`), whose `pathcheck_defects` is a key `verdict.gate` reads (`verdict.py:139` →
+  `UNVERIFIED`). **The fence was scoped by STAGE; the hazard is scoped by SINK.**
+- **R-4 as seven fixes — dead.** All seven D items are **already implemented at HEAD** (`os.replace`,
+  `_MIN_SIGNAL_LEN = 2`, `if not pure.parts`, `out_name` absent). The register was a list of finished
+  work nobody marked finished. It is now verify-and-close.
+- **"zero declared-open items, with the ratchet as the proof" — dead twice.** By the `sed` bypass
+  above, and because the ratchet's denominator reads two markdown tables and structurally cannot see
+  R1–R5, `AGENTS.md`'s pending decisions, or the plan's own G-series. Expanding it is now item R-6.
+- **G1's justification withdrawn** — the defect it quoted is recorded closed in v1.5.2.1.
+- **The plan's own header block was wrong**: it claimed 2180 tests / 1 failure where the tree had
+  **2182 / 3**, and two of the three were caused by *the plan document's own existence* (unlinked, it
+  tripped `inventory-drift`, which moved the doc count `AGENTS.md` pins). Both fixed; numbers
+  re-measured. A header block asserting numbers nobody executed is the overclaim this repo keeps
+  catching in itself.
+
+§7 also records what the challenge **refuted**, because a section whose purpose is that nothing is
+dropped silently must carry the findings that did not survive either.
+
 ## [3.1.0] — 2026-09-12
 
 ### Added — the open-defect RATCHET (`make check-open-defects`)

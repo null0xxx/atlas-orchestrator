@@ -36,6 +36,34 @@ sites' and the true counts were five and four."* Identifying an undeclared defec
 remains human work; this mechanism only guarantees that once identified, it cannot
 quietly disappear or quietly multiply.
 
+A `closed` STATE MUST CARRY A CLOSURE RECEIPT. The first version let `closed` be a
+bare word, and a 6-lens challenge measured what that was worth: `sed -i
+'s/\topen\t/\tclosed\t/' .open-defects-baseline.txt` -- no env var, no code change --
+printed *"16 item(s), 0 still open"*, exited 0, and left the whole suite green. A
+ratchet whose terminal state is one `sed` away is not a proof, and the plan that
+rested on it said "zero declared-open items, with the ratchet as the proof". That
+sentence was false when written.
+
+So `closed` is no longer a state, it is a CLAIM WITH EVIDENCE: the baseline must
+carry `closed:<git-sha>`, the sha must resolve in this repository, and that
+commit's message must name the item's id. Closing something now requires a commit
+that says what it closed -- which is the artefact a reader can actually check.
+This does not prove the fix is correct; nothing here could. It proves a human
+action exists behind the word, which is exactly the property `sed` bypassed.
+
+STATE LIVES IN THE BASELINE, NEVER IN THE DATED DOCUMENT. The first version read
+each item's state out of its source document's STATUS table, which would have made
+closing an item mean editing a dated plan. This repo forbids exactly that --
+``tests/test_version_consistency.py``: *"Historical prose -- docs/superpowers/plans/**
+written at a point in time -- must go on naming the versions they were written
+about. Rewriting those to match today would falsify the record, which this repo
+treats as a defect in its own right."* So a dated document is the source of an
+item's IDENTITY (id, title) and nothing else; its state is owned by
+``.open-defects-baseline.txt``, edited there when the item is actually closed.
+Regeneration preserves the states already recorded and defaults a newly-declared
+item to open. Both invariants hold: the dated record stays untouched, and the
+ratchet still counts down.
+
 PARSING IS FAIL-LOUD ON PURPOSE. Each registry has a named, asserted table shape.
 If a document's structure changes, the parser RAISES rather than returning fewer
 rows -- a silent under-count would turn this ratchet into decoration, which is the
@@ -45,6 +73,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -146,16 +175,68 @@ def collect(root: Path = _ROOT) -> list[dict]:
             )
         for r in rows:
             r["source"] = str(rel)
+            r.pop("open", None)        # identity only -- state belongs to the baseline
             items.append(r)
     return items
 
 
-def render(items: list[dict]) -> list[str]:
-    """One stable, sorted, tab-separated line per item."""
+def identity(item: dict) -> str:
+    """The part a dated document owns: who this item is, never how it is going."""
+    return "%s\t%s\t%s" % (item["id"], item["source"], item["title"])
+
+
+def render(items: list[dict], states: dict[str, str] | None = None) -> list[str]:
+    """One stable, sorted, tab-separated line per item: id, state, source, title."""
+    states = states or {}
     return sorted(
-        "%s\t%s\t%s\t%s" % (i["id"], "open" if i["open"] else "closed", i["source"], i["title"])
+        "%s\t%s\t%s\t%s" % (i["id"], states.get(identity(i), "open"), i["source"], i["title"])
         for i in items
     )
+
+
+_CLOSED_RE = re.compile(r"^closed:(?P<sha>[0-9a-f]{7,40})$")
+
+
+def verify_closure(state: str, item_id: str, root: Path = _ROOT) -> str | None:
+    """Return an error string if a `closed:<sha>` claim is not backed. None = OK.
+
+    Three things must hold: the state is spelled `closed:<sha>`, the sha resolves
+    in this repository, and that commit's message names the item. Anything less and
+    the word `closed` is just a word -- which is the hole a `sed` walked through.
+    """
+    if state == "open":
+        return None
+    m = _CLOSED_RE.match(state)
+    if not m:
+        return ("%s: state %r is neither 'open' nor 'closed:<git-sha>'. A bare "
+                "'closed' carries no evidence and is refused." % (item_id, state))
+    sha = m.group("sha")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "log", "-1", "--format=%H%n%B", sha],
+            capture_output=True, text=True,
+        )
+    except OSError as exc:
+        return "%s: cannot run git to verify %s (%s)" % (item_id, sha, exc)
+    if proc.returncode != 0:
+        return ("%s: closure sha %s does not resolve in this repository. A closure "
+                "receipt must point at a real commit." % (item_id, sha))
+    body = proc.stdout
+    if item_id not in body:
+        return ("%s: commit %s exists but its message never names %s. The receipt "
+                "must say what it closed, or it is not a receipt."
+                % (item_id, sha, item_id))
+    return None
+
+
+def baseline_states(lines: list[str]) -> dict[str, str]:
+    """Recover `identity -> state` from a frozen baseline, so states survive regen."""
+    out = {}
+    for l in lines:
+        parts = l.split("\t")
+        if len(parts) == 4:
+            out["%s\t%s\t%s" % (parts[0], parts[2], parts[3])] = parts[1]
+    return out
 
 
 def load_baseline() -> list[str]:
@@ -178,8 +259,27 @@ def write_baseline(lines: list[str], open_count: int) -> None:
 
 def main(argv=None) -> int:
     items = collect()
-    live = render(items)
-    open_now = sum(1 for i in items if i["open"])
+    frozen = load_baseline()
+    states = baseline_states(frozen)
+    live = render(items, states)
+    open_now = sum(1 for l in live if l.split("\t")[1] == "open")
+
+    # Every non-open state must be a backed closure receipt, checked on EVERY run --
+    # not only on regeneration, because the bypass was an edit to the frozen file.
+    receipt_errors = []
+    for l in live:
+        parts = l.split("\t")
+        err = verify_closure(parts[1], parts[0])
+        if err:
+            receipt_errors.append(err)
+    if receipt_errors:
+        print("UNBACKED CLOSURE CLAIM(S)\n")
+        for e in receipt_errors:
+            print("  x %s" % e)
+        print("\nA closed item must carry `closed:<git-sha>` whose commit names it. "
+              "Marking something closed by editing this file is exactly the bypass "
+              "this check exists to refuse.")
+        return 1
 
     if os.environ.get("ATLAS_OPEN_DEFECTS_UPDATE") == "1":
         write_baseline(live, open_now)
@@ -187,7 +287,6 @@ def main(argv=None) -> int:
               % (len(live), open_now))
         return 0
 
-    frozen = load_baseline()
     if not frozen:
         print("open-defects: no baseline yet. Create it with "
               "ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py")

@@ -84,8 +84,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v3.1.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v3.1.0
+git clone --branch v3.2.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v3.2.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -449,6 +449,7 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 - [`docs/overview.md`](docs/overview.md) — a plain-language overview of what atlas-orchestrator offers: the pipeline, the 6-lens gate, and the five capabilities (start here)
 - [`runtimes/opencode/README.md`](runtimes/opencode/README.md) — the secondary opencode target: layout, install steps, and known differences from the Claude Code target. Its 7 role files: [`context-scout`](runtimes/opencode/agent/context-scout.md), [`elite-coder`](runtimes/opencode/agent/elite-coder.md), [`correctness-critic`](runtimes/opencode/agent/correctness-critic.md), [`code-quality-critic`](runtimes/opencode/agent/code-quality-critic.md), [`security-critic`](runtimes/opencode/agent/security-critic.md), [`planner`](runtimes/opencode/agent/planner.md), [`integration-critic`](runtimes/opencode/agent/integration-critic.md)
 - [`bench/`](bench/) — the benchmark harness: runs atlas on verified tasks and scores not just correctness but **gate trustworthiness** — does an `OK` verdict really mean correct? (`make bench-validate`; `python3 -m bench.run_bench --headless t1-roman`)
+- [`docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md`](docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md) — ⛔ **START HERE for the open-defect programme.** The ordered plan for closing every declared open item and adopting what is worth taking from gentle-ai, with its 6-lens challenge recorded in §7 — including what the challenge killed
 - [`docs/agents/`](docs/agents/) — per-repo configuration for the `mattpocock-skills` engineering skills: the [issue tracker](docs/agents/issue-tracker.md) they read and write (GitHub, via `gh`), the [triage label vocabulary](docs/agents/triage-labels.md), and the [domain-doc consumer rules](docs/agents/domain.md). Edit these directly to change how those skills behave here
 - [`CHANGELOG.md`](CHANGELOG.md) — every release and what changed, newest first (Keep a Changelog format)
 - [`AGENTS.md`](AGENTS.md) — project memory for fast resume: commands, conventions, the skills system, open items
