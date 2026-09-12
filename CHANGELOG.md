@@ -4,6 +4,29 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] — 2026-09-12
+
+### Added
+- **`opencode_tiers.py` now PROVES every pick instead of trusting the catalogue.** `probe_model()`
+  makes one minimal real call per candidate and `assign(..., verify=...)` walks the ranked list until
+  a model actually answers, reporting every one it skipped. Fail-closed: an error, a timeout or a
+  retirement all count as unusable.
+
+### Fixed
+- **The catalogue's `status` field is not trustworthy, and this was measured, not suspected.**
+  `nvidia/mistralai/ministral-14b-instruct-2512` reported `status: "active"`, was selected by v2.3.0's
+  selector, written into a live config, and failed the very first real subagent dispatch with
+  **HTTP 410 Gone — "reached its end of life on 2026-07-27"**: six weeks dead and still listed. Its
+  only distinguishing signal was an older `release_date`, and a date is a proxy, not a fact. On a
+  re-run with probing, **34 of the 110 "eligible" models failed a real call — including the
+  top-ranked strong pick**, which had been assigned to `elite-coder`.
+
+### Verified live
+- **opencode subagent dispatch — the last open gap.** A `task`-tool dispatch of `context-scout`
+  returned `DISPATCH-RESOLVED` with a well-formed grounding digest whose reported sha256 matches the
+  target file byte for byte. Both runtimes are now confirmed at the dispatch layer, not just the
+  skill-load layer.
+
 ## [2.3.2] — 2026-09-12
 
 ### Fixed — README

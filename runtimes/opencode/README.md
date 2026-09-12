@@ -69,6 +69,14 @@ It reads `opencode models --verbose` and applies the policy mechanically:
   value. Ranking on cost alone therefore fell through to an alphabetical tie-break and handed the
   *mechanical* role a premium reasoning model — backwards. `capabilities.reasoning` is populated
   for every model, so it is the term that can actually carry the decision.
+- **Every pick is PROVEN, not trusted.** `capabilities`/`status` come from a catalogue that goes
+  stale: measured 2026-09-12, `nvidia/mistralai/ministral-14b-instruct-2512` reported
+  `status: "active"`, was selected, written into a live config, and failed the first real dispatch
+  with **HTTP 410 Gone — "reached its end of life on 2026-07-27"** — six weeks dead, still listed.
+  So the selector makes one minimal real call per candidate and walks down the ranked list until a
+  model actually answers, printing every one it had to skip. On that same install **34 of the 110
+  "eligible" models failed a real call**, including the top-ranked one. Use `--no-verify` to skip
+  the probe; the report then says plainly that the picks rest on the catalogue alone.
 - **It degrades loudly.** One eligible model → every role takes it and the report says `DEGRADED`.
   Zero → it writes no config and exits non-zero, because a wrong tier is worse than no tier.
 

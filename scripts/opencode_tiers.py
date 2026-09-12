@@ -28,6 +28,21 @@ preference at all — it is a correctness gate: a role dispatched to a model
 without `toolcall` cannot read a file, run a command, or return a structured
 result. It does not do the job badly; it cannot do the job.
 
+``status`` CANNOT BE TRUSTED, AND THAT IS NOT A GUESS. Measured 2026-09-12:
+``nvidia/mistralai/ministral-14b-instruct-2512`` reported ``status: "active"`` in
+this very metadata, was selected by an earlier version of this script, was written
+into a live config, and then failed the first real dispatch with **HTTP 410 Gone --
+"reached its end of life on 2026-07-27"**. The catalogue had been stale for six
+weeks. Its only distinguishing signal was ``release_date`` (2025-12-02, against
+2026-04-24 for the model that worked), and a date is a proxy, not a fact.
+
+So the selector no longer hands you a config it has not PROVEN. `probe_model()`
+makes one minimal real call per candidate, and `assign(..., verify=...)` walks the
+ranked list until a candidate actually answers -- reporting every one it had to
+skip. A tier that cannot be dispatched is not a tier, and discovering that at
+selection time costs one trivial call; discovering it at dispatch time costs a
+failed run.
+
 PURITY. Everything that decides is a pure function over already-parsed model
 dicts (`eligible`, `rank_strong`, `rank_fast`, `assign`), so the ranking is
 unit-tested without a network call or a subprocess. Only `discover()` and
@@ -145,7 +160,17 @@ def rank_fast(models):
     return sorted(eligible(models), key=_fast_key)
 
 
-def assign(models, strong_roles=STRONG_ROLES, fast_roles=FAST_ROLES):
+def _first_that_verifies(ranked, verify, skipped):
+    """Walk a ranked list until one candidate actually answers. Pure given `verify`."""
+    for m in ranked:
+        qid = _qualified_id(m)
+        if verify is None or verify(qid):
+            return m
+        skipped.append(qid)
+    return None
+
+
+def assign(models, strong_roles=STRONG_ROLES, fast_roles=FAST_ROLES, verify=None):
     """Return ``(tiers, report)``: role -> qualified model id, plus the evidence.
 
     Degrades explicitly rather than silently: with exactly one eligible model
@@ -155,6 +180,7 @@ def assign(models, strong_roles=STRONG_ROLES, fast_roles=FAST_ROLES):
     """
     strong = rank_strong(models)
     fast = rank_fast(models)
+    unreachable: list[str] = []
     report = {
         "eligible_count": len(strong),
         "considered_count": len(models),
@@ -163,18 +189,23 @@ def assign(models, strong_roles=STRONG_ROLES, fast_roles=FAST_ROLES):
         "strong_pick": None,
         "fast_pick": None,
         "strong_runners_up": [_qualified_id(m) for m in strong[1:4]],
+        "unreachable": unreachable,
+        "verified": verify is not None,
     }
     if not strong:
         return {}, report
 
-    strong_pick = strong[0]
+    strong_pick = _first_that_verifies(strong, verify, unreachable)
+    if strong_pick is None:
+        report["eligible_count"] = 0
+        return {}, report
     # The fast pick must never be the strong pick unless that is all there is --
     # otherwise "tiering" silently collapses to one model and the operator cannot
     # tell whether that was chosen or merely fell out.
-    fast_pick = next(
-        (m for m in fast if _qualified_id(m) != _qualified_id(strong_pick)),
-        strong_pick,
-    )
+    fast_pick = _first_that_verifies(
+        [m for m in fast if _qualified_id(m) != _qualified_id(strong_pick)],
+        verify, unreachable,
+    ) or strong_pick
     if _qualified_id(fast_pick) == _qualified_id(strong_pick):
         report["degraded"] = True
 
@@ -210,6 +241,31 @@ def parse_models_verbose(raw):
     return models
 
 
+def probe_model(qualified_id, timeout_s=120):
+    """One minimal real call. True iff the model actually answers.
+
+    Fail-CLOSED on purpose: a model that errors, times out, or is retired is not
+    usable, and the whole point of this probe is that the catalogue's own
+    ``status`` field said otherwise.
+    """
+    try:
+        proc = subprocess.run(
+            ["opencode", "run", "--model", qualified_id, "reply with exactly: OK"],
+            capture_output=True, text=True, timeout=timeout_s,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    blob = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        return False
+    # opencode exits 0 even when the provider refuses, so read the transcript.
+    for marker in ("end of life", "no longer available", '"status":410',
+                   "Gone", "Error:", "failed"):
+        if marker in blob:
+            return False
+    return "OK" in blob
+
+
 def discover(timeout_s=180):
     """Ask the installed opencode binary what models this host actually has."""
     proc = subprocess.run(
@@ -238,10 +294,14 @@ def main(argv=None):
     ap.add_argument("--apply", metavar="CONFIG",
                     help="merge the tier block into this opencode.json")
     ap.add_argument("--json", action="store_true", help="emit the tier block only")
+    ap.add_argument("--no-verify", action="store_true",
+                    help="skip the live probe (faster; trusts the catalogue's "
+                         "`status` field, which is known to go stale)")
     args = ap.parse_args(argv)
 
     models = discover()
-    tiers, report = assign(models)
+    verify = None if args.no_verify else probe_model
+    tiers, report = assign(models, verify=verify)
     if not tiers:
         print("NO ELIGIBLE MODEL: of %d models, none had toolcall + status=active "
               "+ context>=%d + output>=%d. atlas cannot run on this opencode "
@@ -260,6 +320,14 @@ def main(argv=None):
         if report["strong_runners_up"]:
             print("    runners-up: %s" % ", ".join(report["strong_runners_up"]))
         print("  fast tier   -> %s" % report["fast_pick"])
+        if report["unreachable"]:
+            print("  SKIPPED as unreachable (the catalogue listed them as active, "
+                  "a real call said otherwise):")
+            for qid in report["unreachable"]:
+                print("    x %s" % qid)
+        if not report["verified"]:
+            print("  NOT VERIFIED (--no-verify): these picks rest on the "
+                  "catalogue's `status` field alone.")
         if report["degraded"]:
             print("  DEGRADED: only one eligible model, so every role takes it.")
         print()

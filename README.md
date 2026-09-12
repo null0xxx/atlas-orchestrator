@@ -84,8 +84,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v2.3.2 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.3.2
+git clone --branch v2.4.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.4.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -249,6 +249,11 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
   silently loads the *Claude Code* skill on opencode, whose `Agent`/`AskUserQuestion`/`BashOutput`
   tool names do not exist there. The port is correct; it is reachable only through correct host
   configuration, which is why `runtimes/opencode/README.md` leads with that.
+  **Subagent dispatch on opencode is confirmed too** (2026-09-12): a `task`-tool dispatch of
+  `context-scout` returned a well-formed grounding digest whose reported sha256 matches the file on
+  disk byte for byte — the subagent really read the bytes. The first attempt *failed*, and usefully:
+  the model the tier selector had chosen was six weeks dead while still listed as `active`, which is
+  why `scripts/opencode_tiers.py` now proves every pick with a real call before writing it.
 
 - **Pre-migration, on Kimi CLI v0.26.0 / `k3`** — ledgers in
   [`references/live-validation.md`](references/live-validation.md): a real 3-file change decomposed

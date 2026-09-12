@@ -176,3 +176,76 @@ class TestFastTierDoesNotTrustCostAlone(unittest.TestCase):
                               model(pid="z", mid="plain", reasoning=False)])
         self.assertEqual(tiers["context-scout"], "z/plain")
         self.assertEqual(tiers["elite-coder"], "a/think")
+
+
+class TestTheCatalogueStatusFieldIsNotTrusted(unittest.TestCase):
+    """Regression: a model reporting `status: active` was six weeks dead.
+
+    Measured 2026-09-12: nvidia/mistralai/ministral-14b-instruct-2512 reported
+    active in this metadata, was selected, written into a live config, and failed
+    the first real dispatch with HTTP 410 "reached its end of life on
+    2026-07-27". So a pick is only a pick once something has actually called it.
+    """
+
+    def test_an_unreachable_top_pick_falls_through_to_the_next(self):
+        dead = model(pid="p", mid="dead", reasoning=True, context=900_000)
+        alive = model(pid="p", mid="alive", reasoning=True, context=800_000)
+        tiers, report = ot.assign([dead, alive], verify=lambda q: "dead" not in q)
+        self.assertEqual(report["strong_pick"], "p/alive")
+        self.assertIn("p/dead", report["unreachable"])
+
+    def test_an_unreachable_fast_pick_also_falls_through(self):
+        strong = model(pid="p", mid="strong", reasoning=True)
+        dead = model(pid="p", mid="deadfast", reasoning=False, cost_in=0.0)
+        alive = model(pid="p", mid="alivefast", reasoning=False, cost_in=1.0)
+        tiers, report = ot.assign([strong, dead, alive],
+                                  verify=lambda q: "dead" not in q)
+        self.assertEqual(report["fast_pick"], "p/alivefast")
+        self.assertIn("p/deadfast", report["unreachable"])
+
+    def test_every_candidate_unreachable_yields_no_tiers_rather_than_a_dead_one(self):
+        tiers, report = ot.assign([model(mid="a", reasoning=True), model(mid="b")],
+                                  verify=lambda q: False)
+        self.assertEqual(tiers, {})
+        self.assertEqual(report["eligible_count"], 0)
+        self.assertEqual(len(report["unreachable"]), 2)
+
+    def test_without_a_verifier_the_report_says_so(self):
+        """An unverified config must never look like a verified one."""
+        _, report = ot.assign([model(mid="a", reasoning=True)])
+        self.assertFalse(report["verified"])
+        self.assertEqual(report["unreachable"], [])
+
+    def test_with_a_verifier_the_report_says_so(self):
+        _, report = ot.assign([model(mid="a", reasoning=True)], verify=lambda q: True)
+        self.assertTrue(report["verified"])
+
+
+class TestProbeFailsClosed(unittest.TestCase):
+    """A model that errors, times out, or is retired is not usable."""
+
+    def _patched(self, **kw):
+        import subprocess as sp
+        real = ot.subprocess.run
+        class R:
+            returncode = kw.get("rc", 0)
+            stdout = kw.get("out", "")
+            stderr = kw.get("err", "")
+        ot.subprocess.run = lambda *a, **k: R()
+        try:
+            return ot.probe_model("p/m")
+        finally:
+            ot.subprocess.run = real
+
+    def test_a_plain_ok_answer_passes(self):
+        self.assertTrue(self._patched(out="OK\n"))
+
+    def test_an_end_of_life_body_fails_even_with_exit_zero(self):
+        self.assertFalse(self._patched(
+            out='Error: Gone: {"status":410,"detail":"reached its end of life"}'))
+
+    def test_a_nonzero_exit_fails(self):
+        self.assertFalse(self._patched(rc=1, out="OK"))
+
+    def test_an_answer_without_OK_fails(self):
+        self.assertFalse(self._patched(out="I cannot do that"))
