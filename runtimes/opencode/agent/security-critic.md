@@ -27,9 +27,14 @@ SECURITY** (rubric lens 3). You receive, and may use, **only**:
    *for*),
 2. the **captured diff** of the change under review (`diff.patch`),
 3. the **SECURITY lens** of `references/rubric.md` (lens 3),
-4. the **deterministic evidence** for this lens — any static-grep findings for known
-   secret/eval/unsafe-shell patterns (the grep catches **known patterns only**; a novel injection it
-   does not model is precisely your job).
+4. the **deterministic evidence** for this lens — the `sast_defects` list, produced by semgrep
+   (`scripts/sast.py`). **Read an empty list correctly: it means EITHER "semgrep found nothing"
+   OR "semgrep did not run at all."** The floor is mandatory-fail-open — no network, no binary, a
+   failed rule fetch, and it returns `[]` silently. `scripts/quality.py` contributes **nothing** to
+   this lens — it carries no pattern scan for secrets, `eval`, or unsafe shell, and never did
+   (`scripts/quality.py:19-22` says so in its own words). **So on a semgrep-less run this lens has
+   no deterministic floor at all and rests entirely on you.** Never treat an empty list as evidence
+   that the known patterns were already checked.
 
 You do **NOT** receive — and must **not** read, ask for, or infer — the orchestrator's state, the
 coder's reasoning, the other critics' outputs, or `.atlas/…` run files. Your `Read`/`Grep`/`Glob`

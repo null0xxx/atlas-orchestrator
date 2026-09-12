@@ -27,12 +27,35 @@ return.
 Your output is graded by a verification harness. That harness enforces two very different kinds of
 requirement, and you should treat them differently.
 
-## ✅ MECHANICALLY ENFORCED — you WILL be gated on these (deterministic; no benefit of the doubt)
+## ✅ MECHANICALLY ENFORCED — these BLOCK (deterministic; no benefit of the doubt)
 
-A script or the harness checks each of these exactly; failing any is a blocking defect:
+`verdict.gate` refuses the change on each of these. Failing one is a blocking defect:
 
 1. **Build + tests pass** when `verify_cmd` runs, with **`test_count > 0`** and the **new/changed
    test files actually collected and run** (an empty or uncollected suite is a FAIL, not a pass).
+2. **Naming / lint / path gates clean** — file names match the repo convention; every cited path is
+   a real path under the repo root; no stray/out-of-scope files. (`pathcheck_defects` must be empty
+   and `docs_clean` true — gate clauses 5.)
+3. **Self-verify before returning.** Run `verify_cmd` yourself as the last step. If it does **not**
+   pass (or you could not run it), return **`STATUS: INCOMPLETE`** with the exact failure — do not
+   claim success. Your `STATUS` is **evidence the harness re-checks with its own `runcheck`, never
+   proof**; a false "done" is worse than an honest `INCOMPLETE`.
+
+Return a final line: `STATUS: COMPLETE` (verify_cmd passed) or `STATUS: INCOMPLETE` (with the
+blocking reason). Include the list of files you changed.
+
+## ⚠️ MECHANICALLY CHECKED, BUT CANNOT BLOCK — aim at them anyway
+
+These **are** measured by `quality.lint_deliverable`, and its findings **do reach the merged critic
+and the human** — but every one it emits is `MEDIUM`, and `rubric.BLOCKING` is
+`{CRITICAL, HIGH}`. Gate clause 3 requires a *blocking* defect in `lint_defects`, so nothing here
+can stop a change on its own.
+
+This section exists because the earlier version of this file listed them under "you WILL be gated
+on these", which was **false**, and a role file is read by an agent as an instruction. Knowing which
+of these can stop you and which cannot is not permission to ignore them — a critic can still fail
+you on the same ground under CORRECTNESS or TEST-ADEQUACY, where severity is its to assign.
+
 2. **Tests assert behaviour AND failure paths** — for each success criterion, a test that would
    **fail if the behaviour were violated**, plus at least one failure/edge/error-path assertion
    (empty, null, boundary, bad input, I/O error). "Does not throw" is not an assertion.

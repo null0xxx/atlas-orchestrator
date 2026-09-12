@@ -338,5 +338,83 @@ class TestCiLanesAreNotUnderstated(unittest.TestCase):
             )
 
 
+class TestNoStaticGrepFictionInAnyRoleFile(unittest.TestCase):
+    """A5: the fiction was killed in `rubric.md` and left standing in a ROLE FILE.
+
+    `TestNoSecurityGrepInQuality` above pins `references/rubric.md`. That scope was
+    the whole defect: the identical claim lived on in `agents/security-critic.md`,
+    where an isolated critic reads it **as an instruction** on every run — told it
+    has a deterministic floor for lens 3 that does not exist, on the one lens whose
+    only real floor (`scripts/sast.py`) is mandatory-fail-open and returns `[]`
+    silently when semgrep is absent. A critic that believes the known patterns were
+    already grepped is a critic that under-reports them.
+
+    `scripts/quality.py:19-22` states in its own words that it "has never carried"
+    such a grep, and `CHANGELOG.md` records the phrase as killed. Three sources
+    agreed; only the role files disagreed. This widens the pin to every role file
+    on BOTH runtimes.
+    """
+
+    _ROLE_DIRS = ("agents", "runtimes/opencode/agent")
+
+    def _role_files(self):
+        out = []
+        for d in self._ROLE_DIRS:
+            out.extend(sorted((_ROOT / d).glob("*.md")))
+        return out
+
+    def test_role_files_exist_on_both_runtimes(self):
+        """Guard the guard: an empty sweep must not read as a pass."""
+        for d in self._ROLE_DIRS:
+            self.assertTrue(list((_ROOT / d).glob("*.md")), "no role files under %s" % d)
+
+    def test_no_role_file_claims_a_static_grep_for_this_lens(self):
+        for path in self._role_files():
+            text = path.read_text(encoding="utf-8")
+            for phrase in ("static-grep", "static grep"):
+                self.assertNotIn(
+                    phrase, text,
+                    "%s claims a static grep for lens 3. scripts/quality.py:19-22 says it "
+                    "has never carried one; the only floor is fail-open semgrep. Telling a "
+                    "critic otherwise is a fiction it reads as an instruction." % path.name,
+                )
+
+    def test_the_security_role_states_the_fail_open_reading(self):
+        """Naming the real evidence is not enough — an empty list is ambiguous, and
+        the role must say so, or the critic reads `[]` as 'nothing found'."""
+        for d in self._ROLE_DIRS:
+            text = (_ROOT / d / "security-critic.md").read_text(encoding="utf-8")
+            self.assertIn("sast_defects", text)
+            self.assertIn("did not run", text)
+
+
+class TestCoderIsNotToldItIsGatedOnNonBlockingChecks(unittest.TestCase):
+    """A5's second fiction: "MECHANICALLY ENFORCED — you WILL be gated on these".
+
+    `quality.lint_deliverable` emits exactly one severity — `_HEURISTIC_SEVERITY =
+    "MEDIUM"` — and `rubric.BLOCKING` is `{CRITICAL, HIGH}`. Gate clause 3 requires a
+    *blocking* defect in `lint_defects`, so nothing `quality.py` produces can stop a
+    change. Three of the six items listed as gating were quality-only.
+    """
+
+    def test_quality_can_emit_only_a_non_blocking_severity(self):
+        """The measurement the fiction contradicted. If quality ever gains a blocking
+        severity, this fails and the role prose must be revisited — deliberately."""
+        from scripts import quality, rubric
+        self.assertEqual(quality._HEURISTIC_SEVERITY, "MEDIUM")
+        self.assertNotIn(quality._HEURISTIC_SEVERITY, rubric.BLOCKING)
+
+    def test_no_role_file_promises_gating_on_a_quality_only_check(self):
+        for d in ("agents", "runtimes/opencode/agent"):
+            text = (_ROOT / d / "elite-coder.md").read_text(encoding="utf-8")
+            self.assertNotIn(
+                "you WILL be gated on these (deterministic", text,
+                "elite-coder.md again promises gating on checks that emit only MEDIUM",
+            )
+            self.assertIn("CANNOT BLOCK", text,
+                          "the non-blocking tier must be named, not silently dropped")
+
+
+
 if __name__ == "__main__":
     unittest.main()
