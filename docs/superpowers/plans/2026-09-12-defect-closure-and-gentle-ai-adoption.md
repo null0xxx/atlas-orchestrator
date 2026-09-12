@@ -118,7 +118,7 @@ These three are first because they are the ones where **the system lies to its o
 
 | | Item | Why first |
 |---|---|---|
-| ☐ | **A5** — the two fictions a SUBAGENT reads | a fiction in a role body is read by the coder/critic *as an instruction*; `test_doc_fictions.py` already establishes that class as non-cosmetic |
+| ✅ | **A5** — the two fictions a SUBAGENT reads — CLOSED `f5a1bfa73170` | a fiction in a role body is read by the coder/critic *as an instruction*; `test_doc_fictions.py` already establishes that class as non-cosmetic |
 | ☐ | **A6** — correct the falsified records | marked HIGHEST-VALUE in its source; falsified records poison every later audit that reads them |
 | ☐ | **A7** — the vacuous pins | a pin that pins nothing is a gate we *trust* and that *cannot fire*; until this is closed, every other gate's evidence is weaker than it appears |
 
@@ -136,7 +136,7 @@ These three are first because they are the ones where **the system lies to its o
 
 | | Item |
 |---|---|
-| ☐ | **D1–D7 — VERIFY-AND-CLOSE, do not re-implement.** The challenge measured all seven as already present at HEAD. The work here is to confirm each against its stated fix, then close it with a receipt. If any is genuinely absent, it re-enters as ordinary work |
+| ✅ | **D1–D7 — VERIFIED ALREADY DONE, closed `f5a1bfa73170`.** The challenge measured all seven as already present at HEAD. The work here is to confirm each against its stated fix, then close it with a receipt. If any is genuinely absent, it re-enters as ordinary work |
 
 Originally listed as seven fixes and scheduled last. That was wrong in both respects: the work does
 not exist, and confirming it is the cheapest way to move the counter honestly.

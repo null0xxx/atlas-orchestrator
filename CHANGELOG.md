@@ -4,6 +4,51 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.0] — 2026-09-12
+
+### Fixed — A5: the two fictions a subagent reads
+R-1 of the defect-closure programme. **Both were still live at HEAD, six weeks after being found**,
+and both were live in **both runtimes**.
+
+- **`agents/security-critic.md` told an isolated critic it had a deterministic floor that does not
+  exist.** Its item 4 named "any static-grep findings for known secret/eval/unsafe-shell patterns"
+  as this lens's deterministic evidence. Three sources say otherwise: `scripts/quality.py:19-22`
+  states in its own words that it *"has never carried"* such a grep; `CHANGELOG.md:751` records the
+  phrase as killed from `rubric.md`; and the only real floor (`scripts/sast.py`, semgrep) is
+  **mandatory-fail-open** — an absent binary, no network, or a failed rule fetch all return `[]`
+  **silently**. A critic reading that sentence believes the known patterns were already checked, on
+  the one lens that may have no deterministic floor at all. It now names `sast_defects` and states
+  the reading an empty list actually carries: *"found nothing"* **or** *"did not run"*.
+- **`agents/elite-coder.md` promised gating it could not deliver.** Six items sat under
+  *"MECHANICALLY ENFORCED — you WILL be gated on these"*. Measured: `quality.lint_deliverable` emits
+  exactly one severity (`_HEURISTIC_SEVERITY = "MEDIUM"`), `rubric.BLOCKING` is `{CRITICAL, HIGH}`,
+  and gate clause 3 requires a *blocking* defect in `lint_defects` — so three of the six could not
+  stop a change. Split into three honest tiers (**blocks** / **measured but cannot block** /
+  aspirational) rather than demoted: which checks can stop you is information an opus coder should
+  have, not a binary.
+
+Pinned with the killing mutation **executed both ways**: clean → `OK`, fiction restored → `FAILED`.
+The old pin covered `references/rubric.md` only — **that scope was the entire defect** — so the new
+one sweeps every role file on both runtimes, and guards itself against an empty sweep reading as a
+pass. My own correction text first tripped the new pin by naming the forbidden phrase while
+*denying* it; reworded rather than loosening the pin.
+
+### Verified — D1–D7 were already done, and nobody had recorded it
+Each checked against its stated minimal fix: process-unique `.<pid>.tmp` + `os.replace` with a
+self-cleaning failure path · `_MIN_SIGNAL_LEN = 2` defined and used · boundary coercion in
+`load_overrides` · `if not pure.parts: return False` · `failures` last in **both** siblings with each
+docstring naming the other · `_TempTreeCase` shared base · `out_name` absent. **The register was a
+list of finished work nobody marked finished** — the same visibility failure the ratchet exists to
+end, one layer deeper.
+
+### The counter moved, and every closure carries a receipt
+**16 open → 8 open.** Each closed entry carries `closed:f5a1bfa73170`, a commit that resolves and
+names the item. Both bypasses were re-attacked and refused: a non-resolving sha, and a resolving sha
+whose message never names the item.
+
+Remaining open: **A1** (its recorded receipt `2871bfd` does not resolve — evidence present, record
+broken), **A2, A3, A4, A6, A7, A8, A9**.
+
 ## [3.2.0] — 2026-09-12
 
 ### Fixed — v3.1.0's ratchet was not a proof, and a 6-lens challenge measured it
