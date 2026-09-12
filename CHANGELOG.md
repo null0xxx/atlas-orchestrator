@@ -112,6 +112,20 @@ the containment is removed. The original deferral text is corrected **in place**
 wrong and left visible: its acceptance assertions call `init_run(fresh=True)`, a parameter that does
 not exist, because the same challenge that wrote them refuted `fresh=` as the seam.
 
+### Added — the two runtimes are now provably the same program
+Nothing enforced it. Every fix in this programme had to be applied to
+`skills/atlas/SKILL.md` and `runtimes/opencode/skill/atlas/SKILL.md` by hand and remembered each
+time, and a fix that reached only one runtime would have been invisible.
+
+The files are deliberately not identical — dispatch, the human gate and the run-id mechanism all
+differ by platform — so `tests/test_runtime_parity.py` compares the embedded `python3` blocks **by
+AST**: comments may differ, anything the interpreter acts on may not. Measured: 14 blocks each, and
+**exactly one** sanctioned difference — an error-message literal that names `hooks/init-env.sh` on
+Claude Code and the INIT-stage export on opencode, because a shared wording would send half of all
+users to look at a file their install does not have. That waiver is declared, explained, and itself
+pinned: a waiver whose text no longer appears has stopped describing anything and started permitting
+anything containing those words.
+
 ### The ledger, and what it does and does not claim
 `.open-defects-baseline.txt`: **25 items, 0 open.** Every closure carries a receipt whose commit
 names it; none could be written by editing the file.
