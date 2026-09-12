@@ -2,7 +2,7 @@
 # A RATCHET: this list may shrink, never grow. Regenerate ONLY after closing
 # an item (or after deliberately accepting a new one):
 #     ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py
-# Open items at this baseline: 8
+# Open items at this baseline: 7
 #
 # A1 was recorded DONE in its source document against commit `2871bfd`, which DOES
 # NOT RESOLVE in this repository. Its evidence is present
@@ -15,7 +15,7 @@ A2	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	atlas-resume tr
 A3	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the single floorsynth.py commit
 A4	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	OUTPUT-gate honesty unit
 A5	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the two fictions a subagent reads
-A6	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	correct the falsified records
+A6	closed:2146a4a44897	docs/superpowers/plans/2026-07-31-open-defect-surface.md	correct the falsified records
 A7	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the vacuous pins
 A8	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	documentation drift
 A9	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the unmatched-answer arm
