@@ -86,6 +86,17 @@ and should have been three releases.
    differ in ways that matter: the runner has a different shell set, a different
    Python, and — until this was fixed — a different amount of git history.
 
+8. **Check the GitHub About.** `gh repo view --json description,repositoryTopics`.
+
+   It is outward-facing project state that **no gate in this repository can see**, because it does
+   not live in the tree. Measured 2026-09-12: the description claimed *115* vendored skills against
+   a measured 114, and the topic list still carried `kimi-code` — the runtime this plugin migrated
+   off, four major versions earlier. Both had survived every sweep, because every sweep reads
+   `git ls-files`.
+
+   The same applies to everything else this project asserts about itself from outside the tree: the
+   release notes, the marketplace entry, the pinned links.
+
 ## What the gates do and do not prove
 
 | Gate | Proves | Does **not** prove |
