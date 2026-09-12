@@ -194,6 +194,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sysconfig
@@ -252,6 +254,77 @@ _SOURCE_ORIG_PYTHONPATH_SCRIPT = (
 )
 
 
+# The `set` options a shell from BEFORE pipefail was standardised will accept --
+# POSIX.1-2017 XCU `set`, deliberately not POSIX.1-2024, which added `pipefail`
+# and would therefore bless the exact option that caused the outage. This is the
+# deployment floor, not a standard: the hook is invoked as plain `sh` on hosts
+# this project does not choose.
+_PORTABLE_SET_SHORT = frozenset("abCefhmnuvx")
+_PORTABLE_SET_LONG = frozenset({
+    "allexport", "errexit", "ignoreeof", "monitor", "noclobber", "noexec",
+    "noglob", "nolog", "notify", "nounset", "verbose", "vi", "xtrace",
+})
+
+# Every shell script this repository ships or runs, the same population
+# `make check-shell` feeds to `sh -n`. Kept as one list on purpose: a second,
+# separately-maintained list would drift, and a script absent from the scan is
+# a script with no gate at all.
+_SHIPPED_SHELL_GLOBS = ((".githooks", "pre-commit"), ("hooks", "*.sh"),
+                        ("probe", "*.sh"), ("scripts", "*.sh"))
+
+
+def _shipped_shell_scripts() -> list[Path]:
+    found: list[Path] = []
+    for folder, pattern in _SHIPPED_SHELL_GLOBS:
+        found.extend(sorted((_ROOT / folder).glob(pattern)))
+    return found
+
+
+def _set_options(script: Path) -> list[tuple[int, str]]:
+    """Every option a `set` line in `script` turns on, as (line number, option).
+
+    Short flags are returned one character at a time (`-eu` -> `e`, `u`), long
+    ones by name (`-o pipefail` -> `pipefail`), so a bundled flag cannot hide
+    inside a longer token.
+
+    `o` is handled INSIDE a cluster, not only as a standalone `-o`, because
+    `set -euo pipefail` is the exact line that caused the outage and it bundles.
+    Reading `o` as a short flag would report the offender as `o` rather than
+    `pipefail` (misleading), and would reject a portable `set -eo errexit`
+    outright (wrong). The first killing mutation written for this test caught
+    precisely that.
+    """
+    options: list[tuple[int, str]] = []
+    for lineno, line in enumerate(script.read_text().splitlines(), start=1):
+        if not re.match(r"\s*set\s+[-+]", line):
+            continue
+        try:
+            tokens = shlex.split(line, comments=True)[1:]
+        except ValueError:      # an unbalanced quote is check-shell's business
+            continue
+        expect_name = False
+        for token in tokens:
+            if expect_name:
+                options.append((lineno, token))
+                expect_name = False
+            elif token in ("-o", "+o"):
+                expect_name = True
+            elif token == "--":
+                break
+            elif token[:1] in ("-", "+"):
+                for position, flag in enumerate(token[1:]):
+                    if flag == "o":
+                        # `-o` consumes the next token as its name. Anything
+                        # bundled after it would be an operand to `set`, not a
+                        # flag, so the cluster ends here either way.
+                        expect_name = True
+                        break
+                    options.append((lineno, flag))
+            else:
+                break           # first operand: everything after is $1, $2, ...
+    return options
+
+
 def _discover_shells() -> list[tuple[str, list[str]]]:
     """Every POSIX shell on this host, with plain `sh` ALWAYS included.
 
@@ -260,7 +333,15 @@ def _discover_shells() -> list[tuple[str, list[str]]]:
     a silent full skip on a host that happens to ship no `dash`.
     """
     shells: list[tuple[str, list[str]]] = [("sh", ["sh"])]
-    for name in ("dash", "bash"):
+    # `posh`, `mksh`, `ksh` and `yash` are here for the reason the whole module
+    # exists. In 2026 `dash` (>= 0.5.12) and `busybox sh` (>= 1.33) BOTH accept
+    # `set -o pipefail`, and POSIX.1-2024 standardised it, so the two shells the
+    # original list relied on to witness the outage no longer can. `posh` --
+    # Debian's Policy-compliant Ordinary SHell, which implements only what
+    # Debian Policy requires -- still rejects it. zsh is deliberately NOT here:
+    # it is not a POSIX sh outside emulation mode, so the hook is not claimed to
+    # run under it.
+    for name in ("dash", "bash", "posh", "mksh", "ksh", "yash"):
         found = shutil.which(name)
         if found:
             shells.append((name, [found]))
@@ -432,7 +513,78 @@ class TestThisSuiteCoversTheDefectItClaimsTo(unittest.TestCase):
     outage, so on a host where every discovered shell accepts it this whole
     module passes vacuously — reverting `set -eu` to `set -euo pipefail` would
     leave it green. That is the exact blind spot the module exists to close, so
-    the coverage is asserted rather than assumed."""
+    the coverage is asserted rather than assumed.
+
+    TWO ASSERTIONS, AND THE SECOND IS THE LOAD-BEARING ONE. The behavioural
+    witness above depends on a shell that the world is deleting: dash acquired
+    `pipefail` in 0.5.12, busybox sh in 1.33, and POSIX.1-2024 standardised it.
+    A coverage guarantee that erodes as shells are upgraded is a time bomb, and
+    on 2026-09-12 it went off on this maintainer's host — every discovered shell
+    accepted pipefail, `make ci` went permanently red, and a permanently-red
+    gate is not a gate: within the hour a tag was pushed over it.
+
+    So `test_no_shipped_shell_script_uses_a_non_portable_set_option` states the
+    same invariant STATICALLY, over the script text, where no shell release can
+    reach it. It cannot skip, cannot pass vacuously, and needs nothing installed.
+    The behavioural test is still the stronger evidence when a witness exists —
+    it proves the hook RUNS, not merely that it reads portably — so it is kept
+    at full strength and still FAILS rather than skips.
+
+    `make check-shell` does NOT cover this: `sh -n` is a syntax check, and
+    `set -o pipefail` is syntactically valid in every shell alive. It parses
+    fine and then aborts at runtime. That is why the outage reached production
+    under a green `make check-shell`."""
+
+    def test_no_shipped_shell_script_uses_a_non_portable_set_option(self):
+        """Killed by: putting `pipefail` back on `hooks/init-env.sh:212`.
+
+        Also killed by an empty scan — a glob that matched nothing would make
+        the assertion below vacuously true, which is the failure this class is
+        named after, so the population is pinned before it is judged.
+        """
+        scripts = _shipped_shell_scripts()
+        self.assertIn(_HOOK, scripts,
+                      "the scan lost the very hook this module is about")
+        offenders = []
+        for script in scripts:
+            for lineno, option in _set_options(script):
+                portable = (_PORTABLE_SET_SHORT if len(option) == 1
+                            else _PORTABLE_SET_LONG)
+                if option not in portable:
+                    offenders.append(
+                        f"{script.relative_to(_ROOT)}:{lineno}: `{option}`")
+        self.assertEqual(
+            offenders, [],
+            "a shipped shell script turns on a `set` option that a shell from "
+            "before POSIX.1-2024 will reject. Under `set -e` that aborts the "
+            "script at the `set` line itself — for `hooks/init-env.sh` that "
+            "meant a ZERO-BYTE env file and an unconfigured session:\n  "
+            + "\n  ".join(offenders))
+
+    def test_the_option_parser_reads_the_shapes_it_will_meet(self):
+        """The static pin is only as good as `_set_options`, so the parser is
+        pinned too. `set -euo pipefail` is the outage's own line; `set -eo
+        errexit` is the false positive a naive cluster split produces; `--` and
+        a bare operand both end flag parsing.
+        """
+        expected = {
+            "set -eu": ["e", "u"],
+            "set -euo pipefail": ["e", "u", "pipefail"],
+            "set -eo errexit": ["e", "errexit"],
+            "set -o pipefail": ["pipefail"],
+            "set +o noclobber": ["noclobber"],
+            "set -e -- -x": ["e"],
+            "set -e foo -x": ["e"],
+            "setopt -x": [],
+            "  set -x  # trace": ["x"],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "probe.sh"
+            for line, want in expected.items():
+                with self.subTest(line=line):
+                    script.write_text(line + "\n")
+                    got = [option for _, option in _set_options(script)]
+                    self.assertEqual(got, want)
 
     def test_at_least_one_discovered_shell_rejects_pipefail(self):
         self.assertNotEqual(
@@ -440,8 +592,10 @@ class TestThisSuiteCoversTheDefectItClaimsTo(unittest.TestCase):
             "no discovered shell rejects `set -o pipefail` "
             f"(discovered: {[n for n, _ in _SHELLS]}) — the portability "
             "regression in TestHookSurvivesEveryPosixShell cannot be observed "
-            "on this host. Install dash (or any shell without pipefail) so "
-            "this suite means something. FAILING rather than skipping is "
+            "on this host. Install `posh` (`apt install posh`) so this suite "
+            "means something -- and NOT dash, whose advice this message used to "
+            "give: dash >= 0.5.12 and busybox sh >= 1.33 both accept pipefail "
+            "now, and POSIX.1-2024 standardised it. FAILING rather than skipping is "
             "deliberate: a silent skip is how the original outage survived "
             "a green `make check-shell` for its whole lifetime.")
 
