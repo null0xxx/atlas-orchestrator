@@ -34,6 +34,35 @@ for d in atlas atlas-weave atlas-resume; do
 done
 ```
 
+## Model tiers on opencode
+
+The Claude Code target expresses tiers as `model: opus` / `model: sonnet` in each role file's
+frontmatter (see "Model tiers" in the root `README.md` for the criterion and the full table).
+**These role files deliberately carry no `model:` key**, because opencode is provider-agnostic: a
+given install may have no Anthropic provider at all (a real, measured case — `opencode models` on
+the development machine returned 152 models, none of them Anthropic). Hardcoding a provider/model
+string here would break every install that does not happen to have that provider.
+
+Apply the tiers in **your own** `~/.config/opencode/opencode.json` instead, which is not committed:
+
+```jsonc
+{
+  "agent": {
+    "elite-coder":         { "model": "<your strongest available model>" },
+    "planner":             { "model": "<your strongest available model>" },
+    "correctness-critic":  { "model": "<your strongest available model>" },
+    "code-quality-critic": { "model": "<your strongest available model>" },
+    "security-critic":     { "model": "<your strongest available model>" },
+    "integration-critic":  { "model": "<your strongest available model>" },
+    "context-scout":       { "model": "<a fast, cheap model>" }
+  }
+}
+```
+
+The **policy** is portable even when the model names are not: the write-capable role and the
+planner must never be the weakest thing you have, and `context-scout` is the only role whose
+failure a deterministic gate reliably catches.
+
 ## Known, live-observed differences from the Claude Code target
 
 - No `SessionStart` hook: the INIT stage itself exports `ATLAS_PLUGIN_ROOT` / `ATLAS_SESSION_ID`

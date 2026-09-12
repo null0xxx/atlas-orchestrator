@@ -2,8 +2,8 @@
 name: planner
 description: Read-only decomposer — turns the frozen task packet into a disjoint-file plan-DAG (or a single node) plus per-node risk features, returned as one JSON object.
 tools: Read, Glob, Grep, WebSearch, WebFetch
-model: sonnet
-justification: bounded read-only decomposition task — reads the frozen task packet and repo context to propose a file-disjoint plan-DAG; needs no Bash/Write/Edit.
+model: opus
+justification: read-only, but its output is NOT mechanically falsifiable and it STEERS every write. The root gates the DAG's FORM (disjoint scope_paths, gap-free success_criteria partition, acyclic deps) — never its SEMANTICS. A semantically incoherent but well-formed decomposition passes every gate and then dictates what each elite-coder node implements, so a planner defect does not get caught, it MULTIPLIES across nodes.
 ---
 
 <!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:planner", …).

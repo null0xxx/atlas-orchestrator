@@ -40,16 +40,31 @@ _KNOWN_MODELS = {"opus", "sonnet", "haiku"}
 # write-capable `elite-coder` ran on `sonnet` while four READ-ONLY critics ran on
 # `opus` -- the one role that authors the artifact had the weakest model, the roles
 # that merely grade it had the strongest. Tier follows the judgment a role's body
-# demands, never its token volume. `planner` is deliberately NOT pinned here: its
-# DAG is mechanically gated (disjointness / criterion-partition / acyclicity) and
-# degrades safely to a single node, so its tier is an open product decision.
+# demands, never its token volume. The criterion is falsifiable, not taste -- a role
+# takes the strongest model if ANY of these holds:
+#   (1) it WRITES: its tools include Write/Edit, so it authors what others only grade;
+#   (2) its output is NOT mechanically falsifiable: no script in scripts/ can prove the
+#       answer wrong, so a weak model's defect propagates instead of being caught;
+#   (3) it is an untrusted-content boundary WHOSE OUTPUT STEERS WHAT GETS WRITTEN.
+# A role may take the cheaper tier only if ALL hold: no Write/Edit, a deterministic
+# gate that would catch a wrong answer, and a failure mode that is caught-and-retried
+# rather than silently carried into the diff.
 _REQUIRED_MODEL_TIER = {
     "elite-coder": "opus",          # sole write-capable role; sole untrusted-input sink
     "correctness-critic": "opus",
     "code-quality-critic": "opus",
     "security-critic": "opus",
     "integration-critic": "opus",
-    "context-scout": "sonnet",      # mechanical: locate, sha, emit a fixed JSON shape
+    "planner": "opus",              # (2)+(3): the root gates the DAG's FORM (disjointness,
+                                    # criterion partition, acyclicity) but never its SEMANTICS.
+                                    # A coherent-looking but wrong decomposition passes every
+                                    # gate and then dictates what every coder node writes, so
+                                    # the defect MULTIPLIES across nodes instead of being caught.
+    "context-scout": "sonnet",      # the one role that clears all three cheap-tier conditions:
+                                    # no Write/Edit, and pathcheck.cross_check + per-file sha
+                                    # catch an invented path. Residual accepted knowingly: its
+                                    # free-text conventions/constraints have no deterministic
+                                    # gate. Revisit if that ever steers a diff on its own.
 }
 
 _REQUIRED_SKILL_KEYS = {"name", "description"}

@@ -4,6 +4,49 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] — 2026-09-12
+
+**The model-tier rule is now a written, falsifiable criterion rather than a per-role judgement call —
+and applying it moved `planner` to `opus`.** v2.1.0 fixed the `elite-coder` inversion but left
+`planner` deliberately unpinned as an open product decision. Closing it required saying *what makes a
+role high-tier*, in terms a future maintainer can check rather than re-litigate.
+
+### The criterion
+
+A role takes the strongest model if **any** of these holds:
+
+1. **It writes** — its `tools:` include `Write`/`Edit`, so it authors what every other role only grades.
+2. **Its output is not mechanically falsifiable** — no script in `scripts/` can prove the answer
+   wrong, so a weak model's defect propagates instead of being caught.
+3. **It is an untrusted-content boundary whose output steers what gets written.**
+
+A role may take the cheaper tier only if **all** hold: no `Write`/`Edit`; a deterministic gate that
+would catch a wrong answer; and a failure mode that is caught-and-retried rather than silently
+carried into the diff.
+
+### Changed
+- **`planner`: `sonnet` → `opus`** (clauses 2 and 3). The root gates the plan-DAG's **form** —
+  disjoint `scope_paths`, gap-free `success_criteria` partition, acyclic `deps` — and never its
+  **semantics**. A coherent-looking but wrong decomposition passes every one of those gates and then
+  dictates what each `elite-coder` node implements. A `planner` defect is therefore not caught, it
+  **multiplies** across nodes; the "degrades safely to a single node" escape hatch only fires for a
+  *malformed* DAG, never a merely wrong one.
+- `context-scout` stays `sonnet` — the one role clearing all three cheap-tier conditions
+  (read-only; `pathcheck.cross_check` plus a per-file sha catch an invented path). **The residual is
+  recorded rather than hidden:** its free-text `conventions`/`constraints` have no deterministic
+  gate. Revisit if that output is ever allowed to steer a diff on its own.
+
+### Added
+- The criterion and the full role→tier table are documented in `README.md` ("Model tiers") and
+  encoded as comments on `_REQUIRED_MODEL_TIER` in `tests/test_skill_frontmatter_schema.py`, so the
+  test that enforces the table also explains it.
+- `runtimes/opencode/README.md` gains a "Model tiers on opencode" section. The opencode role files
+  deliberately carry **no `model:` key**: opencode is provider-agnostic and an install may have no
+  Anthropic provider at all — measured, not assumed (`opencode models` on the development machine
+  returned **152 models, none of them Anthropic**). Hardcoding a provider/model string in the
+  committed role files would break every install lacking that provider, so the tiers are applied in
+  the user's own uncommitted `~/.config/opencode/opencode.json` and only the *policy* ships.
+
 ## [2.1.0] — 2026-09-12
 
 **The write-capable role now runs on the strongest model, and the rename's live-code residue is

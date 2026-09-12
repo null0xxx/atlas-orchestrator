@@ -83,7 +83,7 @@ default branch:
 
 ```bash
 git clone --branch v2.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.0.0
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.2.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -264,6 +264,37 @@ references/skill-overrides.json  manual selector overrides (pin / exclude / boos
 docs/superpowers/plans/     the test-first build plans, one per phase (P6–P12)
 probe/                      residual-runtime-unknown probes
 ```
+
+### Model tiers — which role gets which model, and why
+
+Tier follows the **judgment a role's body demands**, never its token volume. A role takes the
+strongest model if **any** of these holds:
+
+1. **It writes.** Its `tools:` include `Write`/`Edit` — it authors the artifact every other role
+   only grades.
+2. **Its output is not mechanically falsifiable.** No script in `scripts/` can prove the answer
+   wrong, so a weak model's defect propagates instead of being caught.
+3. **It is an untrusted-content boundary whose output steers what gets written.**
+
+A role may take the cheaper tier only if **all** hold: no `Write`/`Edit`, a deterministic gate that
+would catch a wrong answer, and a failure mode that is caught-and-retried rather than silently
+carried into the diff.
+
+| role | tier | which clause |
+|---|---|---|
+| `elite-coder` | **opus** | (1) — the only write-capable role, and the only untrusted-input sink that can act on what it reads |
+| `planner` | **opus** | (2)+(3) — the root gates the DAG's **form** (disjoint scopes, gap-free criterion partition, acyclic deps) but never its **semantics**; a coherent-looking wrong decomposition passes every gate and then dictates what every coder node writes, so the defect *multiplies* across nodes |
+| `correctness-critic` | **opus** | (2) — adversarial judgment; the deterministic floor is partial by design |
+| `code-quality-critic` | **opus** | (2) |
+| `security-critic` | **opus** | (2) — SAST is the only mechanical layer, and it is fail-open |
+| `integration-critic` | **opus** | (2) — the SEAM lens exists precisely for what no script computes |
+| `context-scout` | **sonnet** | the one role that clears all three cheap-tier conditions: read-only, and `pathcheck.cross_check` plus a per-file sha catch an invented path. **Residual accepted knowingly:** its free-text `conventions`/`constraints` have no deterministic gate. Revisit if that ever steers a diff on its own. |
+
+`tests/test_skill_frontmatter_schema.py` pins this table *and* the general invariant (any
+write-capable role must be `opus`), so a new role cannot ship on a weak model by omission. This gate
+exists because the inversion it prevents actually shipped: `elite-coder` ran on `sonnet` while four
+read-only critics ran on `opus` until v2.1.0.
+
 
 The pure decision cores — `plandag` (DAG + halting), `scheduler` (flat pool + memory model), `planstage` (decompose + degrade), `integrate` / `differential` (the combined-tree sink), `budget`, `bestofn`, `verdict`, `resume` — are standard-library-only, fully deterministic, and carry no runtime I/O. The "hands" (`suiterun`, `uniontree`, `leaseclock`, `runcaps`, `dogfood_weave`) are the thin, fail-safe boundary that lets the real Claude Code runtime drive them.
 
