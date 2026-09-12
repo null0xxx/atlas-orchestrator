@@ -90,8 +90,23 @@ broken relative path instead of reinforcing them.
     `scope_paths`, `baseline_sha`, and `log.jsonl`.
 
 5s. **Resume from the last recorded stage.** Re-enter the **atlas** state machine at the stage
-    **after** the last one recorded `done`, in the **same** run (same `run_id`). Do not start a new
-    run, re-run completed stages, or re-capture intent. The pass counter is the count of `REFINE`
+    **after** the last one recorded `done`, in the **same** run (same `run_id`) — **with the one
+    exception below**. Do not start a new
+    run, re-run completed stages, or re-capture intent.
+
+    > **`REFINE` is the one entry whose successor is NOT the next `STAGES` member.** A last recorded
+    > `REFINE` means the gate already decided `REFINE?=True`, so resume by **re-entering the refine
+    > loop at `CODED`, never `OUTPUT`** — re-dispatch the coder, then `VERIFIED`. Resuming at
+    > `OUTPUT` would print a status computed from the verdict that decision had already superseded:
+    > the forced pass never ran, and the run reports ✅ for a tree nothing re-verified. Reaching
+    > `OUTPUT` directly from a trailing `REFINE` is legal **only** on the degraded could-not-verify
+    > path (the coder could not be re-run at all), and that path requires `budget_exhausted = True`
+    > at OUTPUT — i.e. ⚠️ UNVERIFIED, never a green. `floorsynth.stale_verdict_defects` blocks the
+    > shape either way, so a resume that skips `CODED` cannot be laundered into a ✅.
+    >
+    > *(A2: copied verbatim from the Claude Code orchestrator skill, which has carried this
+    > prohibition all along. This file did not — and a resume skill is read precisely when context
+    > was lost. `REFINE → CODED` is already legal in `fsm.py`; no new `advance()` is involved.)* The pass counter is the count of `REFINE`
     entries in the ledger, read from disk, never from memory.
 
 6s. **Honor the run's gates.** Never auto-apply to a real tree; stop at the pre-CODE approval gate and

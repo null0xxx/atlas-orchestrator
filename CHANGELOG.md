@@ -4,6 +4,35 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] — 2026-09-12
+
+### Fixed — A2: the resume skill instructed the resume the orchestrator forbids
+`skills/atlas/SKILL.md` has always carried the prohibition: a run whose last recorded stage is
+`REFINE` resumes at **`CODED`, never `OUTPUT`**, because `OUTPUT` prints a status computed from a
+verdict that decision had already superseded — *"the forced pass never ran, and the run reports ✅
+for a tree nothing re-verified."*
+
+`skills/atlas-resume/SKILL.md` said only *"re-enter at the stage **after** the last one recorded
+`done`"*, with no exception. `ctxstore.STAGES` puts `OUTPUT` immediately after `REFINE`, so
+following the resume skill **literally does the thing the orchestrator skill explicitly forbids** —
+and it is the **sessionStart body**, the copy re-injected after a compaction, frequently the
+orchestrator's only instruction at that moment. Of the two places this rule could have been missing,
+it was missing from the more dangerous one.
+
+**And it was missing from the opencode port too**, which the first pin would not have seen. A5
+already taught that lesson — *a pin scoped to one runtime is itself the defect* — and the same shape
+recurred here within hours. The pin now covers both.
+
+The exception is copied **verbatim**, with its reason: a rule whose justification is stripped gets
+re-derived away by the next author. `tests/test_resume_trailing_refine.py` asserts the two files
+**agree** rather than checking one of them, because these are independently authored statements of
+one rule that have already drifted once — and it pins the premises the exception rests on
+(`STAGES` really does put `OUTPUT` after `REFINE`; `REFINE → CODED` is already legal in `fsm.py`, so
+no new `advance()` is implied). Verified by three mutations: deleting the exception from either
+runtime → RED, stripping the reason while keeping the rule → RED.
+
+**Open defects: 4 → 3.**
+
 ## [3.6.0] — 2026-09-12
 
 ### Closed — A1, A7 (partial), A8: pins that did not pin, and numbers that were never true
