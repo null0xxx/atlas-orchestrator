@@ -443,8 +443,8 @@
         },
         {
           "path": "skills/sun-path/SKILL.md",
-          "sha256": "e35a2422ddeeb9c174c394ccb82ce968414099ee0a525a38d29f7662b0226c04",
-          "bytes": 7485
+          "sha256": "0c8bc61715a09baf4f5b0a8b29dc1f846147b95a28dc707ab3e5f1d583aa3e35",
+          "bytes": 7624
         },
         {
           "path": "skills/sun-path/_meta.json",
@@ -2144,13 +2144,13 @@
         },
         {
           "path": "skills/equity-research/SKILL-task2-model.md",
-          "sha256": "c78f588f47640ae7788fa0bc6632e254dbb8888cbe7d6d0ea7575cd5df21aea4",
-          "bytes": 15721
+          "sha256": "0ed778d1c6a15116e6a2ca040c938b0b38995bc84f2da6be782706ba2b06e183",
+          "bytes": 15789
         },
         {
           "path": "skills/equity-research/SKILL-task3-report.md",
-          "sha256": "0c1cb2de6f106436cafb6745a5c6523fef567cbef3391c06ab9b5e90ba4d5f7d",
-          "bytes": 20412
+          "sha256": "1a3b4c00dfcb435dbce7c514276dc70241dbf8bf3ea3ce642a0cb01c65ec6a87",
+          "bytes": 20659
         },
         {
           "path": "skills/equity-research/SKILL-tearsheet.md",
@@ -2204,8 +2204,8 @@
         },
         {
           "path": "skills/equity-research/modules/industry-chain.md",
-          "sha256": "f85b66d431e614b154750b3d9057ff746714ee0c448408d45f65ee9d51fb64f1",
-          "bytes": 41572
+          "sha256": "9895167cc65e6beb2c3398faf7a22b416949b9cbd630059bac59a9d01ea65585",
+          "bytes": 41719
         },
         {
           "path": "skills/equity-research/modules/stock-chart.md",
@@ -3031,8 +3031,8 @@
         },
         {
           "path": "skills/xlsx/SKILL.md",
-          "sha256": "28ee6717da5ad08c06772d6ae30f043c9efa0fde37ed136ef3ad817966390a5d",
-          "bytes": 45139
+          "sha256": "238048e58a37c3d830d925ed2a3a1745f7efbdc35c61eb787d358ba1d40f82bc",
+          "bytes": 45159
         },
         {
           "path": "skills/xlsx/reference/3_statement_model_skill.md",

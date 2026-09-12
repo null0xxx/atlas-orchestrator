@@ -125,7 +125,7 @@ When creating Excel files with externally fetched data:
 
 **Source Citation (MANDATORY):**
 - ALL external data MUST have source citations in final Excel
-- **🚨 This applies to ALL external tools**: `datasource`, `web_search`, API calls, or any fetched data
+- **🚨 This applies to ALL external tools**: `datasource`, `WebSearch`/`WebFetch`, API calls, or any fetched data
 - Use **two separate columns**: `Source Name` | `Source URL`
 - Do NOT use HYPERLINK function (use plain text to avoid formula errors)
 - **⛔ FORBIDDEN**: Delivering Excel with external data but NO source citations
@@ -987,6 +987,6 @@ Phase 4: DELIVER
 
 - 📊 **Charts**: When user requests "visual"/"chart"/"graph", you MUST create real Excel charts using openpyxl. After creating, run `chart-verify` tool. ⛔ FORBIDDEN: Creating "chart data" sheets and telling user to insert charts manually.
 
-- 🔗 **External Data Sources**: When using `datasource`, `web_search`, or any external data fetching tool, you MUST include source citations in the final Excel. Add `Source Name` and `Source URL` columns, or create a dedicated "Sources" sheet. ⛔ FORBIDDEN: Delivering Excel with fetched data but missing source references.
+- 🔗 **External Data Sources**: When using `datasource`, `WebSearch`/`WebFetch`, or any external data-fetching tool, you MUST include source citations in the final Excel. Add `Source Name` and `Source URL` columns, or create a dedicated "Sources" sheet. ⛔ FORBIDDEN: Delivering Excel with fetched data but missing source references.
 
 </attention-items>

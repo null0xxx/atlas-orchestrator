@@ -4,6 +4,43 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] — 2026-09-12
+
+### Fixed — cross-runtime artifacts in four more vendored skills
+The v2.5.x pass looked for one vendor's name. A wider sweep — for *any* other agent runtime's tool
+names and sandbox paths — found four more packages giving the agent instructions that cannot execute
+here. Same failure shape every time: they run, and quietly do the wrong thing.
+
+- **`equity-research`** pointed at `/app/.agents/skills/xlsx/reference/` for the xlsx skill's
+  reference material (a path from another runtime's sandbox), and told the agent to render Mermaid
+  diagrams with `browser_visit` / `browser_screenshot` / `mshtools-browser_visit` — tools neither
+  Claude Code nor opencode has. Now: the real relative path, and drive headless Chromium yourself via
+  `Bash`+Playwright (or a configured MCP browser tool), with the rule stated plainly — *do not call a
+  browser tool by a name borrowed from another runtime.*
+- **`sun-path`** told the agent to deliver its generated images "via the OpenClaw message/media tool"
+  and to write them into `~/.openclaw/media/` — a tool and a directory that do not exist here, so
+  every image would land somewhere unreachable. Now: write to the working directory or `/tmp` and
+  tell the user the path, with an explicit **never write into the skill's own install directory**
+  (that directory is sha256-anchored; a stray file there fails `skillextract --verify`). Its setup
+  note also assumed a `clawhub`-managed install; it now describes the real dependency problem,
+  including the PEP 668 / user-site trap this repo hits.
+- **`xlsx`** named `web_search` as an example external tool in its citation rules → `WebSearch` /
+  `WebFetch`.
+
+### Deliberately NOT changed
+- `openclaw:` blocks nested under `metadata:` in `browse`, `competitor-analysis`,
+  `gitlab-cli-skills`, `imap-smtp-email` — a namespaced key other runtimes ignore. Harmless.
+- `playwright-scraper-skill`'s "Using with OpenClaw" install section — legitimate multi-platform docs.
+- `clawhub` / ClawHub mentions in `chart-image`'s README and `sun-path`'s PUBLISH.md — the authors'
+  own attribution and publishing instructions. Rewriting someone's byline would be its own defect.
+- **`email-to-calendar` — reported, not touched.** It is built end-to-end for OpenClaw: `BOOT.md` and
+  `SETUP.md` assume a `~/.openclaw/workspace/` layout, a HEARTBEAT file, and that runtime's scheduling
+  model, across 17 files. That is a port, not a patch, and it needs a decision rather than a
+  find-and-replace.
+
+Manifest re-anchored (5 files), `skillextract --verify` → `VERIFY ok skills=115 files=712`,
+registry rebuilt.
+
 ## [2.5.1] — 2026-09-12
 
 ### Fixed

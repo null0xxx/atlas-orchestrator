@@ -22,13 +22,13 @@ This skill requires Python and the following libraries:
 - `numpy` (math)
 - `rasterio` (for terrain/DEM shadow; optional for DEM features)
 
-**Setup:** OpenClaw does not install Python packages automatically. After installing this skill (e.g. via `clawhub install sun-path`), run once from the skill folder or with the path to it: `pip install -r requirements.txt`. If a script fails with `ModuleNotFoundError`, install the missing package from the list above or from `requirements.txt`.
+**Setup:** this skill's scripts need third-party packages. Install them once from the skill folder: `pip install -r requirements.txt`. If the host blocks that (PEP 668), install them where the agent can actually import them — a system install, not `--user`, if your agent disables user site-packages. If a script fails with `ModuleNotFoundError`, install the missing package from the list above or from `requirements.txt`.
 
-## Sending images to Telegram
+## Returning the generated images
 
-Used from the OpenClaw Telegram conversation. Scripts that produce images (`plot_sunpath.py`, `shadow_calc.py`, `comfort_calc.py`, `annual_sun_hours.py --output`, `terrain_shadow.py --plot`) write PNG/JPG to the path you pass. Run the script with an `--output` (or `--plot` and use the script’s default image path), then **send that image file** to the user via the OpenClaw message/media tool so they see it in chat.
+Scripts that produce images (`plot_sunpath.py`, `shadow_calc.py`, `comfort_calc.py`, `annual_sun_hours.py --output`, `terrain_shadow.py --plot`) write PNG/JPG to the path you pass. Run the script with an `--output` (or `--plot` and use the script’s default image path), then **tell the user the exact file path** so they can open it. If your environment has a way to surface a file to the user, use it; neither Claude Code nor opencode has a built-in media-send tool, so never assume one.
 
-**OpenClaw allowed paths:** The message tool only sends files from allowed dirs (`~/.openclaw/media/`, `~/.openclaw/agents/`, or `/tmp`). Always pass an output path under one of these (e.g. `--output ~/.openclaw/media/sunpath.png` or `/tmp/shadow.png`); do not use the skill install directory or sending will fail.
+**Where to write:** pass an output path the user can reach — the working directory, or a temp dir (`--output ./sunpath.png`, `--output /tmp/shadow.png`). **Never write into the skill's own install directory**: it is integrity-anchored by a sha256 manifest and a stray file there fails verification.
 
 **Agent behavior:** When the user asks for sun position, sun path diagram, shadow, annual sun hours chart, comfort chart, or terrain shadow, **run the corresponding script directly** with `exec` and pass an image output path under an allowed dir; then send the generated PNG/JPG to the user. Do not ask for confirmation; execute and return the image and a short summary.
 

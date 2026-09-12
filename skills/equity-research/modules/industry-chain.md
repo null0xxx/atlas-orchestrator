@@ -131,7 +131,7 @@ These tools are unavailable. The most reliable rendering method is **Playwright*
 
 ### Playwright Pre-Rendering (Primary — Use This Every Time)
 
-**Principle**: Use the sandbox's browser automation tools (`browser_visit`, `browser_screenshot`) to render Mermaid code to a PNG image, then embed as base64.
+**Principle**: render the Mermaid code to a PNG with a headless browser you drive yourself (Playwright via `Bash`, or any MCP browser tool configured in your environment), then embed it as base64. Neither Claude Code nor opencode ships a built-in browser tool, so do not call one by name.
 
 **Step-by-Step**:
 
@@ -188,8 +188,8 @@ body {{ margin: 0; padding: 20px; background: white; }}
     with open(output_path, 'w', encoding='utf-8') as f:
         f.write(html_content)
 
-    # Step 3: Open with browser_visit, screenshot, read and encode
-    # Use mshtools-browser_visit to load the page
+    # Step 3: open the page in headless Chromium, screenshot, read and base64-encode
+    # Use Playwright (sync_api) to load the page
     # Use mshtools-browser_screenshot to capture (with sufficient wait)
     # Read the saved PNG and convert to base64
     # Return base64 string
@@ -745,7 +745,7 @@ PDF skill limit: Mermaid SVG exceeding A4 page height breaks Paged.js pagination
 
 ```markdown
 □ Rendering Method
-  □ Playwright pre-render: Mermaid code → browser_visit → screenshot → base64 PNG
+  □ Playwright pre-render: Mermaid code → headless load → screenshot → base64 PNG
   □ OR HTML/CSS flex layout (only if Playwright fails after 1 retry or <4 layers)
   □ No <script src="mermaid.min.js"> in final HTML
   □ No raw <pre class="mermaid"> code in final HTML

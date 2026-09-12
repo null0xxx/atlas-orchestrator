@@ -205,7 +205,7 @@ ws = wb['Income Statement']
 ### Supply Chain Rendering
 
 The research document §V contains Mermaid code. Render using the sandbox-optimized Playwright scheme (see `modules/industry-chain.md` §Rendering Pipeline):
-1. **Playwright** (primary): Use sandbox browser toolkit (`browser_visit` → screenshot → base64 PNG)
+1. **Playwright** (primary): drive a headless browser yourself via `Bash` — `pip install playwright && playwright install chromium`, then a short script that loads the page, screenshots it, and base64-encodes the PNG. (If an MCP browser tool is configured in your environment, that works too. Tool names from other agent runtimes do not exist here.)
 2. **HTML/CSS flex** (fallback): When Playwright fails after 1 retry
 
 **CRITICAL**: No raw Mermaid in HTML. No `<script src="mermaid.min.js">`. PDF doesn't execute JS. Must pre-render to base64 PNG via Playwright.

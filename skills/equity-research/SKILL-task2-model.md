@@ -114,7 +114,7 @@ Every number fetched goes into the Raw Data tab with its source. No data should 
 
 **Check following path and files in your skill hub: 
 
-/app/.agents/skills/xlsx/reference/ 
+the `xlsx` skill's own `reference/` directory (find it next to this package, e.g. `../xlsx/reference/`) 
 
 xlsx (SKILL.md)
   ├── 3_statement_model_skill.md  ← financial model skills
