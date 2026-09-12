@@ -21,5 +21,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install the toolchain the live proofs need
+        # OWNED, not inherited. These are the tools `skipUnless` gates the live-tool
+        # proofs on — syntaxlens against a real php/ruby/gofmt, runcheck against a
+        # real pytest, init-env under a shell that rejects `set -o pipefail`.
+        # Relying on the runner image's defaults would mean an image change could
+        # silently shrink a passing run, which is the exact defect
+        # ATLAS_REQUIRE_TOOLCHAIN exists to make impossible.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq php-cli ruby golang-go posh busybox
+          python3 -m pip install --quiet pytest
       - name: Run local CI pipeline
+        env:
+          # Absent tools are a FAILURE here, never a quiet skip: the gate that
+          # decides a release may not pass while the lenses it certifies went
+          # unchecked. Locally the same check only prints a note.
+          ATLAS_REQUIRE_TOOLCHAIN: '1'
         run: make ci

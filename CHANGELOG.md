@@ -4,6 +4,46 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0] — 2026-09-12
+
+### Fixed — a green run could quietly mean a smaller run
+Measured twice, an hour apart, on the same host and the same commit:
+
+```
+make ci -> Ran 2297 tests ... OK (skipped=14)
+make ci -> Ran 2297 tests ... OK (skipped=4)
+```
+
+Ten tests stopped running and the output said `OK` both times. The ten were the **live-tool proofs** —
+`syntaxlens` against a real `php` and a real `ruby`, `runcheck` against a real `pytest` — the tests
+that prove the claims hardest to prove any other way. A suite that reports the same word whether or
+not it exercised a lens is reporting its own mood.
+
+`skipUnless(shutil.which(tool))` is right for a contributor: nobody should install PHP to fix a typo.
+It is wrong for the gate that decides a release, which is where the project asserts those lenses
+work. So the toolchain is now **declared in one place** and its absence is:
+
+* a printed note locally — informational, never a failure;
+* a **failure** under `ATLAS_REQUIRE_TOOLCHAIN=1`, which `check.yml` sets.
+
+**CI now installs its own toolchain** (`php-cli`, `ruby`, `golang-go`, `posh`, `busybox`, `pytest`)
+rather than inheriting the runner image's defaults — an image that quietly dropped PHP would
+otherwise reproduce this exact defect at the one place it matters most. This project has already
+been bitten by a test that depended on the world not changing; the lesson is to own the dependency.
+
+`test_no_tool_gate_is_undeclared` scans the suite for `skipUnless(shutil.which(…))` and fails on any
+tool the registry does not name. **It found five on its first run** — `git`, `go`, `make`,
+`busybox`, `systemd-run` — none of which was declared anywhere.
+
+`systemd-run` is deliberately **not** required in CI: a usable systemd user session is not something
+a container reliably has, and requiring it would manufacture a red on honest infrastructure. Its
+absence still prints the note, so the loss stays visible rather than silent.
+
+### Verified — the live proofs actually pass
+With `php` 8.5, `ruby` 3.3.8 and `pytest` 9.1.1 present, all ten previously-skipped tests run and
+pass. Skips are down to **four**, both pairs deliberate and documented: the opt-in live OOM-kill
+(`ATLAS_LIVE_MEMCAP=1`, it drives a real kernel memcg OOM) and H5's declined half.
+
 ## [4.3.0] — 2026-09-12
 
 ### Changed — a second review in one session now ends in one message, not one wasted run
