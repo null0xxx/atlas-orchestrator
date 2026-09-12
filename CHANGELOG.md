@@ -4,6 +4,33 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.1] — 2026-09-12
+
+### Fixed — the README told users to clone a tag that did not exist
+Caught by the user, and it was worse than it first looked. The repository carried **twelve tags,
+newest `v1.5.3.1`**, while the manifest read `3.3.0`: **fifteen releases shipped untagged.** For
+every one of them `README.md` instructed `git clone --branch v<current>` — a command that **fails** —
+and linked `releases/tag/v<current>`, which **404s**. The GitHub Releases page still advertised
+`v1.5.3.1` as Latest, six weeks stale.
+
+`tests/test_version_consistency.py` had pinned those two strings all along, but only that they name
+the *current version*. **Consistency is not existence**: the gate proved the two numbers matched
+each other while both pointed at nothing.
+
+- `v3.3.0` is now tagged, pushed, and published as a GitHub Release.
+- **`tests/test_release_tag_exists.py`** closes the class: the tag the README names must resolve,
+  the release link must name the same tag, and the tag's own manifest must agree with it — so a
+  reused or misplaced tag fails too. Verified by mutation: bumping the manifest without tagging
+  turns it RED.
+- Proof boundary stated in the module: it proves the tag **exists locally** and that the README names
+  it. It does **not** prove the tag was pushed or that a Release was published — those need the
+  remote, which this suite does not reach, and they stay a release-checklist item rather than an
+  implied guarantee.
+
+**Not backfilled.** The fifteen untagged versions are left untagged: a tag asserts "this commit is
+that release", and manufacturing fifteen of them today to tidy a page would be a retroactive claim
+about history — the class of edit `A6` exists to correct, not to commit.
+
 ## [3.3.0] — 2026-09-12
 
 ### Fixed — A5: the two fictions a subagent reads
