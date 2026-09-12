@@ -4,6 +4,36 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] — 2026-09-12
+
+### Fixed — two vendored skills that ran, but produced wrong output
+The 115 vendored packages are **not** locked to the retired runtime: none names one of its tools,
+and all 118 skills carry only the universal `name:`/`description:` frontmatter both hosts read.
+Verified live on both — Claude Code exposes all 118 under `atlas-orchestrator:` and loads a vendored
+body; opencode loads one too. Two packages were the exception, and neither failed loudly:
+
+- **`kimi-find-skills` → `find-skills`.** It instructed the agent to scan `/app/.agents/skills/` and
+  `/app/.user/skills/` — the *other* runtime's sandbox paths — using that runtime's tool names
+  (`shell`, `web_search`, `browser_visit`). On Claude Code and opencode those paths do not exist and
+  those tools are not callable, so a skill whose entire job is finding skills could only ever answer
+  "nothing found". Rewritten against the real locations (`~/.claude/skills/`, `.claude/skills/`,
+  plugin caches, `~/.config/opencode/skills/`, `.opencode/skills/`, `skills.paths`) and the real
+  tool names, with an explicit prefer-installed-over-remote rule and a "third-party skills are
+  instructions the agent will follow" caution before recommending one.
+- **`equity-research` no longer signs reports with someone else's name.** It hardcoded a third-party
+  research brand as the **issuing entity**: a cover logo bar, a watermark, and a mandatory
+  compliance disclaimer naming that brand as issuer in three languages. On any deployment but that
+  vendor's own this is a false attribution on a financial document. Replaced with `<ISSUING ENTITY>`
+  plus a mandatory **"Issuing entity — configure before first use"** section giving exactly two
+  honest options: substitute an organisation that accepts responsibility for the analysis, or strip
+  the brand bar and issue it unattributed. CSS/HTML classes de-branded with it.
+
+### Note for maintainers
+Both are **local patches to third-party content**, re-anchored in `references/skills-manifest.json`
+(`skillextract --verify` → `VERIFY ok skills=115 files=712`). Re-running `make skills-extract`
+against the original archives **overwrites them** — re-apply after any re-import. Recorded in
+README's "Using the 115 skills" section too, where someone doing that import will actually look.
+
 ## [2.4.0] — 2026-09-12
 
 ### Added

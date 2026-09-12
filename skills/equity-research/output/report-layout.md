@@ -45,12 +45,12 @@ Place these invisible elements inside `.report-container` at the top of the HTML
 <div class="running-footer-right">Page <span class="page-number"></span></div>
 ```
 
-### Cover Page — Left-Right Split (P1, v2) — Kimi Research Branded
+### Cover Page — Left-Right Split (P1, v2) — <ISSUING ENTITY> Branded
 
 **v2 additions:**
 - Cover rating line → `.price-target-bar` (Current → Target → Upside)
 - Right-column Key Data → `.key-data-grid` (denser 2-col grid)
-- **Kimi Research header branding** — every cover page is authored by Kimi Research
+- **<ISSUING ENTITY> header branding** — every cover page is authored by <ISSUING ENTITY>
 - All numbers use tabular-nums for clean vertical alignment
 - **No analyst bylines or hardcoded sample tickers**
 
@@ -70,10 +70,10 @@ Place these invisible elements inside `.report-container` at the top of the HTML
 
 ```html
 <div class="cover-split">
-  <!-- Kimi Research branding bar — always present, top of cover -->
-  <div class="kimi-brand-bar">
-    <span class="kimi-logo">Kimi Research</span>
-    <span class="kimi-tagline">AI-Powered Equity Research</span>
+  <!-- <ISSUING ENTITY> branding bar — always present, top of cover -->
+  <div class="issuer-brand-bar">
+    <span class="issuer-logo"><ISSUING ENTITY></span>
+    <span class="issuer-tagline">AI-Powered Equity Research</span>
   </div>
 
   <!-- Left 60%: headline + viewpoint -->
@@ -555,7 +555,7 @@ The equity report is a **≥25 page institutional deep-dive**. Every module must
 | 15 | **Risk Assessment** | **风险评估** | Full-Width | 500-700 | 8-12 categorized risks with Probability × Impact scoring, risk mitigation factors, key monitoring signals. Structured risk table + narrative. |
 | 16 | **Shareholder & Capital Structure** | **股东与资本结构** | Full-Width | 300-500 | Top institutional holders, insider activity, buyback programs, float analysis, recent 13F/shareholding changes. |
 | 17 | **References & Data Sources** | **参考文献与数据来源** | Full-Width | — | See §4.8 below. Every data source cited in the report must be listed here. |
-| 18 | **Compliance Disclaimer** | **合规声明与免责声明** | Full-Width | — | Market-specific disclaimer (see below). Must include "Kimi Research" as issuing entity. |
+| 18 | **Compliance Disclaimer** | **合规声明与免责声明** | Full-Width | — | Market-specific disclaimer (see below). Must include "<ISSUING ENTITY>" as issuing entity. |
 
 ### §4.4.1 Stock Price & Market Performance (Custom Chart)
 
@@ -567,7 +567,7 @@ The equity report is a **≥25 page institutional deep-dive**. Every module must
 - **Benchmark index overlay** (恒生指数, 沪深300, S&P 500 — based on market) as a rebased comparison line
 - 52-week high/low markers
 - Key event annotations (earnings dates, major news) — at least 3 annotations
-- Professional styling: clean grid, Kimi Research watermark, date axis, dual y-axes
+- Professional styling: clean grid, <ISSUING ENTITY> watermark, date axis, dual y-axes
 
 **Implementation**: Use `matplotlib` or `plotly` to generate a high-resolution SVG or PNG. Build the chart from the stock price CSV data and benchmark CSV data.
 
@@ -592,18 +592,39 @@ This module is where the report differentiates itself from a tear sheet. The age
 
 The agent is **encouraged** to research additional data points during this module — web searches for recent product launches, competitive moves, regulatory changes, etc.
 
-### Module 18: Disclaimer Content (Kimi Research Issued)
+## Issuing entity — CONFIGURE BEFORE FIRST USE
 
-**Every equity report cover page AND compliance disclaimer MUST include "Kimi Research" as the issuing entity.**
+These templates shipped with a **third-party research brand hardcoded as the issuing entity** of
+every report they generate: a logo bar on each cover page, a watermark, and a compliance disclaimer
+naming that brand as the issuer in three languages. On any deployment but the vendor's own that is a
+**false attribution on a financial document**, so the name has been removed and replaced with the
+placeholder `<ISSUING ENTITY>`.
 
-**Cover page**: Kimi Research logo bar at the top of every cover (see §4.2 Cover Page HTML template).
-**Disclaimer**: "Kimi Research" must appear at least once as the report issuer.
+**Before generating a report, do one of these two things:**
+
+1. **Substitute your own entity.** Replace every `<ISSUING ENTITY>` with the legal name of the
+   organisation actually issuing the report. That name appears on the cover and in the disclaimer,
+   so it must be an entity that accepts responsibility for the analysis.
+2. **Issue it unattributed.** If no entity is taking responsibility, **remove the brand bar from the
+   cover** and use the unattributed disclaimer wording: state that the report was produced by
+   AI-assisted analysis, for informational purposes only, and name no issuer.
+
+**Never ship a report still containing the literal string `<ISSUING ENTITY>`**, and never substitute
+an entity that has not agreed to be named. If you are unsure which applies, ask the user — this is a
+compliance question, not a formatting one.
+
+### Module 18: Disclaimer Content (<ISSUING ENTITY> Issued)
+
+**Every equity report cover page AND compliance disclaimer MUST include "<ISSUING ENTITY>" as the issuing entity.**
+
+**Cover page**: <ISSUING ENTITY> logo bar at the top of every cover (see §4.2 Cover Page HTML template).
+**Disclaimer**: "<ISSUING ENTITY>" must appear at least once as the report issuer.
 
 Use market-appropriate language:
 
-- **A-shares (zh)**: "本报告由 **Kimi Research** 基于AI辅助分析生成，仅供参考，不构成投资建议。数据来源包括公开财务报告、行业数据及第三方API（iFind、Yahoo Finance等）。投资者应独立判断并自行承担投资风险。"
-- **HK stocks (zh)**: "本报告由 **Kimi Research** 基于AI辅助分析生成，仅供参考，不构成投资建议。数据来源包括公开财务报告、行业数据及第三方API。投资者应独立判断并自行承担投资风险。如适用，请遵守香港证监会相关风险披露规定。"
-- **US stocks (en)**: "This report was generated by **Kimi Research** using AI-assisted analysis. It is provided for informational purposes only and does not constitute investment advice. Data sources include public financial filings, industry data, and third-party APIs (iFind, Yahoo Finance). Investors should exercise independent judgment and assume their own investment risks."
+- **A-shares (zh)**: "本报告由 **<ISSUING ENTITY>** 基于AI辅助分析生成，仅供参考，不构成投资建议。数据来源包括公开财务报告、行业数据及第三方API（iFind、Yahoo Finance等）。投资者应独立判断并自行承担投资风险。"
+- **HK stocks (zh)**: "本报告由 **<ISSUING ENTITY>** 基于AI辅助分析生成，仅供参考，不构成投资建议。数据来源包括公开财务报告、行业数据及第三方API。投资者应独立判断并自行承担投资风险。如适用，请遵守香港证监会相关风险披露规定。"
+- **US stocks (en)**: "This report was generated by **<ISSUING ENTITY>** using AI-assisted analysis. It is provided for informational purposes only and does not constitute investment advice. Data sources include public financial filings, industry data, and third-party APIs (iFind, Yahoo Finance). Investors should exercise independent judgment and assume their own investment risks."
 
 ---
 

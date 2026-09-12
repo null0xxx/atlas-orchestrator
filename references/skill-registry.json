@@ -759,6 +759,17 @@
       "path": "skills/fast-browser-use/"
     },
     {
+      "name": "find-skills",
+      "category": "Featured",
+      "description": "Search and discover skills for the agent. Use when the user expresses intent to find a skill, search for a skill, or needs a skill to solve a specific problem. Triggers on phrases like \"find skill\", \"search skill\", \"look for skill\", or when the user describes a problem and asks for a skill recommendation. Also triggers when the user asks about available skills or skill discovery.",
+      "triggers": [
+        "the user expresses intent to find a skill",
+        "search for a skill",
+        "needs a skill to solve a specific problem"
+      ],
+      "path": "skills/find-skills/"
+    },
+    {
       "name": "humanizer",
       "category": "Featured",
       "description": "Remove signs of AI-generated writing from text. Use when editing or reviewing text to make it sound more natural and human-written. Based on Wikipedia's comprehensive 'Signs of AI writing' guide. Detects and fixes patterns including: inflated symbolism, promotional language, superficial -ing analyses, vague attributions, em dash overuse, rule of three, AI vocabulary words, negative parallelisms, and excessive conjunctive phrases.",
@@ -767,17 +778,6 @@
         "reviewing text to make it sound more natural and human-written"
       ],
       "path": "skills/humanizer/"
-    },
-    {
-      "name": "kimi-find-skills",
-      "category": "Featured",
-      "description": "Search and discover skills for the agent. Use when the user expresses intent to find a skill, search for a skill, or needs a skill to solve a specific problem. Triggers on phrases like \"find skill\", \"search skill\", \"look for skill\", or when the user describes a problem and asks for a skill recommendation. Also triggers when the user asks about available skills or skill discovery.",
-      "triggers": [
-        "the user expresses intent to find a skill",
-        "search for a skill",
-        "needs a skill to solve a specific problem"
-      ],
-      "path": "skills/kimi-find-skills/"
     },
     {
       "name": "market-research-brief",

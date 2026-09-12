@@ -84,8 +84,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v2.4.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.4.0
+git clone --branch v2.5.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.5.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -134,7 +134,7 @@ The plugin ships **115 official skill packages**, extracted byte-identically fro
 |---|---|---|
 | Engineering | 28 | `code-mentor`, `code-vuln-audit`, `repo-audit`, `kubectl`, `test-suite-architect`, `deep-module-refactor` |
 | Finance | 19 | `financial-ratio-toolkit`, `discounted-cashflow-model`, `equity-research-report`, `stock-signal-analyzer` |
-| Featured | 18 | `kimi-find-skills`, `browse`, `docx`, `xlsx`, `gitlab-cli-skills`, `fast-browser-use` |
+| Featured | 18 | `find-skills`, `browse`, `docx`, `xlsx`, `gitlab-cli-skills`, `fast-browser-use` |
 | Productivity | 16 | `gantt-planner`, `sprint-plan-builder`, `structured-minutes`, `okr-strategist`, `email-to-calendar` |
 | Creative | 15 | `keynote-composer`, `x-thread-crafter`, `photo-magazine`, `podcast-episode-writer`, `theme-factory` |
 | Marketing | 11 | `seo-audit`, `copywriting`, `ad-creative`, `x-thread-crafter`, `email-newsletter-builder` |
@@ -144,6 +144,18 @@ Each package is self-contained: its `SKILL.md` instructions plus its payload —
 
 Two things to know:
 
+- **Two packages are locally patched, and a re-import will clobber them.** The vendored set arrived
+  branded for a different agent runtime. Two packages did not merely *read* oddly, they behaved
+  wrongly: `find-skills` (shipped as `kimi-find-skills`) told the agent to scan
+  `/app/.agents/skills/` and `/app/.user/skills/` — that runtime's sandbox paths, which exist on
+  neither Claude Code nor opencode — so it could only ever report "nothing found"; and
+  `equity-research` hardcoded a third-party research brand as the **issuing entity** of every report
+  it generates, in the cover branding and in the compliance disclaimer, in three languages. That is
+  a false attribution on a financial document, so the name is gone and `<ISSUING ENTITY>` must be
+  configured (or the report issued unattributed) before use. Both patches are re-anchored in
+  `references/skills-manifest.json`, so `make skills-extract --verify` is green — but re-running
+  `make skills-extract` against the original archives would overwrite them. **Re-apply both after
+  any re-import.**
 - **Skills are data, treated with care.** The packages were extracted and verified — never executed — at import time. A skill only actually runs when an atlas run selects it (confirmed); platform-level auto-triggering of the vendored packages is the half still unconfirmed above — the disk discovery underneath it is measured, the triggering is not.
 - **Your own skills coexist safely.** The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) are first-party; the 115 vendored packages live alongside them under the same `skills/` tree, and the repo's documentation gates treat every skill package as a self-contained unit.
 

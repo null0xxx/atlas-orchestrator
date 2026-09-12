@@ -237,7 +237,7 @@ Produce: `{Company}_{Ticker}_Valuation_Analysis_{Date}.md`
 # {Company} ({Ticker}) Valuation Analysis
 
 > Date: YYYY-MM-DD
-> Analyst: Kimi Research (AI-Assisted)
+> Analyst: <ISSUING ENTITY> (AI-Assisted)
 > Rating: [BUY / HOLD / SELL]
 > Current Price: $XXX.XX
 > Target Price: $XXX.XX (XX% upside/downside)

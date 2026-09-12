@@ -2144,8 +2144,8 @@
         },
         {
           "path": "skills/equity-research/SKILL-task2-model.md",
-          "sha256": "09f22110bb7450e04fa3fb7b9a3253cd9749299c36492581d56d3b201d590115",
-          "bytes": 15718
+          "sha256": "c78f588f47640ae7788fa0bc6632e254dbb8888cbe7d6d0ea7575cd5df21aea4",
+          "bytes": 15721
         },
         {
           "path": "skills/equity-research/SKILL-task3-report.md",
@@ -2224,8 +2224,8 @@
         },
         {
           "path": "skills/equity-research/output/report-layout.md",
-          "sha256": "f4ae5379d1e7f7ddf4174e7b417d0c0bbb068bd8b5669a7618d43eed348cd43c",
-          "bytes": 54192
+          "sha256": "20db30b5d7c635828ee67fb76ff0c88cb228451d1a171ad8d1dc9ade5bf12912",
+          "bytes": 55569
         },
         {
           "path": "skills/equity-research/output/report-qa.md",
@@ -2234,13 +2234,13 @@
         },
         {
           "path": "skills/equity-research/output/report.css",
-          "sha256": "59eadd7ef01821b04e0132dd544b335db750900072f86f843520dbf1e3db7295",
-          "bytes": 40975
+          "sha256": "e169582c8eff8f6fd21085ccb66e8de87e21a89ef88339f3bce50870c8c92c61",
+          "bytes": 40978
         },
         {
           "path": "skills/equity-research/output/tearsheet-layout.md",
-          "sha256": "5a6799546cb6049e9b894d243ff85b2f208cf3b9e0dfe932606477616a69e1df",
-          "bytes": 17458
+          "sha256": "63ee1e9e8f4fdc8b52b94780246f9c64b9eee1947601197b638ad1ac2c91365a",
+          "bytes": 17467
         },
         {
           "path": "skills/equity-research/output/tearsheet-qa.md",
@@ -2679,14 +2679,14 @@
       ]
     },
     {
-      "name": "kimi-find-skills",
+      "name": "find-skills",
       "category": "Featured",
-      "dir": "skills/kimi-find-skills",
+      "dir": "skills/find-skills",
       "files": [
         {
-          "path": "skills/kimi-find-skills/SKILL.md",
-          "sha256": "6c42a6039c9628ce00e1b25fe3eb47325ef29a968f0dee1d1c6cd045773fff39",
-          "bytes": 4075
+          "path": "skills/find-skills/SKILL.md",
+          "sha256": "9b033d54a0f8f36cff89f70f1a2e110039afd2eeeead88b9182f98328bf27e3d",
+          "bytes": 4166
         }
       ]
     },

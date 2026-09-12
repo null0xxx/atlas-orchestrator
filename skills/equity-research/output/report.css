@@ -98,10 +98,10 @@
 }
 
 /* ============================================
-   1b. Kimi Research Brand Bar — Cover Page Only
+   1b. Issuer Brand Bar — Cover Page Only
    ============================================ */
 
-.kimi-brand-bar {
+.issuer-brand-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -113,14 +113,14 @@
     font-family: "Helvetica Neue", Arial, sans-serif;
 }
 
-.kimi-brand-bar .kimi-logo {
+.issuer-brand-bar .issuer-logo {
     font-size: 11pt;
     font-weight: bold;
     letter-spacing: 1px;
     text-transform: uppercase;
 }
 
-.kimi-brand-bar .kimi-tagline {
+.issuer-brand-bar .issuer-tagline {
     font-size: 7.5pt;
     opacity: 0.8;
     font-style: italic;
