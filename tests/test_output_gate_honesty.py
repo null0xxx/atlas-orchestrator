@@ -75,14 +75,27 @@ class TestTheMachineCannotDoWhatTheMenusUsedToOffer(unittest.TestCase):
         out = [s for s in stages if fsm.legal_transition("OUTPUT", s)]
         self.assertEqual(out, [], "OUTPUT gained an edge; `Refine further` may be reconsiderable")
 
-    def test_scope_paths_has_exactly_one_writer(self):
-        """Killed by: a second writer appearing, which would make "Adjust scope" real."""
+    def test_scope_paths_has_exactly_one_SANCTIONED_writer(self):
+        """C1's distinction, and this assertion used to get it wrong.
+
+        It read "exactly one writer" and counted literal assignments in
+        ``ctxstore.py``. That measures *how many times the field is spelled in
+        init_run*, not *who can change it* — and `advance(..., updates=...)` could
+        rewrite it at any stage until v4.1.0 closed that. C1 names the distinction
+        exactly: **true as policy, false as capability.**
+
+        So this pins the policy it can actually support (one sanctioned writer) AND
+        the guard that now makes the capability match it.
+        """
         src = (_ROOT / "scripts" / "ctxstore.py").read_text(encoding="utf-8")
         self.assertEqual(
             src.count('"scope_paths": list('), 1,
-            "scope_paths is written in more than one place; the A3 reasoning rests on "
-            "there being exactly one (init_run)",
+            "scope_paths is initialised in more than one place; A3's reasoning rests "
+            "on init_run being the only sanctioned writer",
         )
+        self.assertIn("scope_paths", ctxstore.FROZEN_PACKET_FIELDS,
+                      "the capability guard must cover scope_paths, or 'sanctioned' "
+                      "is policy with nothing enforcing it")
 
 
 class TestNoMenuOffersAnUnperformableOption(unittest.TestCase):

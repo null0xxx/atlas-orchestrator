@@ -130,6 +130,37 @@ def get_state(base: str, run_id: str) -> dict:
     )
 
 
+#: The packet fields DS-7 calls frozen. ``init_run`` writes them; the CLARIFY fold
+#: may still amend them (``SKILL.md``: *"packet fields are still mutable only here,
+#: before they are used"*); after ``TRIAGED`` is recorded they are immutable.
+#:
+#: MEASURED 2026-09-12, and the reason this guard exists: ``advance`` merged
+#: ``updates`` into the state dict unconditionally, so every one of these could be
+#: rewritten at ANY stage with ``validate`` returning ``[]`` and no defect raised.
+#: ``verify_cmd`` -> ``"exit 0"`` is the sharpest: ``runcheck`` then returns ok on a
+#: command that tests nothing, and lens 5 (DOES-IT-RUN) is the mandatory, fully
+#: deterministic one. ``success_criteria`` -> ``["TRIVIAL"]`` guts lens 6 the same
+#: way. A "frozen packet" that any transition can rewrite is not frozen, and the
+#: whole verification rests on it being so.
+FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
+    "intent", "success_criteria", "scope_paths", "verify_cmd", "baseline_sha",
+})
+
+#: The stage whose record closes the mutable window. Named rather than indexed so a
+#: change to STAGES cannot silently move the freeze.
+PACKET_FREEZE_STAGE = "TRIAGED"
+
+
+class FrozenPacketError(ValueError):
+    """Raised when a transition tries to rewrite a frozen packet field."""
+
+
+def packet_is_frozen(state: dict) -> bool:
+    """True once ``TRIAGED`` is recorded done — the packet is immutable from there."""
+    rec = (state.get("stages") or {}).get(PACKET_FREEZE_STAGE) or {}
+    return rec.get("status") == "done"
+
+
 def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **telemetry) -> dict:
     """Record one canonical stage transition: mark the stage, log it, persist.
 
@@ -144,6 +175,17 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     The transition is not "done" until this returns; returns the updated state dict.
     """
     st = get_state(base, run_id)
+    if updates and packet_is_frozen(st):
+        frozen = sorted(FROZEN_PACKET_FIELDS & set(updates))
+        if frozen:
+            raise FrozenPacketError(
+                "refusing to rewrite frozen packet field(s) %s at stage %r: the packet "
+                "froze when %s was recorded. These fields are the basis of the whole "
+                "verification -- rewriting verify_cmd or success_criteria mid-run makes "
+                "the mandatory deterministic lenses pass on a run that tested nothing. "
+                "If the intent genuinely changed, that is a NEW run, not an update."
+                % (frozen, stage, PACKET_FREEZE_STAGE)
+            )
     st["current_state"] = stage
     if updates:
         st.update(updates)

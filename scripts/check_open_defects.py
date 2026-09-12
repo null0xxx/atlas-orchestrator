@@ -84,8 +84,32 @@ BASELINE = _ROOT / ".open-defects-baseline.txt"
 #: to fewer rows than this has changed shape and is a parser bug, not good news.
 REGISTRIES = {
     "A": (Path("docs/superpowers/plans/2026-07-31-open-defect-surface.md"), 9),
+    "RC": (Path("docs/superpowers/plans/2026-07-31-open-defect-surface.md"), 9),
     "D": (Path("docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md"), 7),
 }
+
+#: R/C: the sweep's research items and evidence contradictions. They were declared
+#: in the same document as A1-A9 and left OUTSIDE the count, which is how the
+#: counter reached "0 still open" while **R1 — the item the sweep itself calls
+#: "Highest harm in the set; remedy NOT ready"** — was untouched. A denominator that
+#: excludes the worst item is not a denominator. Found by re-analysis after the A/D
+#: series closed; C1 in that set then led straight to the frozen-packet hole
+#: (v4.1.0), which no list carried at all.
+#:
+#: They are bold-prefixed paragraphs, not table rows, so they need their own reader.
+_RC_ROW = re.compile(r"^\*\*(?P<id>[RC]\d+) [\u2014-] (?P<title>[^*]+?)\.?\*\*")
+
+
+def parse_rc_series(text: str) -> list[dict]:
+    out, seen = [], set()
+    for line in text.splitlines():
+        m = _RC_ROW.match(line)
+        if not m or m.group("id") in seen:
+            continue
+        seen.add(m.group("id"))
+        out.append({"id": m.group("id"), "title": _norm(m.group("title"))})
+    return out
+
 
 #: Each registry is bound to its CANONICAL TABLE HEADER, not merely to a row shape.
 #: This is not fussiness -- the first version matched on row shape alone and
@@ -153,7 +177,7 @@ def parse_d_series(text: str) -> list[dict]:
     return out
 
 
-_PARSERS = {"A": parse_a_series, "D": parse_d_series}
+_PARSERS = {"A": parse_a_series, "D": parse_d_series, "RC": parse_rc_series}
 
 
 def collect(root: Path = _ROOT) -> list[dict]:

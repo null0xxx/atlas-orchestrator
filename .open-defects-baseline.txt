@@ -2,14 +2,7 @@
 # A RATCHET: this list may shrink, never grow. Regenerate ONLY after closing
 # an item (or after deliberately accepting a new one):
 #     ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py
-# Open items at this baseline: 0
-#
-# A1 was recorded DONE in its source document against commit `2871bfd`, which DOES
-# NOT RESOLVE in this repository. Its evidence is present
-# (tests/test_output_missing_stage_is_reported_not_written.py), so the work looks
-# real and the RECEIPT is what is broken. It is therefore carried as open until
-# R-1 verifies it and closes it with a receipt that resolves. Grandfathering it
-# would be the first exception, and the first exception is how this mechanism dies.
+# Open items at this baseline: 9
 A1	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	OUTPUT missing-stage rung
 A2	closed:08a6af5188e5	docs/superpowers/plans/2026-07-31-open-defect-surface.md	atlas-resume trailing-REFINE
 A3	closed:98de4fefe1a2	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the single floorsynth.py commit
@@ -19,6 +12,10 @@ A6	closed:2146a4a44897	docs/superpowers/plans/2026-07-31-open-defect-surface.md	
 A7	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the vacuous pins
 A8	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	documentation drift
 A9	closed:98de4fefe1a2	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the unmatched-answer arm
+C1	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	G6 contradicts G7
+C2	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	G3's universal is false, and it changes the remedy
+C3	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the demotion falsification
+C4	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	plan.md's only reader
 D1	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Non-atomic registry write
 D2	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Magic literal 2
 D3	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	load_overrides annotation overstates the contract
@@ -26,3 +23,8 @@ D4	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-an
 D5	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	audit() failures slot differs across siblings
 D6	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Duplicated test scaffold
 D7	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Dead out_name parameter
+R1	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the docs-naming trap. Highest harm in the set; remedy NOT ready
+R2	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the non-git persistence-base fallback is a design fork
+R3	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the git-object snapshot for H2
+R4	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	decoupling scope-for-review from scope-for-writing
+R5	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the cheapest high-value measurement left:

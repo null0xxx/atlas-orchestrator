@@ -4,6 +4,57 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.0] — 2026-09-12
+
+### Fixed — the frozen packet was not frozen
+Found by the re-analysis that followed reaching zero declared defects, and **carried on no list**.
+
+`ctxstore.advance` merged its `updates` dict into the run state unconditionally, so every field DS-7
+calls immutable could be rewritten **at any stage**, with `validate` returning `[]` and no defect
+raised:
+
+```
+intent            "ORIGINAL"  ->  "HIJACKED"
+success_criteria  ["A"]       ->  ["TRIVIAL"]
+scope_paths       ["src/"]    ->  ["/"]
+verify_cmd        "true"      ->  "exit 0"
+baseline_sha      "abc"       ->  "deadbeef"
+```
+
+**`verify_cmd -> "exit 0"` is the sharpest.** `runcheck` then reports `ok` on a command that tests
+nothing, and lens 5 (DOES-IT-RUN) is the **mandatory, fully deterministic** lens — the one the gate
+trusts most and the one no critic can second-guess. `success_criteria -> ["TRIVIAL"]` guts lens 6 the
+same way. **A frozen packet any transition can rewrite is not frozen, and the entire verification
+rests on it being so.**
+
+`advance` now refuses, fail-closed and **before any mutation** — a refused transition marks no stage
+and changes no field. The **legitimate window survives**: the CLARIFY fold still amends the packet
+(*"packet fields are still mutable only here, before they are used"*), because the freeze closes at
+`TRIAGED`, not at `init_run`. Freezing earlier would break the one sanctioned writer; freezing later
+would leave the hole open through GROUNDED. The stage is **named, not indexed**, so a change to
+`STAGES` cannot silently move it.
+
+### How it was found — the route is the point
+Not from a list: every declared item was closed and the ratchet read **0 open**. It came from **C1**,
+a contradiction the 2026-07-31 sweep *recorded and never scheduled*, and which the ratchet's
+denominator **structurally could not see**: *"G7 is true as POLICY, false as CAPABILITY."* Chasing
+that one sentence to its measurement showed the gap was not limited to `scope_paths` — it covered the
+**whole packet**.
+
+It also **falsified a pin written hours earlier in this same session**: `test_output_gate_honesty`
+asserted *"scope_paths has exactly one writer"* by counting assignments in `ctxstore.py`. That counts
+**literal writes in `init_run`**, not **capability** — the precise distinction C1 names. The pin is
+corrected to assert the policy it can actually support.
+
+**Zero declared-open items was never zero defects**, and this release is the evidence. The ratchet's
+own docstring says it proves *declaration agreement*, never completeness; its source sweep is
+blunter: *"This is a lower bound, not a total."*
+
+### Changed — the ratchet's denominator now includes what it could not see
+`R1–R5` and `C1–C4` from the same sweep are now counted. **`R1` is the one the sweep itself calls
+"Highest harm in the set; remedy NOT ready"** — and it sat outside the denominator while the counter
+read zero. Counting them is not pessimism; a count that excludes the worst item is not a count.
+
 ## [4.0.0] — 2026-09-12
 
 **The declared open-defect population is now zero.** All sixteen items the 2026-07-31 sweep and the
