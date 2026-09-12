@@ -47,7 +47,7 @@ passes every positive control and dies only to the negative one.
 Every subprocess launch in this module was audited against one rule -- *does this
 child resolve the module it is meant to measure?* -- and not against the weaker
 "does it pass ``env=``", which an inherited ``dict(os.environ, ...)`` satisfies
-while leaking everything. Inside a kimi-atlas plugin session ``hooks/init-env.sh``
+while leaking everything. Inside an atlas-orchestrator plugin session ``hooks/init-env.sh``
 appends export lines to ``$CLAUDE_ENV_FILE`` that put the plugin root at the FRONT of
 any pre-existing ``PYTHONPATH`` and set ``PYTHONSAFEPATH=1``, for the whole session;
 :func:`_fixture_env` derives what that pair does to a child's ``sys.path`` and is the
@@ -99,7 +99,7 @@ from scripts import corpusbuild, ctxstore, difftool, floorsynth, inventory_drift
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _CORPUS = _ROOT / "tests" / "corpus"
 
-#: The two PATH variables ``hooks/init-env.sh`` exports for the whole of a kimi-atlas
+#: The two PATH variables ``hooks/init-env.sh`` exports for the whole of an atlas-orchestrator
 #: plugin session, and therefore what every child launched from inside one inherits.
 #: The hook also exports ``ATLAS_PLUGIN_ROOT`` and ``ATLAS_SESSION_ID``; neither can
 #: redirect module resolution, so neither is scrubbed and neither belongs here.
@@ -119,7 +119,7 @@ def _fixture_env(base: dict[str, str] | None = None) -> dict[str, str]:
 
     ``hooks/init-env.sh`` exports ``PYTHONPATH=$CLAUDE_PLUGIN_ROOT`` **and**
     ``PYTHONSAFEPATH=1`` for the whole session, so every subprocess launched from
-    inside a kimi-atlas plugin session inherits them. A child run with ``cwd=`` set
+    inside an atlas-orchestrator plugin session inherits them. A child run with ``cwd=`` set
     to a temporary fixture tree is supposed to resolve *that tree's* ``scripts``
     package; inheriting those two makes it import this repository's real modules
     instead, and the test above it then measures the wrong program.
@@ -2022,7 +2022,7 @@ class TestFixtureEnvironmentScrub(unittest.TestCase):
         Run ``make ci`` from an ordinary shell and neither variable is set, so a pin
         that merely inherited the runner's environment would stay green on a tree whose
         scrub had been deleted -- it would prove only that an environment nobody had
-        leaked did not leak. Inside the kimi-atlas plugin session this exists for, both
+        leaked did not leak. Inside the atlas-orchestrator plugin session this exists for, both
         ARE exported. So the hostile environment is BUILT here, from
         :data:`_PLUGIN_SESSION_ENV`, and the result holds whatever the ambient
         environment happens to be.

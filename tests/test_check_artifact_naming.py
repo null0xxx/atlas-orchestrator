@@ -1,7 +1,7 @@
 """Unit tests for scripts/check_artifact_naming.py.
 
 Migrated from the Track A ``test-check-artifact-naming.py`` (24 cases), re-scoped
-to the kimi-atlas importable module, plus new assertions for the DS-9 exclusion
+to the atlas-orchestrator importable module, plus new assertions for the DS-9 exclusion
 set and the nested-subdirectory recursion fix.
 """
 import io

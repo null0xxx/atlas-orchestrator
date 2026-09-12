@@ -358,10 +358,13 @@ class TestEveryLiveContractStatement(unittest.TestCase):
                 f"a reader would take it as atlas's contract: {sentence.strip()!r}",
             )
             self.assertNotIn(
+                # RENAME-RESIDUE-OK: asserts on the PRE-RENAME name on purpose.
                 "kimi-atlas", sentence.split("apex")[0],
+                # RENAME-RESIDUE-OK: message about the pre-rename name.
                 f"this sentence names kimi-atlas as the prepender: {sentence.strip()!r}",
             )
         self.assertIn("through the dispatch prompt only", text,
+                      # RENAME-RESIDUE-OK: about the plugin's former name, by design.
                       "kimi-runtime.md no longer states how kimi-atlas (the plugin's name when "
                       "this historical reference doc was written) itself delivers the role mandate")
 

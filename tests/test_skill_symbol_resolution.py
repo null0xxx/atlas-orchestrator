@@ -85,7 +85,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
-# Every SKILL body kimi-atlas ships as an executable program.
+# Every SKILL body atlas-orchestrator ships as an executable program.
 SKILL_FILES = (
     REPO / "skills" / "atlas" / "SKILL.md",
     REPO / "skills" / "atlas-weave" / "SKILL.md",

@@ -1,7 +1,7 @@
 """Unit tests for scripts.ctxstore — persistence, canonical stages, refine ledger.
 
 Each pure/IO function gets happy + failure + boundary coverage, plus the two
-kimi-atlas invariants: per-``run_id`` keying (runs are isolated under one base) and
+atlas-orchestrator invariants: per-``run_id`` keying (runs are isolated under one base) and
 a MONOTONIC refine counter read from the on-disk ledger (advance REFINE twice →
 get_refine_passes == 2).
 """

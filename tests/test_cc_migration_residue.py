@@ -101,6 +101,8 @@ class TestFindResidueInText(unittest.TestCase):
     def test_scoped_dispatch_value_not_flagged(self) -> None:
         # The correct, ported form -- a plugin-scoped registered name -- must
         # never itself trip the old-style-dispatch pattern.
+        # The fixture the checker is asked to judge, not a live reference.
+        # RENAME-RESIDUE-OK: the pre-rename dispatch form, deliberately.
         text = 'Agent(subagent_type="kimi-atlas:elite-coder", prompt=packet)'
         self.assertEqual(residue.find_residue_in_text("skills/atlas/SKILL.md", text), [])
 
@@ -166,6 +168,7 @@ class TestKimiTokenExemption(unittest.TestCase):
 class TestFindResidue(unittest.TestCase):
     def test_clean_synthetic_tree_passes(self) -> None:
         files = {
+            # RENAME-RESIDUE-OK: pre-rename fixture text, deliberately legacy.
             "skills/atlas/SKILL.md": "Dispatch via Agent(subagent_type=\"kimi-atlas:elite-coder\").",
             "scripts/runcheck.py": "def run(cmd, cwd, timeout_s, mem_limit_mb): ...",
             "README.md": "Nothing retired here.",

@@ -18,7 +18,7 @@ an HONEST CONTROL asserting the un-attacked case stays green: a fix that turns
 these red by blocking everything is not a fix.
 
 Both subprocess launches below were audited against the rule that each child must
-resolve the module it is meant to measure, since a kimi-atlas plugin session
+resolve the module it is meant to measure, since an atlas-orchestrator plugin session
 exports ``PYTHONPATH=$CLAUDE_PLUGIN_ROOT`` and ``PYTHONSAFEPATH=1`` into every
 child (``tests/test_predcov.py``'s ``_fixture_env`` derives the mechanism).
 ``_drive`` already pins ``PYTHONPATH`` to this checkout, deliberately: it is the

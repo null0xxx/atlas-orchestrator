@@ -4,6 +4,48 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] — 2026-09-12
+
+### Added
+- **`scripts/check_rename_residue.py` + `make check-rename` — the gate the v2.0.0 rename never had.**
+  That rename shipped with `make ci` fully green while **thirteen live files still said
+  `kimi-atlas`**, and one was not cosmetic: `hooks/session-resume.sh` printed
+  `/kimi-atlas:atlas-resume` — the load-bearing manual recovery path — a slash command that cannot
+  resolve under the new plugin name. A user following the pointer the hook gave them hit a dead
+  command at exactly the moment they needed it.
+
+  Nothing caught it, and the reason is precise: `check_cc_migration_residue.py` forbids Kimi
+  *runtime* tokens (`${KIMI_SKILL_DIR}`, `ReadMediaFile`, the old built-in subagent types). It says
+  nothing about the project's own **name**. The rename therefore rested entirely on one pass of
+  human find-and-replace — which is exactly the shape of work that misses thirteen files.
+
+  **Exemption is by rule, never by accumulation.** An open-ended allowlist of "files that currently
+  fail" is how a gate dies. Historical record is exempt structurally — dated
+  `docs/superpowers/{plans,specs}/YYYY-MM-DD-*`, dated `references/*-validation*.md` /
+  `*-audit-*.md`, `PLAN.md`, `CHANGELOG.md`, the two docs *about* the retired runtime,
+  `tests/corpus/**`, `scripts/corpusbuild.py`, `probe/`. Everything else needs a **line-level
+  admission**: the offending line (or the single comment line directly above it) must say
+  `former name` / `formerly` / `legacy name` / `pre-rename` / `RENAME-RESIDUE-OK`. Adding an
+  exemption is thus no longer a quiet edit to a list — it is a greppable claim a reviewer sees in
+  the diff.
+
+  16 tests, and the load-bearing ones are **negative**: they replay the real v2.0.0 misses (the
+  broken slash command, the `make help` banner, a hook comment, stale prose in a test docstring,
+  the LICENSE holder line) and assert this gate blocks each. A gate that merely passes on today's
+  tree proves nothing — the tree was green while all thirteen were live.
+
+### Fixed
+- Five test modules described **current** behaviour under the **old** product name — the subtlest
+  residue class, invisible to every existing gate: `tests/test_predcov.py` (×4),
+  `test_check_artifact_naming.py`, `test_ctxstore.py`, `test_skill_symbol_resolution.py`,
+  `test_v1521_regressions.py`. The genuinely-legacy fixtures in `test_cc_migration_residue.py` and
+  `test_phase0_packet_by_reference.py` now carry an explicit `RENAME-RESIDUE-OK` admission instead
+  of being indistinguishable from a miss.
+
+Clean-env `make ci`: **2157 tests**, 1 failure — the pre-existing host-caused pipefail test.
+`make check-rename` scans 1152 tracked files and reports zero residue. `check.yml` runs `make ci`,
+so the new gate covers GitHub CI with no workflow edit.
+
 ## [2.2.2] — 2026-09-12
 
 ### Added
