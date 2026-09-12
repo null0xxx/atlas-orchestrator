@@ -204,6 +204,11 @@ not sufficient — everything must stay green on all three lanes.
   clone. **For development do not bump at all:** `claude --plugin-dir .` loads the working tree.
   Measured 2026-09-12: seventeen bumps, two tags, because no release process existed. Full policy:
   [`docs/release-policy.md`](docs/release-policy.md).
+- **`make ci` runs ALONE, in its own command, and you read its exit status.** Never pipe it into a
+  filter and never put anything after it on the same line: a pipeline exits with the *last*
+  command's status, so `make ci | grep …` reports `grep`'s verdict and throws CI's away — `&&`
+  does not save you. Measured 2026-09-12: that exact line pushed tag `v4.1.0` over a red tree.
+  `.githooks/pre-push` (opt-in, `make install-hooks`) now refuses such a push.
 - **Never do:** edit vendored `skills/<name>/` content directly (re-extract instead); commit
   `.atlas/` or `Skills/`; weaken the doc gates for first-party docs.
 

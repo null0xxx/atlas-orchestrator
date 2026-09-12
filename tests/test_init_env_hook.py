@@ -269,7 +269,7 @@ _PORTABLE_SET_LONG = frozenset({
 # `make check-shell` feeds to `sh -n`. Kept as one list on purpose: a second,
 # separately-maintained list would drift, and a script absent from the scan is
 # a script with no gate at all.
-_SHIPPED_SHELL_GLOBS = ((".githooks", "pre-commit"), ("hooks", "*.sh"),
+_SHIPPED_SHELL_GLOBS = ((".githooks", "*"), ("hooks", "*.sh"),
                         ("probe", "*.sh"), ("scripts", "*.sh"))
 
 

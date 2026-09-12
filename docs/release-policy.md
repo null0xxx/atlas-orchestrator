@@ -58,10 +58,16 @@ and should have been three releases.
    checks that the tag the README names resolves, so a verification run that
    precedes the tag necessarily fails. *(Found the honest way: this document's
    first draft put `make ci` at step 4 and the gate refused the release that added
-   it.)* Then push both:
+   it.)*
+
+   **`make ci` runs alone, in its own command, and you read its exit status.**
+   Then, as a *separate* command, push both:
    ```bash
-   git push origin main vX
+   make ci                       # <- alone. Nothing after it on this line.
+   git push origin main vX       # <- only after you have read the line above
    ```
+   This is written out because the obvious shorthand destroys the check. See
+   *"How v4.1.0 was pushed over a red tree"* below.
 6. Publish the GitHub Release (`gh release create vX`). **Not enforced by any gate**
    — `make ci` is offline by design and cannot see the remote. It is a checklist
    item, written here rather than assumed.
@@ -77,6 +83,47 @@ and should have been three releases.
 That last row is the lesson worth keeping: **consistency is not existence.** For
 fifteen versions those six sites agreed perfectly while every one of them pointed
 at nothing.
+
+## How v4.1.0 was pushed over a red tree
+
+On 2026-09-12, hours after this document was written, its author pushed a tag over
+a failing suite. The rule above was not forgotten. It was **dissolved by a shell
+pipeline**:
+
+```bash
+make ci 2>&1 | grep -E "^(Ran|FAILED)" ; git push origin main vX
+```
+
+Two independent failures on one line:
+
+1. **The pipe destroys the verdict.** A pipeline exits with its *last* command's
+   status, so this construction reports `grep`'s result, not `make ci`'s. Even
+   `&& git push` would have pushed. Filtering CI output is not a formatting
+   choice; it is discarding the only thing CI produces.
+2. **The `;` runs the push unconditionally.** It does not read anything.
+
+A third failure made both survivable: `make ci` was at that moment *permanently*
+red on this host for an unrelated, unfixable-looking reason
+(`test_at_least_one_discovered_shell_rejects_pipefail` — no shell on a 2026 Linux
+still rejects `set -o pipefail`). When red is the normal state, nobody reads red.
+**A gate whose usual answer is "no" has already stopped being a gate.**
+
+Three things changed, in the order that made each possible:
+
+| Change | What it fixes |
+| --- | --- |
+| `tests/test_init_env_hook.py` gained an environment-independent static floor, and its behavioural half now finds `posh` | `make ci` can be green on a developer host, so red means something again |
+| `.githooks/pre-push` refuses a push that `make ci` rejects | the rule stops depending on how a human types a command line |
+| Step 5 above spells out "alone, in its own command" | the shorthand is named as the hazard it is |
+
+The hook is **opt-in** (`make install-hooks`) and stays opt-in, for the reason the
+row above states: a blocking gate is only safe to install once it can pass. It was
+not worth writing while it could not.
+
+**The tag was not moved.** `v4.1.0` points where it pointed. Rewriting a published
+ref to tidy the record is the class this project corrects, not commits — the same
+reason the fifteen untagged versions below stay untagged. The correction ships
+forward, as a release, which is what a correction is supposed to look like here.
 
 ## Not backfilled
 

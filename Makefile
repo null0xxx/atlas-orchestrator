@@ -38,8 +38,8 @@ test: ## Run the unit tests
 inventory-drift: ## Fail if references/README index drifts from the filesystem
 	python3 scripts/inventory_drift.py
 
-check-shell: ## Validate shell script syntax (hooks, installer, probes)
-	@rc=0; for f in .githooks/pre-commit hooks/*.sh probe/*.sh scripts/*.sh; do [ -e "$$f" ] && { sh -n "$$f" || rc=1; }; done; [ $$rc -eq 0 ] && echo "Shell scripts syntax OK." || echo "Shell scripts syntax FAILED." >&2; exit $$rc
+check-shell: ## Validate shell script syntax (git hooks, plugin hooks, installer, probes)
+	@rc=0; for f in .githooks/* hooks/*.sh probe/*.sh scripts/*.sh; do [ -e "$$f" ] && { sh -n "$$f" || rc=1; }; done; [ $$rc -eq 0 ] && echo "Shell scripts syntax OK." || echo "Shell scripts syntax FAILED." >&2; exit $$rc
 
 negative-gate: ## Red-team fixture matrix: good->OK, each bad_*->UNVERIFIED (P3)
 	python3 scripts/run_negative_gate.py
@@ -79,7 +79,7 @@ floorsynth-edit: predcov-controls-write predcov-write ## After ANY scripts/floor
 
 ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 
-install-hooks: ## Install the opt-in local pre-commit gate
+install-hooks: ## Install the opt-in local gates (pre-commit and pre-push, both run make ci)
 	./scripts/install-hooks.sh
 
 clean: ## Remove Python cache artifacts

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the opt-in project-local Git pre-commit hook.
+# Install the opt-in project-local Git hooks (pre-commit, pre-push).
 # Opt-in and only affects the current clone.
 set -e
 
@@ -19,6 +19,6 @@ if [ ! -d .githooks ]; then
 fi
 
 git config core.hooksPath .githooks
-chmod +x .githooks/pre-commit
-echo "Installed hooks from .githooks/ (runs 'make ci' before each commit)"
+chmod +x .githooks/*
+echo "Installed hooks from .githooks/ (runs 'make ci' before each commit AND before each push)"
 echo "Disable with: git config --unset core.hooksPath"

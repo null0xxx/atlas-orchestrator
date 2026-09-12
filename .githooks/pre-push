@@ -1,0 +1,55 @@
+#!/bin/sh
+# Opt-in pre-push hook: refuse to publish a ref that `make ci` rejects.
+# Install with: make install-hooks  (sets core.hooksPath to .githooks)
+# Disable with:  git config --unset core.hooksPath
+#
+# WHY, measured. On 2026-09-12 tag v4.1.0 was pushed over a red tree. The cause
+# was not ignorance of the rule -- the rule is written in docs/release-policy.md
+# -- it was a single command line of the shape:
+#
+#     make ci 2>&1 | grep -E '^(Ran|FAILED)' ; git push origin main vX
+#
+# Two independent failures in one line. The pipe hands the pipeline `grep`'s exit
+# status, so `make ci`'s verdict is destroyed before anything can read it -- even
+# `&&` would have pushed. The `;` then runs the push unconditionally. A rule that
+# lives only in prose cannot survive a shell pipeline, so this hook moves it into
+# the one place the push has to pass through.
+#
+# This hook was only worth writing once `make ci` could actually go green on a
+# developer host; while it was permanently red (see
+# tests/test_init_env_hook.py::TestThisSuiteCoversTheDefectItClaimsTo) a blocking
+# local gate would have been unusable, and an unusable gate gets uninstalled.
+set -e
+
+# Recursion guard, same contract as pre-commit: an atlas-orchestrator run that
+# pushes from inside a hook must not re-enter.
+if [ "${ATLAS_NO_HOOK:-0}" = "1" ]; then
+    exit 0
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+# Git feeds "<local ref> <local sha> <remote ref> <remote sha>" on stdin, one
+# line per ref. Consume it so the push never blocks on a full pipe buffer, and
+# note whether anything is actually being published: a pure deletion (local sha
+# all zeros) removes a ref rather than shipping a tree, so there is nothing for
+# `make ci` to judge.
+zero=0000000000000000000000000000000000000000
+publishing=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    [ "$local_sha" = "$zero" ] || publishing=1
+done
+
+if [ "$publishing" = "0" ]; then
+    exit 0
+fi
+
+echo "pre-push: running 'make ci' before publishing…" >&2
+if ! make ci; then
+    echo "" >&2
+    echo "pre-push: REFUSED — 'make ci' is red, so this push would publish a" >&2
+    echo "          tree the project's own gates reject. Fix it, or push with" >&2
+    echo "          --no-verify and say in the commit why that was right." >&2
+    exit 1
+fi
