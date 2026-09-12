@@ -83,7 +83,7 @@ default branch:
 
 ```bash
 git clone --branch v2.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.2.1
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.2.2
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -291,7 +291,11 @@ carried into the diff.
 | `context-scout` | **sonnet** | the one role that clears all three cheap-tier conditions: read-only, and `pathcheck.cross_check` plus a per-file sha catch an invented path. **Residual accepted knowingly:** its free-text `conventions`/`constraints` have no deterministic gate. Revisit if that ever steers a diff on its own. |
 
 `tests/test_skill_frontmatter_schema.py` pins this table *and* the general invariant (any
-write-capable role must be `opus`), so a new role cannot ship on a weak model by omission. This gate
+write-capable role must be `opus`), so a new role cannot ship on a weak model by omission. On the **opencode** runtime the same policy is applied by capability rather than by name —
+`python3 scripts/opencode_tiers.py --apply ~/.config/opencode/opencode.json` derives the picks
+from `opencode models --verbose` (see `runtimes/opencode/README.md`).
+
+This gate
 exists because the inversion it prevents actually shipped: `elite-coder` ran on `sonnet` while four
 read-only critics ran on `opus` until v2.1.0.
 

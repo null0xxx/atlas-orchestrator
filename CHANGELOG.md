@@ -4,6 +4,33 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.2] — 2026-09-12
+
+### Added
+- **`scripts/opencode_tiers.py` — capability-derived model tiers for the opencode runtime.**
+  v2.2.0 shipped the tier *policy* for opencode but left the actual model names to the operator,
+  by hand. That is not a policy, it is a guess that rots: nobody can know which of ~150 models can
+  hold an atlas role, and the answer changes whenever the provider set does. `opencode models
+  --verbose` already publishes exactly what the decision needs (`capabilities.toolcall`,
+  `.reasoning`, `.interleaved`, `limit.context/output`, `cost`, `status`), so the tier is now
+  *derived*. Eligibility is a **correctness gate, not a preference** — a model without `toolcall`
+  cannot read a file, run a command, or return a structured result. Measured live: **151 considered,
+  110 eligible, 41 rejected.** Decisions are pure functions (`eligible`/`rank_strong`/`rank_fast`/
+  `assign`), pinned by 22 tests, so the ranking is reproducible with no network call.
+- `--apply` merges the tier block into an existing `opencode.json` without disturbing any other key.
+  With one eligible model it degrades **loudly** (`DEGRADED` in the report); with none it writes
+  nothing and exits non-zero, because a wrong tier is worse than no tier.
+
+### Fixed
+- **The fast-tier ranking, corrected by running it against a live install rather than reasoning
+  about it.** Ranking `context-scout` on cost alone looked obviously right and was wrong: of the
+  110 eligible models, **79 reported `cost: 0`** — the field collapses "genuinely free" and "price
+  not reported" into one value. With 72% of the field tied at zero the sort fell through to the
+  alphabetical tie-break and handed the *mechanical* role a premium reasoning model, the exact
+  inversion this policy exists to prevent. Now ranked on **not**-`reasoning` first (populated for
+  every model, and the right shape for a role whose own body says "Output **only** facts"), with
+  cost demoted to a tie-break. Pinned by `TestFastTierDoesNotTrustCostAlone`.
+
 ## [2.2.1] — 2026-09-12
 
 ### Changed

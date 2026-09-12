@@ -43,25 +43,37 @@ given install may have no Anthropic provider at all (a real, measured case — `
 the development machine returned 152 models, none of them Anthropic). Hardcoding a provider/model
 string here would break every install that does not happen to have that provider.
 
-Apply the tiers in **your own** `~/.config/opencode/opencode.json` instead, which is not committed:
+Do **not** hand-pick the models. Which of your ~150 models can even *hold* a role is a
+capability question, not a taste question, and the answer changes whenever your provider set does.
+`scripts/opencode_tiers.py` derives it:
 
-```jsonc
-{
-  "agent": {
-    "elite-coder":         { "model": "<your strongest available model>" },
-    "planner":             { "model": "<your strongest available model>" },
-    "correctness-critic":  { "model": "<your strongest available model>" },
-    "code-quality-critic": { "model": "<your strongest available model>" },
-    "security-critic":     { "model": "<your strongest available model>" },
-    "integration-critic":  { "model": "<your strongest available model>" },
-    "context-scout":       { "model": "<a fast, cheap model>" }
-  }
-}
+```bash
+python3 scripts/opencode_tiers.py                                  # show the picks + the evidence
+python3 scripts/opencode_tiers.py --apply ~/.config/opencode/opencode.json
 ```
 
-The **policy** is portable even when the model names are not: the write-capable role and the
-planner must never be the weakest thing you have, and `context-scout` is the only role whose
-failure a deterministic gate reliably catches.
+It reads `opencode models --verbose` and applies the policy mechanically:
+
+- **Eligibility is a correctness gate, not a preference.** A model without
+  `capabilities.toolcall` cannot read a file, run a command, or return a structured result — it
+  does not do the job badly, it *cannot* do the job. Same for `status != active`, a context below
+  32 k (the packet does not fit) and an output cap below 4 k (the diff truncates). Measured on one
+  real install: **151 models considered, 110 eligible, 41 rejected.**
+- **Strong tier** (`elite-coder`, `planner`, all four critics) ranks on `reasoning` →
+  `interleaved` → context → output. **Cost is deliberately not a term**: these roles exist because
+  their output is not mechanically falsifiable, so choosing a cheaper one is the exact inversion
+  the whole policy was written to correct.
+- **Fast tier** (`context-scout`) ranks on **not**-`reasoning` first, then cost, then context. Cost
+  is only the second term for a measured reason: of those 110 eligible models, **79 reported
+  `cost: 0`**, because that field collapses "genuinely free" and "price not reported" into one
+  value. Ranking on cost alone therefore fell through to an alphabetical tie-break and handed the
+  *mechanical* role a premium reasoning model — backwards. `capabilities.reasoning` is populated
+  for every model, so it is the term that can actually carry the decision.
+- **It degrades loudly.** One eligible model → every role takes it and the report says `DEGRADED`.
+  Zero → it writes no config and exits non-zero, because a wrong tier is worse than no tier.
+
+The ranking half is pure and unit-tested (`tests/test_opencode_tiers.py`), so the decision is
+reproducible without a network call.
 
 ## Known, live-observed differences from the Claude Code target
 

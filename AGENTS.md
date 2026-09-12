@@ -11,7 +11,7 @@ what exists, how to verify it, and what is still open. For depth, follow the lin
 
 **atlas-orchestrator** — a many-agent, quality-calibrated orchestrator plugin for **Claude Code CLI** with
 **115 vendored official skill packages** built in. Public repo:
-<https://github.com/null0xxx/atlas-orchestrator> (v2.2.1, MIT). **Two** load paths are now
+<https://github.com/null0xxx/atlas-orchestrator> (v2.2.2, MIT). **Two** load paths are now
 live-confirmed, and which one you want depends on whether the session will EDIT this repo:
 
 - **Persistent install (use atlas-orchestrator ON other projects).** Confirmed working 2026-08-24 on
@@ -168,7 +168,7 @@ not sufficient — everything must stay green on all three lanes.
   surface the residual for human revert/keep/discard at OUTPUT. Events → `hooks.jsonl` (via
   `hooks/telemetry.sh` + `scripts/ctxevents.py`), never `log.jsonl`.
 
-## Open items (as of v2.2.1)
+## Open items (as of v2.2.2)
 
 > **For the Kimi Code → Claude Code CLI migration:** all 5 stages have landed and both of the
 > blueprint's own READY conditions were live-verified — but that is not the same claim as "100%
