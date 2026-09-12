@@ -4,6 +4,41 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] — 2026-09-12
+
+### Added — release discipline, because this repository had none
+Measured, and the number is the argument: on 2026-09-12 the manifest version moved **seventeen
+times in one day** and produced **two tags**. Fifteen of those bumps were not releases — they were
+commits wearing a version number, and for every one of them `README.md` told users to
+`git clone --branch v<current>` against a tag that did not exist.
+
+**The cause was an absent concept, not carelessness.** This project had no release process — no
+`make` target, no policy, no checklist — while on this distribution channel the manifest version
+**is** the delivery trigger: `claude plugin update` compares versions and refetches. A content fix
+that needed to reach a user had no way to do it except to impersonate a release. Given one lever,
+everything became that lever.
+
+- **`make check-release-discipline`** — a version may not be bumped until the version before it is
+  **tagged**. Refuses the exact sequence that happened; verified by mutation (a bump whose
+  predecessor is untagged exits 1 and names it). Scope is deliberately narrow: only the
+  *immediately preceding* version is checked, so the fifteen historical untagged versions are not
+  retroactively demanded — manufacturing tags today to satisfy a gate would be a retroactive claim
+  about history, the class this project corrects rather than commits.
+- **`docs/release-policy.md`** — how a release is cut here, and a table of what each version gate
+  does and does **not** prove. The line worth keeping from it: **consistency is not existence.** For
+  fifteen versions the six version sites `test_version_consistency.py` pins agreed perfectly with
+  each other while every one of them pointed at nothing.
+- **The rule is also in `AGENTS.md`**, not only in `docs/`. That placement is the finding, not a
+  detail: `README.md` already documented `claude --plugin-dir .` as the development mode that needs
+  no version — and seventeen bumps happened anyway, because `AGENTS.md` is what an agent reads at
+  session start. A rule filed where nobody looks is not a rule.
+
+### The honest record
+The seventeen CHANGELOG entries stay as written. Each described a real change at the time it was
+written, and consolidating them into three tidy arcs today would falsify the record — the same edit
+`A6` exists to correct. **Today's churn is left standing as the evidence for why this gate exists**,
+exactly as A5's fictions were the evidence for widening its pin.
+
 ## [3.3.1] — 2026-09-12
 
 ### Fixed — the README told users to clone a tag that did not exist

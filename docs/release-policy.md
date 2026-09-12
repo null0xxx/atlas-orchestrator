@@ -1,0 +1,86 @@
+# Release policy
+
+## The one rule
+
+> **A version may not be bumped until the version before it is tagged.**
+
+Enforced by `make check-release-discipline`. Not advice — `make ci` fails.
+
+## Why it exists
+
+On 2026-09-12 the manifest version moved **seventeen times in one day** and produced
+**two tags**. Fifteen of those bumps were not releases: they were commits wearing a
+version number, and for each of them `README.md` told users to
+`git clone --branch v<current>` against a tag that did not exist.
+
+The cause was not carelessness. **This project had no release process** — no `make`
+target, no policy, no checklist — while on this distribution channel the manifest
+version *is* the delivery trigger: `claude plugin update` compares versions and
+refetches. A content fix that needed to reach a user had no way to do it except to
+impersonate a release. Given one lever, everything became that lever.
+
+## How to work without bumping
+
+**For development, load the working tree directly.** This is already in `README.md`
+and needs no version at all:
+
+```bash
+claude --plugin-dir .        # the right mode for any session that changes this repo
+```
+
+On **opencode** the role and skill files are symlinked into
+`~/.config/opencode/{agent,skills}/`, so repository edits are live with no step at
+all. The asymmetry is worth knowing: opencode reads the working tree; Claude Code
+installs a *copy* and needs either `--plugin-dir` or a published version.
+
+## Cutting a release
+
+A release is one coherent arc of work, not one commit. Today's seventeen bumps were
+three stories — a rename, a vendored-skill cleanup, a ratchet and its challenge —
+and should have been three releases.
+
+1. Work on a branch. **Do not touch `version`.**
+2. When the arc is done, bump `version` **once**, in the six places
+   `tests/test_version_consistency.py` pins: `.claude-plugin/plugin.json`,
+   `README.md` (`releases/tag/vX` and `--branch vX`), `AGENTS.md` (`(vX, MIT)` and
+   the open-items heading), `references/system-map.md`, `docs/overview.md`.
+3. Write the `## [X]` CHANGELOG entry. Say what changed **and what it cost**; this
+   project's CHANGELOG records withdrawn claims as readily as shipped ones.
+4. **Stage everything**, then commit, then **tag** — in that order:
+   ```bash
+   git add -A
+   git commit -m "…"
+   git tag -a vX -m "vX — <the one-line story>"
+   ```
+   Stage before anything else: the residue gates read `git ls-files`, so an unstaged
+   file is invisible to them and the run goes green having judged nothing.
+5. **Now run `make ci`** — after the tag, not before. `test_release_tag_exists`
+   checks that the tag the README names resolves, so a verification run that
+   precedes the tag necessarily fails. *(Found the honest way: this document's
+   first draft put `make ci` at step 4 and the gate refused the release that added
+   it.)* Then push both:
+   ```bash
+   git push origin main vX
+   ```
+6. Publish the GitHub Release (`gh release create vX`). **Not enforced by any gate**
+   — `make ci` is offline by design and cannot see the remote. It is a checklist
+   item, written here rather than assumed.
+
+## What the gates do and do not prove
+
+| Gate | Proves | Does **not** prove |
+| --- | --- | --- |
+| `check-release-discipline` | the **preceding** version is tagged locally | the tag was pushed; that it points at the right commit |
+| `test_release_tag_exists` | the **current** version's tag resolves and its manifest agrees | the tag was pushed; that a Release was published |
+| `test_version_consistency` | the six version sites agree with each other | that the version they name exists anywhere |
+
+That last row is the lesson worth keeping: **consistency is not existence.** For
+fifteen versions those six sites agreed perfectly while every one of them pointed
+at nothing.
+
+## Not backfilled
+
+The fifteen untagged versions stay untagged. A tag asserts *"this commit is that
+release"*, and manufacturing fifteen today to tidy a page would be a retroactive
+claim about history — the class this project corrects, not commits. The gate is
+forward-looking for the same reason.
