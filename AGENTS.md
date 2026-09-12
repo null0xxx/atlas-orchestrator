@@ -212,3 +212,25 @@ Design + build record: `docs/superpowers/specs/2026-07-20-agentic-architecture-b
 `docs/superpowers/plans/2026-07-20-agentic-architecture-implementation-plan.md`; whole-system map:
 `references/system-map.md`. Remaining opportunities (not defects): deeper ContextGraph consumption
 (critic packets, orchestrator `ctxevents`), the real `rollback_driver` git seam is monkeypatch-tested.
+
+## Agent skills
+
+Per-repo configuration for the `mattpocock-skills` engineering skills. Written by
+`/mattpocock-skills:setup-matt-pocock-skills`; edit `docs/agents/*.md` directly to change any of it.
+
+### Issue tracker
+
+Issues live as **GitHub issues** on `null0xxx/atlas-orchestrator`, driven through the `gh` CLI.
+See [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+The five canonical roles, each label string equal to its name (`needs-triage`, `needs-info`,
+`ready-for-agent`, `ready-for-human`, `wontfix`). See [`docs/agents/triage-labels.md`](docs/agents/triage-labels.md).
+
+### Domain docs
+
+**Single-context**: one `CONTEXT.md` plus `docs/adr/` at the repo root. Neither exists yet — that is
+expected, and the skills proceed silently; `/domain-modeling` creates them lazily when a term or
+decision actually needs resolving. Note that `docs/superpowers/{plans,specs}/` is this repo's own
+dated design corpus and is **not** an ADR directory. See [`docs/agents/domain.md`](docs/agents/domain.md).
