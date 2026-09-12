@@ -2,7 +2,7 @@
 # A RATCHET: this list may shrink, never grow. Regenerate ONLY after closing
 # an item (or after deliberately accepting a new one):
 #     ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py
-# Open items at this baseline: 5
+# Open items at this baseline: 7
 A1	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	OUTPUT missing-stage rung
 A2	closed:08a6af5188e5	docs/superpowers/plans/2026-07-31-open-defect-surface.md	atlas-resume trailing-REFINE
 A3	closed:98de4fefe1a2	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the single floorsynth.py commit
@@ -13,8 +13,8 @@ A7	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	
 A8	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	documentation drift
 A9	closed:98de4fefe1a2	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the unmatched-answer arm
 C1	closed:376a387fdf2c	docs/superpowers/plans/2026-07-31-open-defect-surface.md	G6 contradicts G7
-C2	closed:376a387fdf2c	docs/superpowers/plans/2026-07-31-open-defect-surface.md	G3's universal is false, and it changes the remedy
-C3	closed:376a387fdf2c	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the demotion falsification
+C2	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	G3's universal is false, and it changes the remedy
+C3	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the demotion falsification
 C4	closed:376a387fdf2c	docs/superpowers/plans/2026-07-31-open-defect-surface.md	plan.md's only reader
 D1	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Non-atomic registry write
 D2	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Magic literal 2
