@@ -2,7 +2,7 @@
 # A RATCHET: this list may shrink, never grow. Regenerate ONLY after closing
 # an item (or after deliberately accepting a new one):
 #     ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py
-# Open items at this baseline: 4
+# Open items at this baseline: 3
 #
 # A1 was recorded DONE in its source document against commit `2871bfd`, which DOES
 # NOT RESOLVE in this repository. Its evidence is present
@@ -11,7 +11,7 @@
 # R-1 verifies it and closes it with a receipt that resolves. Grandfathering it
 # would be the first exception, and the first exception is how this mechanism dies.
 A1	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	OUTPUT missing-stage rung
-A2	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	atlas-resume trailing-REFINE
+A2	closed:08a6af5188e5	docs/superpowers/plans/2026-07-31-open-defect-surface.md	atlas-resume trailing-REFINE
 A3	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the single floorsynth.py commit
 A4	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	OUTPUT-gate honesty unit
 A5	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the two fictions a subagent reads
