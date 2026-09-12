@@ -148,9 +148,80 @@ designs were rejected outright.** Read it before re-opening the topic — it wil
    **There is no directory on this machine the coder cannot write.** A key store would be required
    for a real MAC and none can exist at uid 0. The plan states this honestly as residual **R3** and
    says **T4-F8 is NOT closed**.
-3. **The plan itself names a cheaper competitor and says to prefer it** — demoting the predicate
+3. ~~**The plan itself names a cheaper competitor and says to prefer it** — demoting the predicate
    from blocking to coverage closes H2 *and* R1 by **removing** a blocking condition, which is the
-   safe direction under this project's own measured diagnosis.
+   safe direction under this project's own measured diagnosis.~~
+   **FALSIFIED 2026-09-12 (A6). Demotion is DO-NOT-BUILD.** See §3b immediately below.
+
+### 3b. The demotion this document used to prefer is a FALSE GREEN — measured twice
+
+> **Correction, 2026-09-12 (A6).** §3a item 3 above recommended demoting `out_of_scope_defects`
+> from blocking to "coverage", calling it *"the safe direction under this project's own measured
+> diagnosis."* **That sentence was false when written.** It is struck above rather than deleted,
+> because deleting it would hide that the project once preferred it. What follows is the evidence.
+
+**One character produces the false green.** `scripts/floorsynth.py:336`, `"HIGH"` → `"MEDIUM"`.
+Scenario: the coder changes `src/app.py` and **deletes** the out-of-scope `tests/test_guard.py`,
+every other lens clean.
+
+```
+severity HIGH    →  merged FAIL   gate UNVERIFIED
+severity MEDIUM  →  merged OK     gate OK            ← FALSE GREEN
+```
+
+Recorded in the 2026-07-31 sweep and **re-executed independently at HEAD on 2026-09-12** against
+`verdict.merge` / `verdict.gate`, reproducing byte for byte. The deletion is invisible to every
+other lens, because `diff.patch` is scope-restricted — which is precisely the S3(a) hole this
+predicate exists to close.
+
+**And demotion saves nothing, in either direction.** Both halves measured at HEAD:
+
+- **It does not save a refine pass.** Out-of-scope ids carry `category: "CORRECTNESS"`, and V7
+  (`skills/atlas/SKILL.md:1142-1143`) forces at least one refine pass on *any* CORRECTNESS or
+  SECURITY defect **at any severity**. A MEDIUM costs the same pass a HIGH does.
+- **It does not buy coverage.** The human gate filters to blocking severities only
+  (`skills/atlas/SKILL.md:1112`: `severity in ("CRITICAL", "HIGH")`). A demoted defect is seen by
+  **nobody**. **"Demote to coverage" is a misnomer: there is no coverage surface to demote to.**
+
+So the trade was never cheap-for-safe. It was **a false green for nothing**, and this document
+recommended it.
+
+**Blocks any future H2 proposal.** Anyone reopening that conversation must start here.
+
+### 3c. Two further candidates, recorded as DO-NOT-BUILD rather than dropped
+
+- **Path-only subtraction** — measured false green when a coder edits a file the user had already
+  dirtied. Not a narrower version of the remedy; a different hole.
+- **Residue-widening** — structurally unable to reach a top-level scratch file, and where it *does*
+  apply it deletes true positives. **An R1 lever, not an H2 lever**; listing it under H2 was a
+  category error.
+
+### 3d. The uncapped arity, recorded because nothing else records it
+
+`safewrap.coder_redispatch_packet` applies **no cap**, and growth is linear in the defect count.
+Measured at HEAD 2026-09-12 with short synthetic fix strings:
+
+```
+  1 defect  →    683 chars packet  (   40 chars fix_instructions)
+500 defects →  21,533 chars packet (20,890 chars fix_instructions)
+```
+
+**The 2026-07-31 sweep recorded 207,780 characters for the same 500-file case. That figure did not
+reproduce here** — a ~10× gap explained by the length of the `fix` strings each measurement used,
+since the packet is linear in them. The **structural** claim is what survives re-execution and what
+this record now asserts: *there is no cap, and the trusted `fix_instructions` surface grows without
+bound with the number of dirty files.* The sweep's specific number is reported as **its** measurement
+with **its** inputs, not re-verified here.
+
+That is not an argument for demotion — see §3b — but it is a real, unbounded input surface no gate
+bounds, and it belongs in the record next to the remedy it tempts.
+
+### 3e. A THIRD honest-RED source
+
+H2 and R1 were treated as the two sources of an honest RED. There is a third: the **`docs-naming`
+trap** (`check_artifact_naming` / `inventory-drift` reaching `docs_clean`, a gate key). It fired
+against this very programme on 2026-09-12 — a new plan document, unlinked, turned `make ci` red.
+Any accounting of honest-RED sources that names only two is incomplete.
 
 **Revisit condition:** build it if H2 is observed on a real run, or if §5's storage question is
 settled for another reason and the marginal cost drops.

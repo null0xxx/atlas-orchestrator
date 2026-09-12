@@ -119,7 +119,7 @@ These three are first because they are the ones where **the system lies to its o
 | | Item | Why first |
 |---|---|---|
 | ✅ | **A5** — the two fictions a SUBAGENT reads — CLOSED `f5a1bfa73170` | a fiction in a role body is read by the coder/critic *as an instruction*; `test_doc_fictions.py` already establishes that class as non-cosmetic |
-| ☐ | **A6** — correct the falsified records | marked HIGHEST-VALUE in its source; falsified records poison every later audit that reads them |
+| ✅ | **A6** — correct the falsified records — CLOSED | marked HIGHEST-VALUE in its source; falsified records poison every later audit that reads them |
 | ☐ | **A7** — the vacuous pins | a pin that pins nothing is a gate we *trust* and that *cannot fire*; until this is closed, every other gate's evidence is weaker than it appears |
 
 ### R-3 — the coupled and the structural

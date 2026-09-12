@@ -4,6 +4,44 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.5.0] — 2026-09-12
+
+### Fixed — A6: the repository recorded a FALSE GREEN as its own preferred direction
+`docs/superpowers/plans/2026-07-27-honest-red-workstream.md` §3a item 3 recommended demoting
+`out_of_scope_defects` from blocking to "coverage", calling it *"the safe direction under this
+project's own measured diagnosis."* **That sentence was false when written.**
+
+**Re-executed independently at HEAD before correcting anything** — `verdict.merge` / `verdict.gate`,
+the S3(a) scenario (coder edits `src/app.py`, deletes out-of-scope `tests/test_guard.py`, every
+other lens clean), one character changed at `floorsynth.py:336`:
+
+```
+severity HIGH    →  merged FAIL   gate UNVERIFIED
+severity MEDIUM  →  merged OK     gate OK            ← FALSE GREEN
+```
+
+**And the trade it proposed saves nothing in either direction**, both halves measured at HEAD:
+out-of-scope ids are `CORRECTNESS`, so V7 (`SKILL.md:1142`) forces a refine pass at *any* severity —
+a MEDIUM costs the same pass a HIGH does; and the human gate filters to blocking severities
+(`SKILL.md:1112`), so a demoted defect is seen by **nobody**. *"Demote to coverage" is a misnomer:
+there is no coverage surface to demote to.* The trade was never cheap-for-safe — it was **a false
+green for nothing.**
+
+The false sentence is **struck through, not deleted**: removing it would hide that the project once
+preferred it. §3b–3e now carry the reproduction, two further DO-NOT-BUILD candidates recorded rather
+than dropped, the uncapped `fix_instructions` arity, and a **third** honest-RED source (the
+`docs-naming` trap — which fired against this very programme when an unlinked plan document turned
+`make ci` red).
+
+**A number in my own correction did not reproduce, and is now attributed rather than asserted.** The
+2026-07-31 sweep recorded 207,780 characters for the 500-dirty-file packet; measuring at HEAD gave
+**20,890** — a ~10× gap explained by the length of the `fix` strings each run used, since the packet
+is linear in them. What survives re-execution is the *structural* claim — **no cap, unbounded
+growth** — and that is what the record now asserts. The sweep's figure is reported as its
+measurement with its inputs.
+
+**Open defects: 8 → 7.**
+
 ## [3.4.0] — 2026-09-12
 
 ### Added — release discipline, because this repository had none
