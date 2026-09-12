@@ -2,7 +2,7 @@
 # A RATCHET: this list may shrink, never grow. Regenerate ONLY after closing
 # an item (or after deliberately accepting a new one):
 #     ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py
-# Open items at this baseline: 2
+# Open items at this baseline: 1
 A1	closed:adb087bf1015	docs/superpowers/plans/2026-07-31-open-defect-surface.md	OUTPUT missing-stage rung
 A2	closed:08a6af5188e5	docs/superpowers/plans/2026-07-31-open-defect-surface.md	atlas-resume trailing-REFINE
 A3	closed:98de4fefe1a2	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the single floorsynth.py commit
@@ -25,6 +25,6 @@ D6	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-an
 D7	closed:f5a1bfa73170	docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md	Dead out_name parameter
 R1	closed:f5b3f29e2e33	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the docs-naming trap. Highest harm in the set; remedy NOT ready
 R2	closed:6229c632a353	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the non-git persistence-base fallback is a design fork
-R3	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the git-object snapshot for H2
+R3	closed:442e22d89eb9	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the git-object snapshot for H2
 R4	open	docs/superpowers/plans/2026-07-31-open-defect-surface.md	decoupling scope-for-review from scope-for-writing
 R5	closed:fcb0920ac606	docs/superpowers/plans/2026-07-31-open-defect-surface.md	the cheapest high-value measurement left:

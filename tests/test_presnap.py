@@ -227,3 +227,98 @@ class TestScoping(_Repo):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheNonGitLaneIsNoLongerBlind(unittest.TestCase):
+    """R4, measured before it was built.
+
+        NON-git review_root, scope=["src"], coder writes ./danger.py
+          full_paths_pre_build -> []      (git_tree_has_baseline is False)
+          out_of_scope_defects -> []
+          danger.py in the reviewed diff? -> False   (the diff is scope-restricted)
+          runcheck             -> runs the build in review_root, executing it
+
+    A file the coder wrote, executed and seen by no lens and no predicate. That is
+    THE ONE GUARANTEE broken, and it is why R4's proposal — decouple
+    scope-for-review from scope-for-writing — was disqualified rather than costed:
+    decoupling widens this hole. The remedy keeps the two scopes coupled and makes
+    the whole-tree change set observable where git cannot express it.
+
+    Killed by: returning `{}` instead of `None` from `snapshot_files` on failure,
+    or collapsing `None` and `[]` in `changed_files_between`.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        pathlib.Path(self.tmp, "src").mkdir()
+        pathlib.Path(self.tmp, "src/app.py").write_text("v1\n")
+        pathlib.Path(self.tmp, "user-notes.txt").write_text("pre-existing dirt\n")
+
+    def test_an_out_of_scope_write_is_now_visible(self):
+        before = presnap.snapshot_files(self.tmp)
+        pathlib.Path(self.tmp, "danger.py").write_text("bad\n")
+        after = presnap.snapshot_files(self.tmp)
+        self.assertIn("danger.py", presnap.changed_files_between(before, after))
+
+    def test_pre_existing_dirt_is_still_invisible(self):
+        """The R4 remedy must not reintroduce H2 in the lane where H2 was fixed."""
+        before = presnap.snapshot_files(self.tmp)
+        after = presnap.snapshot_files(self.tmp)
+        self.assertEqual(presnap.changed_files_between(before, after), [])
+
+    def test_a_mode_change_alone_is_a_change(self):
+        """`chmod +x` on an existing file is real, and content hashing alone
+        misses it — which is why the digest carries the executable bit."""
+        target = pathlib.Path(self.tmp, "src/app.py")
+        before = presnap.snapshot_files(self.tmp)
+        os.chmod(target, 0o755)
+        after = presnap.snapshot_files(self.tmp)
+        self.assertEqual(presnap.changed_files_between(before, after), ["src/app.py"])
+
+    def test_the_runs_own_ledger_is_excluded_and_nothing_else_is(self):
+        pathlib.Path(self.tmp, ".atlas").mkdir()
+        pathlib.Path(self.tmp, ".atlas/state.json").write_text("{}\n")
+        pathlib.Path(self.tmp, "node_modules").mkdir()
+        pathlib.Path(self.tmp, "node_modules/x.js").write_text("x\n")
+        snap = presnap.snapshot_files(self.tmp)
+        self.assertNotIn(".atlas/state.json", snap)
+        self.assertIn("node_modules/x.js", snap,
+                      "only .git and .atlas are excluded — a convenience "
+                      "exclusion list would become the blind spot this closes")
+
+    def test_a_symlink_is_recorded_by_target_and_never_followed(self):
+        outside = tempfile.mkdtemp()
+        pathlib.Path(outside, "secret").write_text("secret\n")
+        os.symlink(pathlib.Path(outside, "secret"), pathlib.Path(self.tmp, "link"))
+        snap = presnap.snapshot_files(self.tmp)
+        self.assertTrue(snap["link"].startswith("link:"))
+
+    def test_an_unreadable_file_is_a_VALUE_not_an_omission(self):
+        """Dropping it would make the path vanish between snapshots, i.e. report
+        the coder as having deleted a file it never touched."""
+        blocked = pathlib.Path(self.tmp, "blocked.bin")
+        blocked.write_text("x\n")
+        os.chmod(blocked, 0o000)
+        try:
+            # Mode 000 does not stop root, and this suite runs as root inside the
+            # plugin's own sandbox. Skipping LOUDLY beats passing vacuously: the
+            # assertion below would hold for the wrong reason.
+            try:
+                with open(blocked, "rb"):
+                    self.skipTest("running as a user that mode 000 cannot stop "
+                                  "(root?) — this case needs a non-privileged uid")
+            except OSError:
+                pass
+            before = presnap.snapshot_files(self.tmp)
+            after = presnap.snapshot_files(self.tmp)
+            self.assertIn("blocked.bin", before)
+            self.assertEqual(presnap.changed_files_between(before, after), [])
+        finally:
+            os.chmod(blocked, 0o644)
+
+    def test_a_missing_root_and_a_non_map_both_return_None(self):
+        self.assertIsNone(presnap.snapshot_files("/nonexistent/atlas/xyz"))
+        self.assertIsNone(presnap.changed_files_between(None, {}))
+        self.assertIsNone(presnap.changed_files_between({}, "not a map"))
+        self.assertEqual(presnap.changed_files_between({}, {}), [],
+                         "two empty trees changed nothing — that is [] and never None")

@@ -48,6 +48,7 @@ store. The H2 plan's residual stands.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -165,3 +166,98 @@ def patch(before: str, after: str, review_root: str, scope_paths=None) -> str | 
         argv += ["--", *scope_paths]
     out, rc = _run(argv, review_root)
     return out if rc == 0 else None
+
+
+# ---------------------------------------------------------------------------
+# R4 — the same question where git cannot be asked.
+#
+# THE MEASURED HOLE. In a NON-git `review_root` (the documented sandbox/fixture
+# lane) `difftool.git_tree_has_baseline` is False, so `full_paths_pre_build` is
+# `[]`, so `out_of_scope_defects` returns `[]` — and the reviewed diff is
+# scope-restricted, so it does not contain the file either. Executed:
+#
+#     sandbox review_root, scope=["src"], coder writes ./danger.py
+#       full_paths_pre_build  -> []
+#       out_of_scope_defects  -> []
+#       danger.py in diff?    -> False
+#       runcheck              -> runs the build in review_root, executing it
+#
+# A file the coder wrote is EXECUTED and seen by no lens and no predicate. That
+# is THE ONE GUARANTEE broken, and it is why R4's "cheap variant" — decoupling
+# scope-for-review from scope-for-writing — was disqualified: decoupling widens
+# the hole rather than closing it. The answer is not to decouple the two scopes,
+# it is to make the WHOLE-TREE change set observable in this lane too.
+#
+# Digest, not mtime: mtime is forgeable by a touch and equal-mtime edits are
+# ordinary. Mode travels with content because a chmod +x on an existing file is a
+# real change that content hashing alone would miss.
+#
+# THE SAME T4-F8 RESIDUAL AS THE GIT FORM, and no more: the coder can rewrite the
+# recorded snapshot. Forgery cost rises; no boundary is created. At uid 0 none is
+# available without a key store.
+# ---------------------------------------------------------------------------
+
+#: The only two directories excluded from the walk, each because it is provably
+#: not the coder's work: `.git` is git's own object store, `.atlas` is this run's
+#: own ledger. NOTHING else is excluded -- not `node_modules`, not `__pycache__`.
+#: A coder that wrote into one of those would be doing something worth a finding,
+#: and an exclusion list that grew for convenience would become the blind spot
+#: this function exists to remove.
+FS_SKIP_DIRS: frozenset[str] = frozenset({".git", ".atlas"})
+
+#: Recorded in place of a digest for a path that could not be read. It is a VALUE,
+#: never an omission: a file that vanishes from the map between snapshots reads as
+#: a deletion, so silently dropping an unreadable file would report the coder as
+#: having deleted it. Two unreadable snapshots of the same path compare equal.
+FS_UNREADABLE = "<unreadable>"
+
+
+def snapshot_files(review_root: str) -> dict[str, str] | None:
+    """``{relative path: content-and-mode digest}`` for a tree, or ``None``.
+
+    Works with or without git; the SKILL uses it only where git cannot answer.
+    Symlinks are recorded by their TARGET and never followed -- following one
+    could leave `review_root` entirely, or loop.
+    """
+    root = os.path.realpath(review_root)
+    if not os.path.isdir(root):
+        return None
+    digests: dict[str, str] = {}
+    try:
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = [d for d in dirnames if d not in FS_SKIP_DIRS]
+            for name in filenames:
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root)
+                digests[rel] = _file_digest(full)
+    except OSError:
+        return None
+    return digests
+
+
+def _file_digest(full: str) -> str:
+    """A digest over content and the executable bit, or ``FS_UNREADABLE``."""
+    try:
+        stat = os.lstat(full)
+        if os.path.islink(full):
+            return "link:" + hashlib.sha256(
+                os.readlink(full).encode("utf-8", "surrogateescape")).hexdigest()
+        with open(full, "rb") as handle:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        return "%s:%d" % (digest.hexdigest(), stat.st_mode & 0o111)
+    except OSError:
+        return FS_UNREADABLE
+
+
+def changed_files_between(before, after) -> list[str] | None:
+    """Paths added, removed or altered between two ``snapshot_files`` maps.
+
+    ``None`` when either side is missing, for the same reason as :func:`changed`:
+    "no evidence" and "no changes" are different answers and must not collapse.
+    """
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return None
+    return sorted({rel for rel in set(before) | set(after)
+                   if before.get(rel) != after.get(rel)})

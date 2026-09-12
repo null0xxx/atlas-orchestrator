@@ -578,12 +578,20 @@ Then branch on the run mode:
   run = "$ATLAS_SESSION_ID"
   root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
   kept = (ctxstore.read_artifact(".atlas", run, "presnap_before") or "").strip()
-  if kept:
-      print("PRESNAP_BEFORE=%s KEPT" % kept)
+  kept_files = ctxstore.read_artifact(".atlas", run, "presnap_files_before.json")
+  if kept or isinstance(kept_files, dict):
+      print("PRESNAP_BEFORE KEPT")
   else:
       sha = presnap.snapshot(root) or ""
       ctxstore.write_artifact(".atlas", run, "presnap_before", sha)
-      print("PRESNAP_BEFORE=%s NEW" % sha)
+      if not sha:
+          # R4: git could not answer. The digest walk can, and in THIS lane it is
+          # the only thing that can -- a non-git review_root switches
+          # out_of_scope_defects off entirely, so a file written outside scope is
+          # executed by runcheck and seen by nothing.
+          ctxstore.write_artifact(".atlas", run, "presnap_files_before.json",
+                                  presnap.snapshot_files(root) or {})
+      print("PRESNAP_BEFORE=%s NEW" % (sha or "digest-walk"))
   PY
   ```
 - **Memory guard:** before spawning, confirm ≥3 GB `available` (`free -m`); if tight, wait/serialize
@@ -854,6 +862,19 @@ _snap_before = (ctxstore.read_artifact(".atlas", run, "presnap_before") or "").s
 _snap_after = presnap.snapshot(review_root) if _snap_before else None
 _snap_paths = (presnap.changed(_snap_before, _snap_after, review_root)
                if _snap_after else None)
+if _snap_paths is None:
+    # R4's lane. `full_paths` decides out_of_scope_defects, and a NON-git
+    # review_root leaves it empty -- measured: scope=["src"], coder writes
+    # ./danger.py, and full_paths=[], out_of_scope=[], danger.py absent from the
+    # scope-restricted diff, while runcheck executes it. The digest walk restores
+    # the whole-tree view git cannot give here. Note this does NOT decouple
+    # scope-for-review from scope-for-writing, which R4 proposed and THE ONE
+    # GUARANTEE disqualifies: it closes the hole that made the proposal look
+    # attractive.
+    _fs_before = ctxstore.read_artifact(".atlas", run, "presnap_files_before.json")
+    _snap_paths = (presnap.changed_files_between(
+                       _fs_before, presnap.snapshot_files(review_root))
+                   if isinstance(_fs_before, dict) else None)
 full_paths_pre_build = (_snap_paths if _snap_paths is not None
                         else (difftool.change_paths(_baseline, review_root)
                               if difftool.git_tree_has_baseline(review_root, _baseline) else []))

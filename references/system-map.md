@@ -86,6 +86,7 @@ The 6-lens gate that decides whether a code change is elite (`OK`) or degrades t
 | Path-grounding cross-check | `scripts/pathcheck.py:37` `cross_check()` |
 | Diff capture strategy | `scripts/difftool.py:114` `capture()` |
 | Whose change is it (H2/R3) | `scripts/presnap.py` `snapshot()` / `changed()` — two temp-index snapshots either side of the coder, so the user's pre-existing dirt appears on both sides and cancels. Consumed by the pre-build `full_paths_pre_build` capture; any failure returns `None` and the `difftool` path above runs unchanged |
+| Whose change is it, without git (R4) | `scripts/presnap.py` `snapshot_files()` / `changed_files_between()` — a content-and-mode digest walk. The ONLY source of a whole-tree change set in a non-git `review_root`, where `git_tree_has_baseline` is False and `out_of_scope_defects` would otherwise see nothing at all |
 | Critic framing / severity guidance | `agents/{correctness,code-quality,security}-critic.md` |
 | Rubric / PASS-bar prose | `references/rubric.md` |
 | Multi-node roll-up (ATLAS-WEAVE) | `scripts/verdict.py:151` `aggregate()`, `:166` `coverage_partition()` |
