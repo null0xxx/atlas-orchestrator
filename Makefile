@@ -8,7 +8,7 @@
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
 .DEFAULT_GOAL := help
-.PHONY: help check check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write check-plugin-manifest check-cc-migration
+.PHONY: help check check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration
 
 check: check-artifacts ## Run the artifact naming checker (alias)
 check-artifacts:
@@ -57,11 +57,25 @@ skills-extract: ## Extract the Skills/ zips into skills/ and verify the committe
 	python3 scripts/skillextract.py
 	python3 scripts/skillextract.py --verify
 
+# PYTHONPATH=. below is load-bearing, not decoration. This plugin's own SessionStart
+# hook exports PYTHONSAFEPATH=1 session-wide, which removes the cwd from sys.path --
+# so `python3 -m scripts.predcov` raised ModuleNotFoundError for anyone running
+# `make ci` inside an atlas session, while `-@ ... || true` swallowed it and `make ci`
+# stayed green with NO coverage report produced at all. A report-only target must
+# still be LOUD when it cannot report: report-only means it does not block, never
+# that its absence is invisible. Both suppressions are kept so the target still
+# cannot fail CI -- the `|| echo` sits between them.
 predcov: ## Report-only: per-predicate honest-corpus fire count (NEVER blocks)
-	-@python3 -m scripts.predcov --corpus tests/corpus || true
+	-@PYTHONPATH=. python3 -m scripts.predcov --corpus tests/corpus || echo "predcov: COULD NOT RUN (report-only, not blocking) -- see the error above" || true
 
 predcov-write: ## Regenerate the committed record (NOT run by ci)
-	python3 -m scripts.predcov --corpus tests/corpus --json references/predcov.json
+	PYTHONPATH=. python3 -m scripts.predcov --corpus tests/corpus --json references/predcov.json
+
+predcov-controls-write: ## Re-derive each control's branch_line from its (unique) branch_source
+	python3 scripts/predcov_controls_write.py
+
+floorsynth-edit: predcov-controls-write predcov-write ## After ANY scripts/floorsynth.py edit: re-anchor both pins
+	@echo "floorsynth pins re-anchored. Run 'make ci' (stage first) before committing."
 
 ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 

@@ -4,6 +4,45 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.8.0] — 2026-09-12
+
+### Fixed — a NEW defect, found while decoupling A3: `make predcov` silently produced nothing
+`hooks/init-env.sh` exports **`PYTHONSAFEPATH=1` session-wide**, deliberately, to close the cwd door
+on `sys.path` (the v1.5.1 hijack). `make predcov` invoked `python3 -m scripts.predcov`, which *needs*
+the cwd on `sys.path`. Inside an atlas session the target therefore raised `ModuleNotFoundError` —
+and `-@ … || true` swallowed it. **`make ci` stayed green while `predcov` produced no report at all.**
+
+This is the repository's own named disease, in a target nobody was watching.
+`test_init_env_hook`'s docstring: *"FAILING rather than skipping is deliberate: a silent skip is how
+the original outage survived a green `make check-shell` for its whole lifetime."* The plugin's own
+hardening broke a `make ci` stage, and the stage's report-only wrapper hid it.
+
+`predcov` and `predcov-write` now state `PYTHONPATH` themselves, and `predcov` prints **COULD NOT
+RUN** instead of nothing: *report-only means it does not block, never that its absence is invisible.*
+Pinned two ways by `tests/test_make_targets_survive_plugin_env.py` — a structural sweep (every
+`-m scripts.` recipe must set its own `PYTHONPATH`, with a guard against an empty sweep reading as a
+pass) and an **executed** run under `PYTHONSAFEPATH=1` asserting the report actually appears.
+
+### Added — `make floorsynth-edit`, the command A3 requires and nobody wrote
+A3 must land as one commit because `scripts/floorsynth.py` is pinned by a content-sha **and** by ten
+absolute line numbers in `tests/fixtures/predcov_controls/`. Its own instructions say a
+line-count-changing edit *"requires regenerating the fixtures **programmatically** by `branch_source`
+match — never by hand."* **There was no program.** A coupling that can only be satisfied
+programmatically, with nothing to do it, is a trap: ten JSON files edited by hand to chase line
+numbers is precisely how a pin stops describing what it claims to.
+
+`scripts/predcov_controls_write.py` re-derives each `branch_line` from its `branch_source` — which
+the test *already proves unique inside its function*, so the absolute number was always derivable.
+**It is not a loosening**: the test still asserts the exact line and still proves uniqueness. And it
+**refuses rather than guesses** — a `branch_source` that is absent or non-unique is reported and
+fails, because that is exactly the case where helpfully picking one produces a pin aimed at the wrong
+branch while looking healthy.
+
+Verified end to end: a line-count-changing edit to `floorsynth.py` takes `test_predcov` from
+**11 failures to 0** via `make floorsynth-edit`, under the plugin's own environment.
+
+**A3 is now safe to execute.** It remains open — the decoupling is its prerequisite, not its content.
+
 ## [3.7.0] — 2026-09-12
 
 ### Fixed — A2: the resume skill instructed the resume the orchestrator forbids
