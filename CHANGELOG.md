@@ -4,6 +4,57 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] — 2026-09-12
+
+### Added — the open-defect RATCHET (`make check-open-defects`)
+Borrowed from [gentle-ai](https://github.com/Gentleman-Programming/gentle-ai), which freezes
+tolerated-but-undesirable populations in `.*-baseline.txt` files that CI allows to shrink and never
+to grow. This repository had **no such mechanism at all** — its existing gates are binary, and
+"baseline" here meant a git diff starting point, nothing more.
+
+**The problem it closes.** This project knows about a great deal of open work and every bit of it
+lives in prose, spread across documents nobody counts:
+
+| Registry | Items |
+| --- | --- |
+| `docs/superpowers/plans/2026-07-31-open-defect-surface.md` | A1–A9 — a 13-agent sweep produced 39 surviving findings collapsed into nine units; **A1 is done and A2–A9 have sat "ready" ever since**, analysed, planned, never executed |
+| `docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md` | D1–D7 |
+
+Nothing counted them and nothing noticed when the count went **up**. That is not a scheduling
+problem, it is a visibility problem: *an item nobody counts is an item nobody closes.*
+`.open-defects-baseline.txt` now freezes all 16 (15 still open). Closing one is a deliberate
+two-step act — fix it, then regenerate — and the diff shows the count going down. Growth is equally
+visible, which is the half a to-do list never gives you.
+
+**Proof boundary, stated rather than implied.** This proves DECLARATION AGREEMENT, not completeness.
+The source sweep says so itself: *"This is a lower bound, not a total. Twice in the preceding session
+a census said 'three sites' and the true counts were five and four."* Identifying an undeclared
+defect stays human work; the mechanism only guarantees that once identified it cannot quietly
+disappear or quietly multiply.
+
+**The first version shipped a miscount, and the tests now pin it.** Matching on row shape alone
+reported **23 items where 16 exist**: the D document carries two tables keyed by the same ids — the
+registry and a separate execution plan. Parsers are now bound to their canonical table *header*, so
+the parse is exact and fail-loud: rename a header and the row count drops below the declared
+minimum, which raises rather than under-reporting. A ratchet that miscounts is decoration.
+
+11 tests, and the load-bearing ones are negative — they feed the checker a grown, shrunk and
+drifted population and assert it notices. Verified live: injecting a fake `D8` into the registry
+made `make check-open-defects` exit 1 and name it.
+
+### Assessed and deliberately NOT taken from gentle-ai
+- **4R lenses** (Risk/Resilience/Readability/Reliability) — this repo's 6 are better founded: three
+  fully deterministic plus three judgment lenses with mechanical floors. 4R is judgment throughout.
+- **Informational-only review outcomes.** RDD's review "records evidence, it does not authorize or
+  block anything." This harness's entire value is that its gate is *authoritative*; adopting that
+  would dissolve it.
+- **Risk-tiered review effort** (Low = 0 lenses, High = 4). A real cost lever, and refused on
+  principle: *something* must compute the risk tier, and if a model does, a model has entered the
+  gating path — which `verdict.merge`/`gate` exist to prevent. RDD can afford it because its outcome
+  is informational. This one cannot.
+- **Vendoring the Go/SQLite stack.** Engram is used, if at all, through MCP when present — never as
+  a hard dependency, and never inside the gate.
+
 ## [3.0.0] — 2026-09-12
 
 **Breaking: the vendored set is 114 packages, not 115.** `email-to-calendar` has been removed.

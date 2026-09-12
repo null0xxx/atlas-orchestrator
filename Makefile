@@ -26,6 +26,9 @@ check-cc-migration: ## Fail if a retired Kimi-migration token survives in a live
 check-rename: ## Fail if the project's FORMER name survives in a live tracked file
 	python3 scripts/check_rename_residue.py
 
+check-open-defects: ## RATCHET: the declared open-defect population may shrink, never grow
+	python3 scripts/check_open_defects.py
+
 test: ## Run the unit tests
 	python3 -m unittest discover -s tests -v
 
@@ -57,7 +60,7 @@ predcov: ## Report-only: per-predicate honest-corpus fire count (NEVER blocks)
 predcov-write: ## Regenerate the committed record (NOT run by ci)
 	python3 -m scripts.predcov --corpus tests/corpus --json references/predcov.json
 
-ci: check-plugin-manifest check-cc-migration check-rename check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
+ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 
 install-hooks: ## Install the opt-in local pre-commit gate
 	./scripts/install-hooks.sh

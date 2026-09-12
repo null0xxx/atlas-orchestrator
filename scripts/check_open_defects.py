@@ -1,0 +1,220 @@
+"""Freeze the declared open-defect population so it can only shrink.
+
+WHY THIS EXISTS. This repository knows about a lot of open work, and every bit of
+it lives in PROSE. Three separate documents each carry their own list:
+
+    docs/superpowers/plans/2026-07-31-open-defect-surface.md   A1-A9 (+ R/C)
+    docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md  D1-D7
+    AGENTS.md                                                  pending decisions
+
+Nothing counts them. Nothing notices when the count goes UP. The A-series is the
+sharpest example: a 13-agent sweep produced 39 surviving findings, collapsed them
+into nine buildable units, and then the work pivoted to the migration -- so A1 is
+DONE and A2-A9 have sat "ready" ever since, analysed and planned and never
+executed. That is not a scheduling problem, it is a VISIBILITY problem: an item
+nobody counts is an item nobody closes.
+
+WHAT THIS DOES. It is a RATCHET, not a gate. It parses the declared registries,
+compares the live population against `.open-defects-baseline.txt`, and fails when:
+
+  * an item appears that the baseline does not carry (the population GREW), or
+  * a baseline entry no longer appears in its source document (an item vanished
+    without being closed through the baseline), or
+  * an item's identity drifted (its title changed under the same id).
+
+Closing an item is therefore a deliberate two-step act -- fix it, then regenerate
+the baseline -- and the diff shows the count going down. Growth is equally
+visible, which is the half a to-do list never gives you.
+
+    ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py
+
+PROOF BOUNDARY, stated rather than implied. This proves DECLARATION AGREEMENT: the
+items the documents declare match the items the baseline froze. It does NOT prove
+that the declared set is complete. The source sweep says so itself -- *"This is a
+lower bound, not a total. Twice in the preceding session a census said 'three
+sites' and the true counts were five and four."* Identifying an undeclared defect
+remains human work; this mechanism only guarantees that once identified, it cannot
+quietly disappear or quietly multiply.
+
+PARSING IS FAIL-LOUD ON PURPOSE. Each registry has a named, asserted table shape.
+If a document's structure changes, the parser RAISES rather than returning fewer
+rows -- a silent under-count would turn this ratchet into decoration, which is the
+exact failure mode it exists to prevent.
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+BASELINE = _ROOT / ".open-defects-baseline.txt"
+
+#: Registries and the minimum row count each must yield. A registry that parses
+#: to fewer rows than this has changed shape and is a parser bug, not good news.
+REGISTRIES = {
+    "A": (Path("docs/superpowers/plans/2026-07-31-open-defect-surface.md"), 9),
+    "D": (Path("docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md"), 7),
+}
+
+#: Each registry is bound to its CANONICAL TABLE HEADER, not merely to a row shape.
+#: This is not fussiness -- the first version matched on row shape alone and
+#: double-counted every D item, because that document carries TWO tables keyed by
+#: the same ids: the registry (`| ID | Location | Defect | Minimal fix |`) and a
+#: separate execution plan (`| Step | Files touched | ... |`). A ratchet that
+#: reports 23 items when 16 exist is not a ratchet. Binding to the header makes
+#: the parse exact AND fail-loud: change the header and the row count drops below
+#: the declared minimum, which raises rather than under-reporting.
+_A_HEADER = "| | Unit | State |"
+_D_HEADER = "| ID | Location | Defect | Minimal fix |"
+
+_A_ROW = re.compile(
+    r"^\|\s*(?P<mark>[^|]*?)\s*\|\s*\*\*(?P<id>A\d+)\*\*\s*[\u2014-]\s*(?P<title>[^|]+?)\s*\|\s*(?P<state>[^|]+?)\s*\|"
+)
+_D_ROW = re.compile(
+    r"^\|\s*(?P<id>D\d+)\s*\|\s*(?P<where>[^|]+?)\s*\|\s*(?P<title>[^|]+?)\s*\|"
+)
+
+
+def _rows_under(text: str, header: str):
+    """Yield the body lines of the ONE table introduced by `header`.
+
+    Stops at the first line that is not a table row, so a later table keyed by the
+    same ids cannot leak in.
+    """
+    lines = text.splitlines()
+    norm = lambda s: re.sub(r"\s+", " ", s).strip()
+    for i, line in enumerate(lines):
+        if norm(line) != norm(header):
+            continue
+        for body in lines[i + 2:]:          # skip the |---|---| separator
+            if not body.lstrip().startswith("|"):
+                return
+            yield body
+        return
+
+
+def _norm(s: str) -> str:
+    """Collapse whitespace and strip markdown emphasis so titles compare stably."""
+    return re.sub(r"\s+", " ", s.replace("`", "").replace("**", "").replace("*", "")).strip()
+
+
+def parse_a_series(text: str) -> list[dict]:
+    out = []
+    for line in _rows_under(text, _A_HEADER):
+        m = _A_ROW.match(line)
+        if not m:
+            continue
+        out.append({
+            "id": m.group("id"),
+            "title": _norm(m.group("title")),
+            "open": "DONE" not in _norm(m.group("state")).upper(),
+        })
+    return out
+
+
+def parse_d_series(text: str) -> list[dict]:
+    out = []
+    for line in _rows_under(text, _D_HEADER):
+        m = _D_ROW.match(line)
+        if not m:
+            continue
+        out.append({"id": m.group("id"), "title": _norm(m.group("title")), "open": True})
+    return out
+
+
+_PARSERS = {"A": parse_a_series, "D": parse_d_series}
+
+
+def collect(root: Path = _ROOT) -> list[dict]:
+    """Every declared item, across every registry. Fail-loud on shape drift."""
+    items: list[dict] = []
+    for series, (rel, minimum) in sorted(REGISTRIES.items()):
+        path = root / rel
+        if not path.is_file():
+            raise SystemExit(
+                "open-defects: registry %s is missing. If it moved, update REGISTRIES; "
+                "do NOT let the population silently drop to zero." % rel
+            )
+        rows = _PARSERS[series](path.read_text(encoding="utf-8"))
+        if len(rows) < minimum:
+            raise SystemExit(
+                "open-defects: %s parsed %d row(s), expected at least %d. The table "
+                "shape changed -- fix the parser. A silent under-count turns this "
+                "ratchet into decoration." % (rel, len(rows), minimum)
+            )
+        for r in rows:
+            r["source"] = str(rel)
+            items.append(r)
+    return items
+
+
+def render(items: list[dict]) -> list[str]:
+    """One stable, sorted, tab-separated line per item."""
+    return sorted(
+        "%s\t%s\t%s\t%s" % (i["id"], "open" if i["open"] else "closed", i["source"], i["title"])
+        for i in items
+    )
+
+
+def load_baseline() -> list[str]:
+    if not BASELINE.is_file():
+        return []
+    return [l for l in BASELINE.read_text(encoding="utf-8").splitlines()
+            if l.strip() and not l.startswith("#")]
+
+
+def write_baseline(lines: list[str], open_count: int) -> None:
+    header = (
+        "# Frozen open-defect population. Generated by scripts/check_open_defects.py.\n"
+        "# A RATCHET: this list may shrink, never grow. Regenerate ONLY after closing\n"
+        "# an item (or after deliberately accepting a new one):\n"
+        "#     ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py\n"
+        "# Open items at this baseline: %d\n" % open_count
+    )
+    BASELINE.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main(argv=None) -> int:
+    items = collect()
+    live = render(items)
+    open_now = sum(1 for i in items if i["open"])
+
+    if os.environ.get("ATLAS_OPEN_DEFECTS_UPDATE") == "1":
+        write_baseline(live, open_now)
+        print("open-defects: baseline regenerated — %d item(s), %d still open."
+              % (len(live), open_now))
+        return 0
+
+    frozen = load_baseline()
+    if not frozen:
+        print("open-defects: no baseline yet. Create it with "
+              "ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py")
+        return 1
+
+    appeared = [l for l in live if l not in frozen]
+    vanished = [l for l in frozen if l not in live]
+    if not appeared and not vanished:
+        print("open-defects: population unchanged — %d item(s), %d still open."
+              % (len(live), open_now))
+        return 0
+
+    print("OPEN-DEFECT POPULATION DRIFT\n")
+    for l in appeared:
+        print("  + %s" % l)
+    for l in vanished:
+        print("  - %s" % l)
+    print(
+        "\nA '+' means the declared population GREW or an item's identity changed; a '-'\n"
+        "means a frozen item is no longer declared. Either way the baseline no longer\n"
+        "describes the repository. If the change is intended — you closed something, or\n"
+        "you are deliberately accepting new work — regenerate:\n"
+        "    ATLAS_OPEN_DEFECTS_UPDATE=1 python3 scripts/check_open_defects.py\n"
+        "and let the diff show the count moving."
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
