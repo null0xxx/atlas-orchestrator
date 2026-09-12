@@ -107,3 +107,29 @@ class TestTheLiveTreeIsClean(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheSelfExemptionCannotRot(unittest.TestCase):
+    """A self-exemption whose target is gone protects nothing while looking deliberate.
+
+    This exemption was not foreseen -- it was extracted from a live failure. The
+    gate scans `git ls-files`; its own two files were UNTRACKED when `make ci`
+    ran, so it could not see them, `ci` went green, they were committed, and the
+    next run failed on the checker's own source. A green gate proved nothing
+    because its subject was not yet in scope.
+    """
+
+    def test_every_self_exempt_path_actually_exists(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(rr.stale_self_exemptions(root), [])
+
+    def test_the_self_exemption_is_narrow(self):
+        """Two files, named. It must never grow into a general escape hatch."""
+        self.assertEqual(
+            rr.SELF_EXEMPT,
+            frozenset({"scripts/check_rename_residue.py", "tests/test_rename_residue.py"}),
+        )
+
+    def test_the_checkers_own_source_is_exempt_but_a_sibling_script_is_not(self):
+        self.assertTrue(rr.is_exempt_file("scripts/check_rename_residue.py"))
+        self.assertFalse(rr.is_exempt_file("scripts/check_cc_migration_residue.py"))

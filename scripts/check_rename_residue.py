@@ -9,10 +9,12 @@ pointer the hook gave them would have hit a dead command at exactly the moment
 they needed it.
 
 Nothing caught it, and the reason is precise: `check_cc_migration_residue.py`
-forbids Kimi *runtime* tokens (``${KIMI_SKILL_DIR}``, ``ReadMediaFile``, the old
-built-in subagent types). It says nothing about the project's own NAME. So the
-rename had no gate at all -- the whole thing rested on one pass of human
-find-and-replace, which is exactly the shape of work that misses thirteen files.
+forbids the retired runtime's own TOKENS -- its shell variables, its fabricated
+tool names, its three old built-in subagent types (that module lists them; they
+are not restated here, because writing them out would trip it). It says nothing
+about the project's own NAME. So the rename had no gate at all -- the whole thing
+rested on one pass of human find-and-replace, which is exactly the shape of work
+that misses thirteen files.
 
 WHAT IT DOES. Two forbidden patterns, on every tracked file:
 
@@ -52,6 +54,23 @@ That inverts the usual failure mode. Adding an exemption is no longer a quiet
 edit to a list in this file -- it is a visible, greppable claim sitting on (or
 directly above) the offending line, which a reviewer sees in the diff.
 
+SELF-EXEMPTION, AND THE BUG THAT FORCED IT. A checker cannot forbid a token it
+must itself contain: this module defines the pattern, and its test module replays
+the real misses to prove the gate blocks them. Both are therefore exempt by rule.
+
+That exemption was not foreseen -- it was extracted from a live failure worth
+recording, because it is the same defect class this gate exists to catch. The
+gate scans ``git ls-files``. Its own two files were UNTRACKED when ``make ci``
+was run, so the gate could not see them; ``ci`` went green, they were committed,
+and the very next run failed on the checker's own source. A green gate proved
+nothing because the thing it was asked to judge was not yet in its scope.
+
+The rot guard matters more than the exemption: ``stale_self_exemptions()`` fails
+if an exempt path no longer exists, so a rename or deletion cannot leave a silent
+hole behind. ``tests/test_rename_residue.py`` is exempt WHOLESALE, and the cost is
+real -- a genuine miss written into that one file would not be caught. Accepted
+because the file exists solely to exercise this checker.
+
 WHAT THIS DOES NOT COVER, stated rather than implied. `CHANGELOG.md` is exempt
 wholesale, so a NEW changelog entry could name the old project as if it were
 current and this gate would not notice. That is accepted: every entry is dated
@@ -86,6 +105,14 @@ EXEMPT_FILES: frozenset[str] = frozenset({
     "scripts/corpusbuild.py",
 })
 
+#: The checker's own source and its own test module -- a linter cannot forbid the
+#: pattern it is built to define. Narrow on purpose, and guarded against rot by
+#: :func:`stale_self_exemptions`.
+SELF_EXEMPT: frozenset[str] = frozenset({
+    "scripts/check_rename_residue.py",
+    "tests/test_rename_residue.py",
+})
+
 #: Trees whose contents are recordings, fixtures, or frozen measurements.
 EXEMPT_PREFIXES: tuple[str, ...] = (
     "tests/corpus/",
@@ -104,7 +131,7 @@ _BINARY_SUFFIXES = frozenset({
 
 def is_exempt_file(relpath: str) -> bool:
     """True iff the whole file is historical record by RULE (never by accumulation)."""
-    if relpath in EXEMPT_FILES:
+    if relpath in EXEMPT_FILES or relpath in SELF_EXEMPT:
         return True
     if any(relpath.startswith(p) for p in EXEMPT_PREFIXES):
         return True
@@ -113,6 +140,17 @@ def is_exempt_file(relpath: str) -> bool:
     if _DATED_REFERENCE_RE.match(relpath):
         return True
     return False
+
+
+def stale_self_exemptions(root: Path) -> list[str]:
+    """Self-exempt paths that no longer exist -- a silent hole waiting to happen.
+
+    An exemption whose target is gone is worse than no exemption: it looks
+    deliberate and protects nothing. Renaming this module without updating
+    SELF_EXEMPT would re-expose its own source to its own rule; deleting the test
+    module would leave an exemption covering a path anyone could later re-create.
+    """
+    return sorted(rel for rel in SELF_EXEMPT if not (root / rel).is_file())
 
 
 def line_admits_it_is_legacy(line: str) -> bool:
@@ -180,6 +218,14 @@ def scan_tree(root: Path) -> list[dict]:
 
 def main(argv=None) -> int:
     root = Path(argv[0]) if argv else Path(__file__).resolve().parents[1]
+
+    stale = stale_self_exemptions(root)
+    if stale:
+        print("STALE SELF-EXEMPTION: %s no longer exist(s). An exemption whose "
+              "target is gone protects nothing while looking deliberate -- update "
+              "SELF_EXEMPT in %s." % (", ".join(stale), Path(__file__).name))
+        return 1
+
     findings = scan_tree(root)
     if not findings:
         n = len(tracked_files(root))

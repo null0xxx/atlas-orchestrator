@@ -4,6 +4,25 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] — 2026-09-12
+
+### Fixed
+- **v2.3.0 shipped a gate that failed on its own source — a false green of exactly the class the
+  gate was written to catch.** `check_rename_residue.py` scans `git ls-files`. Its own two files
+  were **untracked** when `make ci` ran, so the gate could not see them; `ci` went green, they were
+  committed, and the very next run failed on the checker's own source with 13 violations. The green
+  proved nothing because the thing it was asked to judge was not yet in its scope. Root cause is
+  ordering, not logic: CI was run *before* staging.
+- The checker's own source and its own test module are now exempt **by rule** — a linter cannot
+  forbid the pattern it exists to define. The exemption is two named paths and nothing more.
+- `stale_self_exemptions()` is the part that matters more than the exemption: it fails the run if
+  an exempt path no longer exists. Renaming the module without updating `SELF_EXEMPT` would
+  re-expose its own source to its own rule; deleting the test module would leave an exemption
+  covering a path anyone could later re-create. Pinned by `TestTheSelfExemptionCannotRot`.
+- Cost stated rather than implied: `tests/test_rename_residue.py` is exempt wholesale, so a genuine
+  miss written into that one file would not be caught. Accepted — the file exists solely to
+  exercise this checker.
+
 ## [2.3.0] — 2026-09-12
 
 ### Added
