@@ -4,6 +4,30 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] — 2026-09-12
+
+### Changed
+- **The two live OOM-kill tests in `tests/test_proccap.py` are now opt-in** behind
+  `ATLAS_LIVE_MEMCAP=1`. They are the only thing in the suite that deliberately drives a real
+  cgroup to a kernel OOM, and on a desktop that is *visible*: `gsd-housekeeping` turns every
+  memcg OOM under `user@<uid>.service` into an **"Application Stopped — Device memory is nearly
+  full"** popup. That popup is simply wrong here — measured during a suite run: **30 GiB RAM,
+  23 GiB available, swap at 56 KiB**, and the kill was `CONSTRAINT_MEMCG` against this suite's
+  own **50 MB** cap, not device memory. 26 such kills in 7 days, every one inside an
+  `atlas-proccap` scope and none system-wide. Firing a false low-memory alert on every
+  `make test` trains the user to dismiss the one notification that would matter if it were ever
+  real.
+
+  **What opt-in costs, stated rather than glossed:** the code-level regression — dropping
+  `MemorySwapMax=0` from `proccap._build_wrapper` — stays pinned **on every host, by default**,
+  via `TestBuildWrapper.test_cgroup_backend_denies_swap` and
+  `TestBuildWrapperArgv.test_cgroup_argv_denies_swap`, which assert on the argv and kill nothing.
+  What is no longer checked by default is one level lower: that systemd and the kernel on *this*
+  host still honour that argv. That is a platform-behaviour change, not a code change, so it
+  belongs in a deliberate run. Verified both ways: `ATLAS_LIVE_MEMCAP=1 python3 -m unittest
+  tests.test_proccap` → 67 tests, OK, kills real; default `make ci` → 2119 tests and **zero**
+  OOM events in the journal.
+
 ## [2.2.0] — 2026-09-12
 
 **The model-tier rule is now a written, falsifiable criterion rather than a per-role judgement call —

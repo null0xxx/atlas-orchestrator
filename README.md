@@ -83,7 +83,7 @@ default branch:
 
 ```bash
 git clone --branch v2.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.2.0
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.2.1
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted

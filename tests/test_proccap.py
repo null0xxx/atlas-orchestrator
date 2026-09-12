@@ -704,7 +704,36 @@ class TestMemorySwapCapEnforcement(unittest.TestCase):
             pass
         return 0
 
+    # OPT-IN. These two tests are the only thing in the suite that deliberately
+    # drives a real cgroup to a kernel OOM kill. On a desktop that is visible:
+    # `gsd-housekeeping` turns every memcg OOM under user@<uid>.service into an
+    # "Application Stopped -- Device memory is nearly full" popup, which is
+    # simply WRONG here (measured: 30 GiB RAM, 23 GiB available, swap at 56 KiB;
+    # the kill was CONSTRAINT_MEMCG against this suite's own 50 MB cap, not
+    # device memory). Running them on every `make test` trains the user to
+    # dismiss a notification that would matter if it were ever real.
+    #
+    # WHAT OPT-IN COSTS, stated rather than glossed: the code-level regression
+    # -- dropping MemorySwapMax=0 from proccap._build_wrapper -- stays fully
+    # pinned on every host by TestBuildWrapper.test_cgroup_backend_denies_swap
+    # and TestBuildWrapperArgv.test_cgroup_argv_denies_swap, which assert on the
+    # argv and kill nothing. What is no longer checked by default is one level
+    # lower: that systemd and the kernel on THIS host still honour that argv.
+    # That is a platform-behaviour change, not a code change, so it belongs in a
+    # deliberate run -- not in the default suite.
+    #
+    #     ATLAS_LIVE_MEMCAP=1 python3 -m unittest tests.test_proccap
+    _OPT_IN_ENV = "ATLAS_LIVE_MEMCAP"
+
     def setUp(self):
+        if os.environ.get(self._OPT_IN_ENV) != "1":
+            self.skipTest(
+                "live OOM-kill test is opt-in: it drives a real kernel memcg OOM, "
+                "which the desktop reports as a (false) low-memory alert. The "
+                "code-level regression stays pinned by the host-independent "
+                "structural tests. Run with %s=1 to exercise the real kill."
+                % self._OPT_IN_ENV
+            )
         if proccap._detect_mem_backend() != proccap._BACKEND_CGROUP:
             self.skipTest("cgroup backend unavailable on this host")
         if self._swap_free_mb() < self._HOG_MB:
