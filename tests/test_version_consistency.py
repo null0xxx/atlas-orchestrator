@@ -72,6 +72,18 @@ class TestVersionConsistency(unittest.TestCase):
         self.assertIn("## Open items (as of v%s)" % self.version, text,
                       "AGENTS.md's open-items heading is stale")
 
+    def test_the_overview_states_this_version(self):
+        """A8: `docs/overview.md` states the version and nothing pinned it.
+
+        The sweep found it reading `v1.1.0` against a `1.5.3.1` manifest — four
+        releases stale in a document whose whole job is to orient a newcomer. It has
+        been correct only because a human remembered it on every bump, which is the
+        property this gate exists to remove.
+        """
+        text = (_ROOT / "docs" / "overview.md").read_text(encoding="utf-8")
+        self.assertIn("`v%s · MIT`" % self.version, text,
+                      "docs/overview.md does not state v%s" % self.version)
+
     def test_the_system_map_states_this_manifest_version(self):
         text = (_ROOT / "references" / "system-map.md").read_text(encoding="utf-8")
         self.assertIn("manifest version, now %s" % self.version, text,

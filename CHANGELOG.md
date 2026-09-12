@@ -4,6 +4,49 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.0] — 2026-09-12
+
+### Closed — A1, A7 (partial), A8: pins that did not pin, and numbers that were never true
+
+**A1 — verified, not assumed.** Its recorded receipt `2871bfd` does not resolve in this repository,
+so the item was carried open rather than grandfathered. Its behaviour is now confirmed by **two
+killing mutations against `tests/test_output_missing_stage_is_reported_not_written.py`**: restoring
+the forbidden `call \`advance\` for each` repair → RED; removing the prohibition's *mechanism*
+(`st["current_state"] = stage`) → RED; clean → green. The work was real; only the record was broken.
+
+**A7 — two vacuous pins made load-bearing.** Both were green against the exact edit they claimed to
+forbid:
+
+- **VP-4** asserted `assertNotIn("astlens.*type-check", text)` — a **regex handed to a literal
+  substring check**, so only the 19-character string `astlens.*type-check` could ever fail it.
+  Rewriting the SKILL to call `astlens` a type-check passed. A negative assertion over an open set
+  cannot work; it now anchors the positive phrasing, which must occur exactly once.
+- **VP-2** asserted `"missing" in output` — a word occurring throughout the block for unrelated
+  reasons. It now anchors the bullet header that states the property
+  (`**Tool-use completeness (informational, NEVER a gate).**`).
+
+Both verified by mutation: `syntax/parse → type-check` → RED, dropping `NEVER a gate` → RED. *(VP-1
+stays open — it is blocked by A4's adjacent prose. VP-3, VP-5/6, VP-8 and PIN-BLINDSPOT remain.)*
+
+**A8 — documentation drift, including a number that was never true.**
+
+- `SKILL.md` claimed the registry is *"80 KB, 1.4× this whole skill body"*. **Measured: 0.79× at
+  HEAD** (the sweep measured 0.90× — it drifts because both files grow independently). **The number
+  is removed rather than corrected**: it served no argument, and this repository's own
+  `test_doc_testcount` already forbids literal counts in docs for exactly this reason.
+- The resume list named `critic.json`, which **has no writer anywhere** — a resume told to reuse it
+  finds nothing. Replaced with the artifacts that exist. `plan.md` stays: that line is its only reader.
+- `rubric.md`'s PASS-bar items **3 and 4 cannot fire** — `quality.py` and `reqcoverage.py` emit
+  `MEDIUM` only, and the gate tests `{CRITICAL, HIGH}`. They are now **stated as they behave**, with
+  the V6 warning against "fixing" it by raising the heuristic to HIGH.
+- Item 5 named `inventory_drift` as part of the run's check. It is a `make ci` target over *this*
+  repository; a run never invokes it, so the coder was named a check it cannot observe.
+- **`docs/overview.md` is now pinned** by `test_version_consistency`. The sweep found it reading
+  `v1.1.0` against a `1.5.3.1` manifest — four releases stale. It has been correct only because a
+  human remembered it on every bump, which is the property this gate removes.
+
+**Open defects: 7 → 4.**
+
 ## [3.5.0] — 2026-09-12
 
 ### Fixed — A6: the repository recorded a FALSE GREEN as its own preferred direction

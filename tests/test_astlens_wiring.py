@@ -44,8 +44,19 @@ class TestSkillProsePin(unittest.TestCase):
         text = _SKILL.read_text(encoding="utf-8")
         self.assertIn("astlens", text)
         self.assertIn("astlens_defects", text)
-        # It must be presented as syntax/parse, never a type-check.
-        self.assertNotIn("astlens.*type-check", text)
+        # VP-4 (A7): this was `assertNotIn("astlens.*type-check", text)` — a REGEX
+        # handed to a LITERAL substring check, so only the 19-character string
+        # `astlens.*type-check` could ever fail it. It pinned nothing: rewriting the
+        # SKILL to call astlens a type-check passed green. A negative assertion over
+        # an open set cannot work here; anchor the POSITIVE phrasing instead, which
+        # occurs exactly once.
+        anchor = "`astlens.lint` Python syntax/parse floor"
+        self.assertEqual(
+            text.count(anchor), 1,
+            "the SKILL must present astlens as a syntax/parse floor, in exactly one "
+            "place, so this anchor stays load-bearing. Killed by: syntax/parse -> "
+            "type-check, which the old assertNotIn allowed.",
+        )
 
 
 if __name__ == "__main__":

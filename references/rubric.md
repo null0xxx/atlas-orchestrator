@@ -171,9 +171,18 @@ ships sub-elite code):
 
 1. The merged critic has **zero CRITICAL and zero HIGH** across **all 6 lenses**, **AND**
 2. `runcheck`: build + tests pass **AND** `test_count > 0` **AND** new tests collected (lens 5), **AND**
-3. `quality.lint_deliverable` has **no HIGH** (lens 4), **AND**
-4. `reqcoverage`: all criteria addressed / **no out-of-scope HIGH** (lens 6), **AND**
-5. `pathcheck` clean, and `check_artifact_naming` / `inventory_drift` clean for any docs touched, **AND**
+3. `quality.lint_deliverable` has **no HIGH** (lens 4) — **stated as it behaves: this clause
+   cannot currently fire.** `quality.py` emits exactly one severity (`_HEURISTIC_SEVERITY =
+   "MEDIUM"`) and the gate tests `{CRITICAL, HIGH}`, so lens 4 contributes findings a human and
+   the critics read, never a block. **Do not "fix" this by raising the heuristic to HIGH** — V6 is
+   a deliberate measured decision against a text heuristic emitting a blocking severity, **AND**
+4. `reqcoverage`: all criteria addressed / **no out-of-scope HIGH** (lens 6) — **same shape as 3**:
+   `reqcoverage.py`'s severities are `MEDIUM` only, so this clause is likewise non-firing today,
+   **AND**
+5. `pathcheck` clean, and `check_artifact_naming` clean for any docs touched — the `docs_clean`
+   gate key. *(A8: this line used to name `inventory_drift` as part of the run's own check. It is a
+   `make ci` target over THIS repository's tree; a run never invokes it, and a coder told to satisfy
+   it is named a check it cannot observe.)* **AND**
 6. `quality.enforce_critic_schema` returns **no errors**.
 
 The provably-halting refine loop caps at `MAX_PASSES = 2`; if the budget is exhausted with a residual

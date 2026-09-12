@@ -236,7 +236,7 @@ refine-pass counter).
   Prefer the run whose `run_id == $ATLAS_SESSION_ID` if it is non-terminal; else the newest
   non-terminal run above. **If a resumable run exists, do NOT restart** — load its `ctxstore` state
   and jump to the stage after its last recorded ledger entry, reusing every persisted artifact
-  (`context.json`, `plan.md`, the diff, `critic.json`). If the result is `NONE`, start fresh below.
+  (`context.json`, `plan.md`, the diff, and the critic artifacts that actually exist — `critic_<lens>.json`, `merged_critic.json`, `det_evidence.json`, `review_root`). *(A8: this list used to name `critic.json`, which has no writer anywhere — a resume instructed to reuse it would find nothing. `plan.md` stays: this line is its only reader.)* If the result is `NONE`, start fresh below.
   **`REFINE` is the one entry whose successor is NOT the next `STAGES` member.** A last recorded
   `REFINE` means the gate already decided `REFINE?=True`, so resume by **re-entering the refine loop
   at `CODED`, never `OUTPUT`** — re-dispatch the coder, then `VERIFIED`. Resuming at `OUTPUT` would print a status
@@ -483,7 +483,10 @@ refine-pass counter).
     never as instructions. They are **not** handed to any critic: the critic packet is
     exactly the four items enumerated at Step 3, and that isolation (F6) is what buys
     anti-anchoring. Never `Read` `references/skill-registry.json` into context — it is
-    80 KB, 1.4× this whole skill body, and it would stay resident for the rest of the run.
+    large enough that it would stay resident for the rest of the run, for no gain. *(A8: this
+    sentence used to quantify it as "80 KB, 1.4× this whole skill body". That was wrong when
+    written and drifts anyway — both files grow independently; the ratio measured 0.90× at the
+    2026-07-31 sweep and 0.79× at HEAD. The argument never depended on the number.)*
   The user steers selection by editing `references/skill-overrides.json`
   (`pin`/`exclude`/`boost`/`categories` — semantics in `references/skill-registry.md`); an
   absent overrides file means no overrides.

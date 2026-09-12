@@ -86,10 +86,20 @@ class TestOutputStageSurfacesCompleteness(unittest.TestCase):
         self.assertIn("$ATLAS_SESSION_ID", self.output)
 
     def test_output_surfacing_is_informational_not_a_gate(self):
-        # Additive DATA about the run; degrades to nothing and never gates.
-        self.assertIn("informational", self.output.lower())
+        # VP-2 (A7): this asserted `"missing" in self.output` — a word that occurs
+        # throughout the block for unrelated reasons, so the pin survived any edit to
+        # the thing it claimed to guard. Anchor the BULLET HEADER instead: it states
+        # the property (informational, never a gate) in one place, and flipping it is
+        # exactly the regression worth catching.
+        header = "**Tool-use completeness (informational, NEVER a gate).**"
+        self.assertEqual(
+            self.output.count(header), 1,
+            "the tool-use completeness bullet must declare itself informational and "
+            "never a gate, in exactly one place. Killed by: dropping NEVER a gate, "
+            "which the old `assertIn(\"missing\")` allowed.",
+        )
         # The existing missing_stages completeness reporting is untouched.
-        self.assertIn("missing", self.output)
+        self.assertIn("missing_stages", self.output)
 
     def test_output_does_not_surface_untrusted_node_text(self):
         # ONLY the trusted stage names / literal are surfaced — never the untrusted
