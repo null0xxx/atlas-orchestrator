@@ -3,10 +3,10 @@
   # confirm every task is sound (reference passes, stub fails) — no model, no cost:
   python3 -m bench.run_bench --validate
 
-  # score completed atlas runs you drove interactively in Kimi Code:
+  # score completed atlas runs you drove interactively in Claude Code:
   python3 -m bench.run_bench --score t1-roman=/path/.atlas/session_xxx t2-median-bugfix=/path/...
 
-  # drive atlas headless over tasks and score them end to end (uses the kimi CLI + API):
+  # drive atlas headless over tasks and score them end to end (uses the claude CLI + API):
   python3 -m bench.run_bench --headless t1-roman,t3-csvlite
 
 Prints a Markdown scorecard. The pass/fail verdict is computed by the pure bench.scorer.

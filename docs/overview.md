@@ -6,12 +6,10 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v4.5.0 · MIT` · `114 skills built in`
+`Claude Code plugin` · `v4.5.1 · MIT` · `114 skills built in`
 
-> **Note:** this page still describes some details from the plugin's original Kimi Code era and
-> has not been fully rewritten for the current Claude Code / opencode architecture — see
-> `CHANGELOG.md`'s `[2.0.0]` entry. Treat the README and AGENTS.md as the current source of truth
-> where this page disagrees with them.
+> **Source of truth.** This page orients; [`README.md`](../README.md) and
+> [`AGENTS.md`](../AGENTS.md) are authoritative where they disagree with it.
 
 ---
 
@@ -144,25 +142,36 @@ A run is not throwaway chat — it is recorded, on disk, as structured JSON unde
 
 ## Get started
 
-Inside Kimi Code — no clone, no build. It fetches the latest release, registers natively, and shows
-the standard third-party trust prompt.
+**Claude Code** — this repository is its own single-plugin marketplace, so there is no clone and no
+build:
 
-```text
-/plugins install https://github.com/null0xxx/atlas-orchestrator
-/plugins reload
+```bash
+claude plugin marketplace add null0xxx/atlas-orchestrator
+claude plugin install atlas-orchestrator@atlas-orchestrator
 ```
 
-Then start a run: `/atlas` · `/atlas-weave` · `/atlas-resume`.
+Then start a run: `/atlas-orchestrator:atlas` · `/atlas-orchestrator:atlas-weave` ·
+`/atlas-orchestrator:atlas-resume`.
 
-`v1.1.0 · latest` · `MIT licensed` · `stdlib-only Python 3.12` · runs inside Kimi Code.
+To work on the plugin itself, load it straight from the working tree — no install, no registry, and
+**no version bump**: `claude --plugin-dir .`
+
+**opencode** — point `skills.paths` at **`runtimes/opencode/skill`**, never at the repository's root
+`skills/`. Pointed at the root, opencode silently loads the *Claude Code* skill, whose
+`Agent` / `AskUserQuestion` / `BashOutput` tool names do not exist there. See
+[`runtimes/opencode/README.md`](../runtimes/opencode/README.md).
+
+`MIT licensed` · `stdlib-only Python 3.12` · Claude Code plugin, with opencode as a secondary
+target.
 
 ---
 
 ## Honest scope
 
-atlas-orchestrator is for real implementation work you want verified — not throwaway snippets, and not a
-standalone IDE. It lives inside Kimi Code. When it genuinely can't verify a change, it labels the
-result `UNVERIFIED` instead of guessing. **That restraint is the feature.**
+atlas-orchestrator is for real implementation work you want verified — not throwaway snippets, and
+not a standalone IDE. It runs inside Claude Code (and opencode), never on its own. When it genuinely
+can't verify a change, it labels the result `UNVERIFIED` instead of guessing. **That restraint is the
+feature.**
 
 ---
 

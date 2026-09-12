@@ -4,6 +4,60 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.1] — 2026-09-12
+
+### Fixed — the overview page told newcomers to install into a runtime this plugin left behind
+`docs/overview.md` — the page whose whole job is to orient someone arriving for the first time —
+still carried, **in its footer**:
+
+```text
+/plugins install https://github.com/null0xxx/atlas-orchestrator
+/plugins reload
+```
+
+`v1.1.0 · latest` · … · runs inside Kimi Code.
+
+Those are Kimi Code's plugin commands, and `v1.1.0` was **four major versions** stale. Replaced with
+the real flow for both current runtimes: `claude plugin marketplace add` + `claude plugin install`,
+`claude --plugin-dir .` for working on the plugin itself, and opencode's `skills.paths` pointed at
+**`runtimes/opencode/skill`** — never the repository's root `skills/`, which silently loads the
+Claude Code skill on opencode. The page's "this is stale, trust the README instead" disclaimer is
+gone, because the page is no longer stale.
+
+### Fixed — the gate against exactly this drift had been satisfied by a second version string
+`test_the_overview_states_this_version` exists *because* the 2026-07 sweep found this page reading
+`v1.1.0`. That fix **added a correct line at the top and left the stale one in the footer** — and
+`assertIn` proves presence, never the absence of a contradiction, so the gate passed on the new line
+while `v1.1.0` sat in the footer for three more releases.
+
+`test_the_overview_states_NO_OTHER_version` now requires every version-shaped token on the page to
+*be* the current version. One page, one answer.
+
+### Fixed — the benchmark still shelled out to a binary that no longer exists
+`bench/runner.py` had `kimi: str = "kimi"` and drove `<kimi> -p`. The invocation shape is identical
+on Claude Code, so this is a rename: the parameter is `cli`, the default is `claude`. The Kimi-specific
+measurement that used to sit in that docstring (`permission: "auto"`, the null question handler) is
+**not** restated under the new binary — that was measured on the retired runtime, and repeating it
+here would be inventing evidence. A non-zero exit is now reported instead of swallowed: returning a
+bare `None` made "the CLI failed" indistinguishable from "atlas ran and wrote nothing".
+
+### Added — `check-cc-migration` now covers the retired runtime's *commands*
+It forbade two interpolation tokens and said nothing about prose — and prose is where this class
+actually shipped. `/plugins install` and `/plugins reload` are now denied outright: a live file
+carrying them can only be instructing something false.
+
+**What is deliberately NOT denied, with the measurement, so nobody adds it "for completeness":**
+`kimi -p` has **15** hits in live files and every one is legitimate — `hooks/session-resume.sh`
+stating the hook does *not* shell out to it, `references/live-validation.md` recording what was
+measured on that runtime, generated JSON. `.kimi-code` has one, explaining why the old installer was
+deleted. **A true statement about history is not residue.** The test for membership is whether a live
+file carrying the string *instructs or invokes* the retired runtime.
+
+### Fixed — the GitHub About
+Topic `kimi-code` removed, `opencode` added, and the description corrected from "115 vendored skills"
+to **114** (`skillextract --verify`: `skills=114`). No gate in this repository can see the About — it
+lives outside the tree — so it is named here as a release-checklist item.
+
 ## [4.5.0] — 2026-09-12
 
 ### Fixed — H5 is closed: a second review in one session now runs

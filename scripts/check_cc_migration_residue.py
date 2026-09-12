@@ -79,7 +79,33 @@ _DENYLIST: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ReadMediaFile", re.compile(re.escape("ReadMediaFile"))),
     ("FetchURL", re.compile(re.escape("FetchURL"))),
     (".kimi-plugin", re.compile(re.escape(".kimi-plugin"))),
+    # The retired runtime's PLUGIN COMMANDS. Unlike the tokens above these are
+    # prose, and prose is where this class actually shipped: `docs/overview.md`
+    # told every newcomer to run `/plugins install <url>` + `/plugins reload`
+    # against a runtime this plugin no longer targets, beside a `v1.1.0` stamp,
+    # four major versions after the migration. Claude Code uses
+    # `claude plugin marketplace add` / `claude plugin install`; opencode uses
+    # `skills.paths`. A live file carrying these can only be instructing something
+    # false, which is why they are safe to forbid outright.
+    ("/plugins install", re.compile(re.escape("/plugins install"))),
+    ("/plugins reload", re.compile(re.escape("/plugins reload"))),
 )
+
+# WHAT IS DELIBERATELY **NOT** ON THE DENYLIST, measured 2026-09-12, so that the
+# next person does not add it "for completeness" and manufacture a red on honest
+# work -- the failure this project ranks worst.
+#
+#   `kimi -p`    -- 15 hits in live tracked files, and they are legitimate:
+#                   `hooks/session-resume.sh` states the hook does **not** shell out
+#                   to it (a NEGATIVE claim), `references/live-validation.md` is a
+#                   dated record of what was measured on that runtime, and
+#                   `references/system-graph.json` is generated.
+#   `.kimi-code`  -- 1 hit, `README.md`, explaining WHY the old source-installer was
+#                   deleted. A true statement about history is not residue.
+#
+# The distinction that decides membership: **does a live file carrying this string
+# INSTRUCT or INVOKE the retired runtime?** A command does. A record of a
+# measurement, or a statement that something is not done, does not.
 
 # ---------------------------------------------------------------------------
 # Historical-record exclusions (whole file/prefix -- every pattern skipped)

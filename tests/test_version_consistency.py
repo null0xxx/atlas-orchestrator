@@ -84,6 +84,33 @@ class TestVersionConsistency(unittest.TestCase):
         self.assertIn("`v%s · MIT`" % self.version, text,
                       "docs/overview.md does not state v%s" % self.version)
 
+    def test_the_overview_states_NO_OTHER_version(self):
+        """The `assertIn` above proves PRESENCE, never the absence of a contradiction
+        — and that gap is not hypothetical, it is this gate's own history.
+
+        The sweep that added the assertion above found `docs/overview.md` reading
+        `v1.1.0` against a `1.5.3.1` manifest. The fix ADDED a correct line at the
+        top of the page and left the stale one in the footer, so the new assertion
+        passed on the new line while `v1.1.0` sat four major versions out of date for
+        another three releases. It was still there at v4.5.0, next to a `/plugins
+        install` command belonging to a runtime this plugin no longer targets.
+
+        So: every version-shaped token on the page must BE the current version. A
+        page whose job is to orient a newcomer may not contain two answers.
+        """
+        import re
+        text = (_ROOT / "docs" / "overview.md").read_text(encoding="utf-8")
+        found = re.findall(r"\bv(\d+(?:\.\d+)+)\b", text)
+        self.assertTrue(found,
+                        "no version token found at all — the scan lost its anchor "
+                        "and this assertion would pass on any page")
+        stale = sorted({v for v in found if v != self.version})
+        self.assertEqual(
+            stale, [],
+            "docs/overview.md names version(s) %s alongside the current %s. One "
+            "page, one answer: a reader cannot tell which is true, and the "
+            "assertion above cannot see the difference." % (stale, self.version))
+
     def test_the_system_map_states_this_manifest_version(self):
         text = (_ROOT / "references" / "system-map.md").read_text(encoding="utf-8")
         self.assertIn("manifest version, now %s" % self.version, text,
