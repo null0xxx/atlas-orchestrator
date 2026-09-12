@@ -55,7 +55,8 @@ done
 ## Not currently supported: Kimi CLI
 
 Kimi CLI support was fully retired in the 2026-08-20 Kimi -> Claude Code migration
-(`docs/superpowers/plans/2026-08-20-kimi-to-claude-code-migration-blueprint.md`) — there is no
-`.kimi-plugin/` manifest, no Kimi-specific hooks, and no `agents/`-by-reference dispatch layer
-left in this repo. Reviving it is a separate, larger undertaking (rebuilding a third
-target from the historical design, not a file restore) and has not been attempted here.
+(`docs/superpowers/plans/2026-08-20-kimi-to-claude-code-migration-blueprint.md`) — the old
+Kimi-era plugin manifest directory is gone, along with the Kimi-specific hooks and the
+`agents/`-by-reference dispatch layer it required. Reviving it is a separate, larger undertaking
+(rebuilding a third target from the historical design, not a file restore) and has not been
+attempted here.
