@@ -7,10 +7,10 @@ description: Search and discover skills for the agent. Use when the user express
 
 Search and discover skills across multiple sources to help users find the right capability for their needs.
 
-> **Ported note.** This package arrived branded for a different agent runtime and pointed at that
-> runtime's sandbox paths (`/app/.agents/skills/`, `/app/.user/skills/`) and its own tool names
-> (`shell`, `web_search`, `browser_visit`). None of those exist on Claude Code or opencode, so the
-> skill could only ever report "nothing found". The locations and tool names below are the real ones.
+> **Ported note.** This package arrived branded for a different agent runtime: it named that
+> runtime's sandboxed skill directories and its own tool names, none of which exist on Claude Code
+> or opencode, so the skill could only ever report "nothing found". Those names are deliberately not
+> repeated here — **the paths and tools listed below are the only ones to use.**
 
 ## Where skills actually live
 
