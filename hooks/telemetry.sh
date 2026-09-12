@@ -1,10 +1,10 @@
 #!/bin/sh
-# telemetry.sh — kimi-atlas fail-open observability hook (Claude Code port).
+# telemetry.sh — atlas-orchestrator fail-open observability hook (Claude Code port).
 #
 # Wired in hooks/hooks.json for the OBSERVE-ONLY events PostToolUse,
 # PostToolUseFailure, SubagentStart, and SubagentStop. It appends one telemetry
 # line to the ACTIVE atlas run's .atlas/<run_id>/hooks.jsonl when — and ONLY
-# when — there is a live kimi-atlas run in the session's working directory.
+# when — there is a live atlas-orchestrator run in the session's working directory.
 # Otherwise it is a pure no-op.
 #
 # EVENT SHAPE NOTES (Claude Code, confirmed via docs.claude.com/hooks +

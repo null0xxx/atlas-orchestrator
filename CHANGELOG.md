@@ -4,6 +4,68 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] — 2026-09-12
+
+**The write-capable role now runs on the strongest model, and the rename's live-code residue is
+closed.** `elite-coder` shipped on `model: sonnet` while all four READ-ONLY critics shipped on
+`model: opus` — the one role that *authors* the artifact had the weakest model; the four that only
+*grade* it had the strongest. That allocation is inverted on three independent axes, and the role
+bodies are the evidence:
+
+- **Authorship vs. grading.** `elite-coder` is the only role holding `Write`/`Edit`. Grading a weak
+  diff well never yields a strong diff. Its own body names the judgment list as "where **elite** is
+  actually won or lost" — enumerate edge/error paths before writing, match repo conventions exactly,
+  trace every external input to its sink.
+- **Budget, honestly counted.** A weaker coder does not save tokens: it raises the REFINE rate, and
+  every refine pass re-dispatches the coder *and* re-invokes three opus critics. Sonnet at the coder
+  is a false economy the harness pays for three times over.
+- **Blast radius.** `elite-coder` is the sole untrusted-input sink that also holds
+  `Write`/`Edit`/`Bash` — it reads target build stdout/stderr an attacker can influence, behind a
+  fence it must hold unaided. The critics are read-only. The weakest model sat where the blast
+  radius is largest.
+
+`context-scout` stays on `sonnet` deliberately — its body mandates "Output **only** facts — no
+prose, no recommendations, no implementation", its output is schema-validated and cross-checked by
+`pathcheck.cross_check`. `planner` also stays on `sonnet` and is **deliberately left unpinned** as an
+open product decision: its DAG is mechanically gated (disjointness / criterion-partition /
+acyclicity) and degrades safely to a single node, but its own body concedes "the harness cannot
+catch semantic incoherence from a bad decomposition".
+
+### Added
+- `tests/test_skill_frontmatter_schema.py`: `test_every_role_model_matches_the_enforced_tier_table`
+  (pins role → tier) and `test_every_write_capable_role_runs_on_the_strongest_model` (the general
+  invariant, so a *new* write-capable role cannot ship weak). The suite previously validated only
+  that `model:` was *some* known string — which is exactly how this inversion shipped unnoticed.
+
+### Fixed
+- **`hooks/session-resume.sh` pointed users at a command that no longer exists.** It printed
+  `/kimi-atlas:atlas-resume` — the load-bearing manual recovery path — which cannot resolve under the
+  new plugin name. Now `/atlas-orchestrator:atlas-resume`. This was a genuine functional break, not
+  a cosmetic one.
+- Live-code rename residue the v2.0.0 pass missed, none of which `make check-cc-migration` looks at:
+  `hooks/{init-env,telemetry,guard-destructive,session-resume}.sh` (including the user-visible
+  `guard-destructive` DENY message), `Makefile` (the `make help` banner), `.githooks/pre-commit`,
+  `bench/{__init__,report,run_bench,scorer}.py` (including the printed scorecard title), `LICENSE`,
+  and the Claude-Code-era probes `probe/probe_cc_{agent_enforcement,sessionstart_injection}.sh`.
+- `agents/context-scout.md` instructed a live Claude Code subagent with a fact about a **retired
+  platform** ("On Kimi Code the `explore` subagent is read-only…"). Now states the actual mechanism:
+  its own enforced `tools:` frontmatter grants no `Write`/`Edit`.
+- Article agreement left by the find-and-replace rename: `a atlas-orchestrator` → `an
+  atlas-orchestrator` (6 sites across `agents/` and `runtimes/opencode/agent/`).
+
+### Verified live (not merely "tests pass")
+- **Claude Code** — `claude --plugin-dir . -p "/atlas-orchestrator:atlas ping"` returned the exact
+  contract line `atlas-orchestrator loaded OK — /atlas-orchestrator:atlas <rough coding request>`.
+  The renamed dispatch prefix resolves.
+- **opencode** — `opencode run --agent build "Use the atlas skill with the single argument: ping"`
+  returned `atlas-orchestrator loaded OK (opencode port)`. **Caveat, and it matters:** this only
+  happens once opencode's `skills.paths` points at `runtimes/opencode/skill`. A host config pointing
+  it at the repo's root `skills/` silently loads the **Claude Code** skill on opencode — whose
+  `Agent`/`AskUserQuestion`/`BashOutput` tool names do not exist there. The port is correct; it is
+  reachable only through correct host configuration.
+- Suite: 2119 tests, 1 failure — the pre-existing, host-environment-caused
+  `test_at_least_one_discovered_shell_rejects_pipefail`. Every other `make ci` target green.
+
 ## [2.0.0] — 2026-09-12
 
 **Renamed `kimi-atlas` → `atlas-orchestrator`, and fixed an in-flight `opencode-port` branch

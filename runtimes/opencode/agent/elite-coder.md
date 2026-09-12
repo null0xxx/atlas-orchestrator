@@ -1,5 +1,5 @@
 ---
-description: Implements a atlas-orchestrator change under the elite mandate — correctness-first, convention-matched, fully tested — then self-verifies by running verify_cmd before returning. Justified as the implementation role; its self-reported STATUS is evidence for the harness, never proof.
+description: Implements an atlas-orchestrator change under the elite mandate — correctness-first, convention-matched, fully tested — then self-verifies by running verify_cmd before returning. Justified as the implementation role; its self-reported STATUS is evidence for the harness, never proof.
 mode: subagent
 permission:
   read: allow

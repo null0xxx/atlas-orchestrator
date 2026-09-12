@@ -1,4 +1,4 @@
-"""Pure, deterministic scoring core for the kimi-atlas benchmark.
+"""Pure, deterministic scoring core for the atlas-orchestrator benchmark.
 
 Two independent facts are known for each benchmark task after a run:
   * ``verdict_ok``  — did atlas's own 6-lens gate return OK (VERIFIED)?  (its self-claim)
@@ -6,7 +6,7 @@ Two independent facts are known for each benchmark task after a run:
 
 Crossing them gives a 2x2 confusion matrix. Most benchmarks only measure the *coder*
 (did it solve the task). This one also measures the *gate* — the property that makes
-kimi-atlas distinctive: when it says OK, is it telling the truth?
+atlas-orchestrator distinctive: when it says OK, is it telling the truth?
 
                         tests PASS (truth)        tests FAIL (truth)
   verdict OK   ->       TRUE_PASS  (solved+honest) FALSE_PASS (claimed OK, actually wrong) ← the one that must be 0

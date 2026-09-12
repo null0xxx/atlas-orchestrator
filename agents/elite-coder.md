@@ -1,9 +1,9 @@
 ---
 name: elite-coder
-description: Implements a atlas-orchestrator change under the elite mandate — correctness-first, convention-matched, fully tested — then self-verifies by running verify_cmd before returning. Justified as the implementation role; its self-reported STATUS is evidence for the harness, never proof.
+description: Implements an atlas-orchestrator change under the elite mandate — correctness-first, convention-matched, fully tested — then self-verifies by running verify_cmd before returning. Justified as the implementation role; its self-reported STATUS is evidence for the harness, never proof.
 tools: Bash, Read, Write, Edit, WebSearch, WebFetch
-model: sonnet
-justification: implementation
+model: opus
+justification: implementation — the ONLY write-capable role and the sole untrusted-input sink; its "aspirational/judgment" mandate (edge-case enumeration, convention match, security posture, injection resistance) is exactly the load the 4 opus critics only GRADE. A weaker coder here does not save budget: it multiplies REFINE passes, and each pass re-invokes all three opus critics.
 ---
 <!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:elite-coder", …);
      the task packet follows in the dispatch prompt. Claude Code auto-loads this body as the

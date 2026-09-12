@@ -13,7 +13,7 @@ def _pct(x) -> str:
 
 
 def render(results: list[dict], card: dict) -> str:
-    lines = ["# kimi-atlas benchmark scorecard", ""]
+    lines = ["# atlas-orchestrator benchmark scorecard", ""]
     fp = card["false_pass_count"]
     verdict = "TRUSTWORTHY GATE — 0 false passes" if fp == 0 else f"WARNING — {fp} FALSE PASS(es)"
     lines += [

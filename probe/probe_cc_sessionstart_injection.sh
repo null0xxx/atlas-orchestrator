@@ -8,11 +8,11 @@
 # context, visible to the model? This is the single highest-risk item Stage 2 exists
 # to resolve, and it directly gates how much weight hooks/session-resume.sh (an
 # executable SessionStart hook) can carry versus the mandatory manual
-# /kimi-atlas:atlas-resume fallback.
+# /atlas-orchestrator:atlas-resume fallback.
 #
 # A failed/uncertain result is ACCEPTABLE and does not block anything: regardless of
 # the outcome, hooks/session-resume.sh is defense-in-depth ONLY -- the manual
-# /kimi-atlas:atlas-resume skill invocation is the load-bearing recovery path either
+# /atlas-orchestrator:atlas-resume skill invocation is the load-bearing recovery path either
 # way (see skills/atlas-resume/SKILL.md and hooks/session-resume.sh's own header).
 # The GOAL is to RECORD a real FINDING, not to guarantee a "yes".
 #
