@@ -11,7 +11,7 @@
  "subsystems": [
   {
    "id": "atlas-core",
-   "summary": "atlas-core is the single-change orchestration engine of kimi-atlas: a deterministic INIT→OUTPUT state machine driven by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (ctxstore) and a family of PURE decision cores (plandag, scheduler, planstage, budget, bestofn, resume, runcaps) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements. The SKILL is the sole root conductor — it holds full-fidelity intent, dispatches read-only scout/critic and write-capable coder subagents by reading role-files and mapping them onto Kimi built-in agent types, and NEVER computes pass/fail itself (that authority lives in the verdict subsystem's pure gate/merge). The pure cores enforce provable halting (monotone gas + per-job MAX_ATTEMPTS), memory-safe wave scheduling (flat W=3), and a byte-identical degrade-to-single-node guarantee so any planner failure collapses to today's exact single-change atlas run.",
+   "summary": "atlas-core is the single-change orchestration engine of atlas-orchestrator: a deterministic INIT→OUTPUT state machine driven by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (ctxstore) and a family of PURE decision cores (plandag, scheduler, planstage, budget, bestofn, resume, runcaps) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements. The SKILL is the sole root conductor — it holds full-fidelity intent, dispatches read-only scout/critic and write-capable coder subagents by reading role-files and mapping them onto Kimi built-in agent types, and NEVER computes pass/fail itself (that authority lives in the verdict subsystem's pure gate/merge). The pure cores enforce provable halting (monotone gas + per-job MAX_ATTEMPTS), memory-safe wave scheduling (flat W=3), and a byte-identical degrade-to-single-node guarantee so any planner failure collapses to today's exact single-change atlas run.",
    "nodes": 12,
    "edges": 30
   },
@@ -41,13 +41,13 @@
   },
   {
    "id": "bench",
-   "summary": "A standalone benchmark harness (new; absent from the old graphify) that measures not just whether kimi-atlas solves a coding task, but whether its 6-lens gate tells the truth when it says OK. It mirrors the plugin's own pure-core/hands split: a pure deterministic scorer folds (verdict_ok, tests_pass) pairs into a confusion matrix (TRUE_PASS/FALSE_PASS/MISSED/TRUE_FAIL) and trust metrics whose headline is false_pass_rate/false_pass_count; a self-validating task suite materialises throwaway git repos with hidden acceptance tests; a thin I/O runner reads a completed atlas run's ledger, applies its diff.patch to a clean baseline and runs the hidden tests as ground truth; a Markdown reporter and a CLI wrap it. It consumes artifacts produced by the atlas run subsystem (merged_critic.json, diff.patch, log.jsonl) but has zero code dependency on plugin internals.",
+   "summary": "A standalone benchmark harness (new; absent from the old graphify) that measures not just whether atlas-orchestrator solves a coding task, but whether its 6-lens gate tells the truth when it says OK. It mirrors the plugin's own pure-core/hands split: a pure deterministic scorer folds (verdict_ok, tests_pass) pairs into a confusion matrix (TRUE_PASS/FALSE_PASS/MISSED/TRUE_FAIL) and trust metrics whose headline is false_pass_rate/false_pass_count; a self-validating task suite materialises throwaway git repos with hidden acceptance tests; a thin I/O runner reads a completed atlas run's ledger, applies its diff.patch to a clean baseline and runs the hidden tests as ground truth; a Markdown reporter and a CLI wrap it. It consumes artifacts produced by the atlas run subsystem (merged_critic.json, diff.patch, log.jsonl) but has zero code dependency on plugin internals.",
    "nodes": 7,
    "edges": 10
   },
   {
    "id": "build-ci",
-   "summary": "The build-ci subsystem is kimi-atlas's quality gate and packaging layer. Its spine is the Makefile, whose `ci` target chains four network-free gates (strict artifact-naming, unittest suite, inventory-drift, and a real `sh -n` shell-syntax gate) and is the exact thing GitHub Actions runs via `make ci`. Alongside sit the machine-checked doc gates (naming + inventory-drift, sharing one skill-package-aware walk), pure data-contract cores (schema validate, plugin_meta), two red-team negative-gate drivers held deliberately outside `ci` (a single-change judgment+SAST gate needing Kimi/semgrep, and a pure combined-tree integration gate), the idempotent source installer, and an opt-in fail-open destructive-Bash guard. It owns the invariant that CI stays deterministic and dependency-free while the heavier proofs run behind their own targets.",
+   "summary": "The build-ci subsystem is atlas-orchestrator's quality gate and packaging layer. Its spine is the Makefile, whose `ci` target chains four network-free gates (strict artifact-naming, unittest suite, inventory-drift, and a real `sh -n` shell-syntax gate) and is the exact thing GitHub Actions runs via `make ci`. Alongside sit the machine-checked doc gates (naming + inventory-drift, sharing one skill-package-aware walk), pure data-contract cores (schema validate, plugin_meta), two red-team negative-gate drivers held deliberately outside `ci` (a single-change judgment+SAST gate needing Kimi/semgrep, and a pure combined-tree integration gate), the idempotent source installer, and an opt-in fail-open destructive-Bash guard. It owns the invariant that CI stays deterministic and dependency-free while the heavier proofs run behind their own targets.",
    "nodes": 11,
    "edges": 35
   },
@@ -508,7 +508,7 @@
    "subsystem": "build-ci",
    "path": "scripts/install.sh",
    "kind": "io-hand",
-   "responsibility": "Idempotent source installer: git-archive HEAD into $KIMI_CODE_HOME/plugins/kimi-atlas and atomically register/replace the entry in installed.json (with --uninstall)."
+   "responsibility": "Idempotent source installer: git-archive HEAD into $KIMI_CODE_HOME/plugins/atlas-orchestrator and atomically register/replace the entry in installed.json (with --uninstall)."
   },
   {
    "id": "guard-destructive.sh",

@@ -1,4 +1,4 @@
-# kimi-atlas Architecture
+# atlas-orchestrator Architecture
 
 > Migrated and corrected from the Track A overlay blueprint. The original targeted a (mistaken) Python `kimi_cli` runtime; this version is grounded in the verified [Node.js SEA runtime](kimi-runtime.md).
 
@@ -8,7 +8,7 @@ On medium/large tasks the root agent's context fills with research, design, code
 
 ## The approach
 
-kimi-atlas is a **no-patch overlay elevated to a real plugin**. It changes nothing in the Kimi binary; it uses only verified extension points — the `Agent` tool with built-in `coder`/`explore`/`plan` subagents, skills, hooks, on-disk state, and manifest registration — to add:
+atlas-orchestrator is a **no-patch overlay elevated to a real plugin**. It changes nothing in the Kimi binary; it uses only verified extension points — the `Agent` tool with built-in `coder`/`explore`/`plan` subagents, skills, hooks, on-disk state, and manifest registration — to add:
 
 1. **A root SKILL orchestrator** running a deterministic state machine (`INIT → INTENT_CAPTURED → [CLARIFY] → TRIAGED → GROUNDED → CODED → VERIFIED → [REFINE]* → OUTPUT`). It holds immutable intent, delegates, and does all synthesis and persistence inline. It never spawns nested subagents (they cannot).
 2. **Role files** (`agents/*.md`) handed to built-in subagents **by reference** — the subagent reads its own role file; the root never loads one. This is the only supported "custom agent" mechanism.

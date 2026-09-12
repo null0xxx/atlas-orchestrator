@@ -1,16 +1,16 @@
 {
-  "name": "kimi-atlas",
-  "description": "Single-plugin marketplace serving the kimi-atlas orchestrator from this repository.",
+  "name": "atlas-orchestrator",
+  "description": "Single-plugin marketplace serving the atlas-orchestrator plugin from this repository.",
   "owner": {
-    "name": "kimi-atlas"
+    "name": "atlas-orchestrator"
   },
   "plugins": [
     {
-      "name": "kimi-atlas",
+      "name": "atlas-orchestrator",
       "source": "./",
       "description": "Many-agent, quality-calibrated orchestrator: deterministic state machine, 7 named subagent roles with enforced tool grants, 6-lens verification harness, human-gated output. No LLM ever computes pass/fail.",
       "author": {
-        "name": "kimi-atlas"
+        "name": "atlas-orchestrator"
       },
       "category": "development"
     }

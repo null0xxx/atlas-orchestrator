@@ -1,11 +1,11 @@
 ---
 name: atlas-resume
-description: Use at session start (and after compaction) to resume an interrupted kimi-atlas run — whether a single-change `atlas` run or a multi-node `atlas-weave` graph run. If the cwd holds an unfinished `.atlas/<run_id>/` ledger, pick up from the durable on-disk state instead of restarting. Safe no-op when there is no `.atlas/` here.
+description: Use at session start (and after compaction) to resume an interrupted atlas-orchestrator run — whether a single-change `atlas` run or a multi-node `atlas-weave` graph run. If the cwd holds an unfinished `.atlas/<run_id>/` ledger, pick up from the durable on-disk state instead of restarting. Safe no-op when there is no `.atlas/` here.
 ---
 
 # atlas-resume — on-disk run resumption (F1 / P11)
 
-**Invoke this skill directly (`/kimi-atlas:atlas-resume`) whenever you suspect an unfinished run —
+**Invoke this skill directly (`/atlas-orchestrator:atlas-resume`) whenever you suspect an unfinished run —
 this manual invocation is the MANDATORY, load-bearing recovery path, never merely a backup to an
 assumed-working hook.** A `SessionStart` hook (`hooks/session-resume.sh`) also exists and prints a
 pointer when it finds an unfinished `.atlas/*/state.json`; a live probe against a real Claude Code
@@ -16,7 +16,7 @@ registered sources, or every real user's plugin-loading configuration. Do not wa
 to appear before resuming by hand; run this skill on suspicion alone.
 
 This is a **pure instruction**. It injects **no live state** — it only tells you *where the durable
-ledger lives on disk* so you can find it yourself. kimi-atlas keeps its authoritative run state on
+ledger lives on disk* so you can find it yourself. atlas-orchestrator keeps its authoritative run state on
 disk (never in context), because the full orchestrator prompt is **not guaranteed to survive
 compaction**. This skill body IS re-injected at session start and after compaction, so it is the
 reliable pointer back to that on-disk state. On the 256K models a multi-node run compacts often (the
@@ -79,7 +79,7 @@ relative path instead of reinforcing them.
     untrusted — remove it (`uniontree.cleanup` / `git worktree remove --force`); the re-dispatched
     node will re-create a clean one at its baseline.
 
-7g. **Re-enter the outer machine.** Resume `/kimi-atlas:atlas-weave` at **SCHEDULE** (the frontier is now
+7g. **Re-enter the outer machine.** Resume `/atlas-orchestrator:atlas-weave` at **SCHEDULE** (the frontier is now
     re-derived) with the **same** `run_id` and the same frozen packet + `success_criteria` (never
     re-derive them). Continue draining the pool → INTEGRATE → AGGREGATE → OUTPUT. Honor every gate:
     never auto-apply the union; stop at the OUTPUT gate exactly as a fresh run would.
@@ -93,7 +93,7 @@ relative path instead of reinforcing them.
     (never re-derive), the `stages` ledger + `current_state`, `refine_passes`, `verify_cmd`,
     `scope_paths`, `baseline_sha`, and `log.jsonl`.
 
-5s. **Resume from the last recorded stage.** Re-enter the `/kimi-atlas:atlas` state machine at the stage
+5s. **Resume from the last recorded stage.** Re-enter the `/atlas-orchestrator:atlas` state machine at the stage
     **after** the last one recorded `done`, in the **same** run (same `run_id`). Do not start a new
     run, re-run completed stages, or re-capture intent. The pass counter is the count of `REFINE`
     entries in the ledger, read from disk, never from memory.

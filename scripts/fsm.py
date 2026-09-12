@@ -1,4 +1,4 @@
-"""Pure canonical-transition legality for the kimi-atlas stage machine.
+"""Pure canonical-transition legality for the atlas-orchestrator stage machine.
 
 ``legal_transition(a, b)`` answers whether moving from stage ``a`` to stage ``b``
 is a legal edge of the canonical machine. The forward-adjacent edges and the

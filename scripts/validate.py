@@ -1,4 +1,4 @@
-"""Structural validation of kimi-atlas data artifacts against the canonical schemas.
+"""Structural validation of atlas-orchestrator data artifacts against the canonical schemas.
 
 The single source of truth for schemas is ``references/schemas.json`` (each
 named schema declares a ``required`` — and optionally ``optional`` — field→type

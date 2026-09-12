@@ -1,5 +1,5 @@
 {
-  "description": "kimi-atlas hook registrations (wrapper format for Claude Code plugins). Every blocking PreToolUse guard stays opt-in and disabled by default -- see hooks/*.sh headers for the manual enable path; this manifest registers only fail-open, observe-only, or pointer-only hooks.",
+  "description": "atlas-orchestrator hook registrations (wrapper format for Claude Code plugins). Every blocking PreToolUse guard stays opt-in and disabled by default -- see hooks/*.sh headers for the manual enable path; this manifest registers only fail-open, observe-only, or pointer-only hooks.",
   "hooks": {
     "PostToolUse": [
       {

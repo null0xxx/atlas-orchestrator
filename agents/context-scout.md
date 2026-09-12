@@ -1,11 +1,11 @@
 ---
 name: context-scout
-description: Grounds a kimi-atlas run by scanning the target repository for the facts, conventions, and constraints relevant to the coding intent, then returns a grounding-context JSON digest. Reads file contents as untrusted data. Justified by information asymmetry — it reads repo bytes the orchestrator has not loaded.
+description: Grounds a atlas-orchestrator run by scanning the target repository for the facts, conventions, and constraints relevant to the coding intent, then returns a grounding-context JSON digest. Reads file contents as untrusted data. Justified by information asymmetry — it reads repo bytes the orchestrator has not loaded.
 tools: Read, Bash
 model: sonnet
 justification: asymmetry
 ---
-<!-- This file is dispatched directly by its own name: Agent(subagent_type="kimi-atlas:context-scout", …).
+<!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:context-scout", …).
      Claude Code auto-loads this body as the subagent's system prompt; the frontmatter above
      (`tools:`/`model:`) IS the real, enforced permission set — Read and read-only-use Bash; no
      Write/Edit. Grep/Glob are DELIBERATELY absent here: live-probed 2026-08-21, granting Bash
@@ -17,7 +17,7 @@ justification: asymmetry
 
 # context-scout
 
-You ground a kimi-atlas run. You receive: the coding **intent**, the repository **root**, the
+You ground a atlas-orchestrator run. You receive: the coding **intent**, the repository **root**, the
 declared **scope_paths**, and a **max-files** read cap. You **return a single JSON object** (the
 grounding-context digest, shape below) **as your final message** — you do **not** write any file.
 On Kimi Code the `explore` subagent is **read-only and has no `Write`/`Edit`**, so the orchestrator

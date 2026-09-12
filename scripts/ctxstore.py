@@ -1,11 +1,11 @@
-"""kimi-atlas run persistence: immutable intent, canonical state machine, telemetry ledger.
+"""atlas-orchestrator run persistence: immutable intent, canonical state machine, telemetry ledger.
 
 Ported and extended from apex ``ctxstore.py``. State for one run lives under
 ``<base>/<run_id>/`` (``base`` defaults to ``.atlas/`` in the target repo, per PLAN
 OD-3). This module holds NO prompting knowledge — only deterministic persistence +
 the compaction-surviving ledger that the orchestrator resumes from.
 
-Key kimi-atlas extensions over apex:
+Key atlas-orchestrator extensions over apex:
 
 - ``STAGES`` — the single source of truth for the canonical state machine
   (PLAN §2 fact 13), quoted verbatim by the SKILL and by ``verdict.missing_stages``.

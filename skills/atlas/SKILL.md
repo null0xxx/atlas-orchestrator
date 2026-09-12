@@ -1,6 +1,6 @@
 ---
 name: atlas
-description: Use when the user runs /kimi-atlas:atlas or asks kimi-atlas to turn a rough coding request into elite, verified, human-gated implemented code — drives the deterministic INIT→OUTPUT state machine, dispatches the coder/scout/critic subagents, and never ships unverified.
+description: Use when the user runs /atlas-orchestrator:atlas or asks atlas-orchestrator to turn a rough coding request into elite, verified, human-gated implemented code — drives the deterministic INIT→OUTPUT state machine, dispatches the coder/scout/critic subagents, and never ships unverified.
 argument-hint: "<rough coding request> [verify_cmd: <cmd>] [success: <criteria>] [scope: <paths>] | ping"
 ---
 
@@ -15,7 +15,7 @@ ask the user, or manage TODOs. You **never auto-apply** a change to a real tree;
 human-gated or confined to an isolated sandbox.
 
 > If the argument is exactly `ping` (or empty), reply with the single line
-> `kimi-atlas orchestrator loaded OK — /kimi-atlas:atlas <rough coding request>` and stop. Everything
+> `atlas-orchestrator loaded OK — /atlas-orchestrator:atlas <rough coding request>` and stop. Everything
 > below is for a real request.
 
 ---
@@ -43,10 +43,10 @@ below:
    runtime as that subagent's system prompt — there is no "the subagent reads this file as its
    first act" step for the model to perform, because the runtime already did it before the
    subagent's turn starts. For every subagent you call
-   `Agent(subagent_type="kimi-atlas:<role>", prompt=<task packet ONLY>)` — no role reference and
+   `Agent(subagent_type="atlas-orchestrator:<role>", prompt=<task packet ONLY>)` — no role reference and
    no role body belong in the prompt; the role is already loaded. Mapping is **identity**:
-   `context-scout → kimi-atlas:context-scout`, `elite-coder → kimi-atlas:elite-coder`, each critic
-   `→ kimi-atlas:<lens>-critic` (e.g. `kimi-atlas:correctness-critic`).
+   `context-scout → atlas-orchestrator:context-scout`, `elite-coder → atlas-orchestrator:elite-coder`, each critic
+   `→ atlas-orchestrator:<lens>-critic` (e.g. `atlas-orchestrator:correctness-critic`).
    **Each role file's own `tools:`/`model:` frontmatter IS the real, enforced permission set** —
    not documentation. `context-scout`, `correctness-critic`, `code-quality-critic`, and
    `security-critic` each declare their own `tools:` allowlist with no `Write`/`Edit` in their own
@@ -391,7 +391,7 @@ refine-pass counter).
 - → After that call returns, proceed immediately to **GROUNDED**.
 
 ### GROUNDED
-- **Dispatch `context-scout`** via `Agent(subagent_type="kimi-atlas:context-scout", …)`: the
+- **Dispatch `context-scout`** via `Agent(subagent_type="atlas-orchestrator:context-scout", …)`: the
   runtime already auto-loaded `${ATLAS_PLUGIN_ROOT}/agents/context-scout.md` as this subagent's role, so the prompt
   carries **only** the task packet (intent, repo root = cwd, `scope_paths`, and a max-files cap,
   e.g. 40 for a small repo) — no role reference, no role body. The scout is
@@ -544,7 +544,7 @@ Then branch on the run mode:
 ### CODED
 - **Memory guard:** before spawning, confirm ≥3 GB `available` (`free -m`); if tight, wait/serialize
   (never exceed 3 concurrent agents — here peak is orchestrator + 1 coder).
-- **Dispatch `elite-coder`** via `Agent(subagent_type="kimi-atlas:elite-coder", …)`: the runtime
+- **Dispatch `elite-coder`** via `Agent(subagent_type="atlas-orchestrator:elite-coder", …)`: the runtime
   already auto-loaded `${ATLAS_PLUGIN_ROOT}/agents/elite-coder.md` as this subagent's role, so the prompt carries
   **only**
   the **full task packet** (frozen intent, `success_criteria`, `scope_paths`, `verify_cmd`,
@@ -602,7 +602,7 @@ Then branch on the run mode:
 The 6 named lenses are scored here (rubric `${ATLAS_PLUGIN_ROOT}/references/rubric.md`): **3 fully-/advisory-deterministic
 lenses** run at root `Bash` (5 DOES-IT-RUN = `runcheck` **+ `astlens.lint` Python syntax/parse floor + `syntaxlens.check` universal syntax floor** for non-Python source (Ruby/PHP/Go/shell + strict JSON/TOML config), hermetic/argv-only/parse-ONLY; 4 TEST-ADEQUACY = `quality.lint_deliverable`;
 6 REQUIREMENTS-COVERAGE = `reqcoverage.coverage`; plus `pathcheck.cross_check` grounding), and **3
-judgment lenses** run as isolated `Agent(subagent_type="kimi-atlas:<lens>-critic")` critics (1 CORRECTNESS, 2
+judgment lenses** run as isolated `Agent(subagent_type="atlas-orchestrator:<lens>-critic")` critics (1 CORRECTNESS, 2
 CODE-QUALITY, 3 SECURITY). `verdict.merge` normalizes the 3 critic JSONs + the deterministic
 defect-lists into one canonical `merged_critic.json`; `verdict.gate` computes the PASS bar. **`merge`
 and `gate` are PURE — you (the LLM) never compute pass/fail;** you only marshal inputs into them.
@@ -892,14 +892,14 @@ genuine stall rather than a still-running build:
   either a PASS or a `runcheck` RED, because neither was actually observed.
 
 **Step 3 — Dispatch the 3 judgment critics as ONE ≤3 wave** of
-`Agent(subagent_type="kimi-atlas:<lens>-critic", …)` (a critic must be read-only ⇒ its own
+`Agent(subagent_type="atlas-orchestrator:<lens>-critic", …)` (a critic must be read-only ⇒ its own
 `tools:` frontmatter carries no `Write`/`Edit`). **Free-mem guard:** read `available` from
 `free -m`; **if
 ≥3 GB, dispatch all THREE concurrently as one wave (≤3 — the cap); else DOWNGRADE to sequential**
 (one critic, wait, next). Never exceed 3 concurrent agents. For **each** critic — correctness
-(→CORRECTNESS lens 1, `subagent_type="kimi-atlas:correctness-critic"`), code-quality
-(→CODE-QUALITY lens 2, `subagent_type="kimi-atlas:code-quality-critic"`), security (→SECURITY
-lens 3, `subagent_type="kimi-atlas:security-critic"`):
+(→CORRECTNESS lens 1, `subagent_type="atlas-orchestrator:correctness-critic"`), code-quality
+(→CODE-QUALITY lens 2, `subagent_type="atlas-orchestrator:code-quality-critic"`), security (→SECURITY
+lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
 1. The runtime already auto-loaded that critic's own `${ATLAS_PLUGIN_ROOT}/agents/<lens>-critic.md` as its role —
    a critic reads **only its own** lens file because it was dispatched by its own distinct
    `subagent_type`, never any other lens's; invariant 9 (critic isolation) is enforced by dispatch
@@ -918,7 +918,7 @@ lens 3, `subagent_type="kimi-atlas:security-critic"`):
      floor is fail-open), say so explicitly so the critic knows the deterministic floor caught
      nothing and this lens rests on its own reading. Either way the SECURITY critic **still runs** —
      SAST augments the judgment eye, it never replaces it.
-3. Call `Agent(subagent_type="kimi-atlas:<lens>-critic", prompt=<packet ONLY>)`
+3. Call `Agent(subagent_type="atlas-orchestrator:<lens>-critic", prompt=<packet ONLY>)`
    — the task packet from step 2, never a role reference or role body: the role is already loaded
    by dispatch identity (§2). The `Agent` tool exposes no `temperature` parameter (confirmed
    platform fact, §4) — the distinct adversarial framing already baked into each role file is what
@@ -1352,7 +1352,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
     `status` is computed above, printed verbatim on every run as a **fixed literal**:
     `predicate coverage: not measured for this run — the deterministic floor's blocking predicates
     all execute here, but how often they fire on honest input is measured out of band, against a
-    recorded corpus, in the kimi-atlas repository itself; a silent floor is therefore not by itself
+    recorded corpus, in the atlas-orchestrator repository itself; a silent floor is therefore not by itself
     evidence that a predicate would have caught anything.` It reads **NO file** — not the ledger,
     not the reviewed tree, not any record in either repository — interpolates nothing, computes
     **NO** pass/fail, and adds **NO** key to `gate_results`. That constraint is the substance of the
@@ -1363,7 +1363,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
     **before any merge**. (Sanctioned pause 3.) Never merge without an explicit answer. If a
     rollback is warranted (the headless-only `git reset` is unavailable on the real tree), the same
     gate offers the human an explicit **revert / keep / discard** choice on the residual change —
-    kimi-atlas never auto-resets an interactive tree.
+    atlas-orchestrator never auto-resets an interactive tree.
   - **Headless (`-p`):** print the block and **halt**. The change sits in the isolated
     worktree/sandbox for a human to review and merge; you never merge it yourself.
 - **OUTPUT is terminal.** The run is complete when its ledger records `OUTPUT`

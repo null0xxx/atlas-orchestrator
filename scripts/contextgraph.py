@@ -1,4 +1,4 @@
-"""kimi-atlas ContextGraph — a PURE read-time projection (Blueprint Phase 2).
+"""atlas-orchestrator ContextGraph — a PURE read-time projection (Blueprint Phase 2).
 
 `build(ledger_facts) -> graph` is a deterministic projection over already-read
 on-disk facts: NO reducer, NO per-action mutation, NO I/O (the thin hands that read

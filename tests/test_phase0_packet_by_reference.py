@@ -25,7 +25,7 @@ So the invariant this file pins is narrower now, and split across two things:
   carries only the task packet.
 * The BY-REFERENCE half of Phase 0's fix -- the "Your role is defined in ... as your first act"
   passage -- is now itself RETIRED prose: it described a mechanism that no longer runs. Under
-  dispatch-by-name every call site instead names its role through `subagent_type="kimi-atlas:
+  dispatch-by-name every call site instead names its role through `subagent_type="atlas-orchestrator:
   <role>"` directly, and the retired phrases must not reappear (a regression back to prompt-level
   role references would be a symptom of a misunderstanding of the real runtime, not a style
   choice).
@@ -72,8 +72,8 @@ _ROOT_SIDE_PREPEND = re.compile(r"prepend|prompt\s*=\s*<[^>]*\bbody\b", re.IGNOR
 _ROLE_REFERENCE = "Your role is defined in"
 _FIRST_ACT = "as your first act"
 
-# subagent_type values shaped like "kimi-atlas:<role>" -- the by-NAME dispatch identity.
-_SUBAGENT_TYPE = re.compile(r'subagent_type="(kimi-atlas:[a-z][a-z<>-]*)"')
+# subagent_type values shaped like "atlas-orchestrator:<role>" -- the by-NAME dispatch identity.
+_SUBAGENT_TYPE = re.compile(r'subagent_type="(atlas-orchestrator:[a-z][a-z<>-]*)"')
 
 # Every role file the real (non-weave) atlas run dispatches, with the stage that dispatches it.
 _DISPATCHED_ROLES = {
@@ -126,11 +126,11 @@ class TestSkillDispatchesByName(unittest.TestCase):
 
     def test_grounded_dispatches_the_scout_by_name(self):
         section = _section(self.text, "### GROUNDED", "### PRE-CODE HUMAN GATE")
-        self._assert_by_name(section, "kimi-atlas:context-scout", "the GROUNDED dispatch")
+        self._assert_by_name(section, "atlas-orchestrator:context-scout", "the GROUNDED dispatch")
 
     def test_coded_dispatches_the_coder_by_name(self):
         section = _section(self.text, "### CODED", "### VERIFIED")
-        self._assert_by_name(section, "kimi-atlas:elite-coder", "the CODED dispatch")
+        self._assert_by_name(section, "atlas-orchestrator:elite-coder", "the CODED dispatch")
 
     def test_verified_dispatches_the_critics_by_name(self):
         section = _section(self.text, "### VERIFIED", "### REFINE?")
@@ -138,7 +138,7 @@ class TestSkillDispatchesByName(unittest.TestCase):
             _ROOT_SIDE_PREPEND.search(section),
             "the VERIFIED critic dispatch still instructs the root to prepend a role body",
         )
-        self.assertIn('subagent_type="kimi-atlas:<lens>-critic"', section,
+        self.assertIn('subagent_type="atlas-orchestrator:<lens>-critic"', section,
                       "the VERIFIED dispatch no longer names the critic subagent_type template")
         self.assertNotIn(_ROLE_REFERENCE, section)
         self.assertNotIn(_FIRST_ACT, section)
@@ -157,7 +157,7 @@ class TestSkillDispatchesByName(unittest.TestCase):
             "the general role-file dispatch contract still says the root prepends the "
             "body; the per-stage sites would then contradict their own preamble",
         )
-        self.assertIn('subagent_type="kimi-atlas:<role>"', section,
+        self.assertIn('subagent_type="atlas-orchestrator:<role>"', section,
                       "the general dispatch contract no longer states the by-name template")
         self.assertNotIn(_ROLE_REFERENCE, section)
         self.assertNotIn(_FIRST_ACT, section)
@@ -183,11 +183,11 @@ class TestWeaveDispatchesByName(unittest.TestCase):
 
     def test_decomposed_dispatches_the_planner_by_name(self):
         section = _section(self.text, "### DECOMPOSED", "### BUDGETED")
-        self._assert_by_name(section, "kimi-atlas:planner", "the DECOMPOSED dispatch")
+        self._assert_by_name(section, "atlas-orchestrator:planner", "the DECOMPOSED dispatch")
 
     def test_integrate_dispatches_the_integration_critic_by_name(self):
         section = _section(self.text, "### INTEGRATE", "### AGGREGATE")
-        self._assert_by_name(section, "kimi-atlas:integration-critic", "the INTEGRATE dispatch")
+        self._assert_by_name(section, "atlas-orchestrator:integration-critic", "the INTEGRATE dispatch")
 
 
 # TestPluginManifestDispatchesByReference retired here (Stage 1, Kimi Code ->
@@ -207,7 +207,7 @@ class TestEveryDispatchedRoleNameResolves(unittest.TestCase):
     by-name dispatch there is no in-prompt path for the root to fail on at all -- whether Claude
     Code itself fails loudly on an unrecognized `subagent_type` is NOT independently verified here
     (that live probe is still open follow-up work). Until it is, this structural pin is the
-    compensating control: every literal `kimi-atlas:<role>` cited by either SKILL actually
+    compensating control: every literal `atlas-orchestrator:<role>` cited by either SKILL actually
     resolves to a real, non-empty `agents/<role>.md` on disk.
     """
 
@@ -226,7 +226,7 @@ class TestEveryDispatchedRoleNameResolves(unittest.TestCase):
         return {m for m in _SUBAGENT_TYPE.findall(text) if "<" not in m}
 
     def test_every_literal_subagent_type_named_in_the_skill_resolves(self):
-        """Resolve `agents/<role>.md` for every literal (non-template) `kimi-atlas:<role>` cited."""
+        """Resolve `agents/<role>.md` for every literal (non-template) `atlas-orchestrator:<role>` cited."""
         text = _SKILL.read_text(encoding="utf-8")
         cited = self._cited_subagent_types(text)
         self.assertTrue(cited, "the SKILL cites no literal subagent_type at all")
@@ -247,7 +247,7 @@ class TestEveryDispatchedRoleNameResolves(unittest.TestCase):
                             f"but agents/{role}.md does not exist")
 
     def test_the_lens_template_expands_to_three_real_critic_files(self):
-        """`kimi-atlas:<lens>-critic` is a template; every lens it stands for must exist."""
+        """`atlas-orchestrator:<lens>-critic` is a template; every lens it stands for must exist."""
         for lens in ("correctness", "code-quality", "security"):
             self.assertTrue((_ROOT / "agents" / f"{lens}-critic.md").is_file(),
                             f"the VERIFIED dispatch's <lens> template covers {lens}, "
@@ -342,7 +342,7 @@ class TestEveryLiveContractStatement(unittest.TestCase):
         verified fact about the runtime's only supported channel -- deleting it to
         satisfy a string match would make the ground-truth document less true, which
         is the opposite of the point. So: every sentence mentioning prepending must
-        attribute it to apex, and kimi-atlas's own delivery must be stated as
+        attribute it to apex, and atlas-orchestrator's own delivery must be stated as
         by-reference. A sentence that lets a reader think ATLAS prepends fails.
         """
         text = (_ROOT / "references" / "kimi-runtime.md").read_text(encoding="utf-8")
@@ -362,8 +362,8 @@ class TestEveryLiveContractStatement(unittest.TestCase):
                 f"this sentence names kimi-atlas as the prepender: {sentence.strip()!r}",
             )
         self.assertIn("through the dispatch prompt only", text,
-                      "kimi-runtime.md no longer states how kimi-atlas itself delivers "
-                      "the role mandate")
+                      "kimi-runtime.md no longer states how kimi-atlas (the plugin's name when "
+                      "this historical reference doc was written) itself delivers the role mandate")
 
     def test_the_historical_record_is_left_intact(self):
         """The other half of the rule: the excluded files must NOT be rewritten.

@@ -1,4 +1,4 @@
-# kimi-atlas Code Rubric — the 6 falsifiable lenses
+# atlas-orchestrator Code Rubric — the 6 falsifiable lenses
 
 The verification harness scores a code change through **6 named lenses**. Each lens is a
 **yes/no claim** with a concrete falsifying **test**, not an aesthetic score (anti-Goodhart).

@@ -1,6 +1,6 @@
 ---
 name: atlas-weave
-description: Use when the user runs /kimi-atlas:atlas-weave or asks kimi-atlas to implement a LARGER, multi-file change by decomposing it into a file-disjoint plan-DAG of nodes, running each node as an isolated inner atlas sub-run (≤3 at a time), and merging them through a combined-tree differential gate. The multi-agent extension of atlas; degrades byte-identically to a single atlas run on a 1-node DAG.
+description: Use when the user runs /atlas-orchestrator:atlas-weave or asks atlas-orchestrator to implement a LARGER, multi-file change by decomposing it into a file-disjoint plan-DAG of nodes, running each node as an isolated inner atlas sub-run (≤3 at a time), and merging them through a combined-tree differential gate. The multi-agent extension of atlas; degrades byte-identically to a single atlas run on a 1-node DAG.
 argument-hint: "<rough multi-file coding request> [verify_cmd: <cmd>] [success: <criteria>] [scope: <paths>] | ping"
 ---
 
@@ -18,7 +18,7 @@ scheduling, disjointness, cycle, differential, and gate decision is a **pure fun
 facts** — you only marshal.
 
 > If the argument is exactly `ping` (or empty), reply with the single line
-> `kimi-atlas-weave orchestrator loaded OK — /kimi-atlas:atlas-weave <rough multi-file request>` and
+> `atlas-orchestrator-weave loaded OK — /atlas-orchestrator:atlas-weave <rough multi-file request>` and
 > stop. Everything below is for a real request.
 
 ---
@@ -37,7 +37,7 @@ as `atlas` govern everything, plus the outer-loop specifics:
    the dispatchable subagent definition — Claude Code auto-discovers it, its frontmatter `name:`
    field is the `subagent_type` you dispatch against, and its markdown body is auto-loaded by the
    runtime as that subagent's system prompt. For every subagent you call
-   `Agent(subagent_type="kimi-atlas:<role>", prompt=<task packet ONLY>)` — no role reference, no
+   `Agent(subagent_type="atlas-orchestrator:<role>", prompt=<task packet ONLY>)` — no role reference, no
    role body.
    **Historical note (kept intact — instructive, not stale).** Weave once held the *opposite*
    contract until a blind adversarial review found that `agents/planner.md` and
@@ -47,9 +47,9 @@ as `atlas` govern everything, plus the outer-loop specifics:
    **superseded by this by-name rewrite**: under dispatch-by-name there is no prompt-carried role
    claim left to drift out of sync with the root's actual behavior, because the runtime — not a
    sentence in the prompt — is what loads the role. Mapping is **identity**:
-   `planner → kimi-atlas:planner`, `integration-critic → kimi-atlas:integration-critic`, and each
-   node runs the **inner atlas** via `context-scout → kimi-atlas:context-scout`,
-   `elite-coder → kimi-atlas:elite-coder`, the 3 critics `→ kimi-atlas:<lens>-critic`.
+   `planner → atlas-orchestrator:planner`, `integration-critic → atlas-orchestrator:integration-critic`, and each
+   node runs the **inner atlas** via `context-scout → atlas-orchestrator:context-scout`,
+   `elite-coder → atlas-orchestrator:elite-coder`, the 3 critics `→ atlas-orchestrator:<lens>-critic`.
 3. **A node IS an inner atlas sub-run.** You dispatch each ready node as a normal atlas run whose
    `run_id` is the **hierarchical** `$ATLAS_SESSION_ID/tasks/<node_id>` (free per-node isolation via
    `ctxstore._run_dir`). The node runs its own `INIT→OUTPUT` 6-lens machine in an **isolated
@@ -94,7 +94,7 @@ via `ctxstore` under `.atlas/$ATLAS_SESSION_ID/`; write the DAG with the **atomi
   this creates `.atlas/${SESSION}/` and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
   assume the run dir + `state.json` already exist).
-- Dispatch the **planner** via `Agent(subagent_type="kimi-atlas:planner", …)` (`agents/planner.md`,
+- Dispatch the **planner** via `Agent(subagent_type="atlas-orchestrator:planner", …)` (`agents/planner.md`,
   read-only) with the packet — the runtime already auto-loaded its role, so the prompt carries
   only the packet; it RETURNS one
   JSON object — a file-disjoint plan-DAG (or a single node) plus per-node risk features. It writes
@@ -171,7 +171,7 @@ Loop until `scheduler.is_terminated(dag)` is true:
   or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a
   CRITICAL blocker decided HERE, not deferred to the seam critic. This is the promise L142 makes good:
   a clean `git apply` is never credited, and a dropped change can never fold to a false green.
-- **Seam wave.** Dispatch via `Agent(subagent_type="kimi-atlas:integration-critic", …)`
+- **Seam wave.** Dispatch via `Agent(subagent_type="atlas-orchestrator:integration-critic", …)`
   (`agents/integration-critic.md`, role already auto-loaded — prompt carries only the packet) over
   the `combined_diff` + touched
   exported symbols (sharded above a diff-size threshold, honestly labeled weaker there). It RETURNS a
@@ -213,7 +213,7 @@ The **live quality/throughput delta** (real coders on a real multi-file task) is
 — it needs the Claude Code agent runtime, not the CI env. To record it honestly:
 
 1. Pick a real multi-file change with ≥2 file-disjoint parts and a runnable `verify_cmd`.
-2. Run it once through `/kimi-atlas:atlas` (single-shot) and once through `/kimi-atlas:atlas-weave`; capture
+2. Run it once through `/atlas-orchestrator:atlas` (single-shot) and once through `/atlas-orchestrator:atlas-weave`; capture
    wall-clock, token spend, and the final verdict for each.
 3. Report the Q (verdict + human-review findings) and T (time/tokens) delta. Do **not** fabricate a
    number — if a live run was not performed, say so; the shipped proof is the deterministic

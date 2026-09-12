@@ -1,4 +1,4 @@
-# kimi-atlas — system map
+# atlas-orchestrator — system map
 
 > **Regenerated 2026-07-23 on `faa48be`** — the whole-system "graphify": **10 subsystems · 99 nodes · 180 edges · 95 invariants**. The structured graph is [`system-graph.json`](system-graph.json). This rebuild added the **universal-floor** subsystem (P1 run-signal + P2 syntax + P3 advisory — 7 nodes that the pre-P1 graph was missing entirely) and a small **external** layer, then a deterministic structural audit fixed the pre-existing inconsistencies it surfaced (a `atlas-skill`/`atlas-SKILL` case mismatch, ~167 function-level/file-path/external edge endpoints normalized to their declared node, 2 duplicate node ids, self-loops). Post-rebuild the graph is **verified clean**: 0 dangling edges, every node path exists, every real Python import is represented, no duplicate ids. Every claim is grounded in the current tree; pure-core/I-O-hand kinds mirror the plugin's own split. `make test` is the authoritative test count.
 
@@ -6,23 +6,23 @@
 
 | subsystem | nodes | what it is |
 |-----------|-------|------------|
-| **atlas-core** | 12 | atlas-core is the single-change orchestration engine of kimi-atlas: a deterministic INIT→OUTPUT state machine driven by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (ctxstore) and a family of PURE decision cores (plandag, scheduler, planstage, budget, bestofn, resume, runcaps) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements. |
+| **atlas-core** | 12 | atlas-core is the single-change orchestration engine of atlas-orchestrator: a deterministic INIT→OUTPUT state machine driven by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (ctxstore) and a family of PURE decision cores (plandag, scheduler, planstage, budget, bestofn, resume, runcaps) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements. |
 | **universal-floor** | 7 | The language-agnostic DOES-IT-RUN floor (P1 run-signal + P2 syntax + P3 advisory), under THE ONE GUARANTEE — never execute untrusted repo code, never false-block a valid repo. `runcheck` orchestrates (`proccap` memory-cap, `langfloor` registry, `runsignal` PASS-only recognizer); `nativefloor` is the hermetic parse-only security core with `syntaxlens` its sole consumer; `lintlens` (P3) is the advisory linter, firewalled from the pure gate. |
 | **verification-harness** | 12 | The 6-lens verification gate that decides whether a code change is "elite" (OK) or degrades to UNVERIFIED. (`runcheck` now lives in the universal-floor it anchors.) |
 | **atlas-weave** | 8 | atlas-weave is the OUTER multi-agent meta-machine that wraps the single-change `atlas` inner machine: it decomposes a large multi-file request into a file-disjoint plan-DAG, drains that DAG with a flat pool of <=3 concurrent inner-atlas node runs, and merges the node diffs through a combined-tree INTEGRATE sink. |
 | **agentic-backbone** | 9 | The agentic-backbone is the Graph+Loop+Verification layer that sits atop ctxstore's append-only ledger. |
 | **skill-system** | 6 | The skill-system vendors 115 official skill packages into the plugin and makes the right one addressable at the right moment. |
-| **bench** | 7 | A standalone benchmark harness (new; absent from the old graphify) that measures not just whether kimi-atlas solves a coding task, but whether its 6-lens gate tells the truth when it says OK. |
-| **build-ci** | 11 | The build-ci subsystem is kimi-atlas's quality gate and packaging layer. |
+| **bench** | 7 | A standalone benchmark harness (new; absent from the old graphify) that measures not just whether atlas-orchestrator solves a coding task, but whether its 6-lens gate tells the truth when it says OK. |
+| **build-ci** | 11 | The build-ci subsystem is atlas-orchestrator's quality gate and packaging layer. |
 | **tests** | 21 | The tests/ subsystem is the plugin's proof engine: 59 test_*.py unittest modules totaling 928 tests, all green via `make test` (python3 -m unittest discover -s tests -v). |
 
 ---
 
 ## atlas-core
 
-The single-change orchestration engine of kimi-atlas. A deterministic `INIT→OUTPUT` state machine, conducted by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (`ctxstore`) and a family of PURE decision cores (`plandag`, `scheduler`, `planstage`, `budget`, `bestofn`, `resume`, `runcaps`) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements.
+The single-change orchestration engine of atlas-orchestrator. A deterministic `INIT→OUTPUT` state machine, conducted by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (`ctxstore`) and a family of PURE decision cores (`plandag`, `scheduler`, `planstage`, `budget`, `bestofn`, `resume`, `runcaps`) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements.
 
-The SKILL is the **sole root**: it holds full-fidelity intent, dispatches read-only scout/critic and write-capable coder subagents **by name** (`Agent(subagent_type="kimi-atlas:<role>", ...)`; Claude Code auto-loads `agents/<role>.md` as that subagent's own system prompt, with its `tools:`/`model:` frontmatter enforced as the real permission set — there is no "reads its own file and strips the frontmatter" step, and no mapping onto Kimi built-in `explore`/`coder`/`plan` types), runs the state machine in one uninterrupted turn, and **never computes pass/fail** — that authority lives in the `verdict` subsystem's pure `merge`/`gate`/`final_status`. The pure cores enforce provable halting (monotone gas + per-job `MAX_ATTEMPTS`), memory-safe flat-W=3 wave scheduling, and a byte-identical degrade-to-single-node guarantee.
+The SKILL is the **sole root**: it holds full-fidelity intent, dispatches read-only scout/critic and write-capable coder subagents **by name** (`Agent(subagent_type="atlas-orchestrator:<role>", ...)`; Claude Code auto-loads `agents/<role>.md` as that subagent's own system prompt, with its `tools:`/`model:` frontmatter enforced as the real permission set — there is no "reads its own file and strips the frontmatter" step, and no mapping onto Kimi built-in `explore`/`coder`/`plan` types), runs the state machine in one uninterrupted turn, and **never computes pass/fail** — that authority lives in the `verdict` subsystem's pure `merge`/`gate`/`final_status`. The pure cores enforce provable halting (monotone gas + per-job `MAX_ATTEMPTS`), memory-safe flat-W=3 wave scheduling, and a byte-identical degrade-to-single-node guarantee.
 
 ### Where is what
 | To change… | Go to |
@@ -227,7 +227,7 @@ Counts: 117 zips → 115 packages (2 byte-identical duplicates coalesced); manif
 
 ## bench
 
-The `bench/` package is a standalone benchmark harness (new — absent from the old graphify) that measures kimi-atlas's distinctive property: not merely *did it solve the task*, but *when its 6-lens gate returned OK, was that true?* It mirrors the plugin's pure-core/hands split and couples to the rest of the system only through the on-disk run ledger.
+The `bench/` package is a standalone benchmark harness (new — absent from the old graphify) that measures atlas-orchestrator's distinctive property: not merely *did it solve the task*, but *when its 6-lens gate returned OK, was that true?* It mirrors the plugin's pure-core/hands split and couples to the rest of the system only through the on-disk run ledger.
 
 Two independent facts per task — atlas's self-verdict (`verdict_ok`, from `merged_critic.json` `verdict == "OK"`) and ground truth (`tests_pass`, from applying `diff.patch` to a clean baseline and running the hidden acceptance tests) — cross into a 2x2 confusion matrix:
 
@@ -272,11 +272,11 @@ Flow: `run_bench` (CLI) → `runner` reads a completed atlas run dir, grades the
 
 The quality gate + packaging layer. The Makefile is the spine: `make ci` (Makefile:38) is EXACTLY `check-strict test inventory-drift check-shell` and is the single thing `.github/workflows/check.yml` runs (it only sets up Python 3.12 and calls `make ci`). CI must stay deterministic — no Kimi, no network, no semgrep — so the two red-team negative-gate drivers are deliberately kept OUT of `ci` behind their own targets.
 
-Two machine-checked doc gates share one walk: **artifact-naming** (recursive lowercase/kebab-case/.md enforcement with an EXCLUSION_SET of fixture filenames and `--strict` promoting prefix warnings to errors) and **inventory-drift** (fails if the doc index built from `references/*.md` + `README.md` links drifts from the on-disk doc tree). Both descend via `skillpkgs.walk_markdown`, which prunes any SKILL.md-bearing package dir (vendored payload markdown) and the scratch workspaces `.superpowers`/`.atlas`. Two pure cores round out the checks: `validate.py` (required/optional field presence+type against `references/schemas.json`, consumed by the skills/verdict subsystems) and `plugin_meta.read_version` (manifest version, now 1.5.3.1).
+Two machine-checked doc gates share one walk: **artifact-naming** (recursive lowercase/kebab-case/.md enforcement with an EXCLUSION_SET of fixture filenames and `--strict` promoting prefix warnings to errors) and **inventory-drift** (fails if the doc index built from `references/*.md` + `README.md` links drifts from the on-disk doc tree). Both descend via `skillpkgs.walk_markdown`, which prunes any SKILL.md-bearing package dir (vendored payload markdown) and the scratch workspaces `.superpowers`/`.atlas`. Two pure cores round out the checks: `validate.py` (required/optional field presence+type against `references/schemas.json`, consumed by the skills/verdict subsystems) and `plugin_meta.read_version` (manifest version, now 2.0.0).
 
 The red-team drivers PROVE the gate has teeth. `run_negative_gate.py` is the single-change E2E gate: for each `tests/fixtures/<name>/` it forces every deterministic gate green then dispatches the real judgment critic prose to Kimi, asserting a `bad_*` blocks on its intended lens (an OK is a RUBBER STAMP that fails the build), plus a deterministic semgrep SAST floor that blocks a mechanically-detectable vuln with no critic dispatched. `run_weave_negative_gate.py` is its pure combined-tree sibling: seven crafted adversarial scenarios (overlap, combined-red, cyclic-DAG, dropped-requirement, gas-exhausted, illegal-transition, rollback-refused) pushed straight through the real integration cores, each required to BLOCK — an evaluator that raises is ERROR, never a matched block.
 
-Packaging: `install.sh` git-archives HEAD into `$KIMI_CODE_HOME/plugins/kimi-atlas` and atomically registers the entry in `installed.json` (idempotent, `--uninstall` path). `hooks/guard-destructive.sh` is an opt-in, disabled-by-default, fail-open PreToolUse Bash guard that denies only a tight command-position destructive denylist and is intentionally NOT wired into `plugin.json`.
+Packaging: `install.sh` git-archives HEAD into `$KIMI_CODE_HOME/plugins/atlas-orchestrator` and atomically registers the entry in `installed.json` (idempotent, `--uninstall` path). `hooks/guard-destructive.sh` is an opt-in, disabled-by-default, fail-open PreToolUse Bash guard that denies only a tight command-position destructive denylist and is intentionally NOT wired into `plugin.json`.
 
 | To change X | Go to |
 |---|---|
@@ -298,7 +298,7 @@ Packaging: `install.sh` git-archives HEAD into `$KIMI_CODE_HOME/plugins/kimi-atl
 
 ## tests
 
-The tests/ subsystem is kimi-atlas's proof engine: **59 `test_*.py` unittest modules, 928 tests, all green** via `make test` (`python3 -m unittest discover -s tests -v`; `make ci` = `check-strict test inventory-drift check-shell`). Coverage is ~1:1 with the 39 `scripts/` modules — the only script without a same-named file is `rollback_driver.py`, deliberately covered by `test_rollback.py` (monkeypatched control flow) **and** `test_rollback_realgit.py` (real git) — plus the newer `bench/` harness and a set of doc/skill guards.
+The tests/ subsystem is atlas-orchestrator's proof engine: **59 `test_*.py` unittest modules, 928 tests, all green** via `make test` (`python3 -m unittest discover -s tests -v`; `make ci` = `check-strict test inventory-drift check-shell`). Coverage is ~1:1 with the 39 `scripts/` modules — the only script without a same-named file is `rollback_driver.py`, deliberately covered by `test_rollback.py` (monkeypatched control flow) **and** `test_rollback_realgit.py` (real git) — plus the newer `bench/` harness and a set of doc/skill guards.
 
 ### FROZEN-invariant pins
 - **STAGES machine** — `test_ctxstore.py:52` pins the 9-tuple `('INIT','INTENT_CAPTURED','CLARIFY','TRIAGED','GROUNDED','CODED','VERIFIED','REFINE','OUTPUT')`, `CONDITIONAL_STAGES=('CLARIFY','REFINE')`, and `MANDATORY_STAGES` as the disjoint order-preserving complement.

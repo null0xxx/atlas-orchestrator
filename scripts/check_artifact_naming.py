@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check artifact file naming conventions across the kimi-atlas tree.
+"""Check artifact file naming conventions across the atlas-orchestrator tree.
 
 Migrated from the Track A ``check-artifact-naming.py`` (renamed to an importable
 underscore module). Structural rules for every ``.md`` artifact: ``.md``
@@ -7,7 +7,7 @@ extension, all-lowercase, kebab-case stem, no generic stem. The legacy
 ``analysis/``-``design/`` recommended-prefix warnings are retained so the rule
 engine stays backward-compatible.
 
-Two behavioural changes for kimi-atlas:
+Two behavioural changes for atlas-orchestrator:
 
 * **Explicit exclusion set (DS-9):** ``README.md``, ``SKILL.md``, ``LICENSE``,
   ``Makefile`` and ``PLAN.md`` are project fixtures whose names are fixed by
@@ -140,7 +140,7 @@ def _iter_markdown(project_root: Path):
 def main(argv: list[str] | None = None) -> int:
     """CLI: scan the tree recursively; fail on any naming violation."""
     parser = argparse.ArgumentParser(
-        description="Check artifact naming conventions across the kimi-atlas tree."
+        description="Check artifact naming conventions across the atlas-orchestrator tree."
     )
     parser.add_argument(
         "--root",

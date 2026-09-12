@@ -6,7 +6,7 @@ model: sonnet
 justification: bounded read-only decomposition task — reads the frozen task packet and repo context to propose a file-disjoint plan-DAG; needs no Bash/Write/Edit.
 ---
 
-<!-- This file is dispatched directly by its own name: Agent(subagent_type="kimi-atlas:planner", …).
+<!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:planner", …).
      Claude Code auto-loads this body as the subagent's system prompt; the frontmatter above
      (`tools:`/`model:`) IS the real, enforced permission set — Read, Glob, Grep, WebSearch,
      WebFetch; no Bash/Write/Edit. You are a subagent: you cannot spawn subagents, ask the
