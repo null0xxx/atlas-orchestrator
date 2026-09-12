@@ -1,5 +1,5 @@
 #!/bin/sh
-# init-env.sh — kimi-atlas SessionStart hook: persist portable plugin-root env.
+# init-env.sh — atlas-orchestrator SessionStart hook: persist portable plugin-root env.
 #
 # Runs on EVERY SessionStart, not once. `hooks/hooks.json` registers this file
 # under matcher `"*"`, so it fires for `startup` AND for `resume`/`clear`/

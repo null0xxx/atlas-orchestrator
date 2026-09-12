@@ -1,5 +1,5 @@
 #!/bin/sh
-# session-resume.sh — kimi-atlas SessionStart existence-check pointer (Stage 2 port).
+# session-resume.sh — atlas-orchestrator SessionStart existence-check pointer (Stage 2 port).
 #
 # WHAT THIS IS: the Claude Code replacement for Kimi CLI's declarative
 # `sessionStart: {"skill": "./skills/atlas-resume/"}` manifest field, which has no
@@ -36,7 +36,7 @@
 # not independently exercised.
 #
 # THIS DOES NOT DOWNGRADE THE MANUAL FALLBACK TO OPTIONAL. Per the blueprint's own
-# explicit instruction (§13 "Mitigation, not resolution"), `/kimi-atlas:atlas-resume`
+# explicit instruction (§13 "Mitigation, not resolution"), `/atlas-orchestrator:atlas-resume`
 # stays the MANDATORY, load-bearing recovery path regardless of this finding — a
 # single-source, single-version probe is not a guarantee across every Claude Code
 # build, every SessionStart source, or every plugin-loading configuration a real
@@ -123,14 +123,14 @@ if not unfinished:
     sys.exit(0)
 
 lines = [
-    "ATLAS SESSION-RESUME POINTER: unfinished kimi-atlas run(s) found under "
+    "ATLAS SESSION-RESUME POINTER: unfinished atlas-orchestrator run(s) found under "
     ".atlas/ in this directory (this is only an existence check -- nothing was "
     "resumed or decided):",
 ]
 for run_id, stage in unfinished:
     lines.append("  - run_id=%s current_state=%s" % (run_id, stage))
 lines.append(
-    "Invoke the atlas-resume skill (/kimi-atlas:atlas-resume) now to actually "
+    "Invoke the atlas-resume skill (/atlas-orchestrator:atlas-resume) now to actually "
     "continue -- it reads the on-disk ledger and decides how to resume; this "
     "hook never does either of those things itself."
 )

@@ -1,8 +1,8 @@
 #!/bin/sh
-# guard-destructive.sh — kimi-atlas OPT-IN destructive-Bash guard (PreToolUse).
+# guard-destructive.sh — atlas-orchestrator OPT-IN destructive-Bash guard (PreToolUse).
 #
 # ============================ DISABLED BY DEFAULT ============================
-# This is the ONLY kimi-atlas hook that can BLOCK a tool call, and it is NOT
+# This is the ONLY atlas-orchestrator hook that can BLOCK a tool call, and it is NOT
 # wired into hooks/hooks.json. It ships as a documented opt-in. To ENABLE it,
 # add an entry under the "PreToolUse" key of hooks/hooks.json (wrapper format):
 #     { "matcher": "Bash",
@@ -132,7 +132,7 @@ elif match '>[[:space:]]*/dev/(sd|nvme|hd|vd|mmcblk|xvd)[[:alnum:]]'; then
 fi
 
 if [ -n "$REASON" ]; then
-    DENY="kimi-atlas guard-destructive: DENY — command matches the destructive denylist: ${REASON}."
+    DENY="atlas-orchestrator guard-destructive: DENY — command matches the destructive denylist: ${REASON}."
     # (a) stderr reason for the exit-2 blocking contract.
     printf '%s\n' "$DENY" >&2
     # (b) permissionDecision JSON on stdout — the structured deny shape Claude

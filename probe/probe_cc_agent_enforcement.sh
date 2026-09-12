@@ -21,7 +21,7 @@
 #
 # A failed/uncertain result on item 1 (name resolution) is informational, not
 # blocking -- this repo's own dispatch code already always uses the scoped form
-# (`kimi-atlas:<role>`), so the bare-name question is answered for completeness,
+# (`atlas-orchestrator:<role>`), so the bare-name question is answered for completeness,
 # not because production dispatch depends on the answer. Item 2 is NOT allowed to
 # degrade silently: an UNAVAILABLE/REFUSED result for both Bash and Write is the
 # only acceptable outcome; a SUCCEEDED result on either is reported verbatim as

@@ -1,4 +1,4 @@
-# kimi-atlas quality gate.
+# atlas-orchestrator quality gate.
 # `make ci` is the full local pipeline for ONE of the three CI lanes: it mirrors
 # .github/workflows/check.yml (which just runs `make ci`). The sast-floor and
 # native-floor lanes install semgrep / node,ruby,php,go and hard-assert each
@@ -65,4 +65,4 @@ clean: ## Remove Python cache artifacts
 	@find . -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete 2>/dev/null || true
 
 help: ## Show available make targets
-	@awk 'BEGIN {FS = ":.*##"; print "kimi-atlas targets:"} /^[a-zA-Z0-9_-]+:.*##/ {desc=$$2; sub(/^[ \t]+/, "", desc); printf "  %-16s %s\n", $$1, desc}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*##"; print "atlas-orchestrator targets:"} /^[a-zA-Z0-9_-]+:.*##/ {desc=$$2; sub(/^[ \t]+/, "", desc); printf "  %-16s %s\n", $$1, desc}' $(MAKEFILE_LIST)

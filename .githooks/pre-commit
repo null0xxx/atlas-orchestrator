@@ -4,7 +4,7 @@
 # Disable with:  git config --unset core.hooksPath
 set -e
 
-# Recursion guard: if a kimi-atlas run ever commits from inside a hook, do not re-enter.
+# Recursion guard: if an atlas-orchestrator run ever commits from inside a hook, do not re-enter.
 if [ "${ATLAS_NO_HOOK:-0}" = "1" ]; then
     exit 0
 fi

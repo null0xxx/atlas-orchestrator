@@ -1,4 +1,4 @@
-"""CLI for the kimi-atlas benchmark.
+"""CLI for the atlas-orchestrator benchmark.
 
   # confirm every task is sound (reference passes, stub fails) — no model, no cost:
   python3 -m bench.run_bench --validate

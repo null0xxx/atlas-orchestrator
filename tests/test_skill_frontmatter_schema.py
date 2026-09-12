@@ -35,6 +35,23 @@ _FORBIDDEN_AGENT_KEYS = {"temperature"}
 _REQUIRED_AGENT_KEYS = {"name", "description", "tools", "model", "justification"}
 _KNOWN_MODELS = {"opus", "sonnet", "haiku"}
 
+# The enforced per-role model TIER. Validating only that `model:` is a known string
+# (test_every_model_value_is_a_known_model) let a real inversion ship silently: the
+# write-capable `elite-coder` ran on `sonnet` while four READ-ONLY critics ran on
+# `opus` -- the one role that authors the artifact had the weakest model, the roles
+# that merely grade it had the strongest. Tier follows the judgment a role's body
+# demands, never its token volume. `planner` is deliberately NOT pinned here: its
+# DAG is mechanically gated (disjointness / criterion-partition / acyclicity) and
+# degrades safely to a single node, so its tier is an open product decision.
+_REQUIRED_MODEL_TIER = {
+    "elite-coder": "opus",          # sole write-capable role; sole untrusted-input sink
+    "correctness-critic": "opus",
+    "code-quality-critic": "opus",
+    "security-critic": "opus",
+    "integration-critic": "opus",
+    "context-scout": "sonnet",      # mechanical: locate, sha, emit a fixed JSON shape
+}
+
 _REQUIRED_SKILL_KEYS = {"name", "description"}
 
 
@@ -107,6 +124,36 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
             self.assertFalse(
                 tools & {"Write", "Edit"},
                 f"{path.name} is read-only per its own role but grants {tools & {'Write', 'Edit'}}",
+            )
+
+    def test_every_role_model_matches_the_enforced_tier_table(self) -> None:
+        """Role -> model tier is pinned, not merely 'some known model string'."""
+        for path in _agent_files():
+            expected = _REQUIRED_MODEL_TIER.get(path.stem)
+            if expected is None:
+                continue
+            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            self.assertEqual(
+                fields.get("model"), expected,
+                f"{path.name} must run on {expected!r}, not {fields.get('model')!r} -- "
+                f"see _REQUIRED_MODEL_TIER for why this tier is load-bearing",
+            )
+
+    def test_every_write_capable_role_runs_on_the_strongest_model(self) -> None:
+        """The general invariant, so a NEW write-capable role cannot ship on a weak model.
+
+        A role holding Write/Edit authors the artifact every other role only grades, and
+        is the only one that reads untrusted target bytes while able to act on them.
+        """
+        for path in _agent_files():
+            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            tools = {t.strip() for t in fields.get("tools", "").split(",") if t.strip()}
+            if not (tools & {"Write", "Edit"}):
+                continue
+            self.assertEqual(
+                fields.get("model"), "opus",
+                f"{path.name} grants {sorted(tools & {'Write', 'Edit'})} but runs on "
+                f"{fields.get('model')!r} -- a write-capable role must run on 'opus'",
             )
 
 
