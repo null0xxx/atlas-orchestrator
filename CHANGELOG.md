@@ -4,6 +4,16 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.1] — 2026-09-12
+
+### Fixed
+- `find-skills`' ported note quoted the other runtime's dead sandbox paths verbatim while explaining
+  what had been wrong with them. Asked whether the skill mentions those paths, agents on **both**
+  hosts answered yes — the literal strings were salient even sitting inside an explanation rather
+  than an instruction. A skill whose entire job is finding skills must not carry a runnable-looking
+  dead path at all, so the note now describes them without naming them and points only at the real
+  locations. Manifest re-anchored; `skillextract --verify` green.
+
 ## [2.5.0] — 2026-09-12
 
 ### Fixed — two vendored skills that ran, but produced wrong output
