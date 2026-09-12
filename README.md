@@ -15,7 +15,7 @@ atlas-orchestrator turns a rough coding request into elite, human-gated, *verifi
 
 - **The agentic backbone (Graph + Loop + Verification)** — atlas now carries a first-class, *live* **ContextGraph**: a pure read-time projection of the run's state (task hierarchy, tools used, errors) that is injected into the coder at the `CODED` stage and recomputed on every refine pass. It runs on an **explicit finite-state machine** (`scripts/fsm.py` — legal transitions *derived* from the canonical stages), with **two-phase forward-only rollback** confined to the isolated worktree (never your real tree), and a stdlib **`ast` syntax/lint lens** added to the deterministic floor. Its design was hardened by the plugin's *own* 6-lens harness across six rounds (**27 → 0 defects**) before a line was written.
 
-The design goal was set explicitly: *"the kind of system Kimi's own creators would build."* Its answer is **quality over quantity** — many agents, every one of whose output is caught by a deterministic gate, adversarial verification, and combined-tree integration.
+The design goal was set explicitly, back when the plugin targeted Kimi CLI (retired 2026-08-20): *"the kind of system Kimi's own creators would build."* Its answer is **quality over quantity** — many agents, every one of whose output is caught by a deterministic gate, adversarial verification, and combined-tree integration.
 
 ---
 
@@ -30,6 +30,7 @@ The design goal was set explicitly: *"the kind of system Kimi's own creators wou
 - [Proven live](#proven-live)
 - [Honest limits](#honest-limits)
 - [Repository layout](#repository-layout)
+- [Model tiers](#model-tiers--which-role-gets-which-model-and-why)
 - [Developing](#developing)
 - [FAQ](#faq)
 - [Documentation](#documentation)
@@ -63,10 +64,11 @@ Both steps were measured end to end on Claude Code 2.1.246 from a clean, isolate
 the v2.0.0 rename below** ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)):
 under the plugin's former name, the marketplace registered as `Source: GitHub (null0xxx/kimi-atlas)`,
 the install landed v1.5.3.1 enabled, and what arrived matched the repository at that HEAD — 118
-top-level skills, 7 agents, 4 hook scripts, with `hooks/init-env.sh` byte-identical. **The install
-flow itself is unchanged** (same marketplace mechanism, same repo, new name) but has not been
-re-measured end to end under the new name/version — treat the commands above as correct-by-construction,
-not yet independently re-verified live.
+top-level skills, 7 agents, 4 hook scripts, with `hooks/init-env.sh` byte-identical. **Re-measured under the new name on 2026-09-12**, on Claude Code 2.1.269: `marketplace add` cloned
+`null0xxx/atlas-orchestrator` over HTTPS and validated, `plugin install` landed
+`atlas-orchestrator@atlas-orchestrator` enabled, and `plugin update` subsequently carried it
+2.0.0 → 2.3.1 in place. The ping below returned the exact contract line from the **installed**
+plugin with no `--plugin-dir`. All seven `atlas-orchestrator:<role>` subagent types resolve.
 
 **To develop atlas-orchestrator itself**, load it from the working tree instead — that is the right mode
 for any session that changes this repo:
@@ -82,8 +84,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v2.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.3.1
+git clone --branch v2.3.2 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.3.2
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -97,11 +99,11 @@ as a record of what the migration scoped, not as a statement about today's CLI. 
 smoke-test:
 
 ```bash
-claude --plugin-dir . --permission-mode bypassPermissions -p "/atlas-orchestrator:atlas ping"        --output-format text   # single-change core
+claude --plugin-dir . -p "/atlas-orchestrator:atlas ping" --output-format text   # single-change core
 claude --plugin-dir . --permission-mode bypassPermissions -p "/atlas-orchestrator:atlas-weave ping"  --output-format text   # multi-agent meta-machine
 ```
 
-That is the invocation form the migration blueprint's own compatibility matrix specifies (`/atlas-orchestrator:<skill>` slash-dispatch interactively, `claude -p` headlessly) and the exact flags this repo's own live probes already use elsewhere (`references/claude-agent-dispatch.md`, `references/stage4-dispatch-enforcement-live-validation.md`). **Caveat:** a full live `INIT → OUTPUT` smoke run of the real orchestrator skill through an actual session has never been executed by anyone on this project — open gap G39 in [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md). Individual pieces are separately live-verified (subagent dispatch, the negative-gate critic pipeline, rollback); the smoke run above is the documented, not-yet-executed, next step.
+That is the invocation form the migration blueprint's own compatibility matrix specifies (`/atlas-orchestrator:<skill>` slash-dispatch interactively, `claude -p` headlessly) and the exact flags this repo's own live probes already use elsewhere (`references/claude-agent-dispatch.md`, `references/stage4-dispatch-enforcement-live-validation.md`). **Gap G39 is closed.** A full live `INIT → OUTPUT` run of the real orchestrator skill was executed on 2026-09-12 and reached `OUTPUT` with a merged critic verdict of **OK** (zero CRITICAL, zero HIGH) — see [Proven live](#proven-live) for the task, the stage path, the deterministic gate results, and the real bug its refine pass caught. G39 is recorded as open in [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md), which is a dated audit and is deliberately left as written.
 
 Then hand it real work. **Inside a Claude Code session**, type a slash command:
 
@@ -218,9 +220,56 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 
 ## Proven live
 
-- **Validated end-to-end, pre-migration, on the live Kimi CLI v0.26.0 / `k3` (1M context)** — ledgers and numbers in [`references/live-validation.md`](references/live-validation.md): a real 3-file change decomposed into 3 disjoint nodes, each verified `OK`, union suite green, presented at the human gate **without touching the real tree**. Under Claude Code CLI, the two pieces the migration blueprint itself names as non-negotiable READY conditions are separately live-verified against the real `claude` binary — the 3-scenario rollback validation ([`references/rollback-sanction-live-validation.md`](references/rollback-sanction-live-validation.md)) and the 5-fixture negative-gate run ([`references/stage5-negative-gate-live-validation.md`](references/stage5-negative-gate-live-validation.md)) — but a full live `INIT → OUTPUT` smoke run of the orchestrator skill itself has not yet been executed on Claude Code (open gap G39, [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md)).
-- **This plugin's own skill system was built *by atlas*.** The registry/selector (commit `0fb699e`) and the vendoring of the 115 packages (commit `115fee7`) each went through the full `INIT → OUTPUT` machine with the 6-lens harness — which caught **39 real defects across the two runs**, including a **critical zip-slip**: a hostile skill's frontmatter `name` could traverse the extractor's output path (`name: ..` → arbitrary file write). It was fixed with strict name validation, first-party collision checks, joined-path/symlink guards, and a hostile-input test matrix — before anything shipped. The full unit-test suite is green (run `make test`).
-- **Q/T, told honestly:** on a small task, single-shot `atlas` beats `atlas-weave` at equal quality — weave's machinery earns its overhead only on *larger, genuinely independent* multi-file work, and degrades to atlas when it wouldn't.
+- **A full `INIT → OUTPUT` run on Claude Code CLI, end to end — 2026-09-12.** This was the one thing
+  no static test could prove, and it was an open gap (G39) until this run. A real task in a throwaway
+  git repo — *add `parse_duration`, the inverse of an existing `format_seconds`* — with an explicit
+  `verify_cmd`, seven frozen `success_criteria` and a declared `scope`. The machine walked
+  `INIT → INTENT_CAPTURED → TRIAGED → GROUNDED → CODED → VERIFIED → REFINE → OUTPUT` without a stall
+  or a dispatch error, dispatching real `atlas-orchestrator:<role>` subagents under the renamed
+  prefix. Deterministic gate: `runcheck` green (its `verify_cmd` exited 0 with the new tests confirmed collected and run), zero
+  `schema_errors` / `lint_defects` / `pathcheck_defects`, `docs_clean`. Merged critic verdict **OK**
+  — 4 MEDIUM + 2 LOW, **zero CRITICAL and zero HIGH**, which is the PASS bar.
+  **Nothing touched the working tree**: the session was non-interactive, so no approval question
+  could be honestly answered and the run took the isolation lane — a separate branch and worktree,
+  presented at the OUTPUT gate for a human to merge.
+
+  **The refine pass is the part worth reading.** Pass 0 had *already cleared the gate*. The V7 rule
+  forced a second pass anyway — any CORRECTNESS or SECURITY defect at any severity buys one, because
+  severities on judgment lenses are model-assigned and a mis-graded MEDIUM would otherwise ship. That
+  pass found a real bug: in Python 3 `\d` matches **every Unicode decimal digit** and `int()` accepts
+  them, so `parse_duration('٤٥m')` silently returned `2700` instead of raising. A parser-differential
+  any upstream validator whitelisting `[0-9]` would disagree with. Fixed to `[0-9]`, pinned by three
+  non-ASCII cases. This is the harness earning its cost on a change that had already passed.
+
+- **Dispatch and load, separately confirmed on both runtimes.** Claude Code: the installed plugin
+  returns the exact ping contract line, and all seven `atlas-orchestrator:<role>` subagent types
+  resolve and dispatch for real (a `context-scout` run returned a grounding digest with genuine
+  per-file shas). opencode: the port loads and answers its own ping — **but only when
+  `skills.paths` points at `runtimes/opencode/skill`.** Pointed at the repo's root `skills/` it
+  silently loads the *Claude Code* skill on opencode, whose `Agent`/`AskUserQuestion`/`BashOutput`
+  tool names do not exist there. The port is correct; it is reachable only through correct host
+  configuration, which is why `runtimes/opencode/README.md` leads with that.
+
+- **Pre-migration, on Kimi CLI v0.26.0 / `k3`** — ledgers in
+  [`references/live-validation.md`](references/live-validation.md): a real 3-file change decomposed
+  into 3 disjoint nodes, each verified `OK`, union suite green, presented at the human gate without
+  touching the real tree. The two conditions the migration blueprint itself called non-negotiable are
+  separately live-verified against the real `claude` binary — the 3-scenario rollback validation
+  ([`references/rollback-sanction-live-validation.md`](references/rollback-sanction-live-validation.md))
+  and the 5-fixture negative-gate run
+  ([`references/stage5-negative-gate-live-validation.md`](references/stage5-negative-gate-live-validation.md)).
+
+- **This plugin's own skill system was built *by atlas*.** The registry/selector (commit `0fb699e`)
+  and the vendoring of the 115 packages (commit `115fee7`) each went through the full
+  `INIT → OUTPUT` machine with the 6-lens harness — which caught **39 real defects across the two
+  runs**, including a **critical zip-slip**: a hostile skill's frontmatter `name` could traverse the
+  extractor's output path (`name: ..` → arbitrary file write). Fixed with strict name validation,
+  first-party collision checks, joined-path/symlink guards, and a hostile-input test matrix — before
+  anything shipped.
+
+- **Q/T, told honestly:** on a small task, single-shot `atlas` beats `atlas-weave` at equal quality —
+  weave's machinery earns its overhead only on *larger, genuinely independent* multi-file work, and
+  degrades to atlas when it wouldn't.
 
 ---
 
@@ -231,6 +280,9 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 - **The integration node is a serial bottleneck** — useful K per run is ~12–16, not hundreds. By design: quality over quantity.
 - **The 115 vendored skills are third-party content.** They are integrity-anchored (sha256 manifest, CI-verified) and their SKILL.md bodies are injected with explicit untrusted-content framing — but they are *instructions written by their authors*, used on your behalf. Skim a skill's directory before relying on its payload scripts in sensitive environments.
 - **The judgment lenses are model critics.** The deterministic floor blocks mechanically-detectable defects; a subtle bug behind an adequate-looking test remains a named soft spot (rubric §V3/V5/V7).
+- **One test is red by design on most modern hosts.** `test_at_least_one_discovered_shell_rejects_pipefail` fails unless a shell *without* `set -o pipefail` is installed — and current `dash` (0.5.12+) supports it, so a stock Ubuntu box has no qualifying shell. It **fails rather than skips** deliberately: a silent skip is how the original portability outage survived a green `make check-shell` for its whole lifetime. Treat it as a statement about the host, not the tree.
+- **Two live OOM tests are opt-in.** `ATLAS_LIVE_MEMCAP=1` runs them; by default they skip. They drive a real kernel memcg OOM against this suite's own 50 MB cap, which a desktop reports as a (false) *"Device memory is nearly full"* alert. The code-level regression they guard — dropping `MemorySwapMax=0` — stays pinned on every host by host-independent structural tests; what opt-in gives up is one level lower, that systemd and the kernel still honour that argv.
+- **On opencode, the tier policy lives outside this repo.** The role files carry no `model:` key by design — an install may have no Anthropic provider at all. `scripts/opencode_tiers.py --apply` writes the picks into your own config, and **nothing re-checks them afterwards**: if a provider changes or a model is withdrawn, opencode silently falls back to its default. Re-run the selector after any provider change.
 
 ---
 
@@ -242,6 +294,11 @@ skills/atlas/               the single-change root orchestrator (state machine)
 skills/atlas-weave/         the multi-agent meta-machine (decompose → integrate → aggregate)
 skills/atlas-resume/        graph-aware, compaction-surviving resume
 skills/<name>/              115 vendored official skill packages (manifest-anchored)
+Makefile                    the local gate: `make ci` runs all eight targets (mirrors .github/workflows/check.yml)
+runtimes/opencode/          the SECONDARY opencode target — 7 role files + 3 skills, kept apart so neither host corrupts the other
+hooks/                      SessionStart env export, fail-open telemetry, session-resume pointer, opt-in destructive-Bash guard
+bench/                      benchmark harness — scores gate TRUSTWORTHINESS, not just correctness
+.github/workflows/          three CI lanes: check.yml (= `make ci`), native-floor.yml, sast-floor.yml
 agents/*.md                 role files — tools:/model: frontmatter is the REAL, enforced permission set (Claude Code auto-loads it as each subagent's own system prompt; not documentation)
 scripts/*.py                the PURE decision cores + the deterministic I/O "hands" (importable, unit-tested)
 scripts/skillextract.py     zip → skills/<name>/ extractor + manifest builder + --verify (audit-gated)
@@ -256,6 +313,12 @@ scripts/safewrap.py         the single canonical SAFE-2 untrusted-content wrappe
 scripts/astlens.py          stdlib ast syntax/parse + lint floor — a deterministic verification lens
 scripts/rubric.py           single-source rubric vocabulary (imported by verdict / quality / negative-gate)
 scripts/frontmatter.py      shared BOM+CRLF-aware frontmatter primitive
+scripts/check_plugin_manifest.py     gate: the plugin manifest exists, parses, and is kebab-cased
+scripts/check_cc_migration_residue.py gate: no retired-runtime token survives in a live tracked file
+scripts/check_rename_residue.py      gate: the project's FORMER name never appears in a live tracked file
+scripts/check_artifact_naming.py     gate: artifact filenames match the convention (--strict promotes warnings)
+scripts/inventory_drift.py           gate: the docs index never drifts from the on-disk doc tree
+scripts/opencode_tiers.py            derives opencode model tiers from `opencode models --verbose` capability data
 tests/                      the full unit-test suite + the red-team negative-gate fixtures
 references/*.md             the design corpus — architecture, atlas-weave spec, rubric, runtime, live validation
 references/skills-manifest.json  sha256 anchor for the extracted skills/ tree (117 zips → 115 packages)
@@ -307,16 +370,38 @@ The pure decision cores — `plandag` (DAG + halting), `scheduler` (flat pool + 
 ## Developing
 
 ```bash
-make ci               # the full local pipeline — all seven: plugin-manifest + cc-migration-residue
-                      #   + strict naming + the unit-test suite + inventory-drift + shell-syntax + predcov
+make ci               # the full local pipeline — all eight: plugin-manifest + cc-migration-residue
+                      #   + rename-residue + strict naming + the unit-test suite + inventory-drift
+                      #   + shell-syntax + predcov
 make test             # unit tests only (python3 -m unittest discover -s tests -v)
+make check-rename     # just the rename gate: the FORMER project name in any live tracked file
+
+ATLAS_LIVE_MEMCAP=1 python3 -m unittest tests.test_proccap   # opt-in: the real OOM-kill tests
 make skill-registry   # rebuild references/skill-registry.json from the extracted skills/ tree
 make skills-extract   # re-extract the vendored packages + verify against the sha256 manifest
 make negative-gate    # red-team fixture matrix: good→OK, each bad_*→UNVERIFIED
 make help             # everything else
 ```
 
-`make ci` reproduces **one of three CI lanes**: [`.github/workflows/check.yml`](.github/workflows/check.yml) (Python 3.12, stdlib-only), which runs `make ci` and nothing else. The other two are [`.github/workflows/native-floor.yml`](.github/workflows/native-floor.yml) and [`.github/workflows/sast-floor.yml`](.github/workflows/sast-floor.yml), which install toolchains `make ci` does not require — so a green `make ci` is necessary, not sufficient. The seven targets it runs are declared in one place, the `ci` target of the [Makefile](Makefile). Conventions that keep the tree clean: every new script gets a `tests/test_<module>.py`; new design docs live in `references/*.md` and are linked (the inventory-drift gate enforces it); skill packages under `skills/` are self-contained and exempt from the first-party doc gates.
+`make ci` reproduces **one of three CI lanes**: [`.github/workflows/check.yml`](.github/workflows/check.yml) (Python 3.12, stdlib-only), which runs `make ci` and nothing else. The other two are [`.github/workflows/native-floor.yml`](.github/workflows/native-floor.yml) and [`.github/workflows/sast-floor.yml`](.github/workflows/sast-floor.yml), which install toolchains `make ci` does not require — so a green `make ci` is necessary, not sufficient. The eight targets it runs are declared in one place, the `ci` target of the [Makefile](Makefile).
+
+**Run `git add` before `make ci`.** The residue gates scan `git ls-files`, so a file you have written
+but not staged is invisible to them — and a gate that cannot see its subject goes green while proving
+nothing. Not hypothetical: v2.3.0 shipped `check_rename_residue.py` itself untracked at CI time, went
+green, and the very next run failed on the checker's own source with 13 violations.
+
+**One test is host-dependent, and locally it is usually red** — see *Honest limits*:
+`test_at_least_one_discovered_shell_rejects_pipefail` needs a shell *without* `set -o pipefail`, and
+modern `dash` (0.5.12+) has one, so a stock desktop has no qualifying shell. The GitHub runners do,
+which is why all three CI lanes are green on `main` while `make ci` fails locally with exactly that
+one failure. Everything else must be green; a second failure is a real failure.
+
+Conventions that keep the tree clean: every new script gets a `tests/test_<module>.py`; new design
+docs live in `references/*.md` and are linked (the inventory-drift gate enforces it); skill packages
+under `skills/` are self-contained and exempt from the first-party doc gates. A line that must name
+the project's former name needs an explicit `RENAME-RESIDUE-OK` (or `former name` / `formerly` /
+`legacy name` / `pre-rename`) admission on that line or the comment directly above it — the gate
+accepts nothing else.
 
 ---
 
@@ -344,7 +429,7 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 
 ## Documentation
 
-- [`docs/overview.md`](docs/overview.md) — a plain-language overview of what atlas-orchestrator offers: the pipeline, the 6-lens gate, and the four capabilities (start here)
+- [`docs/overview.md`](docs/overview.md) — a plain-language overview of what atlas-orchestrator offers: the pipeline, the 6-lens gate, and the five capabilities (start here)
 - [`runtimes/opencode/README.md`](runtimes/opencode/README.md) — the secondary opencode target: layout, install steps, and known differences from the Claude Code target. Its 7 role files: [`context-scout`](runtimes/opencode/agent/context-scout.md), [`elite-coder`](runtimes/opencode/agent/elite-coder.md), [`correctness-critic`](runtimes/opencode/agent/correctness-critic.md), [`code-quality-critic`](runtimes/opencode/agent/code-quality-critic.md), [`security-critic`](runtimes/opencode/agent/security-critic.md), [`planner`](runtimes/opencode/agent/planner.md), [`integration-critic`](runtimes/opencode/agent/integration-critic.md)
 - [`bench/`](bench/) — the benchmark harness: runs atlas on verified tasks and scores not just correctness but **gate trustworthiness** — does an `OK` verdict really mean correct? (`make bench-validate`; `python3 -m bench.run_bench --headless t1-roman`)
 - [`CHANGELOG.md`](CHANGELOG.md) — every release and what changed, newest first (Keep a Changelog format)

@@ -4,6 +4,38 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] — 2026-09-12
+
+### Fixed — README
+Nine defects, one of which had become **factually false**.
+
+- **"Proven live" claimed the thing that matters most had not happened.** It said a full live
+  `INIT → OUTPUT` run of the orchestrator skill "has not yet been executed on Claude Code (open gap
+  G39)" — and the same caveat was repeated in Quick start. That run was executed on 2026-09-12 and
+  reached `OUTPUT` with a merged critic verdict of **OK**, zero CRITICAL and zero HIGH. The section
+  now carries the real evidence: the task, the full stage path, the deterministic gate results, the
+  isolation-lane behaviour, and the genuine bug the refine pass caught (`\d` matching all Unicode
+  decimal digits, so `parse_duration('٤٥m')` silently returned `2700`). G39's own dated audit is left
+  as written; the README no longer repeats a closed gap as current.
+- **The install commands were marked "not yet independently re-verified live."** They were
+  re-measured end to end on Claude Code 2.1.269 — `marketplace add`, `install`, and `update` carrying
+  2.0.0 → 2.3.1 in place, with all seven `atlas-orchestrator:<role>` subagent types resolving.
+- **The repository layout omitted entire top-level trees**: `runtimes/opencode/` (the whole secondary
+  runtime), `hooks/`, `bench/`, `.github/workflows/`, `Makefile`, and six of the gate scripts
+  including the two added this week.
+- **"Developing" described seven `make ci` targets; there are eight.** It now also states the rule
+  that v2.3.0 violated: **stage before running CI**, because the residue gates scan `git ls-files`
+  and cannot see an unstaged file — a gate that cannot see its subject goes green while proving
+  nothing.
+- **"Honest limits" was missing three real caveats**: the host-dependent `pipefail` test (red on a
+  stock desktop, green on the GitHub runners — the README previously implied a uniformly green
+  suite), the opt-in `ATLAS_LIVE_MEMCAP` OOM tests, and the fact that opencode tiers live outside
+  this repo with nothing re-checking them when a provider changes.
+- Smoke test no longer suggests `--permission-mode bypassPermissions` — a ping needs no tools, and
+  the flag trips safety classifiers. Release pin example refreshed. Table of contents was missing
+  "Model tiers". The design-goal quote naming Kimi now says when it was set. Capability count said
+  four in one place and five in another.
+
 ## [2.3.1] — 2026-09-12
 
 ### Fixed
