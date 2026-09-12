@@ -1117,7 +1117,7 @@ class TestMain(unittest.TestCase):
         Every case that runs the CLI WITHOUT ``--manifest`` needs this. Those
         are the cases that prove the manifest follows ``--out-root``, so if the
         derivation ever regresses they detect it by letting the damage happen —
-        and the committed 115-package anchor is exactly what gets damaged. The
+        and the committed 114-package anchor is exactly what gets damaged. The
         assertions are what fail; this only stops the failure from taking the
         repository's source-of-truth with it.
         """
@@ -1155,7 +1155,7 @@ class TestMain(unittest.TestCase):
         # MEASURED harm, pinned as a regression. ``--out-root <tmp>`` with no
         # ``--manifest`` extracted into <tmp> but still wrote the PLUGIN's
         # committed references/skills-manifest.json, replacing the real
-        # 115-package / 712-file source-of-truth with a 1-package one. Every
+        # 114-package / 657-file source-of-truth with a 1-package one. Every
         # guard missed it: the dirty precondition was evaluated against the
         # scratch root (a non-worktree, so warning only), and the warning named
         # skills/ — which is not where the damage landed.
@@ -1940,9 +1940,9 @@ class TestDirtyPrecondition(unittest.TestCase):
 class TestCommittedNamePolicy(unittest.TestCase):
     """CALIBRATION, not falsification: the guards still admit what ships.
 
-    Every case here is a one-way check on the REAL inventory — the 115
+    Every case here is a one-way check on the REAL inventory — the 114
     committed skill names in references/skill-registry.json against the
-    package-name allow-pattern, and the 712 committed member entry names in
+    package-name allow-pattern, and the 657 committed member entry names in
     references/skills-manifest.json against _is_safe_entry and the
     target-injectivity invariant. None of them fails if a guard is loosened
     (the shipped inventory carries no hostile shape to catch); they fail if a
@@ -1962,7 +1962,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
         )
 
     def test_all_committed_names_match_allow_pattern(self):
-        self.assertEqual(len(self.names), 115)  # pin the real inventory
+        self.assertEqual(len(self.names), 114)  # pin the real inventory
         for name in self.names:
             self.assertTrue(skillextract._NAME_RE.match(name), name)
 
@@ -1992,7 +1992,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
                 checked += 1
         # Pin the count so an under-iteration cannot pass vacuously.
         self.assertEqual(checked, self.manifest["file_count"])
-        self.assertEqual(checked, 712)  # pin the real inventory
+        self.assertEqual(checked, 657)  # pin the real inventory
         # Leading-dot FILE names really do ship (the .security-scan-passed
         # markers): the guard rejects a bare ``.`` SEGMENT, never these.
         self.assertEqual(len(dotfiles), 4)
@@ -2000,7 +2000,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
             self.assertTrue(path.endswith("/.security-scan-passed"), path)
 
     def test_committed_packages_map_to_distinct_targets(self):
-        # Calibrate the target invariant on the same inventory: all 712 shipped
+        # Calibrate the target invariant on the same inventory: all 657 shipped
         # members must still be accepted. A rejection here means the invariant
         # is too strict for real archives — say so and fix it, never weaken it.
         checked = 0
@@ -2010,19 +2010,19 @@ class TestCommittedNamePolicy(unittest.TestCase):
             with self.subTest(package=skill["dir"]):
                 self.assertEqual(skillextract._target_conflicts(entries), [])
             checked += len(entries)
-        self.assertEqual(checked, 712)  # pin the real inventory
+        self.assertEqual(checked, 657)  # pin the real inventory
         # The keys must also be as distinct as the paths are: one key per member.
         keys = {
             skillextract._target_key(f["path"])
             for skill in self.manifest["skills"] for f in skill["files"]
         }
-        self.assertEqual(len(keys), 712)
+        self.assertEqual(len(keys), 657)
 
     def test_committed_entries_key_identically_under_every_folding(self):
         # Calibration for the fold changes: replacing casefold() had to be a
         # NO-OP for everything that actually ships, and this MEASURES that
         # rather than assuming it. Every committed member entry is ASCII, where
-        # simple folding, lower() and casefold() all agree — so all 712 stay
+        # simple folding, lower() and casefold() all agree — so all 657 stay
         # accepted and the change can only affect what a FUTURE non-ASCII
         # archive may carry.
         checked = 0
@@ -2033,7 +2033,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
                     self.assertEqual(path.lower(), path.casefold())
                     self.assertEqual(skillextract._simple_fold(path), path.lower())
                 checked += 1
-        self.assertEqual(checked, 712)  # pin the real inventory
+        self.assertEqual(checked, 657)  # pin the real inventory
 
 
 class TestCommittedManifest(unittest.TestCase):
@@ -2060,8 +2060,17 @@ class TestCommittedManifest(unittest.TestCase):
 
     def test_committed_manifest_skill_count(self):
         # Pin the real inventory so an under-count regeneration fails in CI.
-        self.assertEqual(self.manifest["skill_count"], 115)
-        self.assertEqual(len(self.manifest["skills"]), 115)
+        #
+        # Moved 115 -> 114 on 2026-09-12, deliberately: `email-to-calendar` was
+        # REMOVED from the vendored set. It was built end-to-end for a different
+        # agent runtime -- BOOT.md/SETUP.md assume that runtime's workspace
+        # layout, a HEARTBEAT file and its scheduling model across 17 files -- so
+        # it could not work here without a port. This pin is what caught the
+        # removal; if you are reading it because CI just went red, the question
+        # is whether the inventory change was intended, not whether to bump the
+        # number.
+        self.assertEqual(self.manifest["skill_count"], 114)
+        self.assertEqual(len(self.manifest["skills"]), 114)
 
     def test_extracted_tree_matches_manifest(self):
         self.assertEqual(skillextract.verify_manifest(self.manifest, _REPO_ROOT), [])

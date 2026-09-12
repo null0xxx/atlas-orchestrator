@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v2.0.0 · MIT` · `115 skills built in`
+`Claude Code plugin` · `v3.0.0 · MIT` · `114 skills built in`
 
 > **Note:** this page still describes some details from the plugin's original Kimi Code era and
 > has not been fully rewritten for the current Claude Code / opencode architecture — see
@@ -123,7 +123,7 @@ A run is not throwaway chat — it is recorded, on disk, as structured JSON unde
 - **ATLAS-WEAVE** — for larger changes. Splits the work into a file-disjoint plan, runs the pieces in
   parallel, and merges them through a combined-tree gate — falling back to a single atlas run when
   the work doesn't split.
-- **115 skill packages** — a built-in library of official Kimi skills (spreadsheets, email, scraping,
+- **114 skill packages** — a built-in library of official skill packages (spreadsheets, email, scraping,
   and more) that atlas selects automatically for your task, or that you can invoke on their own.
 - **The agentic backbone** — run-state awareness: a live map of the run (a *ContextGraph*), an
   explicit state machine, and safe forward-only rollback confined to the isolated worktree — so long

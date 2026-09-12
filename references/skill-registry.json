@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "skill_count": 115,
+  "skill_count": 114,
   "skills": [
     {
       "name": "adhd-assistant",
@@ -1288,17 +1288,6 @@
         "tech lead"
       ],
       "path": "skills/audience-adaptive-comms/"
-    },
-    {
-      "name": "email-to-calendar",
-      "category": "Productivity",
-      "description": "Extract calendar events and deadlines from emails and create calendar entries. Two modes: monitor your inbox directly, or process emails you forward to a dedicated address. Trigger when a user asks to scan emails for events, mentions an event in an email, or wants to add something from an email to their calendar.",
-      "triggers": [
-        "a user asks to scan emails for events",
-        "mentions an event in an email",
-        "wants to add something from an email to their calendar"
-      ],
-      "path": "skills/email-to-calendar/"
     },
     {
       "name": "gantt-planner",

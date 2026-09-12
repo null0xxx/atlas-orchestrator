@@ -1,6 +1,6 @@
 # Skill registry & selection — right skill at the right time
 
-The extracted `skills/` tree — 115 vendored official skill packages under `skills/<name>/`,
+The extracted `skills/` tree — 114 vendored official skill packages under `skills/<name>/`,
 anchored by the committed sha256 manifest [`references/skills-manifest.json`](skills-manifest.json) —
 is the **source of truth**. The 117 archives under `Skills/<Category>/*.zip` were the one-time
 import source: `scripts/skillextract.py` unpacked them byte-identically (modes normalized:

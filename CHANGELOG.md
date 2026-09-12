@@ -4,6 +4,41 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] — 2026-09-12
+
+**Breaking: the vendored set is 114 packages, not 115.** `email-to-calendar` has been removed.
+
+### Removed
+- **`email-to-calendar` (55 files).** It was built end-to-end for a different agent runtime, not
+  merely branded for one: `BOOT.md` and `SETUP.md` assume a `~/.openclaw/workspace/` directory
+  layout, a `HEARTBEAT.md` file, and that runtime's scheduling model, across 17 files. Unlike the
+  four packages patched in v2.5–v2.6, this is not a wrong tool name or a dead path that can be
+  corrected in place — the whole operating model is someone else's. Shipping it meant shipping a
+  package that cannot work here and whose failure is silent. Removed rather than left as dead weight:
+  nothing should appear in this tree that does not belong to this project.
+
+### Changed
+- Counts updated everywhere they are stated: **114 vendored packages, 657 files, 117 skills** total
+  on an installed plugin (114 + 3 first-party). README badge, headline, TOC anchor, category table
+  (Productivity 16 → 15), FAQ, `AGENTS.md`, `docs/overview.md`, `references/system-map.md`,
+  `references/skill-registry.md`.
+- `docs/overview.md` also described the library as "official **Kimi** skills" — a vendor name for a
+  set that comes from several ecosystems. Now simply "official skill packages".
+- The inventory pins in `tests/test_skillextract.py` and `tests/test_skillregistry.py` moved
+  115 → 114 and 712 → 657. **These pins are the gate that caught this removal**, so each now carries
+  a note saying when and why it moved — if CI goes red on them, the question is whether the inventory
+  change was intended, never whether to bump the number.
+
+### Kept deliberately — attribution is not clutter
+Author bylines in vendored packages (`Built by @… · Published on ClawHub`) and the authors' own
+publishing runbooks **stay**. They are *true* statements about who wrote the code, unlike the
+`equity-research` disclaimer removed in v2.5.0, which was a *false* statement about who issues
+**your** report. 76 of these packages carry a `license:` field and most open licences require
+attribution be preserved; stripping a byline would also make third-party work read as first-party,
+which is the opposite of what the sha256 manifest exists to show.
+
+Manifest re-anchored, `skillextract --verify` → `VERIFY ok skills=114 files=657`, registry rebuilt.
+
 ## [2.6.0] — 2026-09-12
 
 ### Fixed — cross-runtime artifacts in four more vendored skills

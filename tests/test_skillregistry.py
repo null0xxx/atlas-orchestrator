@@ -544,8 +544,11 @@ class TestCommittedRegistry(unittest.TestCase):
 
     def test_committed_registry_exact_inventory(self):
         # Pin the real inventory so an under-count regeneration fails in CI.
-        self.assertEqual(self.registry["skill_count"], 115)
-        self.assertEqual(len(self.registry["skills"]), 115)
+        # 115 -> 114 on 2026-09-12: `email-to-calendar` was removed from the
+        # vendored set (built end-to-end for a different agent runtime). Same
+        # deliberate-inventory-change note as test_skillextract's count pin.
+        self.assertEqual(self.registry["skill_count"], 114)
+        self.assertEqual(len(self.registry["skills"]), 114)
         expected = {
             "Academic": 8,
             "Creative": 15,
@@ -553,7 +556,7 @@ class TestCommittedRegistry(unittest.TestCase):
             "Featured": 18,
             "Finance": 19,
             "Marketing": 11,
-            "Productivity": 16,
+            "Productivity": 15,
         }
         self.assertEqual({e["category"] for e in self.registry["skills"]}, set(expected))
         counts: dict[str, int] = {}

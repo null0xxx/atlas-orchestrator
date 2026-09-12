@@ -1,17 +1,17 @@
 # atlas-orchestrator
 
-**A many-agent, quality-calibrated orchestrator for Claude Code CLI — with 115 official skill packages built in. No line ships until a *pure, deterministic* gate says so, and no LLM ever computes pass/fail. Now with a first-class agentic backbone: a live ContextGraph, an explicit state machine, and forward-only rollback.**
+**A many-agent, quality-calibrated orchestrator for Claude Code CLI — with 114 official skill packages built in. No line ships until a *pure, deterministic* gate says so, and no LLM ever computes pass/fail. Now with a first-class agentic backbone: a live ContextGraph, an explicit state machine, and forward-only rollback.**
 
 [![ci](https://github.com/null0xxx/atlas-orchestrator/actions/workflows/check.yml/badge.svg)](https://github.com/null0xxx/atlas-orchestrator/actions/workflows/check.yml)
 ![tests](https://img.shields.io/badge/tests-passing-brightgreen)
-![skills](https://img.shields.io/badge/skill%20packages-115-blue)
+![skills](https://img.shields.io/badge/skill%20packages-114-blue)
 
 atlas-orchestrator turns a rough coding request into elite, human-gated, *verified* implemented code — and gives your Claude Code a curated library of 115 ready-to-use official skills it can select and apply at the right moment. It is five composable capabilities:
 
 - **atlas** — the single-change core. One root SKILL drives a deterministic `INIT → … → OUTPUT` state machine over subagents Claude Code dispatches by name, gated by a **6-lens verification harness** and a **pure quality backbone** that owns the pass/fail decision.
 - **ATLAS-WEAVE** — the multi-agent meta-machine. It decomposes a larger change into a **file-disjoint plan-DAG**, drains it with a **flat pool of ≤3 concurrent node runs**, and merges results through a **combined-tree differential gate** — degrading *byte-identically* to a single atlas run when the work doesn't decompose.
 - **atlas-resume** — on-disk run resumption. At session start, and after a compaction, it picks an interrupted `atlas` / `atlas-weave` run back up from its durable `.atlas/<run_id>/` ledger instead of restarting it — and is a safe no-op when there is no unfinished run.
-- **The skill system** — **115 vendored official skill packages** under `skills/<name>/`, integrity-anchored by a committed sha256 manifest, plus a **deterministic selector** (`scripts/skillselect.py`) that picks the right skill for a task intent and injects it into atlas runs — with a user-editable override file.
+- **The skill system** — **114 vendored official skill packages** under `skills/<name>/`, integrity-anchored by a committed sha256 manifest, plus a **deterministic selector** (`scripts/skillselect.py`) that picks the right skill for a task intent and injects it into atlas runs — with a user-editable override file.
 
 - **The agentic backbone (Graph + Loop + Verification)** — atlas now carries a first-class, *live* **ContextGraph**: a pure read-time projection of the run's state (task hierarchy, tools used, errors) that is injected into the coder at the `CODED` stage and recomputed on every refine pass. It runs on an **explicit finite-state machine** (`scripts/fsm.py` — legal transitions *derived* from the canonical stages), with **two-phase forward-only rollback** confined to the isolated worktree (never your real tree), and a stdlib **`ast` syntax/lint lens** added to the deterministic floor. Its design was hardened by the plugin's *own* 6-lens harness across six rounds (**27 → 0 defects**) before a line was written.
 
@@ -22,7 +22,7 @@ The design goal was set explicitly, back when the plugin targeted Kimi CLI (reti
 ## Table of contents
 
 - [Quick start](#quick-start)
-- [Using the 115 skills](#using-the-115-skills)
+- [Using the 114 skills](#using-the-114-skills)
 - [Automatic skill selection](#automatic-skill-selection)
 - [How atlas guarantees quality](#how-atlas-guarantees-quality)
 - [The agentic backbone — Graph + Loop + Verification](#the-agentic-backbone--graph--loop--verification)
@@ -63,7 +63,7 @@ claude plugin install atlas-orchestrator@atlas-orchestrator
 Both steps were measured end to end on Claude Code 2.1.246 from a clean, isolated config, **before
 the v2.0.0 rename below** ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)):
 under the plugin's former name, the marketplace registered as `Source: GitHub (null0xxx/kimi-atlas)`,
-the install landed v1.5.3.1 enabled, and what arrived matched the repository at that HEAD — 118
+the install landed v1.5.3.1 enabled, and what arrived matched the repository at that HEAD — 118 at the time
 top-level skills, 7 agents, 4 hook scripts, with `hooks/init-env.sh` byte-identical. **Re-measured under the new name on 2026-09-12**, on Claude Code 2.1.269: `marketplace add` cloned
 `null0xxx/atlas-orchestrator` over HTTPS and validated, `plugin install` landed
 `atlas-orchestrator@atlas-orchestrator` enabled, and `plugin update` subsequently carried it
@@ -84,8 +84,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v2.6.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v2.6.0
+git clone --branch v3.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v3.0.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -126,16 +126,16 @@ The four fields are the contract: `verify_cmd:` the command that must pass, `suc
 
 ---
 
-## Using the 115 skills
+## Using the 114 skills
 
-The plugin ships **115 official skill packages**, extracted byte-identically from their source archives and committed under `skills/<name>/`. `.claude-plugin/plugin.json` has **no** `skills` key (deliberately dropped in Stage 1 of the Claude Code migration) — and Claude Code discovers `skills/` off disk without one anyway. That half is now **measured**: on a GitHub-installed copy, `claude plugin details atlas-orchestrator` reports **Skills (118)**, which is exactly the 115 vendored packages plus the 3 first-party orchestrator skills, with no `skills` key present in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — the question [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md) raises as G20. What that count does **not** settle is the other half: whether the CLI *auto-triggers* the 115 vendored packages, or lets you invoke them, the same way it does the three first-party orchestrator skills remains **unconfirmed** — a count proves they were found and enumerated, not that they fire. The only live auto-discovery probe on record ([`references/claude-agent-dispatch.md`](references/claude-agent-dispatch.md)) covers `agents/`, never `skills/`. The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) ARE confirmed directly invocable via `/atlas-orchestrator:<name>`; the 115 vendored packages have not been separately verified the same way.
+The plugin ships **114 official skill packages**, extracted byte-identically from their source archives and committed under `skills/<name>/`. `.claude-plugin/plugin.json` has **no** `skills` key (deliberately dropped in Stage 1 of the Claude Code migration) — and Claude Code discovers `skills/` off disk without one anyway. That half is now **measured**: on a GitHub-installed copy, `claude plugin details atlas-orchestrator` reports **Skills (117)**, which is exactly the 114 vendored packages plus the 3 first-party orchestrator skills, with no `skills` key present in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — the question [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md) raises as G20. What that count does **not** settle is the other half: whether the CLI *auto-triggers* the 114 vendored packages, or lets you invoke them, the same way it does the three first-party orchestrator skills remains **unconfirmed** — a count proves they were found and enumerated, not that they fire. The only live auto-discovery probe on record ([`references/claude-agent-dispatch.md`](references/claude-agent-dispatch.md)) covers `agents/`, never `skills/`. The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) ARE confirmed directly invocable via `/atlas-orchestrator:<name>`; the 114 vendored packages have not been separately verified the same way.
 
 | Category | Count | Examples |
 |---|---|---|
 | Engineering | 28 | `code-mentor`, `code-vuln-audit`, `repo-audit`, `kubectl`, `test-suite-architect`, `deep-module-refactor` |
 | Finance | 19 | `financial-ratio-toolkit`, `discounted-cashflow-model`, `equity-research-report`, `stock-signal-analyzer` |
 | Featured | 18 | `find-skills`, `browse`, `docx`, `xlsx`, `gitlab-cli-skills`, `fast-browser-use` |
-| Productivity | 16 | `gantt-planner`, `sprint-plan-builder`, `structured-minutes`, `okr-strategist`, `email-to-calendar` |
+| Productivity | 15 | `gantt-planner`, `sprint-plan-builder`, `structured-minutes`, `okr-strategist`, `work-recap-writer` |
 | Creative | 15 | `keynote-composer`, `x-thread-crafter`, `photo-magazine`, `podcast-episode-writer`, `theme-factory` |
 | Marketing | 11 | `seo-audit`, `copywriting`, `ad-creative`, `x-thread-crafter`, `email-newsletter-builder` |
 | Academic | 8 | `cv-tailor`, `anki-card-maker`, `scholarly-writing-refiner`, `mock-interview-drill` |
@@ -157,7 +157,7 @@ Two things to know:
   `make skills-extract` against the original archives would overwrite them. **Re-apply both after
   any re-import.**
 - **Skills are data, treated with care.** The packages were extracted and verified — never executed — at import time. A skill only actually runs when an atlas run selects it (confirmed); platform-level auto-triggering of the vendored packages is the half still unconfirmed above — the disk discovery underneath it is measured, the triggering is not.
-- **Your own skills coexist safely.** The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) are first-party; the 115 vendored packages live alongside them under the same `skills/` tree, and the repo's documentation gates treat every skill package as a self-contained unit.
+- **Your own skills coexist safely.** The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) are first-party; the 114 vendored packages live alongside them under the same `skills/` tree, and the repo's documentation gates treat every skill package as a self-contained unit.
 
 ---
 
@@ -295,7 +295,7 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 - **Decomposition incoherence** is the deepest residual: the gates catch defects and *test-observable* regressions, not a *coherent-looking yet semantically wrong* split. Mitigated (degrade-to-atlas, coupling check, seam critics, criteria-conservation) — **not solved**.
 - **The differential is sound, not complete:** an emergent seam interaction with *no covering test* can still merge green.
 - **The integration node is a serial bottleneck** — useful K per run is ~12–16, not hundreds. By design: quality over quantity.
-- **The 115 vendored skills are third-party content.** They are integrity-anchored (sha256 manifest, CI-verified) and their SKILL.md bodies are injected with explicit untrusted-content framing — but they are *instructions written by their authors*, used on your behalf. Skim a skill's directory before relying on its payload scripts in sensitive environments.
+- **The 114 vendored skills are third-party content.** They are integrity-anchored (sha256 manifest, CI-verified) and their SKILL.md bodies are injected with explicit untrusted-content framing — but they are *instructions written by their authors*, used on your behalf. Skim a skill's directory before relying on its payload scripts in sensitive environments.
 - **The judgment lenses are model critics.** The deterministic floor blocks mechanically-detectable defects; a subtle bug behind an adequate-looking test remains a named soft spot (rubric §V3/V5/V7).
 - **One test is red by design on most modern hosts.** `test_at_least_one_discovered_shell_rejects_pipefail` fails unless a shell *without* `set -o pipefail` is installed — and current `dash` (0.5.12+) supports it, so a stock Ubuntu box has no qualifying shell. It **fails rather than skips** deliberately: a silent skip is how the original portability outage survived a green `make check-shell` for its whole lifetime. Treat it as a statement about the host, not the tree.
 - **Two live OOM tests are opt-in.** `ATLAS_LIVE_MEMCAP=1` runs them; by default they skip. They drive a real kernel memcg OOM against this suite's own 50 MB cap, which a desktop reports as a (false) *"Device memory is nearly full"* alert. The code-level regression they guard — dropping `MemorySwapMax=0` — stays pinned on every host by host-independent structural tests; what opt-in gives up is one level lower, that systemd and the kernel still honour that argv.
@@ -310,7 +310,7 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 skills/atlas/               the single-change root orchestrator (state machine)
 skills/atlas-weave/         the multi-agent meta-machine (decompose → integrate → aggregate)
 skills/atlas-resume/        graph-aware, compaction-surviving resume
-skills/<name>/              115 vendored official skill packages (manifest-anchored)
+skills/<name>/              114 vendored official skill packages (manifest-anchored)
 Makefile                    the local gate: `make ci` runs all eight targets (mirrors .github/workflows/check.yml)
 runtimes/opencode/          the SECONDARY opencode target — 7 role files + 3 skills, kept apart so neither host corrupts the other
 hooks/                      SessionStart env export, fail-open telemetry, session-resume pointer, opt-in destructive-Bash guard
@@ -338,8 +338,8 @@ scripts/inventory_drift.py           gate: the docs index never drifts from the 
 scripts/opencode_tiers.py            derives opencode model tiers from `opencode models --verbose` capability data
 tests/                      the full unit-test suite + the red-team negative-gate fixtures
 references/*.md             the design corpus — architecture, atlas-weave spec, rubric, runtime, live validation
-references/skills-manifest.json  sha256 anchor for the extracted skills/ tree (117 zips → 115 packages)
-references/skill-registry.json   compact registry of all 115 vendored skills (the skills/ tree is source of truth)
+references/skills-manifest.json  sha256 anchor for the extracted skills/ tree (117 zips → 115 packages, one later removed → 114)
+references/skill-registry.json   compact registry of all 114 vendored skills (the skills/ tree is source of truth)
 references/skill-overrides.json  manual selector overrides (pin / exclude / boost / categories)
 docs/superpowers/plans/     the test-first build plans, one per phase (P6–P12)
 probe/                      residual-runtime-unknown probes
@@ -424,8 +424,8 @@ accepts nothing else.
 
 ## FAQ
 
-**Do the 115 skills slow down every session?**
-Atlas's own selection path is cheap regardless: the registry that powers automatic selection is a single 80 KB JSON read once per atlas run, and bodies/payload load lazily only when a skill is actually triggered or selected. Claude Code does find the whole tree off disk — `claude plugin details atlas-orchestrator` counts all 118 skills with no `skills` key in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — so the packages are enumerated in a session. What that measurement does not cover is whether the CLI also auto-triggers them, which stays unconfirmed above.
+**Do the 114 skills slow down every session?**
+Atlas's own selection path is cheap regardless: the registry that powers automatic selection is a single 80 KB JSON read once per atlas run, and bodies/payload load lazily only when a skill is actually triggered or selected. Claude Code does find the whole tree off disk — `claude plugin details atlas-orchestrator` counts all 117 skills with no `skills` key in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — so the packages are enumerated in a session. What that measurement does not cover is whether the CLI also auto-triggers them, which stays unconfirmed above.
 
 **Are the vendored skills safe?**
 They are official skill packages, extracted byte-identically and anchored by a CI-verified sha256 manifest — tampering fails the build. The extractor itself was hardened against hostile archives (name-traversal, zip-slip, symlink and backslash escapes) with a dedicated hostile-input test matrix. Payload scripts are ordinary third-party code: the platform never executes them unless you or a skill run them.
