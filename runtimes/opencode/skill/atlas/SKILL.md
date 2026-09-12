@@ -346,12 +346,29 @@ refine-pass counter).
   except (OSError, ValueError, TypeError) as exc:
       print("PACKET_INVALID: %s" % exc)
       raise SystemExit(2)
-  ctxstore.init_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  try:
+      ctxstore.init_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except ctxstore.StaleRunCollisionError as exc:
+      print("SESSION_ALREADY_USED: %s" % exc)
+      raise SystemExit(3)
   print("PACKET_FROZEN")
   PY
   ```
   On `PACKET_INVALID` the fault is **your** JSON encoding, never the user's text: re-`Write` the
   file and run the block again. **Never** fall back to inlining the request into the block.
+
+  On **`SESSION_ALREADY_USED` (exit 3)**, stop. Do not retry, do not pick a different run id, and
+  do not continue: this session already completed a review, one session is one run, and going on
+  would review THIS request against the FIRST one's frozen packet — its intent, `scope_paths`,
+  `verify_cmd` and `baseline_sha`. Print the following to the user, verbatim in substance, and end:
+
+  > This session has already completed a review. atlas keys a run to the session, so a second
+  > review needs a **new session** — start one and repeat the request there. Your previous run's
+  > record is untouched.
+
+  This is a **known capability limit with a working remedy**, not a failure to diagnose: see
+  `AGENTS.md`'s open items (H5). Catching it here is why it costs one message instead of a whole
+  review ending in a `stale-verdict` CRITICAL whose stated diagnosis is about something else.
   `init_run` writes `intent.txt` once (never overwritten) and a `state.json` that already carries
   every field the `context` schema requires.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then

@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v4.2.1 · MIT` · `114 skills built in`
+`Claude Code plugin` · `v4.3.0 · MIT` · `114 skills built in`
 
 > **Note:** this page still describes some details from the plugin's original Kimi Code era and
 > has not been fully rewritten for the current Claude Code / opencode architecture — see

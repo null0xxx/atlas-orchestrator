@@ -21,10 +21,13 @@
 # session adopt another session's packet if the re-keying is got wrong. This guard
 # re-keys nothing.
 import os
+import pathlib
 import tempfile
 import unittest
 
 from scripts import ctxstore, floorsynth, resume
+
+_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def _packet(intent, baseline="aaa"):
@@ -141,3 +144,63 @@ class TestTheContainmentThatMakesTheRestDeferrable(_Session):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheOrchestratorTurnsTheCollisionIntoAnInstruction(unittest.TestCase):
+    """The guard raising is correct; a Python traceback reaching the user is not.
+
+    Both runtimes catch `StaleRunCollisionError` at the `init_run` call site, print
+    `SESSION_ALREADY_USED`, exit 3, and carry the directive that the orchestrator
+    must stop rather than retry with a different run id. Retrying is the dangerous
+    reflex here: any other id runs THIS request against a packet it did not freeze.
+
+    Killed by: removing the try/except from either SKILL, or softening "do not
+    retry" — which is the one instruction that keeps a loud refusal from becoming a
+    creative workaround.
+    """
+
+    SKILLS = (_ROOT / "skills" / "atlas" / "SKILL.md",
+              _ROOT / "runtimes" / "opencode" / "skill" / "atlas" / "SKILL.md")
+
+    def test_both_runtimes_catch_it(self):
+        for skill in self.SKILLS:
+            with self.subTest(runtime=skill.parent.parent.parent.name):
+                text = skill.read_text(encoding="utf-8")
+                self.assertIn("except ctxstore.StaleRunCollisionError as exc:", text)
+                self.assertIn("SESSION_ALREADY_USED", text)
+
+    def test_both_runtimes_forbid_retrying_with_another_run_id(self):
+        for skill in self.SKILLS:
+            with self.subTest(runtime=skill.parent.parent.parent.name):
+                text = skill.read_text(encoding="utf-8")
+                self.assertIn("Do not retry, do not pick a different run id", text)
+
+    def test_both_runtimes_tell_the_user_the_remedy(self):
+        for skill in self.SKILLS:
+            with self.subTest(runtime=skill.parent.parent.parent.name):
+                self.assertIn("needs a **new session**",
+                              skill.read_text(encoding="utf-8"))
+
+
+class TestTheLimitationIsClassifiedByAWrittenCriterion(unittest.TestCase):
+    """Calling an open defect a "limitation" is the easiest self-deception available
+    here, so the criterion is written down and this test holds the classification to
+    it. Killed by: deleting §2.8, or dropping H5 from AGENTS.md's open items."""
+
+    def test_the_criterion_exists_and_is_falsifiable(self):
+        rules = (_ROOT / "docs" / "engineering-rules.md").read_text(encoding="utf-8")
+        self.assertIn("A defect is behaviour that is wrong", rules)
+        self.assertIn("is there any input for which the\nsystem produces a wrong "
+                      "result", rules)
+
+    def test_h5_is_still_declared_where_a_user_will_meet_it(self):
+        agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("H5 — LIMITATION", agents)
+        self.assertIn("start a new session per review", agents)
+
+    def test_the_declining_decision_is_recorded_with_what_would_reverse_it(self):
+        plan = (_ROOT / "docs" / "superpowers" / "plans"
+                / "2026-09-12-defect-closure-and-gentle-ai-adoption.md"
+                ).read_text(encoding="utf-8")
+        self.assertIn("Verdict: DO NOT BUILD", plan)
+        self.assertIn("What would change it", plan)

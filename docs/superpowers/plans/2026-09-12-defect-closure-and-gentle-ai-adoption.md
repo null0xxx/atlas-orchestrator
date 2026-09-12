@@ -444,3 +444,90 @@ predicate — which is what A6 falsified. ✅
 
 **BUILD Form C**, conditions from lenses 4 and 5 binding, and lens 3's boundary recorded
 rather than closed.
+
+---
+
+## 12. H5's remaining half — 6-lens challenge. Verdict: DO NOT BUILD, and reclassify
+
+H5's silent half is closed: a second request on a finished run raises
+`StaleRunCollisionError` instead of inheriting the first request's frozen packet. What
+remains is *making a second review in one session actually work*. This is the challenge
+of that, held before building, because the original deferral is years stale and deserved
+re-deciding rather than re-copying.
+
+### The seam I thought existed, refuted by checking
+
+`ctxstore._run_dir` is the single function every state, ledger and artifact path passes
+through, so resolving the effective run id there would re-key all 29 `ctxstore` call sites
+at once with no SKILL edits. **That is false.** Measured: the SKILL builds run paths BY
+HAND at sites `_run_dir` never sees —
+
+| site | what it builds |
+| --- | --- |
+| `SKILL.md:444`, `:647` | `ctxevents.record('.atlas/$ATLAS_SESSION_ID', …)` — the run *directory*, not base+id |
+| `SKILL.md:556` | `git worktree add -b atlas/$ATLAS_SESSION_ID .atlas/$ATLAS_SESSION_ID/worktree` |
+| `SKILL.md:977` | `test -f ".atlas/$ATLAS_SESSION_ID/det_evidence.json"` |
+| `SKILL.md:1333` | `rollback_driver --run-id $ATLAS_SESSION_ID --cwd .atlas/$ATLAS_SESSION_ID/worktree` |
+| `SKILL.md:1423` | the documented diff location |
+
+A `_run_dir`-only change would silently split a run in two: `ctxstore` writing to the new
+directory while the worktree, the events and the rollback driver all still address the old
+one. That is worse than the defect.
+
+### The only design that reaches every site at once
+
+Re-export `$ATLAS_SESSION_ID` itself at INIT, so all **150** occurrences across the two
+runtimes follow. It depends on a platform behaviour — whether a mid-session write to
+`$CLAUDE_ENV_FILE` is re-sourced by subsequent `Bash` calls — that **cannot be verified
+from inside this repository**, and opencode has no such file at all. Building on an
+unverified platform assumption is what produced S3 v2's `DO_NOT_BUILD`.
+
+### The six lenses
+
+**1 · CORRECTNESS.** The remedy is achievable in principle and unverifiable in practice here.
+A design whose central mechanism cannot be tested is not ready. ❌
+
+**2 · CODE-QUALITY.** 150 sites across two files that must stay AST-identical
+(`test_runtime_parity`), plus five hand-built paths needing individually-reasoned changes.
+The blast radius is the whole state layer. ❌
+
+**3 · SECURITY.** `.atlas/` is inside the coder's writable root in the interactive lane. Any
+indirection — a pointer file, a highest-numbered-directory scan — becomes a mechanism the
+coder can aim. It adds no capability it does not already have (it can write `state.json`
+today, T4-F8), but it adds a *second* way, and a second way is a second thing to reason
+about. ⚠️
+
+**4 · TEST-ADEQUACY.** The failure this must not cause was already *proven* once: getting
+the re-keying wrong made a compacted session adopt **another session's** frozen packet. A
+test for that needs real compaction, which this suite cannot produce. The one scenario that
+matters most is the one that cannot be pinned. ❌
+
+**5 · DOES-IT-RUN.** Resume selects among on-disk runs by `run_id == session_id` first, then
+newest mtime. Suffixed ids fall to the mtime branch on every resume — a path that currently
+runs only as a fallback would become the normal one, in the code path least covered by tests. ❌
+
+**6 · REQUIREMENTS-COVERAGE.** The requirement is *"a second review in one session."* The
+workaround — start a new session — satisfies the user's actual need completely, costs one
+action, and is now printed at the exact moment it is needed. The gap is convenience. ✅ for the
+need, ❌ for the spend.
+
+### Verdict: DO NOT BUILD
+
+**What would change it:** a measured answer to whether a mid-session `$ATLAS_SESSION_ID`
+re-export is honoured by subsequent `Bash` calls on each runtime. That is one probe, and it
+is cheap — it is simply not available from inside this repository. Until then the cost lands
+on the resume/compaction path that has already burned this project once.
+
+### And the reclassification, with the criterion stated so it cannot be stretched
+
+> **A defect is behaviour that is wrong. A limitation is behaviour that is absent.**
+> The test is falsifiable: *is there any input for which the system produces a wrong result,
+> silently or otherwise?*
+
+For H5 today: a second request yields `SESSION_ALREADY_USED`, an instruction to start a new
+session, and an untouched record of the first run. Nothing is wrong, nothing is silent, and
+nothing is inherited. **There is no input that produces a wrong result.** It is a limitation.
+
+This is deliberately a narrow door. It does NOT apply to anything that produces a result at
+all — a manufactured RED is a wrong result, and so is a green that was not earned. It applies
+only where the system declines, loudly, and says what to do instead.

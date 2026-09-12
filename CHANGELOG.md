@@ -4,6 +4,44 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] — 2026-09-12
+
+### Changed — a second review in one session now ends in one message, not one wasted run
+`init_run` already refused to inherit the first request's frozen packet (v4.2.0). It refused by
+raising, which reached the orchestrator as a Python traceback. Both runtimes now catch
+`StaleRunCollisionError` at the call site, print `SESSION_ALREADY_USED`, exit 3, and carry an
+explicit **do not retry, do not pick a different run id** — retrying is the dangerous reflex, since
+any other id runs *this* request against a packet it did not freeze. The user gets the remedy
+directly: start a new session.
+
+### Decided — H5's remaining half is DECLINED, and reclassified, with the criterion written down
+A 6-lens challenge (§12 of the 2026-09-12 defect-closure plan) returned **DO NOT BUILD**:
+
+* The seam that looked clean is not. `ctxstore._run_dir` is the choke point for all 29 `ctxstore`
+  call sites — but the SKILL builds run paths **by hand** at five more (`git worktree add`,
+  `ctxevents.record`, `rollback_driver`, the readiness probe, the documented diff location). A
+  `_run_dir`-only change would split a run in two: `ctxstore` writing to the new directory while
+  the worktree and the events still address the old one. **Worse than the defect.**
+* The only design that reaches every site is re-exporting `$ATLAS_SESSION_ID` — **150** occurrences
+  across the two runtimes — which depends on whether a mid-session write to `$CLAUDE_ENV_FILE` is
+  re-sourced by later `Bash` calls. That **cannot be verified from inside this repository**, and
+  opencode has no such file. Building on an unverified platform assumption is what produced S3 v2's
+  `DO_NOT_BUILD`.
+* The failure it must not cause was already *proven* once — wrong re-keying made a compacted session
+  adopt **another session's** packet — and testing it needs real compaction, which this suite cannot
+  produce. The scenario that matters most is the one that cannot be pinned.
+
+The challenge records the single measurement that would reverse the decision.
+
+**And the reclassification is held to a written, falsifiable rule** (`docs/engineering-rules.md`
+§2.8): *a defect is behaviour that is wrong; a limitation is behaviour that is absent* — test: **is
+there any input for which the system produces a wrong result, silently or otherwise?** For H5 there
+is none: it declines, loudly, correctly, with the remedy, and leaves the first run's record
+untouched. It is a limitation, recorded in `AGENTS.md`'s open items.
+
+The door is deliberately narrow and says so: it does **not** cover anything that produces a result
+at all. A manufactured RED is a wrong result, and so is a green that was not earned.
+
 ## [4.2.1] — 2026-09-12
 
 ### Fixed — CI had been red for four consecutive pushes, and the gate was accusing itself

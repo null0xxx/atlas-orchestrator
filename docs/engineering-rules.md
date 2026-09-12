@@ -112,6 +112,23 @@ recognises only at those exact names. **A gate must never ask for damage.** Gate
 
 ---
 
+### 2.8 A defect is behaviour that is wrong; a limitation is behaviour that is absent
+
+The test is falsifiable and must be applied literally: **is there any input for which the
+system produces a wrong result, silently or otherwise?** If yes, it is a defect, whatever it
+is called. If the system declines, loudly, and says what to do instead — it is a limitation.
+
+This is a narrow door and it is written down precisely so it cannot be widened. It does NOT
+cover anything that produces a result at all: a manufactured RED is a wrong result, and so is
+a green that was not earned. It covers only a refusal that is loud, correct, and actionable.
+
+**Paid for:** H5. A second `/atlas` request in one session used to inherit the first
+request's frozen packet in silence — a defect, and closed as one. What remains is that a
+second review cannot run: it now prints `SESSION_ALREADY_USED` and says to start a new
+session. No input produces a wrong result, so it is a limitation, recorded in `AGENTS.md`'s
+open items rather than counted as an unfixed defect. The 6-lens challenge that reached that
+verdict is §12 of the 2026-09-12 defect-closure plan, and it records what would reverse it.
+
 ## 3. Records
 
 ### 3.1 Fold in place; never quietly close over a mistake
