@@ -357,18 +357,17 @@ refine-pass counter).
   On `PACKET_INVALID` the fault is **your** JSON encoding, never the user's text: re-`Write` the
   file and run the block again. **Never** fall back to inlining the request into the block.
 
-  On **`SESSION_ALREADY_USED` (exit 3)**, stop. Do not retry, do not pick a different run id, and
-  do not continue: this session already completed a review, one session is one run, and going on
-  would review THIS request against the FIRST one's frozen packet — its intent, `scope_paths`,
-  `verify_cmd` and `baseline_sha`. Print the following to the user, verbatim in substance, and end:
+  A **second request in the same session is now supported** (H5). `init_run` archives the finished
+  run to `.atlas/$ATLAS_SESSION_ID.<n>/` — intact, with its state, ledger, artifacts and draft —
+  and takes the id back, so this request gets a genuinely fresh run under the id every other block
+  here already writes. Mention the archive location once, so the user knows where their previous
+  review went.
 
-  > This session has already completed a review. atlas keys a run to the session, so a second
-  > review needs a **new session** — start one and repeat the request there. Your previous run's
-  > record is untouched.
-
-  This is a **known capability limit with a working remedy**, not a failure to diagnose: see
-  `AGENTS.md`'s open items (H5). Catching it here is why it costs one message instead of a whole
-  review ending in a `stale-verdict` CRITICAL whose stated diagnosis is about something else.
+  **`SESSION_ALREADY_USED` (exit 3) is now the FAIL-CLOSED path only**, reached when the finished
+  run could not be archived (a read-only `.atlas/`, a permission fault). Stop there: do not retry,
+  do not pick a different run id, do not continue. Continuing would review THIS request against the
+  FIRST one's frozen packet — its intent, `scope_paths`, `verify_cmd` and `baseline_sha`. Print the
+  reason and the remedy (start a new session) and end.
   `init_run` writes `intent.txt` once (never overwritten) and a `state.json` that already carries
   every field the `context` schema requires.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then
@@ -574,7 +573,11 @@ Then branch on the run mode:
   user's working tree or default branch. Confine the coder:
   - **Target is a git repo:** create an isolated worktree/branch off `baseline_sha` and give the
     coder that path as its only writable root —
-    `git worktree add -b atlas/$ATLAS_SESSION_ID .atlas/$ATLAS_SESSION_ID/worktree <baseline_sha>`
+    `git worktree add -B atlas/$ATLAS_SESSION_ID .atlas/$ATLAS_SESSION_ID/worktree <baseline_sha>`
+    (**`-B`, not `-b`** — H5: a second request in one session archives the finished run to
+    `.atlas/$ATLAS_SESSION_ID.1/` and reuses the id, so the *directory* is free but the scratch
+    branch `atlas/$ATLAS_SESSION_ID` still exists from request 1 and `-b` would abort. `-B` resets
+    it, which is correct for a scratch branch whose run is already archived with its evidence.)
     — then **`review_root = ".atlas/$ATLAS_SESSION_ID/worktree"`**. The worktree shares the parent
     repo's object DB, so `baseline_sha` still resolves inside it and `scope_paths` stay relative to
     it — VERIFIED's `difftool.capture`/`runcheck.run` against this root see the coder's real change.

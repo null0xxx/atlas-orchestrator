@@ -48,33 +48,83 @@ class _Session(unittest.TestCase):
             ctxstore.advance(self.base, run_id or self.sid, stage)
 
 
-class TestASecondRequestIsRefusedRatherThanInherited(_Session):
-    """Killed by: deleting the guard, or widening it to fire on identical
-    re-invocations (which would break resume's idempotence instead)."""
+class TestASecondRequestGetsItsOwnRun(_Session):
+    """H5, closed. Killed by: removing the archive step, which restores inheritance.
 
-    def test_a_different_request_on_a_finished_run_is_refused(self):
+    Every earlier design tried to give the SECOND run a different id, and each had
+    to reach `$ATLAS_SESSION_ID` at 150 sites across two runtimes -- five of them
+    hand-built paths no `ctxstore` change can see. Moving the FIRST run instead
+    costs one function and reaches all of them, because request 2 then runs under
+    the id every site already writes."""
+
+    def test_the_second_request_runs_its_own_packet(self):
         ctxstore.init_run(self.base, self.sid, _packet("review 1"))
         self.finish()
-        with self.assertRaises(ctxstore.StaleRunCollisionError):
-            ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        state = ctxstore.get_state(self.base, self.sid)
+        self.assertEqual(state["intent"], "review 2")
+        self.assertEqual(state["baseline_sha"], "bbb")
+        self.assertEqual(state["current_state"], "INIT")
 
-    def test_the_refusal_names_the_workaround(self):
-        """A guard that only says "no" makes the user try again identically. The
-        remaining half of H5 has exactly one workaround and the message carries it."""
+    def test_the_first_run_is_preserved_whole_not_deleted(self):
+        """"Archived" is only reassuring if the evidence survives the move."""
+        ctxstore.init_run(self.base, self.sid, _packet("review 1"))
+        ctxstore.write_artifact(self.base, self.sid, "evidence.json", {"run": 1})
+        self.finish()
+        ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        archived = ctxstore.get_state(self.base, self.sid + ".1")
+        self.assertEqual(archived["intent"], "review 1")
+        self.assertEqual(archived["current_state"], "OUTPUT")
+        self.assertEqual(
+            ctxstore.read_artifact(self.base, self.sid + ".1", "evidence.json"),
+            {"run": 1})
+
+    def test_a_third_request_archives_beside_the_second(self):
+        for n, intent in enumerate(("review 1", "review 2", "review 3")):
+            ctxstore.init_run(self.base, self.sid, _packet(intent, "sha%d" % n))
+            if intent != "review 3":
+                self.finish()
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["intent"], "review 3")
+        self.assertEqual(ctxstore.get_state(self.base, self.sid + ".1")["intent"],
+                         "review 1")
+        self.assertEqual(ctxstore.get_state(self.base, self.sid + ".2")["intent"],
+                         "review 2")
+
+    def test_the_archive_location_is_reportable(self):
+        """The orchestrator has to tell the user WHERE their previous review went,
+        and "it is preserved" only reassures if it names the place."""
         ctxstore.init_run(self.base, self.sid, _packet("review 1"))
         self.finish()
-        with self.assertRaises(ctxstore.StaleRunCollisionError) as caught:
-            ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        self.assertIn((self.sid, self.sid + ".1"), ctxstore.archived_runs())
+
+
+class TestItFailsClosedWhenItCannotArchive(_Session):
+    """If the finished run cannot be moved aside, the ONLY alternative is to
+    continue on top of it -- which is the defect. It must refuse instead.
+
+    Killed by: swallowing the OSError, or continuing after it."""
+
+    def test_an_unmovable_run_refuses_rather_than_inherits(self):
+        import unittest.mock
+        ctxstore.init_run(self.base, self.sid, _packet("review 1"))
+        self.finish()
+        with unittest.mock.patch("scripts.ctxstore._archive_finished_run",
+                                 side_effect=OSError("read-only .atlas")):
+            with self.assertRaises(ctxstore.StaleRunCollisionError) as caught:
+                ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        self.assertIn("could not be archived", str(caught.exception))
         self.assertIn("Start a new session", str(caught.exception))
 
-    def test_the_finished_run_is_left_exactly_as_it_was(self):
-        """Checked before any write. A guard that half-wrote would be worse than
-        the defect: it would corrupt a COMPLETED review's record."""
+    def test_the_finished_run_is_untouched_after_a_refusal(self):
+        import unittest.mock
         ctxstore.init_run(self.base, self.sid, _packet("review 1"))
         self.finish()
         before = ctxstore.get_state(self.base, self.sid)
-        with self.assertRaises(ctxstore.StaleRunCollisionError):
-            ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
+        with unittest.mock.patch("scripts.ctxstore._archive_finished_run",
+                                 side_effect=OSError("read-only .atlas")):
+            with self.assertRaises(ctxstore.StaleRunCollisionError):
+                ctxstore.init_run(self.base, self.sid, _packet("review 2", "bbb"))
         self.assertEqual(ctxstore.get_state(self.base, self.sid), before)
 
 
@@ -146,61 +196,69 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestTheOrchestratorTurnsTheCollisionIntoAnInstruction(unittest.TestCase):
-    """The guard raising is correct; a Python traceback reaching the user is not.
+class TestBothRuntimesDocumentTheClosedBehaviour(unittest.TestCase):
+    """The runtimes must describe what now happens, and must still carry the
+    fail-closed instruction for the one case that can still refuse.
 
-    Both runtimes catch `StaleRunCollisionError` at the `init_run` call site, print
-    `SESSION_ALREADY_USED`, exit 3, and carry the directive that the orchestrator
-    must stop rather than retry with a different run id. Retrying is the dangerous
-    reflex here: any other id runs THIS request against a packet it did not freeze.
-
-    Killed by: removing the try/except from either SKILL, or softening "do not
-    retry" — which is the one instruction that keeps a loud refusal from becoming a
-    creative workaround.
-    """
+    Killed by: dropping the archive description, dropping the `-B` worktree flag,
+    or softening "do not retry" on the fail-closed path -- retrying is the
+    dangerous reflex there, since any other id runs THIS request against a packet
+    it did not freeze."""
 
     SKILLS = (_ROOT / "skills" / "atlas" / "SKILL.md",
               _ROOT / "runtimes" / "opencode" / "skill" / "atlas" / "SKILL.md")
 
-    def test_both_runtimes_catch_it(self):
+    def test_both_describe_the_archive(self):
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
                 text = skill.read_text(encoding="utf-8")
-                self.assertIn("except ctxstore.StaleRunCollisionError as exc:", text)
-                self.assertIn("SESSION_ALREADY_USED", text)
+                self.assertIn("second request in the same session is now supported", text)
+                self.assertIn("archives the finished run", text)
 
-    def test_both_runtimes_forbid_retrying_with_another_run_id(self):
+    def test_both_keep_the_fail_closed_instruction(self):
+        import re
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
                 text = skill.read_text(encoding="utf-8")
-                self.assertIn("Do not retry, do not pick a different run id", text)
+                # Whitespace-normalised: this instruction sits in prose that wraps,
+                # and a line-break is not a change of meaning. Pinning the raw
+                # string would make the guard fail on a reflow and pass on a
+                # deletion that happened to keep the line short.
+                flat = re.sub(r"\s+", " ", text.lower())
+                self.assertIn("fail-closed path only", flat)
+                self.assertIn("do not retry, do not pick a different run id", flat)
 
-    def test_both_runtimes_tell_the_user_the_remedy(self):
+    def test_the_worktree_branch_cannot_collide_with_the_archived_run(self):
+        """`-b` aborts when `atlas/<sid>` already exists, which it does after a
+        first request in the same session. `-B` resets it -- correct for a scratch
+        branch whose run is archived with its evidence."""
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
-                self.assertIn("needs a **new session**",
-                              skill.read_text(encoding="utf-8"))
+                text = skill.read_text(encoding="utf-8")
+                self.assertIn("git worktree add -B atlas/$ATLAS_SESSION_ID", text)
+                self.assertNotIn("git worktree add -b atlas/$ATLAS_SESSION_ID", text)
 
 
-class TestTheLimitationIsClassifiedByAWrittenCriterion(unittest.TestCase):
-    """Calling an open defect a "limitation" is the easiest self-deception available
-    here, so the criterion is written down and this test holds the classification to
-    it. Killed by: deleting §2.8, or dropping H5 from AGENTS.md's open items."""
+class TestTheClassificationFoldIsRecorded(unittest.TestCase):
+    """H5 was classified a LIMITATION by `docs/engineering-rules.md` §2.8 and
+    declined by a 6-lens challenge -- and then closed anyway, an hour later, by a
+    design nobody had tried. Both the rule and the fold must stay visible: the rule
+    because it is sound, the fold because a classification that ends the search is
+    how a real defect becomes permanent.
 
-    def test_the_criterion_exists_and_is_falsifiable(self):
+    Killed by: deleting §2.8, or quietly removing the record that it was superseded
+    here."""
+
+    def test_the_criterion_survives(self):
         rules = (_ROOT / "docs" / "engineering-rules.md").read_text(encoding="utf-8")
         self.assertIn("A defect is behaviour that is wrong", rules)
-        self.assertIn("is there any input for which the\nsystem produces a wrong "
-                      "result", rules)
 
-    def test_h5_is_still_declared_where_a_user_will_meet_it(self):
-        agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("H5 — LIMITATION", agents)
-        self.assertIn("start a new session per review", agents)
+    def test_the_rule_records_that_its_own_example_was_later_closed(self):
+        rules = (_ROOT / "docs" / "engineering-rules.md").read_text(encoding="utf-8")
+        self.assertIn("classifying it must never end the search", rules)
 
-    def test_the_declining_decision_is_recorded_with_what_would_reverse_it(self):
+    def test_the_declining_challenge_records_its_own_supersession(self):
         plan = (_ROOT / "docs" / "superpowers" / "plans"
                 / "2026-09-12-defect-closure-and-gentle-ai-adoption.md"
                 ).read_text(encoding="utf-8")
-        self.assertIn("Verdict: DO NOT BUILD", plan)
-        self.assertIn("What would change it", plan)
+        self.assertIn("SUPERSEDED", plan)

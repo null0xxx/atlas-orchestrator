@@ -92,6 +92,18 @@ def _append_log(base: str, run_id: str, entry: dict) -> None:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
+#: ``(session run id, archive name)`` for every run this process moved aside, in
+#: order. Not state -- the disk is the state -- but the orchestrator has no other
+#: way to tell the user WHERE their previous review went, and "it is preserved" is
+#: only reassuring if it names the place.
+_ARCHIVED_RUNS: list[tuple[str, str]] = []
+
+
+def archived_runs() -> list[tuple[str, str]]:
+    """Runs archived by this process, oldest first."""
+    return list(_ARCHIVED_RUNS)
+
+
 class StaleRunCollisionError(RuntimeError):
     """A second, DIFFERENT request arrived on a run id whose run already finished.
 
@@ -118,6 +130,37 @@ class StaleRunCollisionError(RuntimeError):
     """
 
 
+def _archive_finished_run(base: str, run_id: str) -> str:
+    """Move a COMPLETED run aside so ``run_id`` is free again; return its new name.
+
+    THE INSIGHT H5 MISSED FOR A YEAR. One Claude Code session is one
+    ``$ATLAS_SESSION_ID``, the run id IS the session id, and that id is written
+    literally at 150 sites across the two SKILL runtimes -- including five paths
+    built BY HAND that no ``ctxstore`` change can reach (``git worktree add``,
+    ``ctxevents.record``, ``rollback_driver``, the readiness probe, the diff
+    location). Every design that tried to give the SECOND run a different id had to
+    reach all of them, which is why each one was correctly declined as too large.
+
+    Nobody tried moving the FIRST run instead. Archiving ``<sid>`` to ``<sid>.1``
+    leaves ``<sid>`` free, so request 2 runs under the id every one of those 150
+    sites already writes -- no re-keying, no platform assumption, no edit to the
+    resume check whose mis-keying once made a compacted session adopt another
+    session's packet.
+
+    The completed run is PRESERVED, not deleted: its ``state.json``, ``log.jsonl``,
+    artifacts and draft all move intact, and it stays terminal so ``resume`` keeps
+    ignoring it. ``.N`` is inside ``_RUN_ID_RE``'s charset, so the archive is itself
+    a valid, addressable run id.
+    """
+    d = _run_dir(base, run_id)
+    n = 1
+    while _run_dir(base, "%s.%d" % (run_id, n)).exists():
+        n += 1
+    archived = "%s.%d" % (run_id, n)
+    d.rename(_run_dir(base, archived))
+    return archived
+
+
 def init_run(base: str, run_id: str, task_packet: dict) -> None:
     """Create the run directory and freeze the immutable task packet into state.
 
@@ -135,19 +178,33 @@ def init_run(base: str, run_id: str, task_packet: dict) -> None:
     d = _run_dir(base, run_id)
     d.mkdir(parents=True, exist_ok=True)
     intent = str(task_packet.get("intent", ""))
-    # H5: refuse to be silent when a DIFFERENT request lands on a finished run.
+    intent_path = d / "intent.txt"
+    # H5: never continue on top of when a DIFFERENT request lands on a finished run.
     # Checked before any write, so a refused call leaves the completed run exactly
     # as it was -- a guard that half-wrote would be worse than the defect.
     if (d / "state.json").exists():
         prior = get_state(base, run_id)
         if (prior.get("current_state") in TERMINAL_RUN_STATES
                 and str(prior.get("intent", "")) != intent):
-            raise StaleRunCollisionError(
-                "run %r already finished at %s with a different intent. This is a "
-                "SECOND request on one session id, and continuing would review the "
-                "FIRST request's frozen packet (its intent, scope_paths, verify_cmd "
-                "and baseline_sha) while reporting on this one. Start a new session "
-                "for a new review." % (run_id, prior.get("current_state")))
+            # A SECOND, different request on a session whose run already finished.
+            # Archive the finished one and take the id back, so this request gets a
+            # genuinely fresh run rather than the first request's frozen packet.
+            try:
+                archived = _archive_finished_run(base, run_id)
+            except OSError as exc:
+                # FAIL CLOSED. If the completed run cannot be moved aside, the only
+                # alternative is to continue on top of it -- which is the defect.
+                raise StaleRunCollisionError(
+                    "run %r already finished at %s with a different intent, and it "
+                    "could not be archived (%s). Continuing would review THIS "
+                    "request against the FIRST one's frozen packet -- its intent, "
+                    "scope_paths, verify_cmd and baseline_sha -- while reporting on "
+                    "this one. Start a new session for a new review."
+                    % (run_id, prior.get("current_state"), exc)) from exc
+            d = _run_dir(base, run_id)
+            d.mkdir(parents=True, exist_ok=True)
+            intent_path = d / "intent.txt"
+            _ARCHIVED_RUNS.append((run_id, archived))
     intent_path = d / "intent.txt"
     if not intent_path.exists():
         intent_path.write_text(intent, encoding="utf-8")

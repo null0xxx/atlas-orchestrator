@@ -122,12 +122,22 @@ This is a narrow door and it is written down precisely so it cannot be widened. 
 cover anything that produces a result at all: a manufactured RED is a wrong result, and so is
 a green that was not earned. It covers only a refusal that is loud, correct, and actionable.
 
-**Paid for:** H5. A second `/atlas` request in one session used to inherit the first
-request's frozen packet in silence — a defect, and closed as one. What remains is that a
-second review cannot run: it now prints `SESSION_ALREADY_USED` and says to start a new
-session. No input produces a wrong result, so it is a limitation, recorded in `AGENTS.md`'s
-open items rather than counted as an unfixed defect. The 6-lens challenge that reached that
-verdict is §12 of the 2026-09-12 defect-closure plan, and it records what would reverse it.
+**Paid for:** H5 — and the way it was paid for is the more important half.
+
+A second `/atlas` request in one session used to inherit the first request's frozen packet
+in silence. That was a defect and was closed as one. What remained — a second review could
+not *run* — was classified a limitation under this rule, and a 6-lens challenge returned
+`DO NOT BUILD` on solid measurements: every design had to re-key `$ATLAS_SESSION_ID` at 150
+sites, five of them hand-built paths no `ctxstore` change could reach.
+
+**And then it was closed anyway, within the hour,** by a design nobody had tried: archive the
+*first* run instead of re-keying the second. The measurements were right; the search was
+incomplete.
+
+So the rule stands, with the lesson attached: **classifying it must never end the search.**
+A limitation is a statement about today's behaviour, never a verdict on what is possible. Both
+records are kept — §12 of the 2026-09-12 plan carries its own `SUPERSEDED` marker rather than
+being rewritten, because a challenge that quietly edits its conclusion teaches nothing.
 
 ## 3. Records
 
@@ -189,6 +199,23 @@ and the untouched `difftool` path runs — which is byte-for-byte today's behavi
 ### 4.4 Move both runtimes in the same commit
 
 `skills/atlas/` and `runtimes/opencode/skill/atlas/` are one change, always.
+
+### 4.6 A challenge must ask whether its candidate set is complete
+
+Six lenses applied to three options tell you which of those three is best. They tell you
+nothing about a fourth. Before concluding `DO NOT BUILD`, state the candidate set explicitly
+and ask what is *not* in it.
+
+**Paid for:** H5's challenge examined every design that gave the **second** run a different
+id, measured each correctly, and concluded the cost was prohibitive — 150 sites across two
+runtimes, five of them unreachable from `ctxstore`. It was right about all of them. The
+option it never listed was to move the **first** run: archive it and take the id back. One
+function, no re-keying, no platform assumption. H5 closed within the hour, and its own
+2026-07 acceptance gate now passes un-skipped.
+
+The challenge is kept with a `SUPERSEDED` marker rather than rewritten, because *"rigorous
+about every option it listed, wrong about the one it did not"* is a failure worth being able
+to point at.
 
 ### 4.5 Skip loudly; never pass quietly
 

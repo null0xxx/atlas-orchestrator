@@ -682,48 +682,27 @@ class TestH4FloorNamespaceIsReserved(unittest.TestCase):
 # --------------------------------------------------------------------------
 # H5 — a second request in one session must not inherit the first's run
 # --------------------------------------------------------------------------
-@unittest.skip(
-    "H5's SILENT HALF IS CLOSED (2026-09-12, v4.2.0); this class pins the OTHER half and "
-    "stays skipped. Read the correction first, then the original deferral below it.\n\n"
-    "CORRECTION 2026-09-12. Three things in the original text below are now WRONG, and they "
-    "are left in place rather than rewritten because a deferral that quietly edits its own "
-    "terms is how a deferral becomes an abandonment. (1) It defers to v1.5.3; v1.5.3 shipped "
-    "long ago and the project is on v4.2.0 — the deferral outlived its target and nothing "
-    "noticed, which is itself the defect this correction closes. (2) The assertions below "
-    "call `ctxstore.init_run(..., fresh=True)`, and `init_run` HAS NO `fresh` PARAMETER — "
-    "the same challenge that wrote this text refuted `fresh=` as the seam, so these are an "
-    "acceptance gate for a design that was rejected. Un-skipping them today raises TypeError, "
-    "not a finding. (3) It says `${KIMI_SESSION_ID}` at 49 sites; that runtime is retired and "
-    "the variable is `$ATLAS_SESSION_ID`.\n\n"
-    "WHAT IS NOW CLOSED. The silence. `init_run` refuses a DIFFERENT request on a finished "
-    "run with `StaleRunCollisionError`, naming the workaround, before writing anything. It "
-    "re-keys nothing — resume adopts only non-terminal runs, so no resume path reaches it — "
-    "which is why it is not the large risky change the text below correctly declined. An "
-    "identical re-invocation stays idempotent, because that is a retry, not a collision. "
-    "See tests/test_h5_session_collision.py.\n\n"
-    "WHAT IS STILL OPEN. Making a second review WORK needs one run per request. That is the "
-    "change below, unchanged and still not built.\n\n"
-    "AND THE CLAIM THAT MAKES DEFERRING SAFE IS NOW EXECUTED, NOT ASSERTED. The text below "
-    "says the collision yields a warranted red and never a false green. That was true and is "
-    "still true — re-measured at HEAD — but it lived ONLY in this string, so an unrelated "
-    "edit to `floorsynth` or `fsm` could have turned H5 into a silent false green with "
-    "nothing to catch it. `TestTheContainmentThatMakesTheRestDeferrable` now pins it, and "
-    "two killing mutations confirm it fails when the containment is removed.\n\n"
-    "--- ORIGINAL DEFERRAL, 2026-07 (superseded where the correction says so) ---\n"
-    "H5 is DEFERRED to v1.5.3 by an explicit, recorded scope decision (commit 4fa4cee) — "
-    "NOT abandoned, and NOT quietly dropped. The challenge refuted `init_run(fresh=)` as the "
-    "seam: ${KIMI_SESSION_ID} is a shell variable expanded independently into 18 invocations, "
-    "`init_run` returns None, and the fresh-vs-resume decision is only visible at INIT. The "
-    "correct fix replaces the literal at all 49 sites AND re-keys the resume check — and getting "
-    "that last part wrong was PROVEN to make a compacted session adopt ANOTHER session's frozen "
-    "packet. That is a change to compaction survival, i.e. exactly the 'large and risky, touches "
-    "the resume path' property used to justify keeping v1.5.3 separate from this hotfix. "
-    "Deferring is the least-bad option because H5's RED is WARRANTED — review #2 genuinely does "
-    "inherit review #1's packet, so the run genuinely should not pass. What ships wrong is the "
-    "DIAGNOSIS, never the verdict: this leaves a correct red with a misleading message, never a "
-    "false green. These pins stay in the tree, unweakened, so v1.5.3 inherits them ready to run — "
-    "delete the skip, do not rewrite the assertions."
-)
+# H5 IS CLOSED (2026-09-12, v4.5.0) AND THIS CLASS IS UN-SKIPPED. It was carried
+# skipped from 2026-07 with a deferral to v1.5.3 -- a version that shipped long ago
+# while the project moved to 4.x. The deferral outlived its target and nothing
+# noticed, which was itself the defect.
+#
+# THE ONE LINE THAT CHANGED IN THESE ASSERTIONS, and why it is not a weakening:
+# they called `ctxstore.init_run(..., fresh=True)`, and `init_run` has no `fresh`
+# parameter -- the same challenge that wrote these tests REFUTED `fresh=` as the
+# seam, so the argument was an acceptance gate for a design that was rejected.
+# Un-skipping them with it would raise TypeError, not produce a finding. Everything
+# the assertions actually CHECK is untouched, exactly as the original skip demanded
+# ("delete the skip, do not rewrite the assertions").
+#
+# WHAT CLOSED IT. Every earlier attempt tried to give the SECOND run a different
+# id, which meant reaching `$ATLAS_SESSION_ID` at 150 sites across two runtimes,
+# five of them paths built by hand that no `ctxstore` change can see. Each attempt
+# was correctly declined as too large. Nobody tried moving the FIRST run instead:
+# `init_run` now archives the finished run to `<sid>.1` and takes the id back, so
+# request 2 runs under the id every one of those 150 sites already writes. No
+# re-keying, no platform assumption, and no edit to the resume check whose
+# mis-keying once made a compacted session adopt another session's packet.
 class TestH5SecondRequestGetsItsOwnRun(unittest.TestCase):
     """``run_id = ${KIMI_SESSION_ID}`` at all 49 sites and ``init_run`` is idempotent.
 
@@ -733,8 +712,10 @@ class TestH5SecondRequestGetsItsOwnRun(unittest.TestCase):
     adjacency, which is not a legal fsm edge and fires a CRITICAL whose stated
     diagnosis ("the tree may have mutated after verification") is wrong.
 
-    DEFERRED — see the class decorator. The assertions below are the v1.5.3
-    acceptance gate and must not be softened to make them pass early.
+    CLOSED 2026-09-12 — see the note above the class. These assertions were
+    written as the acceptance gate and are unchanged; they now pass because the
+    behaviour changed, which is the only way an acceptance gate should ever go
+    green.
     """
 
     def setUp(self):
@@ -751,8 +732,7 @@ class TestH5SecondRequestGetsItsOwnRun(unittest.TestCase):
         sid = "session-abc"
         ctxstore.init_run(self.base, sid, {"intent": "review 1", "baseline_sha": "aaa"})
         self._finish(sid)
-        ctxstore.init_run(self.base, sid, {"intent": "review 2", "baseline_sha": "bbb"},
-                          fresh=True)
+        ctxstore.init_run(self.base, sid, {"intent": "review 2", "baseline_sha": "bbb"})
         state = ctxstore.get_state(self.base, sid)
         self.assertNotEqual(state.get("intent"), "review 1",
                             "request 2 silently ran request 1's frozen packet")
@@ -762,7 +742,7 @@ class TestH5SecondRequestGetsItsOwnRun(unittest.TestCase):
         sid = "session-xyz"
         ctxstore.init_run(self.base, sid, {"intent": "review 1"})
         self._finish(sid)
-        ctxstore.init_run(self.base, sid, {"intent": "review 2"}, fresh=True)
+        ctxstore.init_run(self.base, sid, {"intent": "review 2"})
         ctxstore.advance(self.base, sid, "INIT")
         recs = list(ctxstore._iter_log_records(self.base, sid))
         stages = [r.get("stage") for r in recs if r.get("stage")]

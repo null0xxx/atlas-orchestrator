@@ -4,6 +4,48 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.0] — 2026-09-12
+
+### Fixed — H5 is closed: a second review in one session now runs
+Carried since 2026-07, deferred to a version that shipped long ago, and declined by a 6-lens
+challenge **an hour before this**. Closed by the option nobody had listed.
+
+Every earlier design tried to give the **second** run a different id — which meant reaching
+`$ATLAS_SESSION_ID` at **150** sites across the two runtimes, five of them paths built by hand that
+no `ctxstore` change can see (`git worktree add`, `ctxevents.record`, `rollback_driver`, the
+readiness probe, the diff location). That analysis was correct, and every such design was correctly
+declined as too large and too risky.
+
+**Move the first run instead.** `ctxstore.init_run` now archives a finished run to
+`.atlas/<session>.<n>/` — intact, with its `state.json`, `log.jsonl`, artifacts and draft — and
+takes the id back, so request 2 runs under the id all 150 sites already write. One function. No
+re-keying, no platform assumption, and no edit to the resume check whose mis-keying once made a
+compacted session adopt another session's packet.
+
+**It fails closed.** If the finished run cannot be moved (read-only `.atlas/`, a permission fault),
+`StaleRunCollisionError` refuses rather than continuing on top of it — because continuing *is* the
+defect. The completed run is left byte-identical after a refusal.
+
+`git worktree add` takes **`-B`** rather than `-b`: the archive frees the directory, but the scratch
+branch `atlas/<session>` still exists from request 1 and `-b` would abort.
+
+**H5's own 2026-07 acceptance gate is un-skipped and passes.** One line changed in it — a call to
+`init_run(..., fresh=True)`, a parameter that never existed, from a design the same challenge had
+refuted. Everything the assertions check is untouched, exactly as the original skip demanded.
+
+### Added — rule 4.6: a challenge must ask whether its candidate set is complete
+Six lenses applied to three options tell you which of those three is best. They tell you nothing
+about a fourth. §12 of the defect-closure plan keeps its `DO NOT BUILD` verdict with a `SUPERSEDED`
+marker rather than being rewritten, because *"rigorous about every option it listed, wrong about the
+one it did not"* is a failure worth being able to point at. `docs/engineering-rules.md` §2.8 keeps
+the defect-vs-limitation criterion — it is sound — with the lesson attached: **classifying it must
+never end the search.**
+
+### Verified — the remaining skips hide nothing
+The two opt-in live OOM-kill tests (`ATLAS_LIVE_MEMCAP=1`, they drive a real kernel memcg OOM) were
+run and **pass**. With H5's two now un-skipped, every skip in the suite has been executed at least
+once and accounted for.
+
 ## [4.4.0] — 2026-09-12
 
 ### Fixed — a green run could quietly mean a smaller run

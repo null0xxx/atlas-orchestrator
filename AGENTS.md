@@ -11,7 +11,7 @@ what exists, how to verify it, and what is still open. For depth, follow the lin
 
 **atlas-orchestrator** — a many-agent, quality-calibrated orchestrator plugin for **Claude Code CLI** with
 **114 vendored official skill packages** built in. Public repo:
-<https://github.com/null0xxx/atlas-orchestrator> (v4.4.0, MIT). **Two** load paths are now
+<https://github.com/null0xxx/atlas-orchestrator> (v4.5.0, MIT). **Two** load paths are now
 live-confirmed, and which one you want depends on whether the session will EDIT this repo:
 
 - **Persistent install (use atlas-orchestrator ON other projects).** Confirmed working 2026-08-24 on
@@ -168,23 +168,16 @@ not sufficient — everything must stay green on all three lanes.
   surface the residual for human revert/keep/discard at OUTPUT. Events → `hooks.jsonl` (via
   `hooks/telemetry.sh` + `scripts/ctxevents.py`), never `log.jsonl`.
 
-## Open items (as of v4.4.0)
+## Open items (as of v4.5.0)
 
-- **H5 — LIMITATION (not an open defect): a second `/atlas` request in one session cannot run.** One session is one
-  `$ATLAS_SESSION_ID` and the run id IS the session id, so request 2 addresses request 1's finished
-  run. The **silent** half is closed: `ctxstore.init_run` raises `StaleRunCollisionError` for a
-  different request on a finished run rather than inheriting its frozen packet. The **remaining**
-  half — making request 2 work — is DECLINED, not pending: the 6-lens challenge in §12 of
-  `docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md` returned
-  **DO NOT BUILD**, because the only design that reaches all 150 `$ATLAS_SESSION_ID` sites depends
-  on an unverifiable platform behaviour, and the cheap `_run_dir` variant was measured to split a
-  run in two (the worktree, `ctxevents` and `rollback_driver` build run paths by hand). The
-  challenge records the single measurement that would reverse it.
-  **Workaround: start a new session per review** — printed to the user at the moment it is needed,
-  as `SESSION_ALREADY_USED`. Classified a LIMITATION by the criterion in
-  `docs/engineering-rules.md` §2.8: no input produces a wrong result. Not in
-  `.open-defects-baseline.txt`; pinned by `tests/test_h5_session_collision.py`, including the
-  containment that keeps the collision a warranted red rather than a false green.
+- **H5 — CLOSED (v4.5.0).** A second `/atlas` request in one session used to inherit the first
+  request's frozen packet in silence; it now gets its own run. `ctxstore.init_run` archives the
+  finished run to `.atlas/<session>.<n>/` — intact, with its state, ledger, artifacts and draft —
+  and takes the id back, so request 2 runs under the id all 150 `$ATLAS_SESSION_ID` sites already
+  write. No re-keying, no platform assumption, no change to the resume check. Fails CLOSED: if the
+  finished run cannot be moved, `StaleRunCollisionError` refuses rather than continuing on top of
+  it. H5's own 2026-07 acceptance gate is un-skipped and passes
+  (`tests/test_v1521_regressions.py::TestH5SecondRequestGetsItsOwnRun`).
 
 > **For the Kimi Code → Claude Code CLI migration:** all 5 stages have landed and both of the
 > blueprint's own READY conditions were live-verified — but that is not the same claim as "100%

@@ -449,6 +449,23 @@ rather than closed.
 
 ## 12. H5's remaining half — 6-lens challenge. Verdict: DO NOT BUILD, and reclassify
 
+> ### ⚠️ SUPERSEDED, 2026-09-12, within the hour — and left standing on purpose
+>
+> **H5 was closed.** Everything below is measured and still true as far as it goes; the
+> conclusion it draws is not. Every option considered here tried to give the SECOND run a
+> different id, and each therefore had to reach `$ATLAS_SESSION_ID` at 150 sites, five of
+> them hand-built paths no `ctxstore` change can see. That analysis is correct. **The option
+> nobody listed is to move the FIRST run:** `init_run` archives the finished run to
+> `<sid>.1` and takes the id back, so request 2 runs under the id every one of those 150
+> sites already writes — one function, no re-keying, no platform assumption, no edit to the
+> resume check. H5's own 2026-07 acceptance gate is now un-skipped and passes.
+>
+> This section is kept rather than rewritten because the failure it demonstrates is worth
+> more than the verdict it reached: **a challenge can be rigorous about every option it
+> listed and still be wrong about the ones it did not.** Six lenses examined the candidates;
+> none asked whether the candidate set was complete. See `docs/engineering-rules.md` §2.8
+> and §4.6.
+
 H5's silent half is closed: a second request on a finished run raises
 `StaleRunCollisionError` instead of inheriting the first request's frozen packet. What
 remains is *making a second review in one session actually work*. This is the challenge
