@@ -169,3 +169,82 @@ class TestTheSkillNeverBlocksOnAForeignTarget(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+_CODERS = (_ROOT / "agents" / "elite-coder.md",
+           _ROOT / "runtimes" / "opencode" / "agent" / "elite-coder.md")
+
+
+class TestTheCoderIsNotToldToRename(unittest.TestCase):
+    """R1's residue. Fixing the gate is not fixing the defect while the ROLE FILE
+    still carries the instruction — a role file is read by an agent as an order,
+    and this one told it to make `docs_clean` true in whatever repo it was editing.
+
+    Killed by: restoring "file names match the repo convention" to either file's
+    blocking list.
+    """
+
+    def test_neither_coder_is_told_to_match_a_convention_that_is_not_the_targets(self):
+        for role in _CODERS:
+            with self.subTest(runtime=role.parent.parent.name):
+                text = role.read_text(encoding="utf-8")
+                self.assertNotIn("file names match the repo convention", text)
+                self.assertIn("Do NOT rename an existing file", text)
+
+    def test_the_blocking_tier_no_longer_claims_docs_clean_binds_everywhere(self):
+        for role in _CODERS:
+            with self.subTest(runtime=role.parent.parent.name):
+                text = role.read_text(encoding="utf-8")
+                self.assertIn("only when atlas is reviewing its own repository", text)
+
+
+class TestTheCoderIsToldWhereToSelfVerify(unittest.TestCase):
+    """R5. The question as filed was "does a real coder run `verify_cmd` in
+    `review_root`?" — to be answered by grepping transcripts. The transcripts were
+    never the answer: **the instruction did not exist.** Neither role file named a
+    working directory anywhere, so there was nothing to obey or disobey.
+
+    It matters in exactly one lane and matters a lot there. Under SAFE-1 isolation
+    `review_root` is `.atlas/<session>/worktree` while the coder's shell starts in
+    the parent repo, so an unqualified `verify_cmd` tests an UNMODIFIED tree and
+    returns `STATUS: COMPLETE` for work it never saw. The gate itself is sound —
+    `runcheck.run(..., cwd=review_root)` — so this is a false self-report, not a
+    false green, and it costs refine passes and misleads the human.
+
+    Killed by: dropping the `target` root clause from either file.
+    """
+
+    def test_both_runtimes_name_the_root(self):
+        for role in _CODERS:
+            with self.subTest(runtime=role.parent.parent.name):
+                text = role.read_text(encoding="utf-8")
+                self.assertIn("from the packet's\n   `target` root", text)
+                self.assertIn("not from whatever directory your shell started in",
+                              text)
+
+    def test_the_reason_travels_with_the_instruction(self):
+        """A bare "run it in `target`" is a rule to be dropped by the next editor.
+        The worktree consequence is what makes it keepable."""
+        for role in _CODERS:
+            with self.subTest(runtime=role.parent.parent.name):
+                self.assertIn("unmodified** tree and reports a green",
+                              role.read_text(encoding="utf-8"))
+
+
+class TestSelfVerificationIsNotClaimedToBlock(unittest.TestCase):
+    """A5's class, one instance late. The blocking tier carried "Self-verify
+    before returning" duplicated VERBATIM from the cannot-block tier — the same
+    sentence cannot both stop a change and not stop it. Nothing in `verdict.gate`
+    reads the coder's `STATUS`; the item's own last sentence said as much while
+    sitting under a heading that said the opposite. The A5 split copied it up
+    instead of moving it.
+
+    Killed by: putting a second copy back under the blocking heading."""
+
+    def test_it_appears_exactly_once_and_not_under_the_blocking_heading(self):
+        for role in _CODERS:
+            with self.subTest(runtime=role.parent.parent.name):
+                text = role.read_text(encoding="utf-8")
+                self.assertEqual(text.count("**Self-verify before returning.**"), 1)
+                blocking = text.split("## ⚠️ MECHANICALLY CHECKED")[0]
+                self.assertNotIn("Self-verify before returning", blocking)

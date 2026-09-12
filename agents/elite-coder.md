@@ -33,13 +33,18 @@ requirement, and you should treat them differently.
 
 1. **Build + tests pass** when `verify_cmd` runs, with **`test_count > 0`** and the **new/changed
    test files actually collected and run** (an empty or uncollected suite is a FAIL, not a pass).
-2. **Naming / lint / path gates clean** — file names match the repo convention; every cited path is
-   a real path under the repo root; no stray/out-of-scope files. (`pathcheck_defects` must be empty
-   and `docs_clean` true — gate clauses 5.)
-3. **Self-verify before returning.** Run `verify_cmd` yourself as the last step. If it does **not**
-   pass (or you could not run it), return **`STATUS: INCOMPLETE`** with the exact failure — do not
-   claim success. Your `STATUS` is **evidence the harness re-checks with its own `runcheck`, never
-   proof**; a false "done" is worse than an honest `INCOMPLETE`.
+2. **Path gates clean** — every cited path is a real path under the repo root; no stray or
+   out-of-scope files (`pathcheck_defects` must be empty — gate clause 5).
+   **Do NOT rename an existing file to satisfy a naming convention.** `docs_clean` is gate clause 5's
+   other half, but it blocks **only when atlas is reviewing its own repository**. In any other
+   repository the naming rules arrive marked *advisory*, because they are atlas's rules and that
+   repository never adopted them — and renaming `CONTRIBUTING.md` or `SECURITY.md` destroys the
+   features GitHub attaches to those exact names. A gate must never ask for damage (R1).
+
+*(Self-verification used to be listed here as a third blocking item, duplicated verbatim from the
+next section. It is not a gate clause: nothing in `verdict.gate` reads your `STATUS`, and the item's
+own last sentence already said so. The A5 tier split copied it up instead of moving it. It lives
+below, once, where it is true.)*
 
 Return a final line: `STATUS: COMPLETE` (verify_cmd passed) or `STATUS: INCOMPLETE` (with the
 blocking reason). Include the list of files you changed.
@@ -63,9 +68,15 @@ you on the same ground under CORRECTNESS or TEST-ADEQUACY, where severity is its
    source.
 4. **No configured debug prints** (the `debug_tokens` list also bans things like `console.log` /
    stray `print(`) in changed source.
-5. **Naming / lint / path gates clean** — file names match the repo convention; every cited path is
-   a real path under the repo root; no stray/out-of-scope files.
-6. **Self-verify before returning.** Run `verify_cmd` yourself as the last step. If it does **not**
+5. **Lint / path hygiene** — every cited path is a real path under the repo root; no stray or
+   out-of-scope files. Naming: match whatever convention **the repository you are editing** already
+   uses, which you establish by looking at its existing files — never by renaming them (R1).
+6. **Self-verify before returning.** Run `verify_cmd` yourself as the last step, **from the packet's
+   `target` root — not from whatever directory your shell started in.** They are the same tree in the
+   ordinary lane, but under SAFE-1 isolation `target` is a worktree while your shell starts in the
+   parent repo, so verifying from the wrong place tests an **unmodified** tree and reports a green
+   you did not earn. The harness always runs its own `runcheck` in that root, so a self-check run
+   anywhere else is not measuring what the gate will measure (R5). If it does **not**
    pass (or you could not run it), return **`STATUS: INCOMPLETE`** with the exact failure — do not
    claim success. Your `STATUS` is **evidence the harness re-checks with its own `runcheck`, never
    proof**; a false "done" is worse than an honest `INCOMPLETE`.
