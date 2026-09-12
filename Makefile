@@ -38,8 +38,28 @@ test: ## Run the unit tests
 inventory-drift: ## Fail if references/README index drifts from the filesystem
 	python3 scripts/inventory_drift.py
 
-check-shell: ## Validate shell script syntax (git hooks, plugin hooks, installer, probes)
-	@rc=0; for f in .githooks/* hooks/*.sh probe/*.sh scripts/*.sh; do [ -e "$$f" ] && { sh -n "$$f" || rc=1; }; done; [ $$rc -eq 0 ] && echo "Shell scripts syntax OK." || echo "Shell scripts syntax FAILED." >&2; exit $$rc
+# EVERY shell on the host, not just `sh` -- a syntax gate is worth exactly as much
+# as the strictest parser it runs, and `sh` is dash here.
+#
+# PROOF BOUNDARY, measured rather than hoped. This does NOT catch everything a
+# stricter shell rejects. On 2026-09-12 `hooks/init-env.sh` failed under posh at
+# RUNTIME with "case unmatched", truncating the env file -- and `posh -n` accepted
+# that same file, because a no-exec parse does not descend into command
+# substitutions. Only executing the hook found it, which
+# tests/test_init_env_hook.py does. This target is a cheap first filter, never the
+# portability gate.
+check-shell: ## Validate shell script syntax under EVERY POSIX shell installed here
+	@rc=0; shells="sh"; \
+	for s in dash posh mksh ksh yash; do command -v $$s >/dev/null 2>&1 && shells="$$shells $$s"; done; \
+	command -v busybox >/dev/null 2>&1 && shells="$$shells busybox"; \
+	for f in .githooks/* hooks/*.sh probe/*.sh scripts/*.sh; do \
+	  [ -e "$$f" ] || continue; \
+	  for s in $$shells; do \
+	    if [ "$$s" = busybox ]; then out=$$(busybox sh -n "$$f" 2>&1) || { echo "check-shell: $$s: $$f: $$out" >&2; rc=1; }; \
+	    else out=$$($$s -n "$$f" 2>&1) || { echo "check-shell: $$s: $$f: $$out" >&2; rc=1; }; fi; \
+	  done; \
+	done; \
+	[ $$rc -eq 0 ] && echo "Shell scripts syntax OK under:$${shells# }" || echo "Shell scripts syntax FAILED." >&2; exit $$rc
 
 negative-gate: ## Red-team fixture matrix: good->OK, each bad_*->UNVERIFIED (P3)
 	python3 scripts/run_negative_gate.py

@@ -112,6 +112,32 @@ the containment is removed. The original deferral text is corrected **in place**
 wrong and left visible: its acceptance assertions call `init_run(fresh=True)`, a parameter that does
 not exist, because the same challenge that wrote them refuted `fresh=` as the seam.
 
+### Fixed — one character in `hooks/init-env.sh` truncated the session env file
+Found the instant a shell strict enough to witness it was installed. Under **posh** (Debian's
+minimal POSIX shell) the hook failed with ``syntax error: `case' unmatched`` and wrote a
+**truncated** env file — 189 bytes with `ATLAS_SESSION_ID` missing entirely, while the earlier
+exports were present, so nothing looked broken.
+
+The cause is a POSIX ambiguity: the `)` that closes a `case` pattern **inside a command
+substitution** can be read as closing the substitution. The fix is the optional leading `(`, which
+POSIX permits and every shell accepts:
+
+```
+bare pattern  -> rc=1, "case unmatched", env file truncated at 189 bytes
+leading `(`   -> rc=0, env file complete at 222 bytes
+```
+
+dash accepts the bare form, which is why every gate and test here passed for this file's whole life
+— and this is the same file whose zero-byte output was the original v1.5.x outage.
+
+**`make check-shell` does not catch this, and now says so.** `posh -n` accepts the broken file: a
+no-exec parse does not descend into command substitutions. Only *executing* the hook finds it, which
+`tests/test_init_env_hook.py` does under every discovered shell. The target still runs every
+installed shell (dash, posh, busybox, …) rather than `sh` alone — a syntax gate is worth as much as
+the strictest parser it runs — but it is a first filter, never the portability gate.
+
+`make ci` is now **green end to end on a developer host** for the first time.
+
 ### Added — the two runtimes are now provably the same program
 Nothing enforced it. Every fix in this programme had to be applied to
 `skills/atlas/SKILL.md` and `runtimes/opencode/skill/atlas/SKILL.md` by hand and remembered each

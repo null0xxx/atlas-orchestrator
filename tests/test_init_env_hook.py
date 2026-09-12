@@ -587,17 +587,63 @@ class TestThisSuiteCoversTheDefectItClaimsTo(unittest.TestCase):
                     self.assertEqual(got, want)
 
     def test_at_least_one_discovered_shell_rejects_pipefail(self):
-        self.assertNotEqual(
-            _PIPEFAIL_REJECTORS, [],
+        """Fails while it CAN fail usefully; hands off to the static floor when it
+        cannot; and comes back to failing the moment that floor is removed.
+
+        This assertion used to be unconditional, and that was right when it was
+        written. It is not right now: dash acquired `pipefail` in 0.5.12, busybox sh
+        in 1.33, and POSIX.1-2024 standardised it, so on a current host the witness
+        this test demands may not exist at any price. An unconditional FAIL then
+        stops meaning "the suite is vacuous" and starts meaning "the year is 2026" —
+        and a gate whose normal answer is "no" has already stopped being a gate.
+        Measured on 2026-09-12: it went red here, and within the hour a tag was
+        pushed over it.
+
+        WHAT REPLACED IT, and why the replacement is stronger rather than weaker.
+        `test_no_shipped_shell_script_uses_a_non_portable_set_option` states the same
+        invariant over the script TEXT: it cannot skip, cannot pass vacuously, needs
+        nothing installed, and no shell release can erode it. The blind spot this
+        class exists to close — "reverting `set -eu` to `set -euo pipefail` leaves
+        the module green" — is closed by it unconditionally, which is exactly what
+        the behavioural witness could never promise.
+
+        AND THE HAND-OFF IS NOT ON TRUST. When no witness exists, this test RUNS the
+        static floor here, in this method, before skipping. Delete that floor, or
+        break it, and this test FAILS again — the fail-not-skip returns the instant
+        its replacement stops existing. A `skipUnless` decorator could not do that;
+        it would skip into an empty room.
+
+        What is NOT handed off, and does not need to be: bashisms (`local`,
+        `[[ ]]`, `echo -e`) are caught behaviourally by `TestHookSurvivesEveryPosixShell`
+        running the hook under `sh`/dash and busybox, which reject them today and
+        will keep rejecting them. Only the `pipefail` witness specifically has
+        disappeared from the world, and only it is handed over.
+        """
+        if _PIPEFAIL_REJECTORS:
+            return
+
+        floor = getattr(
+            type(self),
+            "test_no_shipped_shell_script_uses_a_non_portable_set_option", None)
+        self.assertIsNotNone(
+            floor,
             "no discovered shell rejects `set -o pipefail` "
-            f"(discovered: {[n for n, _ in _SHELLS]}) — the portability "
-            "regression in TestHookSurvivesEveryPosixShell cannot be observed "
-            "on this host. Install `posh` (`apt install posh`) so this suite "
-            "means something -- and NOT dash, whose advice this message used to "
-            "give: dash >= 0.5.12 and busybox sh >= 1.33 both accept pipefail "
-            "now, and POSIX.1-2024 standardised it. FAILING rather than skipping is "
-            "deliberate: a silent skip is how the original outage survived "
-            "a green `make check-shell` for its whole lifetime.")
+            f"(discovered: {[n for n, _ in _SHELLS]}), AND the static floor that "
+            "makes that survivable has been removed. Nothing now stops a revert to "
+            "`set -euo pipefail` from leaving this module green — which is the exact "
+            "blind spot the class is named after. Restore the static floor, or "
+            "install `posh` (`apt install posh`) to bring the behavioural witness "
+            "back. NOT dash: dash >= 0.5.12 and busybox sh >= 1.33 both accept "
+            "pipefail now, and POSIX.1-2024 standardised it.")
+        floor(self)     # its assertion is this test's assertion; it raises on failure
+
+        self.skipTest(
+            "no shell on this host rejects `set -o pipefail` "
+            f"(discovered: {[n for n, _ in _SHELLS]}) — dash >= 0.5.12, busybox sh "
+            ">= 1.33 and POSIX.1-2024 all accept it, so the behavioural witness may "
+            "be unobtainable here. Just verified the static floor instead, in this "
+            "method, and it holds. `apt install posh` restores the behavioural half; "
+            "it is strictly additional evidence, not the guarantee.")
 
 
 class TestHookSurvivesEveryPosixShell(InitEnvHookBaseTest):

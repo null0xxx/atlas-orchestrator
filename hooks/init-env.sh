@@ -597,12 +597,44 @@ esac
 #
 # A rejected value is blanked rather than fatal — the same fail-open contract
 # the header documents for a missing session_id.
+# TWO PORTABILITY RULES GOVERN THE BLOCK BELOW. Both were measured on 2026-09-12
+# against posh, the Debian Policy-compliant Ordinary SHell, by RUNNING this hook
+# under it. Neither is style.
+#
+# 1. THE CASE PATTERN CARRIES A LEADING `(`, and that one character is the whole
+#    fix. POSIX warns that the `)` closing a case pattern is ambiguous inside a
+#    command substitution, and a strict parser reads it as closing the
+#    substitution. Measured, running this file under posh:
+#
+#      bare pattern  -> rc=1, "syntax error: `case' unmatched", env file TRUNCATED
+#                       at 189 bytes with ATLAS_SESSION_ID missing entirely
+#      leading `(`   -> rc=0, env file complete at 222 bytes
+#
+#    A truncated env file is the v1.5.x outage in its most dangerous form: the
+#    session starts with SOME exports present, so nothing looks broken, and the
+#    run id is simply absent. dash accepts the bare form, which is why every gate
+#    and test here passed for this file's whole life. The leading `(` is optional
+#    in POSIX and accepted by every shell.
+#
+# 2. NO COMMENTS GO INSIDE THE SUBSTITUTION. posh does not skip `#` comments while
+#    scanning for the closing paren, so an apostrophe, a backtick or an unbalanced
+#    `(` in a comment there breaks the parse. Measured: the first draft of THIS
+#    note lived inside the block and broke it three separate ways before this
+#    sentence was written. Explanation belongs out here.
+#
+# WHAT CATCHES A REGRESSION, stated precisely because the obvious answer is wrong:
+# NOT `make check-shell`. `posh -n` accepts the bare form -- its no-exec parse does
+# not descend into command substitutions, so the syntax gate printed OK on the
+# broken file. Only EXECUTING the hook finds it, which is what
+# tests/test_init_env_hook.py does under every discovered shell. That is also how
+# this defect was found at all: it surfaced the moment a shell strict enough to
+# witness it was installed.
 SESSION_ID="$(
     LC_ALL=C
     export LC_ALL
     CANDIDATE="$RAW_SESSION_ID"
     case "$CANDIDATE" in
-        -*|.|..|*[!A-Za-z0-9._-]*) CANDIDATE="" ;;
+        (-*|.|..|*[!A-Za-z0-9._-]*) CANDIDATE="" ;;
     esac
     if [ "${#CANDIDATE}" -gt 128 ]; then
         CANDIDATE=""
