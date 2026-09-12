@@ -84,8 +84,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v4.1.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.1.0
+git clone --branch v4.2.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.2.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -452,6 +452,7 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 - [`docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md`](docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md) — ⛔ **START HERE for the open-defect programme.** The ordered plan for closing every declared open item and adopting what is worth taking from gentle-ai, with its 6-lens challenge recorded in §7 — including what the challenge killed
 - [`docs/agents/`](docs/agents/) — per-repo configuration for the `mattpocock-skills` engineering skills: the [issue tracker](docs/agents/issue-tracker.md) they read and write (GitHub, via `gh`), the [triage label vocabulary](docs/agents/triage-labels.md), and the [domain-doc consumer rules](docs/agents/domain.md). Edit these directly to change how those skills behave here
 - [`docs/release-policy.md`](docs/release-policy.md) — how a release is cut here, and the one enforced rule: a version may not be bumped until the version before it is tagged. Includes what each version gate does and does **not** prove
+- [`docs/engineering-rules.md`](docs/engineering-rules.md) — the working rules, each with the incident that paid for it and the gate that enforces it (or a statement that none does)
 - [`CHANGELOG.md`](CHANGELOG.md) — every release and what changed, newest first (Keep a Changelog format)
 - [`AGENTS.md`](AGENTS.md) — project memory for fast resume: commands, conventions, the skills system, open items
 - [`references/architecture.md`](references/architecture.md) — the atlas design: state machine, agents, invariants

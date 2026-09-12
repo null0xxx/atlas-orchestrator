@@ -4,6 +4,124 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0] — 2026-09-12
+
+### Fixed — a convention may only block the repository that declares it (R1)
+`SKILL.md` ran **this project's** `check_artifact_naming` over every `.md` the coder touched **in
+the target repo**, and one finding produced a blocking CRITICAL. Against an ordinary repository:
+`CONTRIBUTING.md` → *must be all lowercase, must be kebab-case*; `docs/api_reference.md` → *must be
+kebab-case*; `docs/notes.md` → *generic filename not allowed*.
+
+The fact that decided the remedy: **GitHub surfaces its community-health files only at those exact
+uppercase names.** So the defect's `fix` string reached the REFINE loop as a *trusted instruction to
+an autonomous coder* — to rename the user's files and disable the security-reporting link, the
+contributing banner and the code-of-conduct notice. **A gate must never ask for damage.**
+
+`verdict.gate` is FROZEN and untouched; `docs_clean` keeps its place in the PASS bar and in
+`MANDATORY_FLAG_KEYS`. What changed is the question it answers: the rules block only when atlas
+reviews its own repository, and against a foreign target the same findings go to the existing P3
+advisory channel behind `safewrap.wrap_untrusted`, worded to say explicitly that nothing should be
+renamed. Fails safe — an unset or unresolvable root means *advisory*, because a false "not owned"
+costs enforcement here while a false "owned" manufactures a CRITICAL on honest work elsewhere.
+
+Searched for a naming rule safe to impose on an arbitrary repo and found none: `lowercase` is wrong
+for GitHub health files, `kebab-case` is wrong for the `snake_case` most Python projects use, and
+`notes.md` is deliberate in many. **The question is unanswerable from outside the repository.**
+
+Fixing the gate was not fixing the defect: `agents/elite-coder.md` carried the same instruction, and
+a role file is read by an agent as an order. Both readers, both runtimes.
+
+### Fixed — measure what the CODER changed, not what differs from HEAD (H2 / R3)
+`difftool` answered *"what differs from `baseline_sha`?"*, which equals *"what did the coder
+change?"* only in a clean tree. In a tree somebody was working in, their modified, staged and
+untracked files all differ from HEAD too, and `out_of_scope_defects` attributed the lot to the
+coder — measured, four ordinary dirty paths produced **3 blocking HIGH** on an honest run.
+
+`scripts/presnap.py` takes two working-tree snapshots through a **temporary index**, one before the
+coder and one after it but before the build, and diffs them with `git diff-tree`. The user's dirt
+appears on both sides and cancels; the coder's additions, modifications and **deletions** all
+survive — A6 proved that losing the out-of-scope deletion is a false green. The user's real index
+and working tree are never written, both pinned by test.
+
+**Two cheaper forms were measured and are dead.** `git stash create` does not capture untracked
+files, which is H2's entire case. A single snapshot used as the diff *baseline* reports every
+untracked file as a **deletion** — it manufactures findings rather than removing them.
+
+### Fixed — the non-git lane executed what no lens ever saw (R4)
+In a non-git `review_root` (the sandbox/fixture lane) `git_tree_has_baseline` is False, so
+`full_paths_pre_build` was `[]`, so `out_of_scope_defects` was `[]` — and the reviewed diff is
+scope-restricted, so it did not contain the file either, while `runcheck` executed the build. A file
+the coder wrote was **executed and seen by nothing**.
+
+R4 proposed decoupling scope-for-review from scope-for-writing. That is refused: decoupling widens
+this hole. The scopes stay coupled, and `presnap.snapshot_files` — a content-and-mode digest walk —
+restores the whole-tree view git cannot give in that lane. Only `.git` and `.atlas` are excluded,
+each provably not the coder's work; an exclusion list that grew for convenience would become the
+blind spot the function exists to remove.
+
+### Fixed — a coverage claim that shell releases were eroding
+`test_at_least_one_discovered_shell_rejects_pipefail` required a shell that rejects
+`set -o pipefail`. dash acquired it in 0.5.12, busybox sh in 1.33, and POSIX.1-2024 standardised it,
+so `make ci` was **permanently red** on a 2026 developer host — and a gate whose usual answer is
+"no" has stopped being a gate. The behavioural test is kept at full strength (it now also looks for
+`posh`, `mksh`, `ksh`, `yash`), and a new **static** floor over the shipped scripts' `set` options
+states the same invariant where no shell release can reach it.
+
+### Added — a pre-push gate, and the rules that produced it
+`v4.1.0` was tagged and pushed over a red tree hours after `docs/release-policy.md` forbade exactly
+that. The rule was not forgotten; it was dissolved by `make ci … | grep … ; git push`, where the
+pipe hands the pipeline grep's exit status and the `;` pushes unconditionally.
+`.githooks/pre-push` (opt-in, `make install-hooks`) now refuses a push that `make ci` rejects — only
+worth writing once `make ci` could go green on a developer host, which is why the two changes ship
+together. **The v4.1.0 tag was not moved**; rewriting a published ref to tidy the record is the
+class this project corrects, not commits.
+
+`docs/engineering-rules.md` is new: the working rules, each with the incident that paid for it and
+the gate that enforces it — or a plain statement that none does.
+
+### Fixed — R2, R5, and the C-series
+* **R2** — `references/orchestration.md` documented a persistence-base fallback for non-git targets
+  that had no implementation, no caller and no need. Executed: `ctxstore.init_run`/`advance`/
+  `get_state` all succeed in a non-git target, because `.atlas/` is a directory, not a git object.
+  Struck through in place. §5's *separate* out-of-review-tree proposal is untouched — it answers a
+  trust-boundary question that shares only a path shape with this one.
+* **R5** — asked whether a real coder runs `verify_cmd` in `review_root`. **Neither role file named
+  a working directory anywhere**, so there was no instruction to obey. Under SAFE-1 isolation that
+  meant verifying an *unmodified* tree and returning `STATUS: COMPLETE` for work never seen. Both
+  runtimes now say to run it from the packet's `target` root, with the reason attached.
+* **A5 residue** — "Self-verify before returning" appeared verbatim in both the blocking and the
+  cannot-block tiers. Nothing in `verdict.gate` reads the coder's `STATUS`. It lives once now.
+
+### Fixed — a second review in one session no longer silently runs the first one's packet (H5, half)
+Found by reading the suite's **skip list**, not any register. `TestH5SecondRequestGetsItsOwnRun` was
+skipped with *"DEFERRED to v1.5.3"* — a target that shipped long ago while the project moved to 4.x.
+The deferral outlived its target and nothing noticed.
+
+Re-measured at HEAD: a second `/atlas` request in one session addresses the run the first completed,
+`init_run` is idempotent by design, and request 2 ran with `intent='review 1'` and
+`baseline_sha='aaa'`. `init_run` now raises `StaleRunCollisionError` for a **different** request on a
+**finished** run, before writing anything, naming the workaround. It re-keys nothing — resume adopts
+only non-terminal runs — which is why it is not the large, risky change the original deferral
+correctly declined. An identical re-invocation stays idempotent: that is a retry, not a collision.
+
+**And the claim that made deferring safe is now executed rather than asserted.** The skip message
+said the collision yields a warranted red, never a false green. True, and re-verified — but it lived
+*only in that string*, so an unrelated edit to `floorsynth` or `fsm` could have turned H5 into a
+silent false green with nothing to catch it. Two killing mutations confirm the new pin fails when
+the containment is removed. The original deferral text is corrected **in place**, struck where it is
+wrong and left visible: its acceptance assertions call `init_run(fresh=True)`, a parameter that does
+not exist, because the same challenge that wrote them refuted `fresh=` as the seam.
+
+### The ledger, and what it does and does not claim
+`.open-defects-baseline.txt`: **25 items, 0 open.** Every closure carries a receipt whose commit
+names it; none could be written by editing the file.
+
+**That is a statement about the declared population, not about the system.** H5's remaining half —
+making a second review in one session actually *work*, which needs one run per request — is open and
+is not in those 25, because the ratchet's population may shrink and never grow. It is recorded in
+`AGENTS.md`'s open items and pinned by `tests/test_h5_session_collision.py`. H5 was found by reading
+a skip message; the next one will be found somewhere equally unglamorous.
+
 ## [4.1.0] — 2026-09-12
 
 ### Fixed — the frozen packet was not frozen

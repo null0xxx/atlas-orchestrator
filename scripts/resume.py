@@ -16,6 +16,11 @@ import copy
 # Run states past which a run is finished and must not be resumed.
 _TERMINAL_RUN_STATES: frozenset[str] = frozenset({"OUTPUT", "DONE"})
 
+#: Public alias. `ctxstore.init_run` needs the SAME set to recognise the H5
+#: collision, and a run this module calls resumable while that one calls it
+#: finished would be that collision wearing a second face. One definition.
+TERMINAL_RUN_STATES = _TERMINAL_RUN_STATES
+
 
 def is_task_subrun(run_id: str) -> bool:
     """True iff ``run_id`` names a task sub-run (a graph node's isolated run), not the root.

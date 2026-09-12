@@ -33,6 +33,12 @@ import time
 # recorded exactly once, in order; ``CONDITIONAL_STAGES`` are recorded only when
 # their trigger fires (CLARIFY) or once per refine pass (REFINE).
 # ---------------------------------------------------------------------------
+#: Run states from which nothing continues. The SAME set ``scripts/resume.py``
+#: uses to decide what may be resumed, imported rather than retyped: a run this
+#: module called finished and that one called resumable would be the H5 collision
+#: wearing a second face. `resume` imports only the stdlib, so this is not a cycle.
+from scripts.resume import TERMINAL_RUN_STATES
+
 STAGES: tuple[str, ...] = (
     "INIT",
     "INTENT_CAPTURED",
@@ -86,6 +92,32 @@ def _append_log(base: str, run_id: str, entry: dict) -> None:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
+class StaleRunCollisionError(RuntimeError):
+    """A second, DIFFERENT request arrived on a run id whose run already finished.
+
+    H5. One Claude Code session is one ``$ATLAS_SESSION_ID``, and the run id IS the
+    session id, so a second `/atlas` request in the same session addresses the run
+    the first one completed. :func:`init_run` is idempotent by design -- the Context
+    Fidelity Law forbids overwriting a captured intent -- so the second request used
+    to inherit the FIRST one's frozen packet in silence: its intent, its
+    ``scope_paths``, its ``verify_cmd`` and its ``baseline_sha``, while the
+    orchestrator believed it was reviewing the new request.
+
+    MEASURED AT HEAD BEFORE THIS EXISTED: request 2 ran with ``intent='review 1'``
+    and ``baseline_sha='aaa'``. It did NOT produce a false green -- the resulting
+    ``OUTPUT -> INIT`` adjacency trips ``floorsynth.stale_verdict_defects`` and the
+    run ends UNVERIFIED -- but it burned an entire review to arrive at a CRITICAL
+    whose stated diagnosis ("the tree may have mutated after verification") is
+    about something else entirely.
+
+    This does not make a second review WORK; that is H5's remaining half and needs
+    one run per request. It makes the collision loud at the only moment it is cheap
+    to act on, and it re-keys nothing -- resume adopts only NON-terminal runs, so no
+    resume path can reach this. An IDENTICAL re-invocation is still idempotent and
+    still silent, because that is a retry, not a collision.
+    """
+
+
 def init_run(base: str, run_id: str, task_packet: dict) -> None:
     """Create the run directory and freeze the immutable task packet into state.
 
@@ -103,6 +135,19 @@ def init_run(base: str, run_id: str, task_packet: dict) -> None:
     d = _run_dir(base, run_id)
     d.mkdir(parents=True, exist_ok=True)
     intent = str(task_packet.get("intent", ""))
+    # H5: refuse to be silent when a DIFFERENT request lands on a finished run.
+    # Checked before any write, so a refused call leaves the completed run exactly
+    # as it was -- a guard that half-wrote would be worse than the defect.
+    if (d / "state.json").exists():
+        prior = get_state(base, run_id)
+        if (prior.get("current_state") in TERMINAL_RUN_STATES
+                and str(prior.get("intent", "")) != intent):
+            raise StaleRunCollisionError(
+                "run %r already finished at %s with a different intent. This is a "
+                "SECOND request on one session id, and continuing would review the "
+                "FIRST request's frozen packet (its intent, scope_paths, verify_cmd "
+                "and baseline_sha) while reporting on this one. Start a new session "
+                "for a new review." % (run_id, prior.get("current_state")))
     intent_path = d / "intent.txt"
     if not intent_path.exists():
         intent_path.write_text(intent, encoding="utf-8")
