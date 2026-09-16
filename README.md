@@ -43,7 +43,7 @@ The design goal was set explicitly, back when the plugin targeted Kimi CLI (reti
 
 ### Install or update all three hosts
 
-From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or updates Claude Code, Codex, and OpenCode together. It requires Git, Python 3.11+, and the Claude and Codex CLIs; OpenCode discovers the installed skill/agent files. Review `python3 scripts/atlasctl.py plan` first for a read-only preview. The full catalogue adapters ship in v4.8.0. To describe the selected ref accurately, `plan` inspects it in a temporary checkout without changing the managed checkout or host configuration; if the ref cannot be inspected, it reports a deferred catalogue rather than a partial native-only deployment. The default commands fetch the official GitHub repository; `--repo PATH_OR_URL` can instead test a local committed branch. Uncommitted workspace changes are not installed.
+From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or updates Claude Code, Codex, and OpenCode together. It requires Git, Python 3.11+, and the Claude and Codex CLIs; OpenCode discovers the installed skill/agent files. Review `python3 scripts/atlasctl.py plan` first for a read-only preview. The full catalogue adapters and their accurate preview ship in v4.8.1. To describe the selected ref accurately, `plan` inspects it in a temporary checkout without changing the managed checkout or host configuration; if the ref cannot be inspected, it reports a deferred catalogue rather than a partial native-only deployment. The default commands fetch the official GitHub repository; `--repo PATH_OR_URL` can instead test a local committed branch. Uncommitted workspace changes are not installed.
 
 ```bash
 python3 scripts/atlasctl.py apply                       # latest stable vMAJOR.MINOR.PATCH tag
@@ -114,8 +114,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v4.8.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.8.0
+git clone --branch v4.8.1 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.8.1
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted

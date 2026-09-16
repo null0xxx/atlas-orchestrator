@@ -4,6 +4,20 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.8.1] — 2026-09-16
+
+### Fixed — truthful AtlasCtl catalogue previews
+`atlasctl plan` now inspects the exact requested Git ref in an owned temporary checkout before
+listing adapter links. A verified OpenCode preview distinguishes 114 generated package-root links
+plus five native roots from the 156 discovered entries, including 37 nested GitLab skills. It also
+reports destination conflicts separately from catalogue verification and matches Claude's install or
+update command to the existing receipt.
+
+If the requested ref cannot be inspected, the preview is explicitly `deferred` with unknown
+catalogue counts and no partial native-only link list. The cost of an accurate remote preview is a
+temporary Git clone and source access; it never changes the managed checkout, host configuration, or
+installer receipt.
+
 ## [4.8.0] — 2026-09-16
 
 ### Added — complete Atlas catalogue adapters for Codex and OpenCode

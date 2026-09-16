@@ -1,6 +1,6 @@
 # Codex and OpenCode catalogue support
 
-This checkout contains complete, generated native catalogues for Codex and OpenCode. They shipped in v4.8.0. A direct Git Codex plugin install can use this checkout's tracked files. `atlasctl` fetches revisions from the official repository by default; `--repo` can select a local committed branch without publication. Uncommitted workspace changes are not installed.
+This checkout contains complete, generated native catalogues for Codex and OpenCode. They shipped in v4.8.0; the accurate target-ref preview shipped in v4.8.1. A direct Git Codex plugin install can use this checkout's tracked files. `atlasctl` fetches revisions from the official repository by default; `--repo` can select a local committed branch without publication. Uncommitted workspace changes are not installed.
 
 ## Inventory and integrity
 
