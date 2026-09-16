@@ -1,6 +1,21 @@
 {
   "default": {
     "model": "gpt-5.6-luna",
-    "effort": "low"
+    "effort": "medium"
+  },
+  "elite-coder": {
+    "effort": "high"
+  },
+  "planner": {
+    "effort": "high"
+  },
+  "correctness-critic": {
+    "effort": "high"
+  },
+  "security-critic": {
+    "effort": "high"
+  },
+  "integration-critic": {
+    "effort": "high"
   }
 }

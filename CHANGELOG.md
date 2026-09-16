@@ -4,6 +4,18 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.7.1] — 2026-09-16
+
+### Changed — balanced Codex worker reasoning
+The seven Codex workers retain the economical `gpt-5.6-luna` model while the context scout and
+code-quality critic use `medium` reasoning, and the coder, planner, correctness, security, and
+integration workers use `high`. The root session remains user- or host-selected. The runner rejects
+`none`, `minimal`, and `low`; explicit overrides may select supported medium-or-higher tiers.
+
+This is a balanced starting profile, not a claim that every role has identical cost or that its
+quality is already proven optimal. The local catalogue confirms Luna supports `medium` and `high`;
+cross-role quality and quota measurements remain future work.
+
 ## [4.7.0] — 2026-09-16
 
 ### Added — native Codex runtime and reversible multi-host installation

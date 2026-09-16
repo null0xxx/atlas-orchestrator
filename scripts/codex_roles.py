@@ -20,7 +20,10 @@ READ_ONLY = {"context-scout", "planner", "correctness-critic", "code-quality-cri
              "security-critic", "integration-critic"}
 ROLES = READ_ONLY | {"elite-coder"}
 ROOT = Path(__file__).resolve().parents[1]
-EFFORTS = {"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+# Atlas's shipped Codex routing starts at medium.  The Codex CLI has exposed
+# additional upper tiers over time, so retain those explicit selections rather
+# than silently narrowing an advanced user override.
+EFFORTS = {"medium", "high", "xhigh", "max", "ultra"}
 sys.path.insert(0, str(ROOT))
 
 
@@ -33,7 +36,7 @@ def command(role: str, review_root: str, model: str | None = None,
     if not role_file.is_file():
         raise ValueError("missing role instruction: %s" % role_file)
     if effort and effort not in EFFORTS:
-        raise ValueError("unsupported reasoning effort")
+        raise ValueError("Atlas Codex roles require reasoning effort medium or higher")
     sandbox = "read-only" if role in READ_ONLY else "workspace-write"
     instruction = role_file.read_text(encoding="utf-8")
     cmd = ["codex", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
@@ -84,6 +87,8 @@ def role_settings(path: str | None, role: str) -> dict[str, str]:
             raise ValueError("role settings allow only model and effort")
         if any(not isinstance(value, str) or not value for value in item.values()):
             raise ValueError("model and effort must be nonempty strings")
+        if "effort" in item and item["effort"] not in EFFORTS:
+            raise ValueError("Atlas Codex roles require reasoning effort medium or higher")
         result.update(item)
     return result
 

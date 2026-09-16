@@ -21,7 +21,7 @@ class TestExecution(unittest.TestCase):
             self.assertEqual(kwargs['input'], 'packet containing $(touch nope)')
             self.assertNotIn('OPENAI_API_KEY', kwargs['env'])
             self.assertEqual(args[args.index('-m')+1], 'gpt-5.6-luna')
-            self.assertIn('model_reasoning_effort="low"',args)
+            self.assertIn('model_reasoning_effort="high"',args)
             return subprocess.CompletedProcess(args, rc, 'diagnostics only', 'failure')
         return child
 
@@ -78,13 +78,16 @@ class TestExecution(unittest.TestCase):
     def test_user_economy_candidates_apply_to_every_role(self):
         with tempfile.TemporaryDirectory() as root:
             config=Path(root,'roles.json')
-            config.write_text(json.dumps({'default':{'model':'user-selected-candidate','effort':'low'},'security-critic':{'effort':'high'}}))
+            config.write_text(json.dumps({'default':{'model':'user-selected-candidate','effort':'medium'},'security-critic':{'effort':'high'}}))
             for role in codex_roles.ROLES:
                 settings=codex_roles.role_settings(str(config),role)
                 self.assertEqual(settings['model'],'user-selected-candidate')
             self.assertEqual(codex_roles.role_settings(str(config),'security-critic')['effort'],'high')
             config.write_text('{"default":{"sandbox":"danger-full-access"}}')
             with self.assertRaises(ValueError):
+                codex_roles.role_settings(str(config),'elite-coder')
+            config.write_text('{"default":{"effort":"low"}}')
+            with self.assertRaisesRegex(ValueError, 'medium or higher'):
                 codex_roles.role_settings(str(config),'elite-coder')
 
     def test_project_mcp_and_hooks_cannot_bypass_read_only(self):
@@ -101,7 +104,8 @@ class TestExecution(unittest.TestCase):
                 self.assertEqual(codex_roles.main([role,'--review-root','/tmp']),0)
                 args=json.loads(output.getvalue())
                 self.assertEqual(args[args.index('-m')+1],'gpt-5.6-luna')
-                self.assertIn('model_reasoning_effort="low"',args)
+                expected = 'medium' if role in {'context-scout', 'code-quality-critic'} else 'high'
+                self.assertIn('model_reasoning_effort="%s"' % expected,args)
 
 
 if __name__=='__main__':

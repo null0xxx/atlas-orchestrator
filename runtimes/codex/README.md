@@ -21,7 +21,19 @@ plugins and hooks are disabled; project MCP servers are explicitly disabled,
 because remote writes bypass the filesystem sandbox. Existing CODEX_HOME
 ChatGPT login is reused without API credentials or provider changes.
 
-All seven roles select the packaged [economy profile](economy.json): `gpt-5.6-luna` with low reasoning effort. This exact model exists in the local account catalogue and passed one subscription-backed critic smoke. Its quality across all roles and quota savings are not yet established. If unavailable in another account, execution fails without a stronger-model fallback.
+All seven worker roles select the packaged [balanced profile](economy.json). It keeps the economical `gpt-5.6-luna` model and assigns reasoning depth by role; this is a starting configuration, not a claim of equal cost or proven optimal quality. The root session model is selected by the user or host session, not by this profile.
+
+| Worker role | Model | Effort | Why |
+|---|---|---|---|
+| `context-scout` | `gpt-5.6-luna` | `medium` | Grounding and repository inventory are read-only. |
+| `elite-coder` | `gpt-5.6-luna` | `high` | The sole worker that changes the review tree. |
+| `planner` | `gpt-5.6-luna` | `high` | Its decomposition directs the later implementation. |
+| `correctness-critic` | `gpt-5.6-luna` | `high` | It judges behavior beyond the deterministic floor. |
+| `code-quality-critic` | `gpt-5.6-luna` | `medium` | It reviews maintainability after deterministic checks. |
+| `security-critic` | `gpt-5.6-luna` | `high` | It examines adversarial paths beyond SAST coverage. |
+| `integration-critic` | `gpt-5.6-luna` | `high` | It judges cross-change seams that scripts cannot fully prove. |
+
+The local Codex catalogue lists Luna with `medium` and `high` support. The runner rejects `none`, `minimal`, and `low`; explicit overrides may select `medium`, `high`, `xhigh`, `max`, or `ultra` when their chosen model supports them. If a selected model is unavailable in another account, execution fails without a stronger-model fallback.
 
 Use `--role-config` for default/per-role model and effort overrides; explicit `--model` and `--effort` win. Overrides inherit unspecified economy settings. No execution silently falls through to the Codex CLI's default model.
 

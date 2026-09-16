@@ -48,15 +48,25 @@ From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or upda
 ```bash
 python3 scripts/atlasctl.py apply                       # latest stable vMAJOR.MINOR.PATCH tag
 python3 scripts/atlasctl.py apply --channel development # explicitly track fetched origin/main
-python3 scripts/atlasctl.py apply --ref v4.7.0            # explicitly pin a tag or commit
+python3 scripts/atlasctl.py apply --ref v4.7.1            # explicitly pin a tag or commit
 python3 scripts/atlasctl.py rollback                     # restore the previous managed revision
 ```
 
 The manager owns `~/.local/share/atlas-orchestrator/current`, records the previous revision, and refuses dirty checkouts or conflicting user files. It registers the native Claude and Codex plugins and installs host-specific Atlas/grilling skill links and OpenCode role files. Host command failures restore the managed Git revision, newly created links, and saved Claude/Codex settings and registration files; existing caches are retained. `--home <directory>` scopes every host command and path to that home. No model call is made during installation. Restart Claude/OpenCode or open a new Codex thread after updating.
 
-The Codex manifest selects the Codex adapters while preserving the vendored skill catalogue; it does not dispatch Claude tools. All seven Codex roles select the packaged `gpt-5.6-luna`/low economy profile and reuse an existing ChatGPT login. Model availability failures stop; they never silently upgrade to a stronger model. Override the profile with `--role-config` or explicit model/effort flags. Cross-role quality and quota savings require measurement; see [Codex runtime details](runtimes/codex/README.md).
+The Codex manifest selects the Codex adapters while preserving the vendored skill catalogue; it does not dispatch Claude tools. Its seven workers use the packaged balanced `gpt-5.6-luna` profile: medium reasoning for the context scout and code-quality critic, high for the coder, planner, correctness, security, and integration critics. The root session model is user- or host-selected. Model availability failures stop; they never silently upgrade to a stronger model. The runner rejects reasoning below medium; override the profile with `--role-config` or explicit model/effort flags. Cross-role quality and quota costs require measurement; see [Codex runtime details](runtimes/codex/README.md).
 
-The `v4.7.0` release includes the native Codex adapter, the shared grilling workflow, and the reversible multi-host installer. Use `atlasctl plan` to preview a change, `apply` to install or update it, and `rollback` to restore the previous managed revision. No model call is made by the installer.
+| Codex worker role | Model | Effort | Why |
+|---|---|---|---|
+| `context-scout` | `gpt-5.6-luna` | `medium` | Read-only repository grounding. |
+| `elite-coder` | `gpt-5.6-luna` | `high` | Writes the review tree. |
+| `planner` | `gpt-5.6-luna` | `high` | Decomposition steers implementation. |
+| `correctness-critic` | `gpt-5.6-luna` | `high` | Reviews behavior beyond deterministic checks. |
+| `code-quality-critic` | `gpt-5.6-luna` | `medium` | Reviews maintainability after the floor. |
+| `security-critic` | `gpt-5.6-luna` | `high` | Examines adversarial paths beyond SAST. |
+| `integration-critic` | `gpt-5.6-luna` | `high` | Reviews seams scripts cannot fully prove. |
+
+The `v4.7.1` release balances Codex worker reasoning while retaining the economical Luna model. Use `atlasctl plan` to preview a change, `apply` to install or update it, and `rollback` to restore the previous managed revision. No model call is made by the installer.
 
 
 **Requirements: Claude Code CLI, and CPython 3.11 or newer as `python3`.** The 3.11 floor is hard, and it is
@@ -104,8 +114,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v4.7.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.7.0
+git clone --branch v4.7.1 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.7.1
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -368,9 +378,9 @@ docs/superpowers/plans/     the test-first build plans, one per phase (P6–P12)
 probe/                      residual-runtime-unknown probes
 ```
 
-### Model tiers — which role gets which model, and why
+### Claude Code model tiers — which role gets which model, and why
 
-Tier follows the **judgment a role's body demands**, never its token volume. A role takes the
+This table applies to Claude Code's role frontmatter. Codex uses the separate worker profile above; its root-session model remains user- or host-selected. Tier follows the **judgment a role's body demands**, never its token volume. A role takes the
 strongest model if **any** of these holds:
 
 1. **It writes.** Its `tools:` include `Write`/`Edit` — it authors the artifact every other role

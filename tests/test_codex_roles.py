@@ -17,3 +17,7 @@ class TestCodexRoles(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-m")+1],"model-x"); self.assertIn('model_reasoning_effort="high"',cmd)
     def test_unknown_role_fails_closed(self):
         with self.assertRaises(ValueError): codex_roles.command("invented","/tmp/r")
+    def test_effort_below_medium_is_rejected(self):
+        for effort in ("none", "minimal", "low"):
+            with self.subTest(effort=effort), self.assertRaisesRegex(ValueError, "medium or higher"):
+                codex_roles.command("elite-coder", "/tmp/r", effort=effort)
