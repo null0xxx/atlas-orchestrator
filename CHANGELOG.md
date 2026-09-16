@@ -4,6 +4,28 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.8.0] — 2026-09-16
+
+### Added — complete Atlas catalogue adapters for Codex and OpenCode
+All **116 manifest-anchored packages** now ship as tracked, deterministic host adapters for Codex
+and OpenCode. The installed catalogue exposes **156 native names**: 153 expanded skill entries,
+including 37 nested GitLab entries, plus the five native override identities. Generated adapters
+retain source integrity receipts and bundled resources while giving each host explicit capability
+stops instead of invalid Claude-tool rewrites.
+
+`atlasctl` now installs, updates, and rolls back the complete Codex/OpenCode catalogue safely. It
+validates receipts before host mutation, preserves recognised legacy Atlas links, rejects unowned
+symlink paths, and supports isolated local release validation with `--repo` and `--hosts`.
+
+### Verified — host discovery and representative operations
+Codex app-server and OpenCode debug-skill inventories each returned 156 validated Atlas entries
+with 37 nested entries. Bounded representative runs on Codex Terra and OpenCode Muse Spark 1.3
+Contributor loaded engineering, DCF, productivity, creative, and nested GitLab adapters; the
+OpenCode nested request used a controlled local read-only `glab api` mock. The live-project action
+stopped explicitly because it needs network access and credentials. The release carries generated
+catalogue trees and their bundled assets, increasing repository size in exchange for direct Git
+installation and reproducible host discovery.
+
 ## [4.7.2] — 2026-09-16
 
 ### Changed — Codex quality-oriented worker profile
