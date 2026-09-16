@@ -1,6 +1,6 @@
 # Codex and OpenCode catalogue support
 
-This checkout contains complete, generated native catalogues for Codex and OpenCode. The changes are local branch work; they have not been released, tagged, or pushed. A direct Git Codex plugin install can use this checkout's tracked files. `atlasctl` fetches remote revisions and does not deploy unpushed workspace changes.
+This checkout contains complete, generated native catalogues for Codex and OpenCode. The changes are local branch work; they have not been released, tagged, or pushed. A direct Git Codex plugin install can use this checkout's tracked files. `atlasctl` fetches revisions from the official repository by default; `--repo` can select a local committed branch without publication. Uncommitted workspace changes are not installed.
 
 ## Inventory and integrity
 
@@ -32,9 +32,20 @@ python3 scripts/atlasctl.py apply --ref COMMIT_OR_TAG
 python3 scripts/atlasctl.py rollback
 ```
 
-Replace `COMMIT_OR_TAG` with the desired remote revision. `apply` defaults to the newest stable `vMAJOR.MINOR.PATCH` tag; `--channel development` selects fetched `origin/main`, and `--ref` overrides either channel. The same `apply` action updates an existing managed install. `--home /absolute/test-home` scopes the checkout, host settings, and commands to that home. `plan` is a read-only preview; it is not a discovery or installation test.
+Replace `COMMIT_OR_TAG` with the desired remote revision. `apply` defaults to the newest stable `vMAJOR.MINOR.PATCH` tag; `--channel development` selects fetched `origin/main`, and `--ref` overrides either channel. The same `apply` action updates an existing managed install. `--home /absolute/test-home` scopes the checkout, host settings, and commands to that home. `--repo PATH_OR_URL` selects the Git source; `--hosts codex opencode` selects those hosts for plan/apply, with all three hosts selected by default. Rollback uses the hosts recorded by the previous installation. `plan` is a read-only preview; it is not a discovery or installation test.
 
 The manager requires Git, Python 3.11+, and the Claude and Codex CLIs. It registers the native Claude/Codex plugins, installs the OpenCode catalogue and role files, and preserves existing managed native links and recognized legacy OpenCode native links. Its managed checkout is `~/.local/share/atlas-orchestrator/current`. Conflicting user files, unsafe parent symlinks, and dirty checkouts are refused. State receipts are replaced atomically. Handled failures restore the prior managed revision, newly created links, and saved host settings; a failed initial clone is removed so a corrected retry can proceed. Rollback requires a recorded previous revision and removes managed links introduced by the reverted update when their sources no longer exist. It does not delete unrelated user files or existing plugin caches. Installation makes no model call. Restart the host or open a new thread after updating.
+
+To test the local committed catalogue branch in an isolated home without publishing:
+
+```bash
+atlas_test_home="$(mktemp -d)"
+python3 scripts/atlasctl.py plan --home "$atlas_test_home" --repo /absolute/path/to/atlas-checkout --ref atlas116-catalogue-support --hosts codex opencode
+python3 scripts/atlasctl.py apply --home "$atlas_test_home" --repo /absolute/path/to/atlas-checkout --ref atlas116-catalogue-support --hosts codex opencode
+python3 scripts/atlasctl.py rollback --home "$atlas_test_home"
+```
+
+Use a second successful apply before rollback; the first install has no previous revision. Replace the repository path and branch with the committed checkout you intend to test. The local repository option performs no publication.
 
 For **local Codex development**, register this checkout through the native CLI:
 
@@ -86,10 +97,10 @@ rows = codex_list("codex", Path.cwd(), os.environ.copy())
 Path("codex-skills.json").write_text(json.dumps({"result": {"data": rows}}))
 PY
 opencode debug skill > opencode-skills.json
-python3 scripts/runtime_discovery.py codex --input codex-skills.json
-python3 scripts/runtime_discovery.py opencode --input opencode-skills.json
+python3 scripts/runtime_discovery.py codex --input codex-skills.json --installed-root /absolute/trusted/codex-plugin-version-root
+python3 scripts/runtime_discovery.py opencode --input opencode-skills.json --installed-root /absolute/trusted/installed-atlas-checkout
 ```
 
-`codex_list` exchanges `initialize`, `initialized`, and `skills/list` over the installed app-server's newline-JSON stdio protocol. The result lists skills and parser errors per cwd. `opencode debug skill` lists available names and locations; `opencode debug config` reports resolved configuration. The `runtime_discovery.py` CLI **validates saved JSON**, rather than fetching inventory itself. It expects exactly 156 Atlas names, including the five native names and 37 nested GitLab names. The Codex validator selects the owning Atlas plugin ID; the OpenCode validator selects the expected Atlas name set.
+`codex_list` exchanges `initialize`, `initialized`, and `skills/list` over the installed app-server's newline-JSON stdio protocol. The result lists skills and parser errors per cwd. `opencode debug skill` lists available names and locations; `opencode debug config` reports resolved configuration. The `runtime_discovery.py` CLI **validates saved JSON**, rather than fetching inventory itself. It expects exactly 156 Atlas names, including the five native names and 37 nested GitLab names. Select `--installed-root` from your trusted installation, rather than trusting an arbitrary path in saved JSON. Codex copies plugin files into a versioned cache; pass that Atlas plugin version root, not the original checkout. OpenCode links into the managed checkout or selected development checkout; pass that resolved Atlas root. The default is the checkout containing the validator. The selected installation must match its authoritative manifests, catalogue receipt, and all native/generated entry bytes. The validator rejects disabled Codex skills, parser errors, duplicate identities, raw source paths, wrong runtime paths, and nonexistent or unowned locations; nested counts come from validated returned identities. OpenCode accepts legitimate symlink locations only when they resolve to the exact expected artifact.
 
-Complete native inventory responses have been verified at **156 entries on both hosts**, with no Codex parser errors, in temporary configuration roots. A Codex debug prompt showed only 111 Atlas entries, so prompt enumeration is not the completeness check. Discovery does not prove auto-triggering or successful execution of all 116 packages. Representative live task validation is separate work; it is not claimed complete here.
+Current native inventory responses pass strict validation at **156 entries on both hosts**, including enabled Codex entries, correct native/generated paths, all 37 nested identities, and no Codex parser errors, in temporary configuration roots. A Codex debug prompt showed only 111 Atlas entries, so prompt enumeration is not the completeness check. Discovery does not prove auto-triggering or successful execution of all 116 packages. Representative live task validation is separate work; it is not claimed complete here.

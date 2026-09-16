@@ -41,6 +41,21 @@ def _vendored_and_total() -> tuple[int, int]:
     return vendored, total
 
 
+_SOURCE_MEMBERS = {item["path"] for package in
+                   json.loads((_ROOT / "references/skills-manifest.json").read_text())["skills"]
+                   for item in package["files"]}
+
+
+def _generated_catalogue_member(rel: str) -> bool:
+    # Scope exemption to exact manifest-owned payloads, not whole runtimes/.
+    # Their adapted bytes/modes are independently checked against a fresh build.
+    for host in ("codex", "opencode"):
+        prefix = "runtimes/%s/catalogue/" % host
+        if rel.startswith(prefix):
+            return "skills/" + rel[len(prefix):] in _SOURCE_MEMBERS
+    return False
+
+
 def _live_files() -> list[pathlib.Path]:
     """Tracked files that speak for the project NOW.
 
@@ -54,12 +69,36 @@ def _live_files() -> list[pathlib.Path]:
                          capture_output=True, text=True, check=True).stdout.split()
     keep = []
     for rel in out:
-        if is_historical(rel) or rel.startswith(("tests/", "skills/", "Skills/")):
+        if (is_historical(rel) or rel.startswith(("tests/", "skills/", "Skills/"))
+                or _generated_catalogue_member(rel)):
             continue
         path = _ROOT / rel
         if path.is_file() and path.suffix in (".md", ".json", ".py", ".sh", ".txt"):
             keep.append(path)
     return keep
+
+
+class TestGeneratedCatalogueScope(unittest.TestCase):
+    def test_only_manifest_owned_payloads_are_exempt(self):
+        self.assertTrue(_generated_catalogue_member("runtimes/codex/catalogue/equity-research/SKILL-tearsheet.md"))
+        self.assertFalse(_generated_catalogue_member("runtimes/codex/README.md"))
+        self.assertFalse(_generated_catalogue_member("runtimes/codex/catalogue/unowned/README.md"))
+
+    def test_generated_payloads_match_deterministic_build(self):
+        import tempfile
+        from scripts import catalogue
+        with tempfile.TemporaryDirectory() as work:
+            for host in ("codex", "opencode"):
+                expected = pathlib.Path(work) / host
+                catalogue.build(host, expected)
+                actual = _ROOT / "runtimes" / host / "catalogue"
+                expected_files = {p.relative_to(expected) for p in expected.rglob("*") if p.is_file()}
+                actual_files = {p.relative_to(actual) for p in actual.rglob("*") if p.is_file()}
+                self.assertEqual(actual_files, expected_files, "generated catalogue member drift")
+                self.assertFalse(any(p.is_symlink() for p in actual.rglob("*")), "generated catalogue contains symlinks")
+                for relative in expected_files:
+                    self.assertEqual((actual / relative).read_bytes(), (expected / relative).read_bytes(), str(relative))
+                    self.assertEqual((actual / relative).stat().st_mode, (expected / relative).stat().st_mode, str(relative))
 
 
 class TestTheSkillCountIsOneNumber(unittest.TestCase):
