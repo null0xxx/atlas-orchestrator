@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v4.6.0 · MIT` · `114 skills built in`
+`Claude Code plugin` · `v4.6.0 · MIT` · `116 skills built in`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
@@ -123,7 +123,7 @@ A run is not throwaway chat — it is recorded, on disk, as structured JSON unde
 - **ATLAS-WEAVE** — for larger changes. Splits the work into a file-disjoint plan, runs the pieces in
   parallel, and merges them through a combined-tree gate — falling back to a single atlas run when
   the work doesn't split.
-- **114 skill packages** — a built-in library of official skill packages (spreadsheets, email, scraping,
+- **116 skill packages** — a built-in library of official skill packages (spreadsheets, email, scraping,
   and more) that atlas selects automatically for your task, or that you can invoke on their own.
 - **The agentic backbone** — run-state awareness: a live map of the run (a *ContextGraph*), an
   explicit state machine, and safe forward-only rollback confined to the isolated worktree — so long

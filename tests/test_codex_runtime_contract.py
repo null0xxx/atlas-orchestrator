@@ -1,0 +1,47 @@
+"""Codex is a third thin adapter, never a reduced Atlas workflow."""
+from __future__ import annotations
+import pathlib
+import unittest
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+OC=ROOT/'runtimes'/'opencode'
+CX=ROOT/'runtimes'/'codex'
+
+class TestCodexRuntimeContract(unittest.TestCase):
+ def test_grilling_payload_is_exact_and_wrapper_uses_real_host_capability(self):
+  self.assertEqual((ROOT/'skills/grilling/SKILL.md').read_bytes(),(CX/'skill/grilling/SKILL.md').read_bytes())
+  wrapper=(CX/'skill/grill-me/SKILL.md').read_text()
+  self.assertNotIn('Call the Skill tool',wrapper)
+  self.assertIn('../grilling/SKILL.md',wrapper)
+ def test_all_canonical_roles_are_present_with_full_contracts(self):
+  for source in sorted((OC/'agent').glob('*.md')):
+   target=CX/'roles'/source.name
+   self.assertTrue(target.is_file())
+   text=target.read_text(encoding='utf-8')
+   self.assertGreater(len(text),1500)
+   self.assertIn('Codex exec runner',text)
+   self.assertNotIn('opencode',text)
+ def test_atlas_keeps_every_deterministic_program_block(self):
+  from tests.test_runtime_parity import _heredoc_bodies, _normalised
+  left=_heredoc_bodies(OC/'skill/atlas/SKILL.md')
+  right=_heredoc_bodies(CX/'skill/atlas/SKILL.md')
+  self.assertEqual(len(left),len(right)); self.assertGreater(len(right),10)
+  for i,(a,b) in enumerate(zip(left,right)):
+   with self.subTest(block=i): self.assertEqual(_normalised(a),_normalised(b))
+ def test_codex_binding_states_the_real_isolation_boundary(self):
+  text=(CX/'skill/atlas/SKILL.md').read_text(encoding='utf-8')
+  self.assertIn('codex_roles.py',text); self.assertIn('never native spawn',text)
+  self.assertNotIn('git rev-parse --show-toplevel',text)
+  self.assertNotIn('auto-loaded',text)
+  self.assertNotIn('600000',text)
+  self.assertIn('write_stdin',text)
+ def test_grilling_is_before_triage_in_all_host_adapters(self):
+  for p in (ROOT/'skills/atlas/SKILL.md',OC/'skill/atlas/SKILL.md',CX/'skill/atlas/SKILL.md'):
+   text=p.read_text(encoding='utf-8')
+   self.assertLess(text.index('from scripts import ctxstore, grilling_state'),text.index('### TRIAGED'))
+   self.assertIn('triage_ready',text)
+   self.assertIn('confirm(state, user_confirmed=True)',text)
+   self.assertIn('record_round(state, frontier_ids, answer_strings)',text)
+   self.assertIn('grilling_state.dump(state)',text)
+   self.assertNotIn('Never re-ask',text)
+   self.assertNotIn('Else (packet fully specified)',text)

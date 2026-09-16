@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "skill_count": 114,
-  "file_count": 657,
+  "skill_count": 116,
+  "file_count": 661,
   "skills": [
     {
       "name": "adhd-assistant",
@@ -2657,6 +2657,18 @@
       ]
     },
     {
+      "name": "find-skills",
+      "category": "Featured",
+      "dir": "skills/find-skills",
+      "files": [
+        {
+          "path": "skills/find-skills/SKILL.md",
+          "sha256": "b1599fa12ca357bf651fa1633c6729d8b9aae3a26b281d902c2e637cc8f50471",
+          "bytes": 4147
+        }
+      ]
+    },
+    {
       "name": "humanizer",
       "category": "Featured",
       "dir": "skills/humanizer",
@@ -2675,18 +2687,6 @@
           "path": "skills/humanizer/SKILL.md",
           "sha256": "f7141bd2695379eca6f1d76c4b719575aa1569692e71db635f47a4aa8200533e",
           "bytes": 17788
-        }
-      ]
-    },
-    {
-      "name": "find-skills",
-      "category": "Featured",
-      "dir": "skills/find-skills",
-      "files": [
-        {
-          "path": "skills/find-skills/SKILL.md",
-          "sha256": "b1599fa12ca357bf651fa1633c6729d8b9aae3a26b281d902c2e637cc8f50471",
-          "bytes": 4147
         }
       ]
     },
@@ -3817,6 +3817,40 @@
           "path": "skills/gantt-planner/scripts/gantt_generator.py",
           "sha256": "f2bb09304231e6ae33146cf21d07a35294f57db809a2de3368a65fd0f4f63584",
           "bytes": 27420
+        }
+      ]
+    },
+    {
+      "name": "grill-me",
+      "category": "Productivity",
+      "dir": "skills/grill-me",
+      "files": [
+        {
+          "path": "skills/grill-me/SKILL.md",
+          "sha256": "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637",
+          "bytes": 157
+        }
+      ]
+    },
+    {
+      "name": "grilling",
+      "category": "Productivity",
+      "dir": "skills/grilling",
+      "files": [
+        {
+          "path": "skills/grilling/LICENSE",
+          "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+          "bytes": 1068
+        },
+        {
+          "path": "skills/grilling/PROVENANCE.md",
+          "sha256": "7fe61c941775b459fdf04fd2192c263794d48478bbc1350a9a9b2c0da6b37fb5",
+          "bytes": 604
+        },
+        {
+          "path": "skills/grilling/SKILL.md",
+          "sha256": "10ff989e7498b23b5acb49d5048f11dcd906757d2f79c5cdf8a00001381296f2",
+          "bytes": 1987
         }
       ]
     },

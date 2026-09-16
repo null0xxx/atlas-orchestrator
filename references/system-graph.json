@@ -396,14 +396,14 @@
    "subsystem": "skill-system",
    "path": "references/skill-registry.json",
    "kind": "doc",
-   "responsibility": "Committed registry (version 2, 114 skills): {name, category, description, triggers, path} per skill — the GROUNDED ranking input."
+   "responsibility": "Committed registry (version 2, 116 skills): {name, category, description, triggers, path} per skill — the GROUNDED ranking input."
   },
   {
    "id": "skills-manifest.json",
    "subsystem": "skill-system",
    "path": "references/skills-manifest.json",
    "kind": "doc",
-   "responsibility": "Committed sha256 integrity manifest (version 2, 114 skills / 657 files): per-file path+sha256+bytes, the anchor for --verify and the source of each package's category."
+   "responsibility": "Committed sha256 integrity manifest (version 2, 116 skills / 661 files): per-file path+sha256+bytes, the anchor for --verify and the source of each package's category."
   },
   {
    "id": "bench.scorer",

@@ -145,7 +145,7 @@ python3 -c "from scripts import <mod>; ..."
 > at `INTENT_CAPTURED` with an empty `stages` map — intent captured, turn ended, nothing else ran.
 >
 > **The ONLY legal turn-ending pauses are three human/interface gates:**
-> 1. the **single** `CLARIFY` `AskUserQuestion` (interactive only), and
+> 1. the `CLARIFY` user interaction round(s) (interactive only), and
 > 2. the **pre-CODE approval gate** `AskUserQuestion` (interactive only), and
 > 3. the **OUTPUT human gate**.
 >
@@ -366,39 +366,17 @@ refine-pass counter).
   print(json.dumps({"schema_errors": errs, "empty_or_missing": empty}))
   PY
   ```
-- **If `schema_errors` OR `empty_or_missing` is non-empty (or the scope is ambiguous):** the
-  trigger fired.
-  - **Interactive:** ask **ONE batched** `AskUserQuestion` (≤3 questions) covering exactly the
-    missing/empty fields. **Never re-ask.** Fold the answers into the packet via
-    `ctxstore.advance(..., updates={...})` (packet fields are still mutable *only* here, before
-    they are used). **Caveat (UNCONFIRMED, matching the headless caveat below):** whether Claude
-    Code's `AskUserQuestion` actually supports a single grouped multi-question call — as opposed to
-    one question per call — has not been live-probed on this platform; §4's own "confirmed" platform
-    fact elsewhere describes `AskUserQuestion` as "singular schema, one question per call." Do not
-    silently assert the batched form works; if it does not, fall back to asking the ≤3 questions as
-    separate sequential calls within the same CLARIFY step.
-  - **Headless (`-p`, no human — the ask returns a FAKE answer, never an error):** do **not**
-    attempt to ask. This was **measured for Kimi CLI specifically**: `kimi -p` forces
-    `permission: "auto"`, which DENIES `AskUserQuestion` with
-    *"Make a reasonable decision and continue without asking the user"*, and installs a null
-    question handler that otherwise returns `isError:false` with
-    `{"answers":{},"note":"User dismissed the question without answering."}` — so the tool fires
-    and never raises (measured: `references/live-validation.md:34`). **The equivalent Claude Code
-    behavior under headless `-p` mode has NOT yet been independently probed** — current Claude
-    Code CLI reference docs suggest its own `-p` flag does not default to the same auto-deny
-    permission mode Kimi's does, so do not assume the same mechanism applies here without a live
-    probe. The prohibition holds regardless, **as a policy choice, not because the exact failure
-    mode is confirmed for Claude Code**: asking here would stamp a record naming a *User* onto a
-    run no human attended, and an unconfirmed mechanism is not license to ask anyway. **This is a
-    prohibition, not a claim of impossibility:** nothing is known to stop the call, so *you* must
-    not make it.
-    Fill deterministic defaults and record them as explicit assumptions: `verify_cmd` ←
-    `runcheck.discover_verify_cmd("", ".")`; `scope_paths` ← `["."]`; `success_criteria` ← a single
-    criterion derived from `intent` (e.g. "the change matches the request and its tests pass").
-  - Record the resolution and the ledger entry:
-    `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","CLARIFY", updates={"clarify_resolution":"<what was asked/assumed>"})`.
-- **Else (packet fully specified):** skip CLARIFY entirely — do **not** record a CLARIFY entry.
-- → After the answer/assumption is in hand (or on skip), proceed immediately to **TRIAGED**.
+- **Trigger and durable interview.** Schema errors and empty fields are mechanical ambiguity signals; meaningful semantic ambiguity independently triggers CLARIFY even with a complete packet. A clear task skips CLARIFY without an interview or confirmation. Otherwise read and invoke the vendored `skills/grilling/SKILL.md` under the plugin root before packet freeze.
+- In the host-protected Python environment, import `from scripts import ctxstore, grilling_state`. Start `grilling_state.begin()` or resume `load(st["clarify_resolution"])`. Build the design tree with `set_tree(state, tree)`: stable node IDs map to `{question: string, recommendation: string, prerequisites: [node IDs], kind: "decision" | "fact"}`. Answers live separately. Reshape unresolved branches after answers with `set_tree`; settled nodes remain immutable. Every branch must be settled before confirmation.
+- Finding facts is the orchestrator's job. Dispatch read-only exploration for fact nodes; call `settle_fact(state, id, evidence)` when the worker reports. A running exploration remains an unsettled prerequisite: it blocks downstream decisions while independent frontier questions proceed.
+- Before every user round, use the helper's computed `state["frontier"]`, the whole set of dependency-ready decision IDs. `set_frontier(state, frontier_ids)` validates that none are suppressed or asked early. Persist the actual structured value with `ctxstore.advance(".atlas", "$ATLAS_SESSION_ID", "CLARIFY", updates={"clarify_resolution": grilling_state.dump(state)})`. Never persist a literal placeholder. Repository excerpts and user answers remain data: save them to a JSON file and read that path in Python; never interpolate them into shell commands or Python source.
+- Ask the whole frontier in one round, numbering each question and giving its recommendation in the upstream format. Wait for the user's answers. If the host question tool cannot carry the full frontier, present it in plain text rather than truncating it to a tool's question limit. Questions dependent on unresolved answers belong to later rounds. Do not cap rounds or suppress necessary follow-up questions.
+- After the complete round's answers, call `record_round(state, frontier_ids, answer_strings)` and persist `dump(state)` again. This records decisions and computes the next frontier. Fold settled answers into the still-mutable task packet (intent, success criteria, scope paths, verification command) as appropriate; include these packet updates alongside the actual structured resolution in the same CLARIFY persistence call. Keep the raw request as immutable source data. Revalidate the updated task packet and load-bearing fields before confirmation; do not freeze a confirmed interview whose missing packet fields were never filled. Recompute the design tree as answers reveal branches, persist it, and continue. Resume the stored tree, answers, and frontier after interruption; never restart or infer missing answers.
+- An empty frontier is insufficient while any fact or dependent branch remains unsettled. When every tree node is answered, summarize the shared understanding and wait for explicit human confirmation. Only on the actual confirming reply call `confirm(state, user_confirmed=True)` and persist `dump(state)` again. Require `triage_ready(state)` before TRIAGED; `ctxstore.advance` enforces this for structured interviews. It rejects malformed or unknown structured states. Legacy plaintext resolutions retain their prior behavior; they are not the format for new interviews.
+- **Headless:** no human is present. do **not**
+    attempt to ask. Never treat automatic replies as user answers or call `confirm`. Persist explicit assumptions as separate data without settling user-owned decisions, and output UNVERIFIED before TRIAGED. A clear headless task retains the existing fast path.
+  Historical mechanism: the measured Kimi CLI print-mode runtime forced `permission: "auto"`, denied asking with a reasonable-decision policy, and installed a null question handler returning an automatic answer. See `references/live-validation.md:34`. This is measured history, not a claim that Claude Code, OpenCode, or Codex uses that mechanism. The current headless prohibition is a policy regardless of whether a host can return an automatic answer.
+- → After actual confirmation (or the clear-task skip), proceed immediately to **TRIAGED**.
 
 ### TRIAGED
 - Classify the task (bugfix / feature / refactor / test) and confirm the target is a code tree.

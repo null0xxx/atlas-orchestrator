@@ -132,11 +132,6 @@ WAIVED = {
     'python3 -c "from scripts import <mod>; ..."':
         "The script-call convention template. <mod> is a plugin module name chosen by "
         "the SKILL author; no model-, user- or repo-supplied text can reach it.",
-    '`ctxstore.advance(".atlas","$ATLAS_SESSION_ID","CLARIFY", '
-    'updates={"clarify_resolution":"<what was asked/assumed>"})`.':
-        "A one-line summary the ORCHESTRATOR composes itself, not verbatim foreign "
-        "text. CLARIFY is bookkeeping, not a gate: a broken quote is an immediately "
-        "visible error, never a forged green.",
     '- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","TRIAGED", archetype="<class>")`.':
         "One of four author-enumerated archetype words (bugfix/feature/refactor/test).",
     '> `ctxstore.write_artifact(".atlas","$ATLAS_SESSION_ID","review_root", "<root>")`.':

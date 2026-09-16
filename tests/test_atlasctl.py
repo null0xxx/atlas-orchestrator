@@ -1,0 +1,119 @@
+"""Real local Git, temporary host homes, fake native host CLI."""
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+from scripts import atlasctl
+
+class TestAtlasCtl(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory(); self.base=Path(self.tmp.name)
+  self.home=self.base/'home'; self.home.mkdir()
+  self.repo=self.base/'upstream'; self.repo.mkdir()
+  self.git('init','-q','-b','main'); self.git('config','user.email','fixture@example.invalid'); self.git('config','user.name','Fixture')
+  for runtime in ('codex','opencode'):
+   for skill in atlasctl.SKILLS:
+    p=self.repo/'runtimes'/runtime/'skill'/skill/'SKILL.md'; p.parent.mkdir(parents=True); p.write_text('fixture')
+  p=self.repo/'runtimes/opencode/agent/elite-coder.md'; p.parent.mkdir(parents=True); p.write_text('role')
+  self.commit('initial')
+  self.checkout=Path(atlasctl.paths(self.home)['checkout'])
+  self.repo_patch=mock.patch.object(atlasctl,'REPO',str(self.repo)); self.repo_patch.start()
+  self.commands=[]
+  self.host_patch=mock.patch.object(atlasctl,'_host_run',side_effect=lambda args,home:self.commands.append(args)); self.host_patch.start()
+ def tearDown(self):
+  self.host_patch.stop(); self.repo_patch.stop(); self.tmp.cleanup()
+ def git(self,*args):
+  return subprocess.check_output(['git','-C',str(self.repo),*args],text=True,stderr=subprocess.DEVNULL).strip()
+ def commit(self,message):
+  self.git('add','.'); self.git('commit','-qm',message); return self.git('rev-parse','HEAD')
+ def head(self): return subprocess.check_output(['git','-C',str(self.checkout),'rev-parse','HEAD'],text=True).strip()
+ def test_plan_is_read_only(self):
+  plan=atlasctl.plan(self.home,'main'); self.assertFalse(plan['mutates']); self.assertEqual(set(plan['hosts']),{'codex','claude','opencode'}); self.assertFalse(self.checkout.exists())
+ def test_initial_clone_discovers_agents_and_updates_remote_main(self):
+  first=atlasctl.apply(self.home,'main')
+  self.assertTrue((self.home/'.config/opencode/agent/elite-coder.md').is_symlink())
+  self.assertIn(['codex','plugin','marketplace','add',str(self.checkout)],self.commands)
+  self.assertIn(['codex','plugin','add',atlasctl.PLUGIN],self.commands)
+  for runtime_dir in (self.home/'.codex/skills',self.home/'.config/opencode/skills'):
+   for skill in ('grill-me','grilling'):
+    self.assertTrue((runtime_dir/skill).is_symlink())
+  (self.repo/'new.txt').write_text('updated'); new=self.commit('update')
+  second=atlasctl.apply(self.home,'main')
+  self.assertEqual(second['current'],new); self.assertEqual(second['previous'],first['current'])
+  self.assertIn(['claude','plugin','update',atlasctl.PLUGIN],self.commands)
+  rolled=atlasctl.rollback(self.home); self.assertEqual(rolled['current'],first['current']); self.assertEqual(self.head(),first['current'])
+ def test_existing_user_skill_is_never_replaced(self):
+  p=self.home/'.codex/skills/atlas'; p.parent.mkdir(parents=True); p.write_text('user')
+  with self.assertRaisesRegex(ValueError,'overwrite'): atlasctl.apply(self.home,'main')
+  self.assertEqual(p.read_text(),'user'); self.assertEqual(self.commands,[])
+ def test_failed_update_restores_git_state_links_and_host_registry(self):
+  atlasctl.apply(self.home,'main'); old=self.head()
+  state=Path(atlasctl.paths(self.home)['state']); original=state.read_bytes()
+  settings=self.home/'.claude/settings.json'; settings.parent.mkdir(); settings.write_text('user settings')
+  codex_config=self.home/'.codex/config.toml'; codex_config.write_text('user codex config')
+  p=self.repo/'runtimes/opencode/agent/security-critic.md'; p.write_text('new role'); self.commit('new role')
+  def failure(args,home):
+   self.assertEqual(json.loads(state.read_text())['status'],'installing')
+   settings.write_text('cli mutation'); codex_config.write_text('mutated codex registry'); raise subprocess.CalledProcessError(1,args)
+  with mock.patch.object(atlasctl,'_host_run',side_effect=failure):
+   with self.assertRaises(subprocess.CalledProcessError): atlasctl.apply(self.home,'main')
+  self.assertEqual(self.head(),old); self.assertEqual(state.read_bytes(),original); self.assertEqual(settings.read_text(),'user settings')
+  self.assertEqual(codex_config.read_text(),'user codex config')
+  self.assertFalse((self.home/'.config/opencode/agent/security-critic.md').is_symlink())
+ def test_partial_link_failure_restores_already_created_links(self):
+  real=Path.symlink_to; counter=[0]
+  def fail(path,target,**kwargs):
+   counter[0]+=1
+   if counter[0]==2: raise OSError('fixture link failure')
+   return real(path,target,**kwargs)
+  with mock.patch.object(Path,'symlink_to',fail):
+   with self.assertRaises(OSError): atlasctl.apply(self.home,'main')
+  self.assertFalse((self.home/'.codex/skills/atlas').is_symlink())
+  self.assertFalse(Path(atlasctl.paths(self.home)['state']).exists())
+ def test_rollback_refuses_dirty_checkout_and_forged_path(self):
+  atlasctl.apply(self.home,'main'); (self.repo/'new.txt').write_text('new'); self.commit('next'); atlasctl.apply(self.home,'main')
+  (self.checkout/'user.txt').write_text('preserve')
+  with self.assertRaisesRegex(ValueError,'dirty'): atlasctl.rollback(self.home)
+  self.assertEqual((self.checkout/'user.txt').read_text(),'preserve')
+  state=Path(atlasctl.paths(self.home)['state']); value=json.loads(state.read_text()); value['checkout']=str(self.repo); state.write_text(json.dumps(value))
+  with self.assertRaisesRegex(ValueError,'outside'): atlasctl.rollback(self.home)
+ def test_host_cli_uses_selected_home(self):
+  self.host_patch.stop()
+  with mock.patch.object(atlasctl.subprocess,'run') as run: atlasctl._host_run(['claude','plugin','install','fixture'],self.home)
+  self.assertEqual(run.call_args.kwargs['env']['CLAUDE_CONFIG_DIR'],str(self.home/'.claude'))
+  with mock.patch.object(atlasctl.subprocess,'run') as run: atlasctl._host_run(['codex','plugin','add','fixture'],self.home)
+  self.assertEqual(run.call_args.kwargs['env']['CODEX_HOME'],str(self.home/'.codex'))
+  self.host_patch.start()
+ def test_failed_rollback_restores_current_and_host_settings(self):
+  atlasctl.apply(self.home,'main')
+  p=self.repo/'runtimes/opencode/agent/new-role.md'; p.write_text('new'); self.commit('next')
+  atlasctl.apply(self.home,'main'); current=self.head()
+  state=Path(atlasctl.paths(self.home)['state']); original=state.read_bytes()
+  settings=self.home/'.claude/settings.json'; settings.parent.mkdir(); settings.write_text('preserve')
+  def fail(args,home):
+   settings.write_text('mutation'); raise subprocess.CalledProcessError(1,args)
+  with mock.patch.object(atlasctl,'_host_run',side_effect=fail):
+   with self.assertRaises(subprocess.CalledProcessError): atlasctl.rollback(self.home)
+  self.assertEqual(self.head(),current); self.assertEqual(state.read_bytes(),original); self.assertEqual(settings.read_text(),'preserve')
+  link=self.home/'.config/opencode/agent/new-role.md'; self.assertTrue(link.is_symlink())
+  atlasctl.rollback(self.home); self.assertFalse(link.is_symlink())
+ def test_stable_tracks_release_tags_and_cli_default_is_stable(self):
+  release=self.git('rev-parse','HEAD'); self.git('tag','v1.0.0')
+  (self.repo/'unreleased.txt').write_text('development'); self.commit('unreleased')
+  result=atlasctl.apply(self.home,'stable'); self.assertEqual(result['current'],release)
+  with mock.patch.object(atlasctl,'plan',return_value={}) as plan, mock.patch.object(atlasctl.sys.stdout,'write'):
+   atlasctl.main(['plan','--home',str(self.home)]); self.assertEqual(plan.call_args.args[1],'stable')
+   atlasctl.main(['plan','--home',str(self.home),'--channel','development']); self.assertEqual(plan.call_args.args[1],'main')
+ def test_native_codex_registration_failure_restores_config_and_new_links(self):
+  config=self.home/'.codex/config.toml'; config.parent.mkdir(); config.write_text('user-owned config')
+  def native(args,home):
+   if args[0]=='codex':
+    config.write_text('partial marketplace registration')
+    if args[1:3]==['plugin','add']: raise subprocess.CalledProcessError(1,args)
+  with mock.patch.object(atlasctl,'_host_run',side_effect=native):
+   with self.assertRaises(subprocess.CalledProcessError):atlasctl.apply(self.home,'main')
+  self.assertEqual(config.read_text(),'user-owned config')
+  self.assertFalse((self.home/'.codex/skills/grilling').is_symlink())
+  self.assertFalse(Path(atlasctl.paths(self.home)['state']).exists())

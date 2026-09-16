@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "skill_count": 114,
+  "skill_count": 116,
   "skills": [
     {
       "name": "adhd-assistant",
@@ -1303,6 +1303,23 @@
         "task scheduling"
       ],
       "path": "skills/gantt-planner/"
+    },
+    {
+      "name": "grill-me",
+      "category": "Productivity",
+      "description": "A relentless interview to sharpen a plan or design.",
+      "triggers": [],
+      "path": "skills/grill-me/"
+    },
+    {
+      "name": "grilling",
+      "category": "Productivity",
+      "description": "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.",
+      "triggers": [
+        "stress-test their thinking",
+        "uses any 'grill' trigger phrases"
+      ],
+      "path": "skills/grilling/"
     },
     {
       "name": "imap-smtp-email",

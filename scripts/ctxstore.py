@@ -277,6 +277,38 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     The transition is not "done" until this returns; returns the updated state dict.
     """
     st = get_state(base, run_id)
+    previous_resolution = st.get("clarify_resolution")
+    def structured(value):
+        return isinstance(value, (dict, list)) or (
+            isinstance(value, str) and value.lstrip().startswith(("{", "["))
+        )
+    if updates and "clarify_resolution" in updates and structured(previous_resolution) and not structured(updates["clarify_resolution"]):
+        raise ValueError("cannot erase a structured grilling interview")
+    if updates and "clarify_resolution" in updates and isinstance(previous_resolution, str):
+        replacement = updates["clarify_resolution"]
+        if structured(previous_resolution) and isinstance(replacement, str) and structured(replacement):
+            try:
+                old_interview = json.loads(previous_resolution)
+                new_interview = json.loads(replacement)
+            except ValueError:
+                pass  # malformed records remain blocked at TRIAGED
+            else:
+                if isinstance(old_interview, dict) and isinstance(new_interview, dict) and old_interview.get("clear_task") is False and new_interview.get("clear_task") is True:
+                    raise ValueError("cannot relabel an existing interview as a clear task")
+    if stage == PACKET_FREEZE_STAGE:
+        resolution = (updates or {}).get("clarify_resolution", previous_resolution)
+        if structured(previous_resolution) and not structured(resolution):
+            raise ValueError("cannot erase structured grilling resolution before packet freeze")
+        # New interviews have an explicit structured format. Historical plain
+        # text resolutions retain their old behavior; malformed/unknown JSON
+        # cannot disguise a new interview as a legacy record.
+        if structured(resolution):
+            from scripts import grilling_state
+            if not isinstance(resolution, str):
+                raise ValueError("structured grilling resolution must be a JSON string")
+            interview = grilling_state.load(resolution)
+            if not grilling_state.triage_ready(interview):
+                raise ValueError("cannot freeze packet before explicit grilling confirmation")
     if updates and packet_is_frozen(st):
         frozen = sorted(FROZEN_PACKET_FIELDS & set(updates))
         if frozen:

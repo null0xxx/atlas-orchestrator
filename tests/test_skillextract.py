@@ -1942,7 +1942,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
 
     Every case here is a one-way check on the REAL inventory — the 114
     committed skill names in references/skill-registry.json against the
-    package-name allow-pattern, and the 657 committed member entry names in
+    package-name allow-pattern, and the 661 committed member entry names in
     references/skills-manifest.json against _is_safe_entry and the
     target-injectivity invariant. None of them fails if a guard is loosened
     (the shipped inventory carries no hostile shape to catch); they fail if a
@@ -1962,7 +1962,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
         )
 
     def test_all_committed_names_match_allow_pattern(self):
-        self.assertEqual(len(self.names), 114)  # pin the real inventory
+        self.assertEqual(len(self.names), 116)  # pin the real inventory
         for name in self.names:
             self.assertTrue(skillextract._NAME_RE.match(name), name)
 
@@ -1992,7 +1992,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
                 checked += 1
         # Pin the count so an under-iteration cannot pass vacuously.
         self.assertEqual(checked, self.manifest["file_count"])
-        self.assertEqual(checked, 657)  # pin the real inventory
+        self.assertEqual(checked, 661)  # pin the real inventory
         # Leading-dot FILE names really do ship (the .security-scan-passed
         # markers): the guard rejects a bare ``.`` SEGMENT, never these.
         self.assertEqual(len(dotfiles), 4)
@@ -2000,7 +2000,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
             self.assertTrue(path.endswith("/.security-scan-passed"), path)
 
     def test_committed_packages_map_to_distinct_targets(self):
-        # Calibrate the target invariant on the same inventory: all 657 shipped
+        # Calibrate the target invariant on the same inventory: all 661 shipped
         # members must still be accepted. A rejection here means the invariant
         # is too strict for real archives — say so and fix it, never weaken it.
         checked = 0
@@ -2010,13 +2010,13 @@ class TestCommittedNamePolicy(unittest.TestCase):
             with self.subTest(package=skill["dir"]):
                 self.assertEqual(skillextract._target_conflicts(entries), [])
             checked += len(entries)
-        self.assertEqual(checked, 657)  # pin the real inventory
+        self.assertEqual(checked, 661)  # pin the real inventory
         # The keys must also be as distinct as the paths are: one key per member.
         keys = {
             skillextract._target_key(f["path"])
             for skill in self.manifest["skills"] for f in skill["files"]
         }
-        self.assertEqual(len(keys), 657)
+        self.assertEqual(len(keys), 661)
 
     def test_committed_entries_key_identically_under_every_folding(self):
         # Calibration for the fold changes: replacing casefold() had to be a
@@ -2033,7 +2033,7 @@ class TestCommittedNamePolicy(unittest.TestCase):
                     self.assertEqual(path.lower(), path.casefold())
                     self.assertEqual(skillextract._simple_fold(path), path.lower())
                 checked += 1
-        self.assertEqual(checked, 657)  # pin the real inventory
+        self.assertEqual(checked, 661)  # pin the real inventory
 
 
 class TestCommittedManifest(unittest.TestCase):
@@ -2069,8 +2069,8 @@ class TestCommittedManifest(unittest.TestCase):
         # removal; if you are reading it because CI just went red, the question
         # is whether the inventory change was intended, not whether to bump the
         # number.
-        self.assertEqual(self.manifest["skill_count"], 114)
-        self.assertEqual(len(self.manifest["skills"]), 114)
+        self.assertEqual(self.manifest["skill_count"], 116)
+        self.assertEqual(len(self.manifest["skills"]), 116)
 
     def test_extracted_tree_matches_manifest(self):
         self.assertEqual(skillextract.verify_manifest(self.manifest, _REPO_ROOT), [])

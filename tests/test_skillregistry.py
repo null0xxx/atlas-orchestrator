@@ -547,8 +547,8 @@ class TestCommittedRegistry(unittest.TestCase):
         # 115 -> 114 on 2026-09-12: `email-to-calendar` was removed from the
         # vendored set (built end-to-end for a different agent runtime). Same
         # deliberate-inventory-change note as test_skillextract's count pin.
-        self.assertEqual(self.registry["skill_count"], 114)
-        self.assertEqual(len(self.registry["skills"]), 114)
+        self.assertEqual(self.registry["skill_count"], 116)
+        self.assertEqual(len(self.registry["skills"]), 116)
         expected = {
             "Academic": 8,
             "Creative": 15,
@@ -556,7 +556,7 @@ class TestCommittedRegistry(unittest.TestCase):
             "Featured": 18,
             "Finance": 19,
             "Marketing": 11,
-            "Productivity": 15,
+            "Productivity": 17,
         }
         self.assertEqual({e["category"] for e in self.registry["skills"]}, set(expected))
         counts: dict[str, int] = {}
