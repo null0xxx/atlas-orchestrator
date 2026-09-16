@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code plugin` · `v4.6.0 · MIT` · `116 skills built in`
+`Claude Code, Codex, and OpenCode adapters` · `v4.7.0 · MIT` · `116 skills built in`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
@@ -163,8 +163,11 @@ To work on the plugin itself, load it straight from the working tree — no inst
 `Agent` / `AskUserQuestion` / `BashOutput` tool names do not exist there. See
 [`runtimes/opencode/README.md`](../runtimes/opencode/README.md).
 
-`MIT licensed` · `stdlib-only Python 3.12` · Claude Code plugin, with opencode as a secondary
-target.
+**Codex** — run `python3 scripts/atlasctl.py plan` to preview the native Codex adapter installation,
+then `apply` to install or update Claude Code, Codex, and OpenCode together. Codex roles use the
+packaged `gpt-5.6-luna`/low economy profile and fail closed if that model is unavailable.
+
+`MIT licensed` · `stdlib-only Python 3.12` · Claude Code, Codex, and OpenCode adapters.
 
 ---
 

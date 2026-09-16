@@ -4,6 +4,23 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.7.0] — 2026-09-16
+
+### Added — native Codex runtime and reversible multi-host installation
+The release adds a native Codex plugin manifest, seven isolated role contracts, and a
+`gpt-5.6-luna`/low economy default that reuses the existing ChatGPT login and fails closed when
+the model is unavailable. `scripts/atlasctl.py` previews, installs, updates, and rolls back the
+Claude Code, Codex, and OpenCode adapters without making model calls.
+
+### Added — shared grilling workflow
+The `grill-me` and `grilling` skills add a durable clarification/frontier decision protocol before
+triage while preserving the clear-task bypass and deterministic Atlas gates.
+
+### Verified — bounded runtime evidence
+Native Codex skill discovery, same-version refresh/uninstall, isolated read-only role execution,
+and the deterministic gate were verified. A full interactive Atlas session and live Claude/OpenCode
+update path remain unexercised.
+
 ## [4.6.0] — 2026-09-12
 
 ### Added — the project homepage, <https://atlasorchestrator.online/>
