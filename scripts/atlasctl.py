@@ -57,15 +57,26 @@ def _host_commands(checkout: Path, update: bool = False) -> dict[str, list[list[
                       ["codex", "plugin", "add", PLUGIN]], "opencode": []}
 
 
-def plan(home: Path, ref: str) -> dict[str, object]:
+def _selected_hosts(hosts: tuple[str, ...] | None) -> tuple[str, ...]:
+    selected = hosts or ("claude", "codex", "opencode")
+    invalid = set(selected) - {"claude", "codex", "opencode"}
+    if invalid:
+        raise ValueError("unknown hosts: " + ", ".join(sorted(invalid)))
+    return tuple(dict.fromkeys(selected))
+
+
+def plan(home: Path, ref: str, repository: str | None = None,
+         hosts: tuple[str, ...] | None = None) -> dict[str, object]:
     """Describe installation without accessing Git, a host CLI, or disk."""
     p, checkout = paths(home), Path(paths(home)["checkout"])
     specs = _link_specs(home, checkout)
     commands = _host_commands(checkout)
-    return {"repository": REPO, "ref": ref, "paths": p, "hosts": {
+    repository = repository or REPO
+    selected = _selected_hosts(hosts)
+    return {"repository": repository, "ref": ref, "paths": p, "hosts": {
         host: {"commands": commands[host], "links": [
             {"source": str(source), "destination": str(destination)} for source, destination in specs.get(host, [])]}
-        for host in ("claude", "codex", "opencode")},
+        for host in selected},
         "rollback": "restore the previous managed Git revision from install.json", "mutates": False}
 
 
@@ -236,7 +247,8 @@ def _validate_catalogue(checkout: Path) -> None:
             raise ValueError("incomplete %s catalogue package tree" % host)
 
 
-def _checkout(ref: str, checkout: Path) -> str | None:
+def _checkout(ref: str, checkout: Path, repository: str | None = None) -> str | None:
+    repository = repository or REPO
     if not ref or ref.startswith("-"):
         raise ValueError("Git ref must be a non-option revision")
     if checkout.exists():
@@ -246,7 +258,7 @@ def _checkout(ref: str, checkout: Path) -> str | None:
         _run(["git", "-C", str(checkout), "fetch", "--tags", "origin"])
     else:
         previous = None
-        _run(["git", "clone", "--no-checkout", REPO, str(checkout)])
+        _run(["git", "clone", "--no-checkout", repository, str(checkout)])
     # Local branch names do not advance after fetch. Prefer the fetched remote
     # branch when it exists; tags and immutable commits retain their exact ref.
     remote = "refs/remotes/origin/" + ref
@@ -267,10 +279,14 @@ def _checkout(ref: str, checkout: Path) -> str | None:
     return previous
 
 
-def apply(home: Path, ref: str) -> dict[str, object]:
+def apply(home: Path, ref: str, repository: str | None = None,
+          hosts: tuple[str, ...] | None = None) -> dict[str, object]:
     """Explicitly install/update after all pre-existing host paths are checked."""
+    repository = repository or REPO
+    selected = _selected_hosts(hosts)
     p, checkout = paths(home), Path(paths(home)["checkout"])
-    state_path, specs = Path(p["state"]), _link_specs(home, checkout)
+    state_path, specs = Path(p["state"]), {host: values for host, values in
+        _link_specs(home, checkout).items() if host in selected}
     for managed in (checkout, state_path, Path(p["backups"])):
         if not _safe_destination(managed, home):
             raise ValueError("refusing managed path through unowned parent: " + str(managed))
@@ -284,19 +300,21 @@ def apply(home: Path, ref: str) -> dict[str, object]:
     created_checkout = not checkout.exists()
     try:
         checkout.parent.mkdir(parents=True, exist_ok=True)
-        previous = _checkout(ref, checkout)
+        previous = _checkout(ref, checkout, repository)
         _validate_catalogue(checkout)
         # Clone/update may introduce agents absent from the previous checkout.
-        specs = _link_specs(home, checkout)
+        specs = {host: values for host, values in _link_specs(home, checkout).items()
+                 if host in selected}
         _validate_links(specs, home)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
         current = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
-        commands = _host_commands(checkout, update=original_state[state_path] is not None)
+        commands = {host: commands for host, commands in _host_commands(
+            checkout, update=original_state[state_path] is not None).items() if host in selected}
         state: dict[str, object] = {"checkout": str(checkout), "previous": previous, "current": current,
             "ref": ref, "backup": backup, "links": installed, "host_commands": commands, "status": "installing"}
         _write_json(state_path, state)  # durable recovery record precedes host CLI
-        for host in ("claude", "codex", "opencode"):
+        for host in selected:
             for command in commands[host]:
                 _host_run(command, home)
         state["status"] = "installed"
@@ -375,10 +393,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--channel", choices=("stable", "development"), default="stable",
                         help="stable selects the latest vMAJOR.MINOR.PATCH release tag; development tracks origin/main")
     parser.add_argument("--home", default=os.path.expanduser("~"))
+    parser.add_argument("--repo", default=REPO,
+                        help="Git repository URL or local path (default: official Atlas repository)")
+    parser.add_argument("--hosts", nargs="+", choices=("claude", "codex", "opencode"),
+                        help="limit apply/plan to these hosts")
     args = parser.parse_args(argv)
     home = Path(args.home)
     ref = args.ref or ("main" if args.channel == "development" else "stable")
-    result = plan(home, ref) if args.action == "plan" else (apply(home, ref) if args.action == "apply" else rollback(home))
+    selected = tuple(args.hosts) if args.hosts else None
+    result = (plan(home, ref, args.repo, selected) if args.action == "plan" else
+              (apply(home, ref, args.repo, selected) if args.action == "apply" else rollback(home)))
     sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return 0
 

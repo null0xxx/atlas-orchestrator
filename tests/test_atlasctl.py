@@ -31,6 +31,14 @@ class TestAtlasCtl(unittest.TestCase):
  def head(self): return subprocess.check_output(['git','-C',str(self.checkout),'rev-parse','HEAD'],text=True).strip()
  def test_plan_is_read_only(self):
   plan=atlasctl.plan(self.home,'main'); self.assertFalse(plan['mutates']); self.assertEqual(set(plan['hosts']),{'codex','claude','opencode'}); self.assertFalse(self.checkout.exists())
+ def test_local_repository_and_host_subset_are_explicit(self):
+  plan=atlasctl.plan(self.home,'main',str(self.repo),('codex','opencode'))
+  self.assertEqual(plan['repository'],str(self.repo)); self.assertEqual(set(plan['hosts']),{'codex','opencode'})
+  result=atlasctl.apply(self.home,'main',str(self.repo),('opencode',))
+  self.assertTrue(result['current'])
+  self.assertEqual(self.commands,[])
+  self.assertTrue((self.home/'.config/opencode/skills/atlas').is_symlink())
+  self.assertFalse((self.home/'.codex/skills/atlas').exists())
  def test_initial_clone_discovers_agents_and_updates_remote_main(self):
   first=atlasctl.apply(self.home,'main')
   self.assertTrue((self.home/'.config/opencode/agent/elite-coder.md').is_symlink())
@@ -136,6 +144,10 @@ class TestAtlasCtl(unittest.TestCase):
   with mock.patch.object(atlasctl,'plan',return_value={}) as plan, mock.patch.object(atlasctl.sys.stdout,'write'):
    atlasctl.main(['plan','--home',str(self.home)]); self.assertEqual(plan.call_args.args[1],'stable')
    atlasctl.main(['plan','--home',str(self.home),'--channel','development']); self.assertEqual(plan.call_args.args[1],'main')
+ def test_cli_forwards_local_repository_and_hosts(self):
+  with mock.patch.object(atlasctl,'plan',return_value={}) as plan, mock.patch.object(atlasctl.sys.stdout,'write'):
+   atlasctl.main(['plan','--home',str(self.home),'--repo',str(self.repo),'--ref','main','--hosts','codex','opencode'])
+  self.assertEqual(plan.call_args.args,(self.home,'main',str(self.repo),('codex','opencode')))
  def test_native_codex_registration_failure_restores_config_and_new_links(self):
   config=self.home/'.codex/config.toml'; config.parent.mkdir(); config.write_text('user-owned config')
   def native(args,home):

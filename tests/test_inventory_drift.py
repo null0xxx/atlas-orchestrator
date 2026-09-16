@@ -187,6 +187,23 @@ class TestMainSynthetic(unittest.TestCase):
         code, output = self._run()
         self.assertEqual(code, 0, output)
 
+    def test_generated_catalogue_package_markdown_is_runtime_artifact(self):
+        # Each generated adapter carries a SKILL.md package boundary. Copied
+        # references are runtime artifacts, verified by catalogue hashes/drift,
+        # rather than hundreds of new handwritten documentation obligations.
+        for host in ("codex", "opencode"):
+            package = self.root / "runtimes" / host / "catalogue" / "demo"
+            (package / "references").mkdir(parents=True)
+            (package / "SKILL.md").write_text("adapter\n", encoding="utf-8")
+            (package / "references" / "source-guide.md").write_text("payload\n", encoding="utf-8")
+        code, output = self._run()
+        self.assertEqual(code, 0, output)
+        # Authored docs adjacent to generated packages still require indexing.
+        (self.root / "runtimes" / "codex" / "catalogue" / "README.md").write_text("authored\n", encoding="utf-8")
+        code, output = self._run()
+        self.assertEqual(code, 1)
+        self.assertIn("runtimes/codex/catalogue/README.md", output)
+
     def test_orphan_next_to_skill_package_still_drifts(self):
         # The exemption is scoped to packages: an orphan .md one directory up
         # (skills/ itself holds no SKILL.md) is still drift.
