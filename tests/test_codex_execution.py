@@ -20,7 +20,7 @@ class TestExecution(unittest.TestCase):
             self.assertEqual(args[-1], '-')
             self.assertEqual(kwargs['input'], 'packet containing $(touch nope)')
             self.assertNotIn('OPENAI_API_KEY', kwargs['env'])
-            self.assertEqual(args[args.index('-m')+1], 'gpt-5.6-luna')
+            self.assertEqual(args[args.index('-m')+1], 'gpt-5.6-sol')
             self.assertIn('model_reasoning_effort="high"',args)
             return subprocess.CompletedProcess(args, rc, 'diagnostics only', 'failure')
         return child
@@ -103,8 +103,9 @@ class TestExecution(unittest.TestCase):
             with self.subTest(role=role), patch('sys.stdout',new_callable=io.StringIO) as output:
                 self.assertEqual(codex_roles.main([role,'--review-root','/tmp']),0)
                 args=json.loads(output.getvalue())
-                self.assertEqual(args[args.index('-m')+1],'gpt-5.6-luna')
-                expected = 'medium' if role in {'context-scout', 'code-quality-critic'} else 'high'
+                expected_model = 'gpt-5.6-terra' if role in {'context-scout', 'code-quality-critic'} else 'gpt-5.6-sol'
+                self.assertEqual(args[args.index('-m')+1], expected_model)
+                expected = 'medium' if role == 'context-scout' else 'high'
                 self.assertIn('model_reasoning_effort="%s"' % expected,args)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "atlas-orchestrator",
-  "version": "4.7.1",
+  "version": "4.7.2",
   "description": "Atlas deterministic coding orchestration for Codex: isolated role execution, durable ledger, human gates, and deterministic verification.",
   "author": {
     "name": "atlas-orchestrator"
