@@ -65,23 +65,89 @@ def _selected_hosts(hosts: tuple[str, ...] | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(selected))
 
 
+def _catalogue_summary(checkout: Path) -> dict[str, int]:
+    """Describe host-visible entries without confusing roots with nested skills."""
+    root = checkout / "runtimes" / "opencode" / "catalogue"
+    packages = sorted(entry for entry in root.iterdir() if entry.is_dir())
+    replacements = {"grill-me", "grilling"}
+    generated = [entry for entry in packages if entry.name not in replacements]
+    entries = list(root.rglob("SKILL.md"))
+    replaced_entries = [root / name / "SKILL.md" for name in replacements]
+    if (len(packages) != CATALOGUE_PACKAGES or len(entries) != CATALOGUE_SKILLS
+            or len(generated) != CATALOGUE_PACKAGES - len(replacements)
+            or not all(entry.is_file() for entry in replaced_entries)):
+        raise ValueError("catalogue tree has unexpected package or skill counts")
+    return {"package_roots": len(packages), "generated_root_links": len(generated),
+            "native_root_links": len(SKILLS), "opencode_skill_root_links": len(generated) + len(SKILLS),
+            "discovered_skill_entries": len(entries) - len(replaced_entries) + len(SKILLS),
+            "nested_skill_entries": len(entries) - len(packages)}
+
+
+def _plan_source(home: Path, ref: str, repository: str) -> tuple[dict[str, list[tuple[Path, Path]]] | None, dict[str, object]]:
+    """Inspect the requested ref in an owned temporary checkout.
+
+    A managed checkout may be an older ref, dirty, or absent.  Previewing from it
+    would make a plan describe a different release than apply.  This temporary
+    checkout is the only filesystem mutation made by plan and is removed before
+    returning; host homes and installer state remain untouched.
+    """
+    try:
+        with tempfile.TemporaryDirectory(prefix="atlasctl-plan-") as directory:
+            checkout = Path(directory) / "checkout"
+            _checkout(ref, checkout, repository, quiet=True)
+            _validate_catalogue(checkout)
+            specs = {host: [(source.relative_to(checkout), destination) for source, destination in pairs]
+                     for host, pairs in _link_specs(home, checkout).items()}
+            return specs, {"state": "verified", "revision": _git_output(
+                ["git", "-C", str(checkout), "rev-parse", "HEAD"]), **_catalogue_summary(checkout)}
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+        detail = getattr(exc, "stderr", None) or str(exc)
+        return None, {"state": "deferred", "reason": str(detail).strip(),
+                      "generated_root_links": "unknown", "opencode_skill_root_links": "unknown",
+                      "discovered_skill_entries": "unknown", "nested_skill_entries": "unknown"}
+
+
+def _plan_readiness(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> dict[str, object]:
+    """Report destination conflicts without requiring projected sources to exist yet."""
+    conflicts = []
+    for entries in specs.values():
+        for source, destination in entries:
+            if not _safe_destination(destination, home):
+                conflicts.append(str(destination) + " (unowned parent path)")
+            elif (destination.exists() or destination.is_symlink()) and not (
+                    _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source)):
+                conflicts.append(str(destination))
+    return {"state": "ready" if not conflicts else "blocked", "conflicts": sorted(conflicts)}
+
+
 def plan(home: Path, ref: str, repository: str | None = None,
          hosts: tuple[str, ...] | None = None) -> dict[str, object]:
-    """Describe installation without accessing Git, a host CLI, or disk."""
+    """Describe a target ref without mutating the user's managed checkout or hosts."""
     p, checkout = paths(home), Path(paths(home)["checkout"])
-    specs = _link_specs(home, checkout)
-    commands = _host_commands(checkout)
     repository = repository or REPO
     selected = _selected_hosts(hosts)
-    return {"repository": repository, "ref": ref, "paths": p, "hosts": {
-        host: {"commands": commands[host], "links": [
+    inspected, catalogue = _plan_source(home, ref, repository)
+    specs: dict[str, list[tuple[Path, Path]]] = {}
+    if inspected is not None:
+        # The inspection root is intentionally temporary. Sources in the preview
+        # are spelled as apply will spell them below the managed checkout.
+        specs = {host: [(checkout / source, destination) for source, destination in pairs]
+                 for host, pairs in inspected.items()}
+    readiness = (_plan_readiness(specs, home) if inspected is not None else
+                 {"state": "deferred", "conflicts": []})
+    commands = _host_commands(checkout, update=Path(p["state"]).exists())
+    return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
+            "deployment": readiness, "hosts": {
+        host: {"commands": commands[host], "link_state": readiness["state"], "links": [
             {"source": str(source), "destination": str(destination)} for source, destination in specs.get(host, [])]}
         for host in selected},
         "rollback": "restore the previous managed Git revision from install.json", "mutates": False}
 
 
-def _run(args: list[str]) -> None:
-    subprocess.run(args, check=True)
+def _run(args: list[str], quiet: bool = False) -> None:
+    subprocess.run(args, check=True, text=quiet,
+                   stdout=subprocess.DEVNULL if quiet else None,
+                   stderr=subprocess.PIPE if quiet else None)
 
 
 def _git_output(args: list[str]) -> str:
@@ -245,9 +311,12 @@ def _validate_catalogue(checkout: Path) -> None:
             raise ValueError("invalid %s catalogue receipt counts" % host)
         if len([entry for entry in root.iterdir() if entry.is_dir()]) != CATALOGUE_PACKAGES:
             raise ValueError("incomplete %s catalogue package tree" % host)
+        if len(list(root.rglob("SKILL.md"))) != CATALOGUE_SKILLS:
+            raise ValueError("incomplete %s catalogue skill tree" % host)
 
 
-def _checkout(ref: str, checkout: Path, repository: str | None = None) -> str | None:
+def _checkout(ref: str, checkout: Path, repository: str | None = None,
+              quiet: bool = False) -> str | None:
     repository = repository or REPO
     if not ref or ref.startswith("-"):
         raise ValueError("Git ref must be a non-option revision")
@@ -255,10 +324,10 @@ def _checkout(ref: str, checkout: Path, repository: str | None = None) -> str | 
         if _git_output(["git", "-C", str(checkout), "status", "--porcelain"]):
             raise ValueError("managed checkout is dirty; refusing to overwrite it")
         previous = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
-        _run(["git", "-C", str(checkout), "fetch", "--tags", "origin"])
+        _run(["git", "-C", str(checkout), "fetch", "--tags", "origin"], quiet)
     else:
         previous = None
-        _run(["git", "clone", "--no-checkout", repository, str(checkout)])
+        _run(["git", "clone", "--no-checkout", repository, str(checkout)], quiet)
     # Local branch names do not advance after fetch. Prefer the fetched remote
     # branch when it exists; tags and immutable commits retain their exact ref.
     remote = "refs/remotes/origin/" + ref
@@ -275,7 +344,7 @@ def _checkout(ref: str, checkout: Path, repository: str | None = None) -> str | 
             target = ref
         else:
             target = remote
-    _run(["git", "-C", str(checkout), "checkout", "--detach", target])
+    _run(["git", "-C", str(checkout), "checkout", "--detach", target], quiet)
     return previous
 
 

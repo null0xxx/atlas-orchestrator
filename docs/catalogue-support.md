@@ -1,6 +1,6 @@
 # Codex and OpenCode catalogue support
 
-This checkout contains complete, generated native catalogues for Codex and OpenCode. The changes are local branch work; they have not been released, tagged, or pushed. A direct Git Codex plugin install can use this checkout's tracked files. `atlasctl` fetches revisions from the official repository by default; `--repo` can select a local committed branch without publication. Uncommitted workspace changes are not installed.
+This checkout contains complete, generated native catalogues for Codex and OpenCode. They shipped in v4.8.0. A direct Git Codex plugin install can use this checkout's tracked files. `atlasctl` fetches revisions from the official repository by default; `--repo` can select a local committed branch without publication. Uncommitted workspace changes are not installed.
 
 ## Inventory and integrity
 
@@ -31,6 +31,15 @@ python3 scripts/atlasctl.py apply --channel development
 python3 scripts/atlasctl.py apply --ref COMMIT_OR_TAG
 python3 scripts/atlasctl.py rollback
 ```
+
+`plan` reads the exact requested ref in an owned temporary checkout so an older managed checkout
+cannot make an update preview stale. It does not change host paths, installer state, or the managed
+checkout. A verified OpenCode preview lists 114 generated package-root links plus five native roots;
+those 119 roots expose 156 skill entries because 37 GitLab skills are nested. If the requested source
+cannot be inspected, the preview is marked `deferred` and does not present the five native links as a
+complete deployment. Catalogue verification and deployment readiness are separate: an existing user
+file or unsafe parent path produces a `blocked` readiness state and listed conflicts, while an existing
+install receipt makes the Claude command preview use `plugin update` as apply will.
 
 Replace `COMMIT_OR_TAG` with the desired remote revision. `apply` defaults to the newest stable `vMAJOR.MINOR.PATCH` tag; `--channel development` selects fetched `origin/main`, and `--ref` overrides either channel. The same `apply` action updates an existing managed install. `--home /absolute/test-home` scopes the checkout, host settings, and commands to that home. `--repo PATH_OR_URL` selects the Git source; `--hosts codex opencode` selects those hosts for plan/apply, with all three hosts selected by default. Rollback uses the hosts recorded by the previous installation. `plan` is a read-only preview; it is not a discovery or installation test.
 
