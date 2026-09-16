@@ -43,18 +43,18 @@ The design goal was set explicitly, back when the plugin targeted Kimi CLI (reti
 
 ### Install or update all three hosts
 
-From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or updates Claude Code, Codex, and OpenCode together. It requires Git, Python 3.11+, and the Claude and Codex CLIs; OpenCode discovers the installed skill/agent files. Review `python3 scripts/atlasctl.py plan` first if you want the exact paths and commands without changes.
+From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or updates Claude Code, Codex, and OpenCode together. It requires Git, Python 3.11+, and the Claude and Codex CLIs; OpenCode discovers the installed skill/agent files. Review `python3 scripts/atlasctl.py plan` first for a read-only preview. The full catalogue adapters described below are local branch changes and have not been published; these remote-ref commands install the revision fetched from GitHub, not uncommitted or unpushed workspace changes.
 
 ```bash
 python3 scripts/atlasctl.py apply                       # latest stable vMAJOR.MINOR.PATCH tag
 python3 scripts/atlasctl.py apply --channel development # explicitly track fetched origin/main
-python3 scripts/atlasctl.py apply --ref v4.7.2            # explicitly pin a tag or commit
+python3 scripts/atlasctl.py apply --ref COMMIT_OR_TAG    # replace with the desired published revision
 python3 scripts/atlasctl.py rollback                     # restore the previous managed revision
 ```
 
-The manager owns `~/.local/share/atlas-orchestrator/current`, records the previous revision, and refuses dirty checkouts or conflicting user files. It registers the native Claude and Codex plugins and installs host-specific Atlas/grilling skill links and OpenCode role files. Host command failures restore the managed Git revision, newly created links, and saved Claude/Codex settings and registration files; existing caches are retained. `--home <directory>` scopes every host command and path to that home. No model call is made during installation. Restart Claude/OpenCode or open a new Codex thread after updating.
+The manager owns `~/.local/share/atlas-orchestrator/current`, records the previous revision, and refuses dirty checkouts or conflicting user files. For a revision containing the full adapters, it registers the native Claude and Codex plugins and installs the OpenCode catalogue, five native Atlas/grilling skills, and OpenCode role files. Existing managed native links and recognized legacy OpenCode native links are preserved; unrelated files and ambiguous targets are refused. Host command failures restore the managed Git revision, newly created links, and saved Claude/Codex settings and registration files; existing caches are retained. `--home <directory>` scopes every host command and path to that home. No model call is made during installation. Restart Claude/OpenCode or open a new Codex thread after updating.
 
-The Codex manifest selects the Codex adapters while preserving the vendored skill catalogue; it does not dispatch Claude tools. Its seven workers use the packaged quality-oriented profile: Terra at medium for the context scout, Terra at high for the code-quality critic, and Sol at high for the coder, planner, correctness, security, and integration critics. The root session model is user- or host-selected. Model availability failures stop; they never silently upgrade to a stronger model. The runner rejects reasoning below medium; override the profile with `--role-config` or explicit model/effort flags. Cross-role quality and quota costs require measurement; see [Codex runtime details](runtimes/codex/README.md).
+The Codex manifest selects tracked Codex-native catalogue adapters and five native overrides while preserving the vendored source catalogue. Both Codex and OpenCode expose **156 native skill names from 116 registry packages**, including 37 nested GitLab entries. See [full catalogue support, local installation, and verification](docs/catalogue-support.md). Its seven workers use the packaged quality-oriented profile: Terra at medium for the context scout, Terra at high for the code-quality critic, and Sol at high for the coder, planner, correctness, security, and integration critics. The root session model is user- or host-selected. Model availability failures stop; they never silently upgrade to a stronger model. The runner rejects reasoning below medium; override the profile with `--role-config` or explicit model/effort flags. Cross-role quality and quota costs require measurement; see [Codex runtime details](runtimes/codex/README.md).
 
 | Codex worker role | Model | Effort | Why |
 |---|---|---|---|
@@ -66,7 +66,7 @@ The Codex manifest selects the Codex adapters while preserving the vendored skil
 | `security-critic` | `gpt-5.6-sol` | `high` | Examines adversarial paths beyond SAST. |
 | `integration-critic` | `gpt-5.6-sol` | `high` | Reviews seams scripts cannot fully prove. |
 
-The `v4.7.2` release assigns Terra and Sol to Codex workers according to the selected quality-oriented profile. Use `atlasctl plan` to preview a change, `apply` to install or update it, and `rollback` to restore the previous managed revision. No model call is made by the installer.
+The current Codex worker profile assigns Terra and Sol to Codex workers according to the selected quality-oriented profile. Use `atlasctl plan` to preview a change, `apply` to install or update it, and `rollback` to restore the previous managed revision. No model call is made by the installer.
 
 
 **Requirements: Claude Code CLI, and CPython 3.11 or newer as `python3`.** The 3.11 floor is hard, and it is
@@ -158,7 +158,9 @@ The four fields are the contract: `verify_cmd:` the command that must pass, `suc
 
 ## Using the 116 skills
 
-The plugin ships **116 manifest-anchored skill packages**, vendored byte-identically from source archives or pinned Git commits and committed under `skills/<name>/`. `.claude-plugin/plugin.json` has **no** `skills` key (deliberately dropped in Stage 1 of the Claude Code migration) — and Claude Code discovers `skills/` off disk without one anyway. That half is now **measured**: on a GitHub-installed copy, `claude plugin details atlas-orchestrator` reports **Skills (117)**, which reflected 114 packaged skills plus the 3 first-party orchestrator skills at that measurement. The current tree contains 116 packaged skills plus those 3 orchestrators (119 total), with no `skills` key present in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — the question [`references/full-blueprint-audit-2026-08-21.md`](references/full-blueprint-audit-2026-08-21.md) raises as G20. What that count does **not** settle is the other half: whether the CLI *auto-triggers* the 116 packaged skills, or lets you invoke them, the same way it does the three first-party orchestrator skills remains **unconfirmed** — a count proves they were found and enumerated, not that they fire. The only live auto-discovery probe on record ([`references/claude-agent-dispatch.md`](references/claude-agent-dispatch.md)) covers `agents/`, never `skills/`. The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) ARE confirmed directly invocable via `/atlas-orchestrator:<name>`; the 116 packaged skills have not been separately verified the same way.
+The registry names **116 skill packages**. Their immutable manifest-owned payload contains **661 files and 153 `SKILL.md` entries**: one entry per package plus 37 nested GitLab skills. Codex and OpenCode each have a tracked generated adapter tree, so direct Git Codex plugin installation does not depend on a build step or raw Claude instructions. The five native skills (`atlas`, `atlas-weave`, `atlas-resume`, `grill-me`, `grilling`) replace the two vendored grilling entries and add the three first-party orchestrators: **151 generated entries + 5 native entries = 156 discovered names**.
+
+Complete inventories were verified through native Codex `skills/list` and OpenCode `debug skill` responses in temporary host configuration roots. This proves discovery, including all 37 nested entries; it does not prove automatic triggering or successful execution of every workflow. A rendered Codex prompt may show fewer entries than the complete native catalogue. [Catalogue support](docs/catalogue-support.md) explains the integrity boundary, capability guards, commands, and evidence limits. Earlier Claude discovery measurements remain documented in [plugin install validation](references/plugin-install-live-validation.md).
 
 | Category | Count | Examples |
 |---|---|---|
@@ -172,7 +174,7 @@ The plugin ships **116 manifest-anchored skill packages**, vendored byte-identic
 
 Each package is self-contained: its `SKILL.md` instructions plus its payload — scripts, references, templates (e.g. `skills/financial-ratio-toolkit/scripts/analyze.py`). Integrity is anchored by a **committed sha256 manifest** ([`references/skills-manifest.json`](references/skills-manifest.json)) that CI re-verifies byte-for-byte against the tree — so what you install is exactly what was vetted, with no network fetch and no zip step.
 
-Two things to know:
+Three things to know:
 
 - **Two packages are locally patched, and a re-import will clobber them.** The vendored set arrived
   branded for a different agent runtime. Two packages did not merely *read* oddly, they behaved
@@ -186,7 +188,7 @@ Two things to know:
   `references/skills-manifest.json`, so `make skills-extract --verify` is green — but re-running
   `make skills-extract` against the original archives would overwrite them. **Re-apply both after
   any re-import.**
-- **Skills are data, treated with care.** The packages were extracted and verified — never executed — at import time. A skill only actually runs when an atlas run selects it (confirmed); platform-level auto-triggering of the vendored packages is the half still unconfirmed above — the disk discovery underneath it is measured, the triggering is not.
+- **Skills are data, treated with care.** Import and catalogue generation verify payloads without executing package workflows. Native catalogue discovery is verified; execution and automatic triggering are separate checks. Adapters validate actual tool availability, schemas, modes, and isolation before a capability is used. Missing or incompatible capabilities stop that operation with `ATLAS-UNSUPPORTED-OPERATION` rather than inventing a replacement.
 - **Your own skills coexist safely.** The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) are first-party; the 116 packaged skills live alongside them under the same `skills/` tree, and the repo's documentation gates treat every skill package as a self-contained unit.
 
 ---
@@ -287,7 +289,7 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
   returns the exact ping contract line, and all seven `atlas-orchestrator:<role>` subagent types
   resolve and dispatch for real (a `context-scout` run returned a grounding digest with genuine
   per-file shas). opencode: the port loads and answers its own ping — **but only when
-  `skills.paths` points at `runtimes/opencode/skill`.** Pointed at the repo's root `skills/` it
+  the native OpenCode skill tree is selected.** Pointed at the repo's root `skills/` it
   silently loads the *Claude Code* skill on opencode, whose `Agent`/`AskUserQuestion`/`BashOutput`
   tool names do not exist there. The port is correct; it is reachable only through correct host
   configuration, which is why `runtimes/opencode/README.md` leads with that.
@@ -371,8 +373,8 @@ scripts/inventory_drift.py           gate: the docs index never drifts from the 
 scripts/opencode_tiers.py            derives opencode model tiers from `opencode models --verbose` capability data
 tests/                      the full unit-test suite + the red-team negative-gate fixtures
 references/*.md             the design corpus — architecture, atlas-weave spec, rubric, runtime, live validation
-references/skills-manifest.json  sha256 anchor for the extracted skills/ tree (117 zips → 115 packages, one later removed → 114)
-references/skill-registry.json   compact registry of all 116 packaged skills (the skills/ tree is source of truth)
+references/skills-manifest.json  sha256 authority for all 661 vendored files in 116 registry packages
+references/skill-registry.json   authoritative 116-package inventory (nested entries remain package resources)
 references/skill-overrides.json  manual selector overrides (pin / exclude / boost / categories)
 docs/superpowers/plans/     the test-first build plans, one per phase (P6–P12)
 probe/                      residual-runtime-unknown probes
@@ -478,6 +480,9 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 ---
 
 ## Documentation
+
+- [Full Codex and OpenCode catalogue support](docs/catalogue-support.md) — counts, installation, regeneration, native discovery, and evidence limits.
+- [Catalogue implementation plan](docs/superpowers/plans/2026-09-16-atlas116-catalogue-support.md) — local implementation scope; no publication.
 
 - [`docs/overview.md`](docs/overview.md) — a plain-language overview of what atlas-orchestrator offers: the pipeline, the 6-lens gate, and the five capabilities (start here)
 - [`runtimes/opencode/README.md`](runtimes/opencode/README.md) — the secondary opencode target: layout, install steps, and known differences from the Claude Code target. Its 7 role files: [`context-scout`](runtimes/opencode/agent/context-scout.md), [`elite-coder`](runtimes/opencode/agent/elite-coder.md), [`correctness-critic`](runtimes/opencode/agent/correctness-critic.md), [`code-quality-critic`](runtimes/opencode/agent/code-quality-critic.md), [`security-critic`](runtimes/opencode/agent/security-critic.md), [`planner`](runtimes/opencode/agent/planner.md), [`integration-critic`](runtimes/opencode/agent/integration-critic.md)

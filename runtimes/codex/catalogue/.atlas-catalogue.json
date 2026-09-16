@@ -1,0 +1,3345 @@
+{
+  "expanded_skill_count": 153,
+  "host": "codex",
+  "instruction_resources": {
+    "skills/equity-research/SKILL-equity-task1.md": {
+      "declared_tools": [],
+      "source_tools": [
+        "Grep",
+        "ReadFile",
+        "WebFetch",
+        "WebSearch"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "unsupported_operations": []
+    },
+    "skills/equity-research/SKILL-task3-report.md": {
+      "declared_tools": [],
+      "source_tools": [
+        "Bash",
+        "Read"
+      ],
+      "structured_calls": [
+        "Read"
+      ],
+      "support_class": "operation-stop",
+      "unsupported_operations": [
+        "Read"
+      ]
+    },
+    "skills/equity-research/SKILL-tearsheet.md": {
+      "declared_tools": [],
+      "source_tools": [
+        "Grep",
+        "ReadFile",
+        "WebFetch",
+        "WebSearch"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "unsupported_operations": []
+    },
+    "skills/equity-research/modules/industry-chain.md": {
+      "declared_tools": [],
+      "source_tools": [
+        "Bash"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "unsupported_operations": []
+    }
+  },
+  "manifest_sha256": "3fb404c08a00dcae1965cfc353c7fe2cf85d619d38697796a95fd93e7300618f",
+  "operations": {
+    "skills/academic-paper-reviewer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/ad-creative/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/adhd-assistant/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/anki-card-maker/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/api-shape-explorer/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "Task"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/astro-observation-report/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/audience-adaptive-comms/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/auto-hypothesis-test/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/brand-name-forge/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/browse/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [
+        "Bash"
+      ],
+      "opencode_tools": [],
+      "source_tools": [
+        "Bash"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/campaign-plan/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/chart-image/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/churn-prevention/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/cite-style-converter/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/code-mentor/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "Edit"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/code-to-diagram/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/code-vuln-audit/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/commodities-outlook/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/competitor-analysis/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/content-research-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/conventional-commit-gen/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/copy-editing/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/copywriting/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/correlation-auditor/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/cross-examine/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/cross-platform-adapter/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/cv-tailor/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/data-viz-renderer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/database-scout/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/dataset-quality-audit/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/deep-module-refactor/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "Agent"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/design-system-builder/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "Task"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/dev-guide-generator/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/discounted-cashflow-model/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/docx/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/domain-glossary/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/earnings-review-note/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/ecom-listing-copywriter/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/edge-tts/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/email-newsletter-builder/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/equity-research-report/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/equity-research/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/fast-browser-use/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/financial-ratio-toolkit/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/financial-statement-analyzer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/find-skills/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "Bash",
+        "Read",
+        "WebFetch",
+        "WebSearch"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/fund-risk-compare/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gantt-planner/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/geo-magazine-slides/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-alias/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-api/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-attestation/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-auth/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-changelog/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-check-update/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-ci/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-cluster/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-completion/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-config/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-deploy-key/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-duo/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-gpg-key/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-help/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-incident/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-issue/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-iteration/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-job/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-label/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-mcp/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-milestone/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-mr/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-opentofu/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-release/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-repo/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-runner-controller/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-runner/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-schedule/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-securefile/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-snippet/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-ssh-key/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-stack/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-token/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-user/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-variable/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-version/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/gitlab-cli-skills/glab-workitems/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/grill-me/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "Skill"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/grilling/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/html-mailer-builder/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/http-load-profiler/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/humanizer/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [
+        "AskUserQuestion",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Write"
+      ],
+      "opencode_tools": [],
+      "source_tools": [
+        "AskUserQuestion",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Read",
+        "Write"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/imap-smtp-email/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/incident-review-guide/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/investor-letter-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/investor-pitch-planner/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/iso-27001-evidence-collection/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/journalistic-portrait/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/keynote-composer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/kubectl/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/landing-page-scaffold/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/legal-risk-assessment/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/localization-toolkit/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/log-error-digest/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/market-research-brief/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/mock-interview-drill/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/okr-strategist/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/photo-magazine/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/pipeline-blueprint/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/pitch-deck-creator/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/playwright-scraper-skill/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/podcast-episode-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/pricing-strategy/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/process-doc/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/product-spec-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/professional-email-composer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/project-sizing-guide/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/r2-upload/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/regression-modeler/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/regulatory-audit-generator/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/repo-audit/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/retro-tech-illustration/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/route-to-openapi/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/saas-metrics-coach/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/scholarly-writing-refiner/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/sci-paper/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/scientific-problem-selection/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/secure-code-review/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/seo-audit/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/seo-content-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/sprint-plan-builder/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/sql-insight/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/stock-research-report/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/stock-signal-analyzer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/story-map-builder/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/structured-minutes/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/sun-path/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/support-response-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/terraform-deploy-pitfalls/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/test-driven-dev/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/test-suite-architect/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/theme-factory/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/timeline-builder/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/tos-clause-scanner/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/translation-craft/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/value-investing-scorecard/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/vc-industry-research/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/video-quality-diff/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/weighted-scorer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/whatsapp-integration/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/work-recap-writer/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/x-thread-crafter/SKILL.md": {
+      "action": "Follow host resource/cwd/trust contract",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [],
+      "structured_calls": [],
+      "support_class": "portable",
+      "supported": true,
+      "unsupported_operations": []
+    },
+    "skills/xlsx/SKILL.md": {
+      "action": "Validate active host schemas and permissions before each capability",
+      "codex_tools": [],
+      "declared_tools": [],
+      "opencode_tools": [],
+      "source_tools": [
+        "WebFetch",
+        "WebSearch"
+      ],
+      "structured_calls": [],
+      "support_class": "capability-guarded",
+      "supported": true,
+      "unsupported_operations": []
+    }
+  },
+  "package_count": 116,
+  "packages": [
+    "adhd-assistant",
+    "anki-card-maker",
+    "cite-style-converter",
+    "cv-tailor",
+    "dev-guide-generator",
+    "mock-interview-drill",
+    "scholarly-writing-refiner",
+    "translation-craft",
+    "astro-observation-report",
+    "chart-image",
+    "code-to-diagram",
+    "cross-platform-adapter",
+    "edge-tts",
+    "geo-magazine-slides",
+    "journalistic-portrait",
+    "keynote-composer",
+    "photo-magazine",
+    "podcast-episode-writer",
+    "retro-tech-illustration",
+    "sun-path",
+    "timeline-builder",
+    "video-quality-diff",
+    "x-thread-crafter",
+    "api-shape-explorer",
+    "auto-hypothesis-test",
+    "browse",
+    "code-mentor",
+    "code-vuln-audit",
+    "conventional-commit-gen",
+    "correlation-auditor",
+    "cross-examine",
+    "data-viz-renderer",
+    "database-scout",
+    "dataset-quality-audit",
+    "deep-module-refactor",
+    "domain-glossary",
+    "gitlab-cli-skills",
+    "http-load-profiler",
+    "kubectl",
+    "localization-toolkit",
+    "log-error-digest",
+    "pipeline-blueprint",
+    "r2-upload",
+    "regression-modeler",
+    "repo-audit",
+    "route-to-openapi",
+    "secure-code-review",
+    "sql-insight",
+    "terraform-deploy-pitfalls",
+    "test-driven-dev",
+    "test-suite-architect",
+    "academic-paper-reviewer",
+    "ad-creative",
+    "content-research-writer",
+    "copywriting",
+    "design-system-builder",
+    "docx",
+    "equity-research",
+    "fast-browser-use",
+    "find-skills",
+    "humanizer",
+    "market-research-brief",
+    "playwright-scraper-skill",
+    "pricing-strategy",
+    "sci-paper",
+    "scientific-problem-selection",
+    "seo-audit",
+    "theme-factory",
+    "xlsx",
+    "commodities-outlook",
+    "discounted-cashflow-model",
+    "earnings-review-note",
+    "equity-research-report",
+    "financial-ratio-toolkit",
+    "financial-statement-analyzer",
+    "fund-risk-compare",
+    "investor-letter-writer",
+    "investor-pitch-planner",
+    "iso-27001-evidence-collection",
+    "legal-risk-assessment",
+    "pitch-deck-creator",
+    "regulatory-audit-generator",
+    "saas-metrics-coach",
+    "stock-research-report",
+    "stock-signal-analyzer",
+    "tos-clause-scanner",
+    "value-investing-scorecard",
+    "vc-industry-research",
+    "brand-name-forge",
+    "campaign-plan",
+    "churn-prevention",
+    "competitor-analysis",
+    "copy-editing",
+    "ecom-listing-copywriter",
+    "email-newsletter-builder",
+    "html-mailer-builder",
+    "landing-page-scaffold",
+    "seo-content-writer",
+    "support-response-writer",
+    "audience-adaptive-comms",
+    "gantt-planner",
+    "grill-me",
+    "grilling",
+    "imap-smtp-email",
+    "incident-review-guide",
+    "okr-strategist",
+    "process-doc",
+    "product-spec-writer",
+    "professional-email-composer",
+    "project-sizing-guide",
+    "sprint-plan-builder",
+    "story-map-builder",
+    "structured-minutes",
+    "weighted-scorer",
+    "whatsapp-integration",
+    "work-recap-writer"
+  ],
+  "registry_sha256": "c9ae071ab142c6340a9d4ca4dc99fca3bd4e7b4faaad809c1f1bfd8ef82dbdce",
+  "transformed_instructions": {
+    "skills/academic-paper-reviewer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "4c072c78dec47772c59bb3e5991e5abbfdf33b8ca200eb1db851d91e9025f0e2",
+      "kind": "skill-entry",
+      "source_sha256": "6371cd3da51030f4c1478f5d68bcef96b48c63c674f9d983c754e643d52ddfc5"
+    },
+    "skills/ad-creative/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f1f9b36e6d7ca3dece0ab5e54ef19a6c1a42652a99f8e868a785c4d01b10a028",
+      "kind": "skill-entry",
+      "source_sha256": "f58efd7d6d8a7827aae80addc476101205e6cb90ac42eff5973eca5780c9bda6"
+    },
+    "skills/adhd-assistant/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "7a6cd4779f67b216e423bda3c4ad4da663a24292af700ea186ec44b5fb9e5e90",
+      "kind": "skill-entry",
+      "source_sha256": "189d109af6005af77a10d528b3a350b08635ac0135a4e33447a5c1351fee3805"
+    },
+    "skills/anki-card-maker/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "abb0a5db3ccb13e6c269766ae8545cd925af48ae7f05fd71d178ca64c3cb3ff6",
+      "kind": "skill-entry",
+      "source_sha256": "4688f235cd08434348d9b8273a3de51527310af399b753cb6ec13ad7ff3cc4de"
+    },
+    "skills/api-shape-explorer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "c26b5e0bfd40554bd9609a47c02158a617be7599fcfc6480ae6f0525e2c00e13",
+      "kind": "skill-entry",
+      "source_sha256": "e4c35d909cc5e9bdbc31aa8359af6fb0e00f5659904e55cc3d2c8c11c72f7cb0"
+    },
+    "skills/astro-observation-report/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "8053e867c8f3e8d77b77a4b3bcfae6d51ec25335d00571da1f43ca2d674c96d9",
+      "kind": "skill-entry",
+      "source_sha256": "cf9ca373020bd4c9f6cf45d133ee9e6dc85f18f0791a45f907e3afbe5baf70ef"
+    },
+    "skills/audience-adaptive-comms/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "3f879a48ec3df047cfa8a0724a03a40ae862b686e8bb6e58f9cddb35068369a7",
+      "kind": "skill-entry",
+      "source_sha256": "c60f8bfb9f249d7b61d4587f0338a4a89f9c1e009f12522dce5766254dfde455"
+    },
+    "skills/auto-hypothesis-test/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "dc3a20f01c483b7c905faa658445cdacb1796a626c0db695aaf4fbebcf1bce71",
+      "kind": "skill-entry",
+      "source_sha256": "ca7bc95d56b5a65be8876a025ae6b89112445a70cd83aa2ba3dae41b6b4c2ae0"
+    },
+    "skills/brand-name-forge/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "912c2917d8caa8696d9ac5e841b356fcff1ee0c852ca9b5d21a0b9a8d14e45fd",
+      "kind": "skill-entry",
+      "source_sha256": "ce4a9e98c110925bb5f6698c8e87b7ca9c0d2156a957d9eac25d84c21f957351"
+    },
+    "skills/browse/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b733483fc759e6ab714bcbf0b4f6f3abe93fc3aa6616affcb0ff859f2f35eb2b",
+      "kind": "skill-entry",
+      "source_sha256": "943f3443359977d164c1a193f1907c482909b9c8b6da3a592f672928cbb5416f"
+    },
+    "skills/campaign-plan/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "00f77ca115c121cb0b99296a1ec749431af25c10b2d17b2f25a80ccab3204ce2",
+      "kind": "skill-entry",
+      "source_sha256": "b050b7098375a3c2ab9d81acf53e512b4b904e410764647305e97ed14e4576dd"
+    },
+    "skills/chart-image/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "4c9006b0a98e8ff56ccff3a9f794b55ca26ec3d6c5b522c920e9b3e075cafe5d",
+      "kind": "skill-entry",
+      "source_sha256": "7399868d1e6ed2193b0294a927078b96e0626dd2ab654826f0b7f8dd8103a873"
+    },
+    "skills/churn-prevention/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "a58b30aba775de224616a07cb0d760f30936354c2fdb587246d34175c245f794",
+      "kind": "skill-entry",
+      "source_sha256": "fc29b6e4d431c057349c436d2bad786d117008907e86b3ed0312d0f8b304c6ea"
+    },
+    "skills/cite-style-converter/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "e3bff2c61a3fbdb572c90db1748751d60ee19d1a817e5f180a1d627a55ee4b9c",
+      "kind": "skill-entry",
+      "source_sha256": "49fefc79f739dc319db2cab24756ca65e272647f330c5dabccaf446388255994"
+    },
+    "skills/code-mentor/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "a0ecb9cb25ecf21ea5eaf72ed94cbdeeb24306ee6f48ee4974f9237ecc07dd8f",
+      "kind": "skill-entry",
+      "source_sha256": "056d10e01aeea5e01a43f663cc30c7c7a63de5fc09087522146500cbe50e6381"
+    },
+    "skills/code-to-diagram/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "11025d06bfe0af8209499fb21b271a526a994bc632893f41af24228d65527a11",
+      "kind": "skill-entry",
+      "source_sha256": "82de1fa7245660316d2683b140b79dedc32f130c286b9beb69bacda814f95f40"
+    },
+    "skills/code-vuln-audit/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "84cfa2d7586da314b4477002a328cfa947600ef6b21eb97ef8d75e39e0fe0cbc",
+      "kind": "skill-entry",
+      "source_sha256": "cdc849e89e8646f3d7c29c9914077fd7788e1a2f99e8dd2263741cf549e0b98f"
+    },
+    "skills/commodities-outlook/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "8d5950edfe48ab1e6c06d4da72c2b15daa4d46445715d6c61295fd6cd6fc5348",
+      "kind": "skill-entry",
+      "source_sha256": "81c5f631934e84b18eb0248ecfa91b8a4cb26e18f77c69d17e3b4d41b9504b7b"
+    },
+    "skills/competitor-analysis/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "6376d6152fe44016c91d983568e8fa22b6e6439efe37f54bb88d74c7d1db43d4",
+      "kind": "skill-entry",
+      "source_sha256": "3f91c4fbf91540c9e3d08691515612fd4d2c0537aef61f0c8168f991928ef724"
+    },
+    "skills/content-research-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "9fdf0e87f4cd17bb64c998d7e736aacbb4825774f61da65fc9715aac7db25751",
+      "kind": "skill-entry",
+      "source_sha256": "5c5b1fadc01026d5194d0bf9a08ecf8d0dfb58f9ea2b242ac22ae2a234ae33d7"
+    },
+    "skills/conventional-commit-gen/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "1ed18dcd07440aef66fa9154c8a0bb5992de147840060432540a8d8fb3ea9592",
+      "kind": "skill-entry",
+      "source_sha256": "1a31958e1fec20c4719f426918642dd005d7ccb51cb6982cf1a60bd28feb330c"
+    },
+    "skills/copy-editing/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "e664f5f9c2e2c2883cfe742434952d912632a86083d4965b61324588cc877d37",
+      "kind": "skill-entry",
+      "source_sha256": "e87717c273335b71ab45ae6f53905cccad413ae37d7ae2a73fa293baeb4ade34"
+    },
+    "skills/copywriting/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "19501b784a00c53ef84527b675955f8efeab37fd5070a8b8a5d2bb3953dd4240",
+      "kind": "skill-entry",
+      "source_sha256": "eba541504b5f8d0b1706d1d3e3f5eabefc8fda47557ccaae3cf5232c9aade6cc"
+    },
+    "skills/correlation-auditor/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "a6a19bbc129a0c582ffc9780d7b3fb1a951b4c9fe1e3772cad23b1c46f5a55c4",
+      "kind": "skill-entry",
+      "source_sha256": "65721344746df84692cd5050fc85606a4870263cb043495be7f128c9f8aa4a10"
+    },
+    "skills/cross-examine/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "1fb49348cea24d59283cfe7d99cffd45a2b5723afd55ee80d0f1badc6a2d8386",
+      "kind": "skill-entry",
+      "source_sha256": "2cb53f52fdbfc50773246a79ac2494148a69d4ff19812555aa69eec4cef2da5b"
+    },
+    "skills/cross-platform-adapter/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "329ccf87bb475d4ea5638ce3b262c53b1ef5dba9325499e20941a0d028043ee6",
+      "kind": "skill-entry",
+      "source_sha256": "118a5df1148ea64f5199d58299bb83bac0fb7f5858a9aacbaa9d0d701c1b5039"
+    },
+    "skills/cv-tailor/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "1ad91e0317481b9329433f0a1c13e496fdaaad9a0f231bbfaaab2a2536c301a0",
+      "kind": "skill-entry",
+      "source_sha256": "e652967572a2d7f6bb40ce2875ad458241c06237de2528a2601b1bf1ed5c5241"
+    },
+    "skills/data-viz-renderer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "cc4b968395abbca7d1fe5c05dae7bb5a21df196b1f992d8d59ae567d06fdc4e2",
+      "kind": "skill-entry",
+      "source_sha256": "94f01a27c3c097a8908f15174734ba040df154ec07465c3bbda7a0b410c70ec0"
+    },
+    "skills/database-scout/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "fc018f0b0a258cac626e9d00fe485b18e093228b1f01a3b46f91a8e7583557c6",
+      "kind": "skill-entry",
+      "source_sha256": "ff89375aba182c8b7c271d673f9b96ba12c1b692409793c4b991be18d1a67a62"
+    },
+    "skills/dataset-quality-audit/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f77fa54980c3519344a299f8b3c5ebfce9ad8363f5bc937f29f390e548599b09",
+      "kind": "skill-entry",
+      "source_sha256": "db466ec94266463581043e9ddb970ba4f30de2439cf9ab4d20b0d0485c5dd560"
+    },
+    "skills/deep-module-refactor/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "634485f65de8243328a57f8c67281a8892a34a88e5d369dc2860559bcdcb4a8d",
+      "kind": "skill-entry",
+      "source_sha256": "1c407bbba0bf942cb1983a4f9bb13407ae38334834ba1fcba422f10d1c9f209e"
+    },
+    "skills/design-system-builder/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "4ed8cc5e6ff432b7a36c089b6f725f435fed4abc2e3aa3181acc42210e0c7fba",
+      "kind": "skill-entry",
+      "source_sha256": "bdc7727d9feba07ac98b0e2b42efe2409a79a6aa548515b64d48a14fcf8f01c3"
+    },
+    "skills/dev-guide-generator/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b964b29277d061c6f67cf689c2efc88dc2b31fba7923fc4055d95c4eafb1cd2a",
+      "kind": "skill-entry",
+      "source_sha256": "ba62723b31c1db2e90d256cb052a9474eaed1df19065af67c252b4f15990133f"
+    },
+    "skills/discounted-cashflow-model/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "ba3979c79d371de52b7d42f717d5526a09347e8493eb54f1cecf8c9e0cca22df",
+      "kind": "skill-entry",
+      "source_sha256": "30a10d5282a70892789a1240536fc4dd71696c7e9deab130646946b6778b9aef"
+    },
+    "skills/docx/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "d17b419c1975140d04a5af25b34115702821ea839edc701ec384bc5893bd4e5d",
+      "kind": "skill-entry",
+      "source_sha256": "3c9141c83fdcb8555d000fab3bd33606a68502f80d163b67de3bcb296dbf6301"
+    },
+    "skills/domain-glossary/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "116a3ad9c5761836ad68b8c022f867a736bed3b9293cb6eea2345598eded384c",
+      "kind": "skill-entry",
+      "source_sha256": "849626c5d7f75d17e1769dd9c422b0a16972cf9f44e2979dcf52e07f06c8c16c"
+    },
+    "skills/earnings-review-note/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "85333342833c38fc1bb052b2fafbf51fb13f5e7591668c69cca322f28e8389cb",
+      "kind": "skill-entry",
+      "source_sha256": "44f4f522daee4b54c7edb0000289aecb410cf3824f9a5a22670ed0581d3744b6"
+    },
+    "skills/ecom-listing-copywriter/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "0360ea84a7658036498bb66ca15a3495db1b4c04f2b01f4f8f627a418fb9c198",
+      "kind": "skill-entry",
+      "source_sha256": "ab6e93f117cc755fb96b13eeee3278f425bb08968d6b39f41fc81ec09aaa2b3b"
+    },
+    "skills/edge-tts/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "80182826d3a4b642c746f0319371492f406e68095cb0f7285ca07cb04d3da136",
+      "kind": "skill-entry",
+      "source_sha256": "0fc20aa87558c2401504a1b427300d120626ad7b572ab7a154a82542a211afb8"
+    },
+    "skills/email-newsletter-builder/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "60ff4db9dc8a6b9f69a81d9124b2b87a38ffcf143186eb2fba9031ffd34aa2c4",
+      "kind": "skill-entry",
+      "source_sha256": "dad4b590aecad8c7f20d7b16fbfe2d81528bd43caf95daa030e5d0c5ab9e0fb6"
+    },
+    "skills/equity-research-report/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "dffe055d77d2a84a820801edd207daad593732ed34678a461b7388f6c4e9371a",
+      "kind": "skill-entry",
+      "source_sha256": "fd785f9d0dcecb4ba2a467c6af7168dc4f7bf3285d5040db60ba342f568dbb87"
+    },
+    "skills/equity-research/SKILL-equity-task1.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "7b545910a424e5ba45def3471ab12b95efa4e1735eb192458fad799055e6e72d",
+      "kind": "supporting-instruction",
+      "source_sha256": "b87dcda5bf03b28f2f7de6999adcc25e993d9bbb1b2dc29e00de927e55bf7f49"
+    },
+    "skills/equity-research/SKILL-task3-report.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "9a67a696d4e65f77eec7d3da6d94be2286eedcdbdec66657a160a8c49998e792",
+      "kind": "supporting-instruction",
+      "source_sha256": "1a3b4c00dfcb435dbce7c514276dc70241dbf8bf3ea3ce642a0cb01c65ec6a87"
+    },
+    "skills/equity-research/SKILL-tearsheet.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "894ec5bab80306c3b91e1e4ef054c7e7abecec59fff0935d0d82ed86c011455f",
+      "kind": "supporting-instruction",
+      "source_sha256": "b6feec1af9a732a731a7cda420c778e31ea5a7e030247be3410fdc65c9cc5194"
+    },
+    "skills/equity-research/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "e069be9534b0a83b89521ac8692192646eb2bf48f02279011767cad288e15548",
+      "kind": "skill-entry",
+      "source_sha256": "d728428bf52bc8330c972bf60e88e0381049f42cb18da36efb77b489a3f42514"
+    },
+    "skills/equity-research/modules/industry-chain.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "79b035c6fb330065142981e49dca40494276eb917244342de6553e53b5c20051",
+      "kind": "supporting-instruction",
+      "source_sha256": "9895167cc65e6beb2c3398faf7a22b416949b9cbd630059bac59a9d01ea65585"
+    },
+    "skills/fast-browser-use/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "d2634ef5a78ebe2d81699e28a7508e177f42d556a41b6775a4621a8cc5d3dde5",
+      "kind": "skill-entry",
+      "source_sha256": "66c5243e290989a1b9252487abb37041cb4d88f1c1a624b72f4af30a5d26e4e4"
+    },
+    "skills/financial-ratio-toolkit/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "2eb1a010092ace92ece4e0e32db656e18a41713e2ae0ab965fad4de9073d9bb5",
+      "kind": "skill-entry",
+      "source_sha256": "ad0822c7f94da5d50e258a4f879dce071b774b8f4aa55ac7e345da858d4dd334"
+    },
+    "skills/financial-statement-analyzer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "7a15d78a5b5a37caacd97a481f7c7b418a98c17083365d25acdade305e8dfd50",
+      "kind": "skill-entry",
+      "source_sha256": "90b3634b2e73337c222929ee764656654a3e939e381979016095b9cd5967fde0"
+    },
+    "skills/find-skills/SKILL.md": {
+      "adaptation": "native-discovery",
+      "adapter_sha256": "4e47437b423a6087c629f018239661fc605dc7c5d21b51c813f218d54d9f32fa",
+      "kind": "skill-entry",
+      "source_sha256": "b1599fa12ca357bf651fa1633c6729d8b9aae3a26b281d902c2e637cc8f50471"
+    },
+    "skills/fund-risk-compare/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "51b2f1a24d1c5dbc463e40cc5291cd05e1215e456144d7ffe554c1eed5b98fa9",
+      "kind": "skill-entry",
+      "source_sha256": "ab5baa5fbf407b7d882137b7ef41b09428e8d6c91c94a4a0d68252b938fe5eae"
+    },
+    "skills/gantt-planner/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "d71ec5b4d291fa94efac7f82641ddaff8341c4fde2bb04f0282f94f3235b08c1",
+      "kind": "skill-entry",
+      "source_sha256": "9b56e0086d0c80edd0523a403259e01bd6b01328aede5d6cb879944901c29de3"
+    },
+    "skills/geo-magazine-slides/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "78b7c305d946d4d5efb5bc8477d27f2058d1d106e5aa9959cd061386b6595415",
+      "kind": "skill-entry",
+      "source_sha256": "dc21e6cf154214b5733cfa6435fb389721fb8c078dcdb1c59d14b2ed2e610d75"
+    },
+    "skills/gitlab-cli-skills/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "d7d9d7c8f7968647e7cb5a0135b4c59e34c81db0cfd8065daa96346b2e064456",
+      "kind": "skill-entry",
+      "source_sha256": "59c9ab70044442379c13dd208569b891b06eba67c281c052fc18436c49d90753"
+    },
+    "skills/gitlab-cli-skills/glab-alias/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b6df0170dc9c46a23ed4aa4ece0daa55999118c4aea992ab6c1b905e84153da2",
+      "kind": "skill-entry",
+      "source_sha256": "79f4760b5ce35a13b967df8fb03094e88284efb7c088bde93102239486b7955c"
+    },
+    "skills/gitlab-cli-skills/glab-api/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "aad4e78b27d888cf73479635e613a51a291ead8f8965e8eeb46b79edb3771aed",
+      "kind": "skill-entry",
+      "source_sha256": "5b7cfcbafc97185d7831c2191e3ff6d0f1ef70de98677f688893474d77d49fbf"
+    },
+    "skills/gitlab-cli-skills/glab-attestation/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "73e59b614591706af6f53006b8384fd151b761ba039422ebe9da336cb573e8cd",
+      "kind": "skill-entry",
+      "source_sha256": "a30edd29ca06886e966b05fc84e0d55ac8512db3e589e025008a60e69d8a2cd5"
+    },
+    "skills/gitlab-cli-skills/glab-auth/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "62cd70099aa6627cc90ef19476f592c74a54236078bb5082bfacb35a0e5969e0",
+      "kind": "skill-entry",
+      "source_sha256": "048d74d9e3f7ac0a15803dc61489b5ad3a71421f0ee5f0e62c214f174794d720"
+    },
+    "skills/gitlab-cli-skills/glab-changelog/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "34944e9e739e84a08202996a6c9cc0131ff9caf46fc0278105336aa74bd38e4d",
+      "kind": "skill-entry",
+      "source_sha256": "7fb2f8deccf2a99bc04945caf35c066235c7fed5679d3835687e6956e514c5d6"
+    },
+    "skills/gitlab-cli-skills/glab-check-update/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "c8d7f46f3836d1a5d2fe3df5590b04820f2b9aa0f4641762da20b079195e0acc",
+      "kind": "skill-entry",
+      "source_sha256": "10ffef4dbe6608770d7f474eb8f27916b0f617095338b3ef14163081a4a06f14"
+    },
+    "skills/gitlab-cli-skills/glab-ci/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "6d53145ed3d515614eef16aee8d32ea4e0b0c6d4ff534574b27da52474262263",
+      "kind": "skill-entry",
+      "source_sha256": "77e1b7065656648b73486a567db06824b2784d26fee6805e9faabe2ec2c7b3a2"
+    },
+    "skills/gitlab-cli-skills/glab-cluster/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "862ebcf332b624a28e5f6b306373c88eb60d8fdaaf8943325715c6be7ef8c00b",
+      "kind": "skill-entry",
+      "source_sha256": "94fb35ec99445336aa1c8e0752c4eebfd1b040d399def5376a89bccbbee7188d"
+    },
+    "skills/gitlab-cli-skills/glab-completion/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "380d4f856b4e447de48738c0ac8762e13e789cc34b33956b90bc4c3b88f08414",
+      "kind": "skill-entry",
+      "source_sha256": "fa5d455fe3c6bb312bb8fbfcd29039760a5dd14adf0c433b8e3c7c9fcc0d07fc"
+    },
+    "skills/gitlab-cli-skills/glab-config/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "2fd177b111d3f4914c6d3b5c81a106a4e8cfaafbb6d7c3b64b0c6800316e040f",
+      "kind": "skill-entry",
+      "source_sha256": "e6da17e7473cf1743e4a6437b4617945715b3287dd9ef26c91e341e794bac858"
+    },
+    "skills/gitlab-cli-skills/glab-deploy-key/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "99b4af4da91c66f04150c176c9b6a0cff975eb4758fe50cb35ae569a21f2e320",
+      "kind": "skill-entry",
+      "source_sha256": "872795b9b2e1df8065c20de3e3426cdf4757e036baf51f5a02bf3e12992ce025"
+    },
+    "skills/gitlab-cli-skills/glab-duo/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "fcfa6c5ebbcaba1465e06e0394dcf274bfc0685d2b2e38d3d699e5496128de61",
+      "kind": "skill-entry",
+      "source_sha256": "4fe3e2ad70374a56eb0fe31fe62e87cc64ab8ffa7e4f618d861a4165eca76512"
+    },
+    "skills/gitlab-cli-skills/glab-gpg-key/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "cb5c4e4c696ebce439f90b18653c68713fd1ce5a4a31cffee3311114510d87f3",
+      "kind": "skill-entry",
+      "source_sha256": "8ffe6ee8c3567facb4a1ecc0e4e63861a62813d9cf62fcf515cd2910da1a292a"
+    },
+    "skills/gitlab-cli-skills/glab-help/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "24be0514d599ca3190c3cb1e5653c74d308917ac0fcf1037e5a3d9bb40294d4c",
+      "kind": "skill-entry",
+      "source_sha256": "516f0cbcdb019e225046039433bb47a6818f008d806f7fa8f7a26ddff274d24d"
+    },
+    "skills/gitlab-cli-skills/glab-incident/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b2f1e4996fd1217fc6a6dc034466eaee81d54494c0020b2952709fe9572262a3",
+      "kind": "skill-entry",
+      "source_sha256": "ffe8507944527a50a5196c2b4ab1d86a53e252e073afbda176accc01d6171d36"
+    },
+    "skills/gitlab-cli-skills/glab-issue/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "4516a9d18250d15905b25284925fd75b7e30c386c9fd98e16f1cbb5893e80b55",
+      "kind": "skill-entry",
+      "source_sha256": "6c26f6e822bc49f7e968286a24328d6bb222eb5e495445c363b4e6b1238509a8"
+    },
+    "skills/gitlab-cli-skills/glab-iteration/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "e066318f2e9b1d7da170f7cd670f33e927a1456a0a158c784bc7f1ee04a31718",
+      "kind": "skill-entry",
+      "source_sha256": "13b6af9e83a88b529761e4dde3a6080715e81eea2719e9309087a5be9575d649"
+    },
+    "skills/gitlab-cli-skills/glab-job/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "8f68e83655b2093aebbe3de0c4b0469879baf5025abef83c98a90faa9aef86a5",
+      "kind": "skill-entry",
+      "source_sha256": "6da7bc25b48639c1c4e806a1bf23743d325a53053206272688e8770320a6511f"
+    },
+    "skills/gitlab-cli-skills/glab-label/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "679d5677d6ce9d4b5ecde536dc870dff8e9e9afddf61a07f065b008f00c7b25f",
+      "kind": "skill-entry",
+      "source_sha256": "bb91e8ccc9f1d4480826355b4626e42d2613fd831442ce7f2120319dd372efde"
+    },
+    "skills/gitlab-cli-skills/glab-mcp/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f8a33fc33f9bf4153f23b1c223e48ef2cf82240771069a17827a677f4946d390",
+      "kind": "skill-entry",
+      "source_sha256": "85fcc08a42d68ca0dbd8c1c652bcff37f3ba6c792138fe8e96aa516690a35b6d"
+    },
+    "skills/gitlab-cli-skills/glab-milestone/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "c64513034422c72b3fbcc4b4febcd9977cd6673471d984c0a6fb41adf257256f",
+      "kind": "skill-entry",
+      "source_sha256": "113bec553f3a46c89449a1ff9dab57eeee6046a43ba494145e462276990601fb"
+    },
+    "skills/gitlab-cli-skills/glab-mr/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f7587524d288eb5f8b22f693a1cc6062ab0325aff9ddafb90cff974ff480669e",
+      "kind": "skill-entry",
+      "source_sha256": "1b11e7b90cd18abb1bec6c0d4538e657ec04d47289336c6ed2905c235bc3c875"
+    },
+    "skills/gitlab-cli-skills/glab-opentofu/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "1ee6d99d9ea9c816c283e897c9ae7c077ea63dc1faab2b2e76cfae706a615531",
+      "kind": "skill-entry",
+      "source_sha256": "ba9a4d4ea1a9a766bfdd3e96236c41f87cb5ffbbc79024ab74cdb23c86051ac5"
+    },
+    "skills/gitlab-cli-skills/glab-release/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f9c22ca88baf9341fb0981e90a14e0446850961120e81569be1a85486e711b0a",
+      "kind": "skill-entry",
+      "source_sha256": "3a5e20899ad50f18dd03ba69d458daac94cdec7c324e1859a2f4f1e08f93b838"
+    },
+    "skills/gitlab-cli-skills/glab-repo/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "c0930e2d637a4fc9646268a84240682ee58527e287582cf3d4c06604edcbb9a0",
+      "kind": "skill-entry",
+      "source_sha256": "00a31c4dadb4c5316865a6eb0cc05c831ebbd462e1e83b9a66d612cdf645dda2"
+    },
+    "skills/gitlab-cli-skills/glab-runner-controller/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "300a0fc2ce1a5b83d4090959821e4eff9a9d6143b61dae22d0281d75ab513e74",
+      "kind": "skill-entry",
+      "source_sha256": "425a1f00694e43d128d5e5d401d053eae17af1a0f289d75e30054ae5ff214b04"
+    },
+    "skills/gitlab-cli-skills/glab-runner/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "911e075e39108b4e43d4667d5b11c7af4b778ffbba492ad517ee71187c28d22b",
+      "kind": "skill-entry",
+      "source_sha256": "8e834f7208e476bfc411c1a224b3f8023b0f0bfa03dcad26c2e63ce7e89a4e2b"
+    },
+    "skills/gitlab-cli-skills/glab-schedule/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "6b5cb33089e95d71dd05d61ebac0a963f62e76aeab17a2aaa3ccd70ada290ef7",
+      "kind": "skill-entry",
+      "source_sha256": "3a97ae903d05ddf40a4175b78794dbb79d56ea81700bc3bef065120a19cf4eb6"
+    },
+    "skills/gitlab-cli-skills/glab-securefile/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "625fea9b2ec68dba82fc1df3468933203455a6a2a482aedc1592d6083f566571",
+      "kind": "skill-entry",
+      "source_sha256": "4e55c4811d95bd3334acf0849c81be7cb266c4dfb958d231b7ad3c9e95f8a5c8"
+    },
+    "skills/gitlab-cli-skills/glab-snippet/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "93c81c382c772e5462869e328b8da853008b9588c91f757a22d5c27533e74371",
+      "kind": "skill-entry",
+      "source_sha256": "b50aa90a41835dd5cf141296574a5e0a34ecc3711639edf6770a44e86c342aa7"
+    },
+    "skills/gitlab-cli-skills/glab-ssh-key/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "00d4b7379cb84cac6b52682a685e22afe0d40e792af527a3099055e5699f37bb",
+      "kind": "skill-entry",
+      "source_sha256": "7c0a0038f08e444df03b736489b02e23f59817d7f59e80e52294a9a5ab06e8aa"
+    },
+    "skills/gitlab-cli-skills/glab-stack/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b282ac93f115766ff0c9c3535a35894540dac57e704663bb820b0d568b556ca8",
+      "kind": "skill-entry",
+      "source_sha256": "f47e9fd279834b5ea22bf2c0d65324d0fcb21ee46a511787d859e22b38f65467"
+    },
+    "skills/gitlab-cli-skills/glab-token/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "e09207f8ab48bc36d9c3560a228e1b04fd1218a5fc298918937983f4cac35022",
+      "kind": "skill-entry",
+      "source_sha256": "c551491752ee76cb1c4946dcd9222e37a37c1a30c29b56246fa1b1c46acb4322"
+    },
+    "skills/gitlab-cli-skills/glab-user/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "908fcdf4df349caba7581ec9fe113f3334b98fbdf9a8656e118f2c567df50aa6",
+      "kind": "skill-entry",
+      "source_sha256": "56f3e9d6452e370fb5936b19bf9c1b722e9420ccbba8f2c6dd704f4a1cc8779d"
+    },
+    "skills/gitlab-cli-skills/glab-variable/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "41f1bca9dc306d615ae0bcd6fa08e3bbba445a34fda43a0f0d9300a5ebfa543b",
+      "kind": "skill-entry",
+      "source_sha256": "087542f65b60945c33ba6edea3acb2e4b95d9929a13f42b297012e8d50bd646f"
+    },
+    "skills/gitlab-cli-skills/glab-version/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "25aa3c161abb1a016f194c8ea4ad2ccaf4e6db3f7d98d823143bb45e9a87a2ce",
+      "kind": "skill-entry",
+      "source_sha256": "4022d85c2b563f4c43a518b61acde937b0a2a7a2fd61279fefe8785569eeb635"
+    },
+    "skills/gitlab-cli-skills/glab-workitems/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "4525cab6ad5f73b7ff0e7bea44433a0aeec8a5208c2ffca367de920f63934a2e",
+      "kind": "skill-entry",
+      "source_sha256": "d90dce3a43a293a520a4e310ec2d3b45a27e5d2991afb02897650908160993b5"
+    },
+    "skills/grill-me/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "2f5a40e4498e03f99bb6c06fc858b477ba4dea2327d2328f06e624d690209c26",
+      "kind": "skill-entry",
+      "source_sha256": "caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637"
+    },
+    "skills/grilling/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f24fb8429486d31d2cdea89718f0e79ec78074f7c2a01d39948b489d0b89076f",
+      "kind": "skill-entry",
+      "source_sha256": "10ff989e7498b23b5acb49d5048f11dcd906757d2f79c5cdf8a00001381296f2"
+    },
+    "skills/html-mailer-builder/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b376ccf88963c878d17da5b77c0bc1adb42b46087b7c1483174a7120a4fca493",
+      "kind": "skill-entry",
+      "source_sha256": "8898b1bc07170a8100950fcc6eab7fcf1243b0e19d141145584e3c0572f636f8"
+    },
+    "skills/http-load-profiler/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "6cb7ee40eebdfd9d2b0a84954f31d2b8782cf630ddb1a74d7a08b219bc0af552",
+      "kind": "skill-entry",
+      "source_sha256": "ce4839afdba6b70e2add11c5dcb6fa84c87b77c1c65fefca3b01b5eb603c5c52"
+    },
+    "skills/humanizer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "dad0163dcef7b8750f8cc20b39800c573abc382a92c9a7bfc496ac5081717024",
+      "kind": "skill-entry",
+      "source_sha256": "f7141bd2695379eca6f1d76c4b719575aa1569692e71db635f47a4aa8200533e"
+    },
+    "skills/imap-smtp-email/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "9d0753ed53c77519fb237edd1ff8dda1a362ae0c46f69d411e664ada70c8f97c",
+      "kind": "skill-entry",
+      "source_sha256": "9a1bcec1e59f21c43a8ae7520f44ecb280f392969513379bedf0ddbe9d356452"
+    },
+    "skills/incident-review-guide/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "67e2bea5b4df5575c993f18b9024a78a4a665da16a0b7016fe743abf668746ad",
+      "kind": "skill-entry",
+      "source_sha256": "016822e5b893ff749c725d074e79cc44f9214ddc15b246e8c3ff8cf28c63cee3"
+    },
+    "skills/investor-letter-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "51ffa5890bd4fc594fbac30d68bc494621c9a68bfc1c229435cf424a8c1b6d3d",
+      "kind": "skill-entry",
+      "source_sha256": "3b78fdfb2384946d297cc6d6c11cb9eba52b39540968c27e603623c98ec9a4dc"
+    },
+    "skills/investor-pitch-planner/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "017be7eb2095a70f82cf7164f823bc087fdd69551e8324674299abc0b0f229d1",
+      "kind": "skill-entry",
+      "source_sha256": "e90615304379373b8bb8ed874eadb85fe8ab2ca9346590199e383a7097e7991a"
+    },
+    "skills/iso-27001-evidence-collection/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "82a2c572161f859689ff1acd838b7a28d2f7b10986611defaabd9329b7652496",
+      "kind": "skill-entry",
+      "source_sha256": "a7ef33f81b4f3181b3556df3103e033e577c963e916f68a9529d34d281c42d67"
+    },
+    "skills/journalistic-portrait/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b61daae12bd3f0cd4e9f9a6ab42eedc4d987117e58f6c49ddafe82d511277374",
+      "kind": "skill-entry",
+      "source_sha256": "54ece2efe247c8926e0ceeb6443893b7abfea19d264008c7629eca0aacbdff02"
+    },
+    "skills/keynote-composer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "be007a7124876b95aa303f8e47b02f078558997f20c27f0eb0ab45995bd416cf",
+      "kind": "skill-entry",
+      "source_sha256": "1781ed206d134710672229ef5222c4e0dbfe989cdacd4bece76a43565965da2a"
+    },
+    "skills/kubectl/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "14aad034537530b416bdb85407bda7f4be9ce5dc72cfb721b37fb9670d52e66f",
+      "kind": "skill-entry",
+      "source_sha256": "ac4ee96368c06b76db98578471804fd5bf635ab47a34642d28c2ef55a947c224"
+    },
+    "skills/landing-page-scaffold/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "79974de207f8656ab587400af9657781ad4f0206fe8ed0165c4cbe7fa585e40a",
+      "kind": "skill-entry",
+      "source_sha256": "12247e67b641bc91607d911e057c873e2665235034c8d709aed26ed562619c8c"
+    },
+    "skills/legal-risk-assessment/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "eb966c8796302a1f9fb87678487658854cd8382d33fd9d6e820982c44f8c7e81",
+      "kind": "skill-entry",
+      "source_sha256": "9f7985e3a98ac8419b52067cdaa1b72f754fa38c20489e7f0bf9de36347d4d89"
+    },
+    "skills/localization-toolkit/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "111c73f57ea489c401cc21adc11ce28e974ad033fa79876d35e46e886b308f42",
+      "kind": "skill-entry",
+      "source_sha256": "c4f1e62132ddc0eaf7ead6097bc4b3e2565718cb1f98c648904601cb62b8c571"
+    },
+    "skills/log-error-digest/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "59793499ad75b918cd82bfef0174b7acb996609ad3955687222fd0c0c1cdc0b7",
+      "kind": "skill-entry",
+      "source_sha256": "a76b63daae699f2b193b4e0cb3abb8ee2f0288d34710a85cbbcc2fb0fd990024"
+    },
+    "skills/market-research-brief/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "476076c787c70e5b2f47f2459b9dbcfc29e2953d3204da4694848e7185103d65",
+      "kind": "skill-entry",
+      "source_sha256": "653933fb68269a33e22be9256eb1a2c3962bd0cfb0b41a2b9e33e83fe4526ac0"
+    },
+    "skills/mock-interview-drill/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "4b953584a8669c64630b3b774342fea65ef87ae2d61feaafc31fe25611376168",
+      "kind": "skill-entry",
+      "source_sha256": "71ef69be1d6a9a03a555db1dadea9aacb683774934ba41c4cdd0bbbfbec871d8"
+    },
+    "skills/okr-strategist/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "5d6256e7d7167078b55195a337dcccb558b73147a8780e45698851c15cf60743",
+      "kind": "skill-entry",
+      "source_sha256": "9356ef805cfd1c89ca3e77e4a6d3ffdba391a75aa7e275ad545701859c4bca2e"
+    },
+    "skills/photo-magazine/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "a768b8debc9c412b98862101a2bdf1d5caeb5b9ed615a23b0505a496791c0c63",
+      "kind": "skill-entry",
+      "source_sha256": "b0a781047b6c3cba05bf4d9150d4858dcd4aac24c2b5ab72bd27f526750c5aae"
+    },
+    "skills/pipeline-blueprint/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "5ae777e7b844bfc1ad90615e3a12d4c275b0b8f46e357d1c167c259950ec96fb",
+      "kind": "skill-entry",
+      "source_sha256": "54e1ca01d92d40fcbc7fba4fde254451a2fe8a45cbb3e2456f9a5ad14bebebac"
+    },
+    "skills/pitch-deck-creator/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "9876ce787a956e567a077f0e8e6f3a86f4103f41c9cbed80919b7d70b7d093ff",
+      "kind": "skill-entry",
+      "source_sha256": "d07541717a567089be7b6cd370c3ff81bf0b9844410d464dad1becc205af13b5"
+    },
+    "skills/playwright-scraper-skill/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "c72a71b04abf762da81ad570ddb1b3aa326117e32d5b57d5ea81a50370a94db0",
+      "kind": "skill-entry",
+      "source_sha256": "2ff5575d80f110b6fba000d010c6c10ecb8125b96f5a68df122b1c144719a2b1"
+    },
+    "skills/podcast-episode-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "fa22e3b9a612747d90b979014b328fe5af20f014b4e6eb2353d3e6ead3e9a374",
+      "kind": "skill-entry",
+      "source_sha256": "7ed534077cfef4295a172535fac2a1d86138ac2496a0b02be9c1fe9043f35347"
+    },
+    "skills/pricing-strategy/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "6c3f72518c6b4d162305ac45a6ed1993c6e0ec13ae85566e98f153a43f6b9e57",
+      "kind": "skill-entry",
+      "source_sha256": "69e950dc9a9de7fc23be9b7976c9f163ede8003e8b3d2c31639d40c858d2992d"
+    },
+    "skills/process-doc/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "d91679ecf3a0e49827f9bae5b09ff138a6dca275b5b61ce1e358bdd09b78cf7e",
+      "kind": "skill-entry",
+      "source_sha256": "761eddd86451f81f78f9126b97c87a0afb9279fc633fe82c1d6754d9ceb90048"
+    },
+    "skills/product-spec-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "3b84218009cc7d482cf0989d2c5d76437e53c1c230e6c9fbef65c4fd2bb0cdd0",
+      "kind": "skill-entry",
+      "source_sha256": "51f610f7b3a6525f7fc99f44cd5e23bc5bff0cd7742da1fd66d1377a6940abbc"
+    },
+    "skills/professional-email-composer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "cd7762c9a44ad376c327bc82368dc98f4018ed120bed8d9c431cf931ec5b81f8",
+      "kind": "skill-entry",
+      "source_sha256": "da9acd3c57866723191baf9d75b8e693f78e2212871698f9d749ff9f0b156bd7"
+    },
+    "skills/project-sizing-guide/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "29ca3219236d5275d61c7228649246fcde81d0ec8458b73bb5cc49b93459987f",
+      "kind": "skill-entry",
+      "source_sha256": "0ab796082c5008980188b60c462caa86b71586081b9e41f39dcfd360e8791042"
+    },
+    "skills/r2-upload/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "084a3e7c6cb0113a94cd6c8c05fd11a5d65c485ef4d64e16277ae0621fab2f91",
+      "kind": "skill-entry",
+      "source_sha256": "89b33b4e9acda37d56e1e85c16bafb48cbad24ca59907054ddbed87e5df5acc7"
+    },
+    "skills/regression-modeler/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "8b071bdd56800affa655fdafdc9e62f3d729f47a484fc8d05873ae1ec4dc437a",
+      "kind": "skill-entry",
+      "source_sha256": "28e6d859f1c67d2c12b0280fefef8bbde72adb760f9b2bbc0b6cffe3a6f1abcc"
+    },
+    "skills/regulatory-audit-generator/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "0e9e6bc7d66317d8c99ac298baa67974941e00ce74e21c00f3d66227feba4a22",
+      "kind": "skill-entry",
+      "source_sha256": "e0416a7d054d255828d0245477624c7b3fe50acf8eb3af6b4a445b4e8f70a04d"
+    },
+    "skills/repo-audit/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "90ee8f6bceb5a9227b4ad47ecc9f4b3c697a8ae9982179b17e1d4182000baf9a",
+      "kind": "skill-entry",
+      "source_sha256": "978d00c620f6e3ab775684e18d7928efe6e837bb92ebe46268cb29b92fa4ecbc"
+    },
+    "skills/retro-tech-illustration/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "1f599d27eea4e2f5bc2974462eba7234bcc08ac444c0a2c7f6acb559f4f866f8",
+      "kind": "skill-entry",
+      "source_sha256": "7e5119f550881202d33a34bb5846b77c9d2a24dff8a1fb8db8069ec7e98051ba"
+    },
+    "skills/route-to-openapi/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "ff5ab339efd1a99d03a80e92d61c27f556fb71960bf2805b03decf5657ae0738",
+      "kind": "skill-entry",
+      "source_sha256": "bd4da9fb386e096f4799031b0ae14a75e79a6142502673a5e1683695ee6ae5e0"
+    },
+    "skills/saas-metrics-coach/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "ed17a1b838a25d4947625fcc4c77e2ebf0225342842dac3b5235edb32480d293",
+      "kind": "skill-entry",
+      "source_sha256": "ef194e4f20a5d72823444418372974d6bf7a01a75b9fe5ceb6fb7277806d6415"
+    },
+    "skills/scholarly-writing-refiner/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b79c07e11bccd09deb165afa68d691d2a901ec407e4a048b640a7aa4bf6909a2",
+      "kind": "skill-entry",
+      "source_sha256": "d08b04ffa854dccb8e4f86e91ef8b77c70261e6a6de89f46f197899e8aef8636"
+    },
+    "skills/sci-paper/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "48a6354b4930dcb3664ebdebdd78878400282c2621fd357cda58dc7df4239f1a",
+      "kind": "skill-entry",
+      "source_sha256": "6787478ce351341c43f9c8bec6cc177f264080c9d132423fa724625ce523e214"
+    },
+    "skills/scientific-problem-selection/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b937addfdaf7dfc1348166ecde03ea378ed53c5b4d7017311ec1c5dbf1fbc78a",
+      "kind": "skill-entry",
+      "source_sha256": "9ec99e3e5b2f4cd7474ef2bb8a1b10ee1f97dbe688c7723c7ec0b18deb8ff0f4"
+    },
+    "skills/secure-code-review/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "099b4ef596c9d51bad8d3a130f86036fc7faa2bd418e334bb7a4bd36de1c41c5",
+      "kind": "skill-entry",
+      "source_sha256": "d3c9fac00e49454bf8c33a2d4a45b8854815cd7d0e9ce9617d17b87019b1d1ae"
+    },
+    "skills/seo-audit/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f0f2115bfa63daa34b86b333320e805c12e38c4eaba96dcdea35e62185a7618d",
+      "kind": "skill-entry",
+      "source_sha256": "4a63baed2c5e405f10ca871756b5d73bdb9cce2cf802e0e8cb6d99aa34a6f49a"
+    },
+    "skills/seo-content-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "c8c30cff38a622284e30003d36a17570ad27e3cfd31b07246b327e38e091bfd9",
+      "kind": "skill-entry",
+      "source_sha256": "bf201469ed3b4be3542cbe7a82f9bc02d57daff28b80d35f8a70bd0941371850"
+    },
+    "skills/sprint-plan-builder/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "3fa621223cc74c3319db4bfc419d8aeb7a0029b318d0a4f68557dd36367fe8ad",
+      "kind": "skill-entry",
+      "source_sha256": "76c418441a7d3d0bbac97ed2c805c76011daa0b9dd0e81900970663e7d5bc472"
+    },
+    "skills/sql-insight/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "3e52cc2c8ab0c97747a96ceb8404296b5bd8d0c10a6daaa52cacfa066ebd22e9",
+      "kind": "skill-entry",
+      "source_sha256": "d3350c171fb6aee0a0e8a52283436872f38cf58e5bc7984c59170dddfd4af233"
+    },
+    "skills/stock-research-report/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "13f4287ca137544edd561fc64e230125d0a5e636bb5d60e00c2f95f4acb4d7e9",
+      "kind": "skill-entry",
+      "source_sha256": "0ae5915a4fae970f9801fbd4e76466f7639ae56fd740d940c6c93dece9769538"
+    },
+    "skills/stock-signal-analyzer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "f5b7e754df8718703d960ff59a223a1ff61f2a1bd41fc40dba4457555947a8b2",
+      "kind": "skill-entry",
+      "source_sha256": "eaa9234c798a143aa872b83bff0513a00f4c400593402afd78926ca3624ef9fb"
+    },
+    "skills/story-map-builder/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "46b7ff250f28eeeccaece05444a27177c534d4883525b555e28d02fc7811d0e8",
+      "kind": "skill-entry",
+      "source_sha256": "c0d614ed026b4501d796759fa22ea0b31ae387c54cba5eb19de14c789947e53f"
+    },
+    "skills/structured-minutes/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "573d7d78e6c6d06954f40d7cd06bcf9feaf6f7856c54201a056626b66c511bb3",
+      "kind": "skill-entry",
+      "source_sha256": "a62eb1fb96c5997f0617bd05fa4d5136fdec311c14c2c6a8596440062e5ac1c0"
+    },
+    "skills/sun-path/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "25a76bb4fb037c286c84bd14394aee0736f4e54e605b88a9a362cfaf7185b45b",
+      "kind": "skill-entry",
+      "source_sha256": "0c8bc61715a09baf4f5b0a8b29dc1f846147b95a28dc707ab3e5f1d583aa3e35"
+    },
+    "skills/support-response-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "38b1f5653ae107db0e951c869919df3656ffe8ec632d83ddde7e8628ffdd9250",
+      "kind": "skill-entry",
+      "source_sha256": "2f993948e9390bbe1e53b27270ecc5e1861013acce0095751ba8d20b25d04ace"
+    },
+    "skills/terraform-deploy-pitfalls/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "2418755eb1c4365a839b3fabf828855133d7ba076219ea4bb0bceab630e66553",
+      "kind": "skill-entry",
+      "source_sha256": "36c56712051a3d65f64be4e513f227ce32caa0b6e6cd040cbf0eb30ef39c3182"
+    },
+    "skills/test-driven-dev/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "84199d4a70b83d05eebba4fbd7dbe04362094d49b40c225c901886ef377762e2",
+      "kind": "skill-entry",
+      "source_sha256": "ee6b8b1f77ee8e143ff1d877d67858258c0543eb88847a993b612b079ce5c27f"
+    },
+    "skills/test-suite-architect/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "97795a670009899277c4d289947194c2787dd79cf4c0f6422ae17513f7294074",
+      "kind": "skill-entry",
+      "source_sha256": "21baee8359a74178b94735a639c44009b49df91e25dc2c03a81a61258fc4ddbf"
+    },
+    "skills/theme-factory/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "b553cdf61731598f1634d113438bfe219c99a00afbd605a68d4a61c8b0ddb458",
+      "kind": "skill-entry",
+      "source_sha256": "989b0a7fe9ba52bc6fe9f3fd7bdc67f93e66c333739b9c335abbcb2e5fec6527"
+    },
+    "skills/timeline-builder/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "3a03c1b694295c0a9fb4459a178f9f13f93f8ed7620c0bb9eeee7cd30c3907f4",
+      "kind": "skill-entry",
+      "source_sha256": "81d364265779c550ba27cf968e1583e42a01f248cd0c8d5c0e75c344b0f2e367"
+    },
+    "skills/tos-clause-scanner/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "26072bb9738b644d54dd7984bdf9859e1225bca668d38405d2bc59e13c19f8cd",
+      "kind": "skill-entry",
+      "source_sha256": "5d3f4c5682173e5463f0da6e6f82f0882038cb852908ccab1ceef9256a95e3b9"
+    },
+    "skills/translation-craft/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "bfb9bac3f8fb65daa2fc5d9dd6c08baa919c673dfee4741d15abdcce8aa916d5",
+      "kind": "skill-entry",
+      "source_sha256": "f621132aec50e8c87f51fa87cb215143db52bb364f046cf300ca834e1244b4ee"
+    },
+    "skills/value-investing-scorecard/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "af34be1eb1a2fa676a145addbe021b242e4a366901f9dd86b399cfc0c61e83a7",
+      "kind": "skill-entry",
+      "source_sha256": "4c566ee6a1f66813ee6f7a8bc91e654ff774d0511415347d592c1d410997bd38"
+    },
+    "skills/vc-industry-research/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "3930b8927bb2ca969e15aee456e78667f365365f6c8b06affeeae47cd6ea0b14",
+      "kind": "skill-entry",
+      "source_sha256": "a12c14006201ce3ee65393202ab1712574ea8e87e6d59b59458a42a2a59f888e"
+    },
+    "skills/video-quality-diff/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "1cf9bc49e38a11e91891e6b36e1ec6a6701a52572eadd6b31af947cad70e0e05",
+      "kind": "skill-entry",
+      "source_sha256": "fc507c8b2db62977331949775292430844355b5897f5e72d1994be072e74ef58"
+    },
+    "skills/weighted-scorer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "5f0655f159b3cd25a635e9c0d5172e95c83cd7c9713557015b78f352ccd5dc68",
+      "kind": "skill-entry",
+      "source_sha256": "5ae62c628f8301fe98dab6d6bd83ff16c26c65a4e29ccb9364ce5f724ea98851"
+    },
+    "skills/whatsapp-integration/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "14d15728a4523d07a037a548982301b4e7612c3c2d00563ad0a8052fc64e7d6d",
+      "kind": "skill-entry",
+      "source_sha256": "aa5899726a68a5bf328f4f7ae10c538aa7e36271b9af4d5ecf60bbd37706b013"
+    },
+    "skills/work-recap-writer/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "dd233044344ff573cfcc387e663767ef0940c3b4dfeada8019b536007924ff07",
+      "kind": "skill-entry",
+      "source_sha256": "060ea9e5b30d89225f6630185f805e3846f4fd7c21d08031e28bae7facb21e5a"
+    },
+    "skills/x-thread-crafter/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "2a5f167b019a0a67db9c10fa17b14af977b17773e2c99c82dda3fe876840cdfd",
+      "kind": "skill-entry",
+      "source_sha256": "822316273f2a33f4578def1384072b20aaec2672423b1310551474b643f08ff3"
+    },
+    "skills/xlsx/SKILL.md": {
+      "adaptation": "contextual-capabilities",
+      "adapter_sha256": "56c75310cee4a56fcec6a9c204e5c73abd707dbfbc64df56e15fedfdb01f05fc",
+      "kind": "skill-entry",
+      "source_sha256": "238048e58a37c3d830d925ed2a3a1745f7efbdc35c61eb787d358ba1d40f82bc"
+    }
+  },
+  "unchanged_assets": {
+    "skills/academic-paper-reviewer/LICENSE": "a14ba4a5f1abf0860eab648df7b972ff4009f3d67ef9beb380daa087116e9037",
+    "skills/ad-creative/LICENSE": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591",
+    "skills/ad-creative/references/generative-tools.md": "4f33f5eb65c4b8f11360492de50b504053990c41abba1d480b535976cded389d",
+    "skills/ad-creative/references/platform-specs.md": "de69753161071a8d3e4d244280562810a6c4d6ae2696c5a21940f983abd0aa8e",
+    "skills/adhd-assistant/_meta.json": "8e9a2eca913566a08ad32212dcfc1b039b8dc46ab497b1b5f1219205d1bce02c",
+    "skills/anki-card-maker/LICENSE": "aaea7c30f03a61d6840417831fa5eee85b02e0369a2304b2d9f26b3eca9052f1",
+    "skills/anki-card-maker/scripts/generate_flashcards.py": "7a2bc5eba6ee4e8f3097534caa39cb6394fd114308a26644828e79157a6f7dda",
+    "skills/api-shape-explorer/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/astro-observation-report/references/observational_results_patterns.md": "521a6cbae2bac9ff74cac799bc8af64887e4a45804f1b396fc730003af43638d",
+    "skills/astro-observation-report/references/structure_contract.md": "1c5063549772a882355fe9f9f968a9ef8f6213b77753440599e564df88b8de83",
+    "skills/astro-observation-report/references/style_contract.md": "15f1461e03f626a4f3d966807eb4af2f8f4c343f34f21badc226e1002b0b69ae",
+    "skills/audience-adaptive-comms/LICENSE": "5e8f707ac2fbf6c67949e2ab83ae4460023fa5859bc431310c6db7da0f7554cf",
+    "skills/auto-hypothesis-test/LICENSE": "75c6334f2ba31aaa4f69c4e58e54bf4b0ccb1149411d782f664be2b875b0f2f4",
+    "skills/auto-hypothesis-test/scripts/statistical_test_suite.py": "3c0123375c65102de5dcfe0308de852aaa9efb8d4a0da9a9c93997172c71cfa2",
+    "skills/brand-name-forge/LICENSE": "8f7f5cc70c0e9879cc09828ad8cb64b883fbbac7254f7380c2188b3ab10bfdbc",
+    "skills/browse/EXAMPLES.md": "f5c5225e81f63823bcb9c7ee2d865aacac74846a02d46f4a65c4d3f4e4fe633a",
+    "skills/browse/LICENSE.txt": "a7f98ba58237657d1f06d32903af0e4ef28a757eed4f0cd01c72191e4220083c",
+    "skills/browse/REFERENCE.md": "1d431e28ce9d2ffaf091443dc07e36e90e05accc214b81eaf7a0e7a3d710b3ec",
+    "skills/browse/_meta.json": "b965883936bb698e65390501ee26da883b25c3f12eaff31babaae9a5275e4443",
+    "skills/campaign-plan/LICENSE.txt": "7505b489cc8ad7f16ba08343184320f1583303cfacdb9121b9b756bc073df1ab",
+    "skills/chart-image/CAPABILITY.md": "ea4153628517342f195acb595ca87b9ad801bdd3bb1e671e33e46d104c75989a",
+    "skills/chart-image/README.md": "37487caec497cdd679c1c930e32239790234287573bda9bd42a9a48d2f9d85dd",
+    "skills/chart-image/_meta.json": "1b2198aecea1718eabf3b32c99287443e0e471f984ebd35e4f29de08314c130e",
+    "skills/chart-image/scripts/chart.mjs": "5d5009bcab2abf7d75f39a3dc23df9c4d10036438e4e6d74fa0b0b83273c0ffe",
+    "skills/chart-image/scripts/package.json": "105d3ee33c2a9588e7b0587301fae5b17ec6592744d7c499132e0ab7941144bb",
+    "skills/churn-prevention/LICENSE": "6da4fbe22c56aff4b57f3dd6b9a99be684b92e0a946eeddbdf88d60880a33577",
+    "skills/churn-prevention/references/cancel-flow-patterns.md": "d2de34b9823cbde8170816f33ba0f825a77b7aeb6816ac460916a5258a0e64d8",
+    "skills/churn-prevention/references/cancel-flow-playbook.md": "72190b72bca56d2205eb77616c81d2e35d6e73152367142ef76021d22e675d74",
+    "skills/churn-prevention/references/dunning-guide.md": "580cc7ea4a9fd4f557b67406220f76ed26e88151a9ad464d6aef3320bef1a2d6",
+    "skills/churn-prevention/references/dunning-playbook.md": "95afe21035cb81769ef0024de08806fec31073eb507a806f05b6b18b70e259a1",
+    "skills/churn-prevention/scripts/churn_impact_calculator.py": "0cd79b0a403f80f66f25c19a7b730118c8429b8627bd9eed184baa5853ce7938",
+    "skills/cite-style-converter/LICENSE": "497ea500418f5a8f6a44ecc8e346021a7c0687c439d5cfdae7afa63978b93817",
+    "skills/cite-style-converter/scripts/citation_formatter.py": "6088c3d2d5649dda8457fb8bdfbae96bd7c525b50311993f40708b610b984bef",
+    "skills/code-mentor/README.md": "ce61cff5ded94ebc97e782463f61b4b8cb5617ec917d374600b3c8b410ffbf6c",
+    "skills/code-mentor/_meta.json": "db13c689589d1955f0e46374d0a347214ba6bf7c6d7a06593d55470f1b690cb3",
+    "skills/code-mentor/references/algorithms/common-patterns.md": "cbf6fedd9f6335d46c4774125983fb9f9d8121919c86bc3d4ec037526bea872e",
+    "skills/code-mentor/references/best-practices/clean-code.md": "d67934771ac2c210588b93061517287c32c7861f0a752a7bf00f6985a8a289b7",
+    "skills/code-mentor/references/data-structures/arrays-strings.md": "d52afff1a04cb0d77e1b576fe2a400fb39561ed14a92435b8157f588c8566205",
+    "skills/code-mentor/references/data-structures/trees-graphs.md": "3700011db781334fe855c8086c64c96431e0a0d1c16305972790c90fd1b6d3e6",
+    "skills/code-mentor/references/design-patterns/creational-patterns.md": "d89184c3ce7d75bdf96f924f20e1ef024b038ee79147d073386e1dd0e9c5cfd2",
+    "skills/code-mentor/references/languages/javascript-reference.md": "b6f05fb48f8e34c3c879b85fdcdbb1112a8702c73624a2584b36cf5473be8304",
+    "skills/code-mentor/references/languages/python-reference.md": "f522cef378ace7c6ef417996e5b5f892bdd448dbf34991c468ad8ad87727607c",
+    "skills/code-mentor/references/user-progress/learning_log.md": "3ae6bc8c8e89e555e65c6b313e7b533b2a9067f98ad11873de7b283981932909",
+    "skills/code-mentor/requirements.txt": "11fab6ba524fcf1d94f7b0dd814f592080aeb49a74a06cc0d8b8dff3588fef0f",
+    "skills/code-mentor/scripts/analyze_code.py": "0c7070bb7623e015298e383c1e40f66e0bcb3cef87c569332cee3d8c8c493477",
+    "skills/code-mentor/scripts/complexity_analyzer.py": "7d8102b3cfb6fed3644246037085a0456b2cc7fb43355c4ccd1d185eb1670ccb",
+    "skills/code-mentor/scripts/run_tests.py": "007adfad6dc83292817e8f8fcf1bdaa70b8b7488a83916c36489f6fcf541bbc9",
+    "skills/code-to-diagram/LICENSE": "6c99f3721db4d581499dc75f0a8060475a810be3358a024521f8a62e8c89831b",
+    "skills/code-to-diagram/scripts/analyze_codebase.py": "bf584ad6dd21b0681b6ea424fcaf0fa8d8f2fe2ecfe5a8863173b0185c43d1f1",
+    "skills/code-vuln-audit/LICENSE": "00d69671fb93cc59dbc09633ddfa0715af6a40b41a57c6b4e863ca48e3ee49c0",
+    "skills/code-vuln-audit/scripts/security_scan.py": "b0d7b28e081e3d601bde083780bb9a40cc0a459996de70d6a431dd6af15eeea2",
+    "skills/commodities-outlook/references/structure_contract.md": "3f2d931d7ea5f6e29b63e5ae6d75a9d11e24ecc7bf758d68ddae7775ea19acd7",
+    "skills/commodities-outlook/references/style_contract.md": "e9abc2e5a96a076a2b75c78badd0197f5ae0aeada8039cdcc23f3342dffe1998",
+    "skills/competitor-analysis/_meta.json": "10d78ae21f0f94f4360b77fbea795ba2ccbcde4a01d95fdd5c1d1d677c493e3e",
+    "skills/competitor-analysis/references/analysis-templates.md": "05daa6b6a8d1a841a82d323fe7f4a8999378cecc2d4cefb55d7c2ad9fb1ad1c1",
+    "skills/competitor-analysis/references/battlecard-template.md": "8844b5eed8016c036a33b49a67477aa75a16058faf859b69dd1593c768b909ec",
+    "skills/competitor-analysis/references/example-report.md": "002c32f1b514ef064c8ba37c9e2c16d6df0f5addfd890ee55a7584058ed95f3f",
+    "skills/competitor-analysis/references/positioning-frameworks.md": "3395ce9a3b6e08082e8a56edb016ebde6eb47d1ddb9a9868a082fdc22b56696b",
+    "skills/content-research-writer/LICENSE.txt": "7505b489cc8ad7f16ba08343184320f1583303cfacdb9121b9b756bc073df1ab",
+    "skills/conventional-commit-gen/LICENSE": "becf222e8e33dba484ab5a19888514a04829956ec3651a2dd7d876bb8b089e0a",
+    "skills/conventional-commit-gen/scripts/analyze_diff.py": "462023d708ab9737d485ad957166972b0902b1442d24064257f6003c5c55a3ca",
+    "skills/copy-editing/LICENSE": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591",
+    "skills/copy-editing/references/plain-english-alternatives.md": "df4f820d4c63ae8a517c64a243c101658352cd07d002355bf3c97de0a00f3775",
+    "skills/copywriting/LICENSE": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591",
+    "skills/copywriting/references/copy-frameworks.md": "f387b6ed4b510efa9f0d3c459f4898971c8b0176e8c34185040cb264eca50186",
+    "skills/copywriting/references/natural-transitions.md": "990a098f09f63db2b1537999a925c52cd5060e8b7d7d49119673c481be272a77",
+    "skills/correlation-auditor/LICENSE": "79c78f1fa523d7a733983ee633e8e4e94398c8e1cc4507bd36493e4eac5b1fae",
+    "skills/correlation-auditor/scripts/correlation_explorer.py": "d8535356f660b3eb988207cecf0d9ebe38193d40ee0ed1e40a8b7daf2b03bf43",
+    "skills/cross-examine/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/cross-platform-adapter/LICENSE": "29f6ac4e0477be1b6e2097f22b6ff38a48849f1b55b822cc7abf7c8a33a05fdf",
+    "skills/cv-tailor/LICENSE": "8f0520f9aee0ad3078c6b9d6d145aeded4b92b1c5676fcccda863241d0eed776",
+    "skills/data-viz-renderer/LICENSE": "c83e672c99ee8459b079843816d69fbcd793117b251ec212e2c295fe5751b306",
+    "skills/data-viz-renderer/scripts/build_infographic.py": "ff58f92a2d6c9d56274a1d0776cc28770c5c4a3fe672f72f048b59b402648dbf",
+    "skills/database-scout/LICENSE": "82878d1806b910a70443dd989a73cb73106d5422ac57b47e4154440348cf1744",
+    "skills/database-scout/scripts/db_explorer.py": "194098c9c5f19efe7703dc7c47f6dfc8e792c5a4000355554a43a25adf125bbf",
+    "skills/dataset-quality-audit/LICENSE": "18d62d22f510db7b790bd7b9719e83f3055d14ae4e0427ca6ac4d20073039927",
+    "skills/dataset-quality-audit/scripts/data_quality_checker.py": "78e0b59f649841ba06b107689a587237112d67047636e10727368bcdf8f93fdb",
+    "skills/deep-module-refactor/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/deep-module-refactor/REFERENCE.md": "dd47bb0359f8e09db95d393c6b9f8c77430af37826d939557edc2abef59cddbb",
+    "skills/design-system-builder/LICENSE": "945fb5acb5c4bc9af45b54b9a02be060f5dfca5e0a77244e8aa567de63aed5d1",
+    "skills/design-system-builder/assets/app-overview-generator.md": "35113f6b1fadc6e8f0aaa3fac8ecaad4154a5029ac60e3caf1bbc1440b4ab776",
+    "skills/design-system-builder/assets/design-system.md": "3195da7a1b9f2d31f00b1a97ba9183214c563b8aab8718e874e6a8f0bb75acdd",
+    "skills/design-system-builder/assets/vibe-design-template.md": "0cc22e1ece984891ec8021671c8997d5535cb3d47c4122f1eb07d37715efcb3d",
+    "skills/dev-guide-generator/LICENSE": "f5772149a291d31f2a14fff5ee46de424c8e02626a14a499b633e4f919fe6668",
+    "skills/discounted-cashflow-model/LICENSE": "d01899aa1fa1370283605c258643e7e7d14ea7ce9cf759e57fcf0d69bbe315c1",
+    "skills/discounted-cashflow-model/scripts/dcf_model.py": "2ded921df8cc7d92858e3ef702b5ec4010c8e3c963b4d4ab9b82fdf835237de5",
+    "skills/docx/LICENSE.txt": "b414060586eb1f0f7326968afca8933169dc89ac7bb1dac784601589eab17691",
+    "skills/docx/assets/templates/CJKExample.cs": "a81ab9819e5c5fd97265dbf35895460961a408b258c3a0bbe34def303bd45d9e",
+    "skills/docx/assets/templates/Docx.csproj": "a1ce989bc46e6fe8b4c24f264ba180f2918070d1bd562d1872fc69d613bdeaa2",
+    "skills/docx/assets/templates/Example.cs": "f13f7da91d5474b0c0784d54094803e4af0bc0dea1668af04a2eb38c5c3e9ba1",
+    "skills/docx/assets/templates/Program.cs": "34eb31372685fd4611a5fe03dc638dceb6573cebe5ea9387086c7b8c6efd5361",
+    "skills/docx/references/chart-reference.md": "2456673694ec7d519eebbee16a2144b4338c820302d5e161220470fcb5ab2b40",
+    "skills/docx/references/matplotlib-guide.md": "10ca3836b97043e52c2304f1e5acc3891a2ba3cc6436f6760f039fa187d23194",
+    "skills/docx/references/md2docx-reference.md": "f30c4cb7195588963112da786c9338ba5d95ec95d2f6aa41e4a3637d1ae70342",
+    "skills/docx/references/omml-reference.md": "3ba77663c9bf3d503755cef20ecd716fd668073faa23b025c3267aa9ba7b840b",
+    "skills/docx/references/openxml-sdk-reference.md": "c336f3518d0be0c362bbf32e0df53cca90c041e23512cd69a12972301cfbe70c",
+    "skills/docx/references/wir-reference.md": "b0aa512cf87439354cbe275927f5290bc7d2ebfc5830ad27f8c0de80f58de817",
+    "skills/docx/scripts/docx": "08bdc00a7ff1a63bad12b59254571e5598f9ea1226039a9d43a0e4750f833602",
+    "skills/docx/scripts/docx_lib/__init__.py": "6802df6178a1acc268ac032eecf7c42d6c8685cc24d77d3cb0c06c3b49d4ffab",
+    "skills/docx/scripts/docx_lib/_core.cpython-312-x86_64-linux-gnu.so": "614f5e0f82c1b28af268f6c250899004ac2db5b43516444a7bacf4ebd3bd3249",
+    "skills/docx/scripts/engine/__init__.py": "3441981ae86026b1c8387549a8a7b27e2b3af69c7aba2ddf9b604bf409197dc9",
+    "skills/docx/scripts/engine/_core.cpython-312-x86_64-linux-gnu.so": "3f533f9ba2998d7ee9c6f84c169b282e45a5958837530a3b03aae27634f56357",
+    "skills/docx/scripts/generate_backgrounds.py": "9c8a1b08a00f316bcc9e0f5b33af908d0cbc2aa8e56f182f33e4ea3d376644a6",
+    "skills/docx/scripts/generate_formal_backgrounds.py": "f47d2ab29e27ca15594033aaaf746c8d13e829f554f69b4820afdb6c4a2bb9ce",
+    "skills/docx/scripts/generate_geometric_backgrounds.py": "dc2d2c6299f953633d09057237078e79845a54de0d0e0c2aa34974d97b08bed4",
+    "skills/docx/scripts/generate_gradient_backgrounds.py": "5594106d139d9e8a50f2e420d2d8f1e76a33bcd3b5b13b1c570269027286b53c",
+    "skills/docx/scripts/generate_inkwash_backgrounds.py": "fed2452a619fba0198f6a32ee5c6d9ae8d406c4b49ea1bfa2c5f0bf7b186c8a9",
+    "skills/docx/scripts/generate_swiss_backgrounds.py": "ee7390e231638093ce5027c1a756fe16b385eb6aba88493653dfc752e089c855",
+    "skills/docx/scripts/md2docx/citation_parser.py": "bc7d61cf774fb250d0fe8ea029ee6034547e97664a377c088b8a28c8c86ba2de",
+    "skills/docx/scripts/md2docx/docx_endnote.py": "45c53b8844244be0b21f2e023c85f4f9c388ef6923d76e639dbe32419c8968e4",
+    "skills/docx/scripts/md2docx/docx_footnote.py": "8c4b839fbe1b30087f24064de13ac66c60f4ac9ec969fd3680f6b60256b81e79",
+    "skills/docx/scripts/md2docx/docx_postprocess.py": "927fb68b1f9e40fc29559963595d63676cc83b626c8f59f7f247bdf5482f882a",
+    "skills/docx/scripts/md2docx/docx_utils.py": "249e00962b3b555e82ff4790bf41426578c417561c96dff6cbe45684805f1b63",
+    "skills/docx/scripts/md2docx/md2docx_convert.py": "42135f08b8ad52ad91cd8d652615b86d589d6c1dfb9e7bf1d32e6bfc1f5cc533",
+    "skills/docx/scripts/validate_all.py": "9b4edee6d2cf3229b7c34adb05e59c85c3e346953ce9ae3b532e4f36dcfe66e5",
+    "skills/docx/validator/DocumentFormat.OpenXml.Framework.dll": "f975a38712c3e31376c703d0534123a83c390d114b14d930b34a679eb150db0e",
+    "skills/docx/validator/DocumentFormat.OpenXml.dll": "fe70cae4ae0b60d129533009c02f5be11515e7c7381a18c080e7fda5d9ca7b02",
+    "skills/docx/validator/System.IO.Packaging.dll": "599e8748ad88b891cfe992391fd62f507d63af2abacf5aee23bac3d8298f4d5e",
+    "skills/docx/validator/Validator": "e475003c7dd401d2495c8d7861a927d9b9cc22a127e015b7209321289a803d45",
+    "skills/docx/validator/Validator.deps.json": "d197624726df620ad77ec00badf0464f3016d223ae2002b1336551b7d32a7ff8",
+    "skills/docx/validator/Validator.dll": "498f31ef9867ec32c12f1e92260a44e2f2c050a4d0897034af4ebdeff1350bd4",
+    "skills/docx/validator/Validator.pdb": "293e0c948768fc991eb2833a20a358f53f1647c214927710229b586068e40437",
+    "skills/docx/validator/Validator.runtimeconfig.json": "97c9700542b659150b230c3578b29530fd76ab01ec66a92cd16945e0245713df",
+    "skills/domain-glossary/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/earnings-review-note/references/structure_contract.md": "2f4c16f6f1ec8b114a9828acfe04ab0b330c8cfe6f59c975b003477d3f756c18",
+    "skills/earnings-review-note/references/style_contract.md": "0ae898f9546a8031575015d6e31b88f6d39e3b953d914867fe635a48f11edf77",
+    "skills/ecom-listing-copywriter/LICENSE": "607ec4ab2da43f96b945475a906286fc7b41e9897e6f44a1e2a6a09bae069852",
+    "skills/edge-tts/DISTRIBUTION.md": "6891c442c5d10f4dc57c6f6586b729cb306e9e797b2cf97b2fdcf40eed933342",
+    "skills/edge-tts/_meta.json": "65a41bd5825a8e84674497240de5f1a9c7400db4a89e6e2d34070b3073a14d81",
+    "skills/edge-tts/install.sh": "4dada8f2086afefabfc047f3d9ff3d35bfbc964e8203cf1a3e73ff5cc96762ac",
+    "skills/edge-tts/references/node_edge_tts_guide.md": "e2fd9644e658fc4e3bf1ab7fda766c7d870cf76ac2f4327a023fe77321953cc2",
+    "skills/edge-tts/scripts/config-manager.js": "f085b8642039e4c9ad37b8e8f0933979657de9d1253fad47509428f5659bf8ca",
+    "skills/edge-tts/scripts/package.json": "35f4b0da40526a5f86f4342bdd0c36f810468370e160dde39caa992b37789e12",
+    "skills/edge-tts/scripts/tts-converter.js": "3c01a4816738428bf9c4ffb56aec6f4ba766200a1f5a54ed2299ffec1cfaafbf",
+    "skills/edge-tts/skill-info.json": "9ff7416cedf34d589d7b0c9d707ea544e8a3b53b0b0ff64b3adf782bd31b686f",
+    "skills/email-newsletter-builder/LICENSE": "111c7d32ef798b46822e97f651639c3117303da3c26a0c77c089e305d654355a",
+    "skills/email-newsletter-builder/scripts/generate_newsletter.py": "908febdc6ec0bca34b350b03a5e9aa8ca80eff6475c4205872a5ab7ec9fc4f99",
+    "skills/equity-research-report/references/structure_contract.md": "67e683ba932796bfd628240f62fd5262ab6e0f4d3623e71ac9014c6ab8fcbc99",
+    "skills/equity-research-report/references/style_contract.md": "da6b73b9f0676a377e747868b90189a7944bed59a4783e90761084cf6f2ca089",
+    "skills/equity-research/SKILL-task2-model.md": "0ed778d1c6a15116e6a2ca040c938b0b38995bc84f2da6be782706ba2b06e183",
+    "skills/equity-research/analysis/investment-logic.md": "f955609e11782d3cf82bca9053137e60637188a8de26604405f5350e9c360fa3",
+    "skills/equity-research/analysis/projection-assumptions.md": "8745a02880a9d9936208025439d39cd291adaf2a46e56c08d889272876c0d5ae",
+    "skills/equity-research/analysis/revenue-model.md": "8c05bf60e94e0568e59463174be8f01df9a3b134f6ba900b8b9c2c114ee253b2",
+    "skills/equity-research/analysis/risk-framework.md": "86ce5af5b0b3ab988a5b0904e00d85d1d0a1c52c65465b23a2b97e6f3621b20f",
+    "skills/equity-research/analysis/scenario-deep-dive.md": "d10346dbd5c99068b2cb1a0c8d003f52da1c2b215e6e68146573549f74b425fd",
+    "skills/equity-research/analysis/six-dimension-analysis.md": "67d45c5a9225bb3a1e077aeae25fbb04293909022ed6a2c76b191b90bd7144ae",
+    "skills/equity-research/modules/company-overview.md": "ffe22456173b1bf2528926f8f287c50879f773b4484f2aa1f15f2a035bcef811",
+    "skills/equity-research/modules/equity-report-charts.md": "7957bf124c71c508b4a3b7eb5541ae4069279859c876e2f8fd3797b40aff8873",
+    "skills/equity-research/modules/stock-chart.md": "1d4fe0de15acfeedb36d8dec3e55218050e36be0b546807ad8dfcbe2d8dfdee0",
+    "skills/equity-research/modules/tables.md": "302324d44f4697ea0c9f45b89a8ee76506fcdc44f28bb85f699e175c0e5ffff0",
+    "skills/equity-research/modules/valuation.md": "2aa2551909351bd3813a73a68400039c31060aefd0d4a7bdf887bffa306ebf98",
+    "skills/equity-research/output/report-layout.md": "20db30b5d7c635828ee67fb76ff0c88cb228451d1a171ad8d1dc9ade5bf12912",
+    "skills/equity-research/output/report-qa.md": "d71e0af9fc5e42f7612e52a709be707f4719c83440d47f184c3db283773ec898",
+    "skills/equity-research/output/report.css": "e169582c8eff8f6fd21085ccb66e8de87e21a89ef88339f3bce50870c8c92c61",
+    "skills/equity-research/output/tearsheet-layout.md": "63ee1e9e8f4fdc8b52b94780246f9c64b9eee1947601197b638ad1ac2c91365a",
+    "skills/equity-research/output/tearsheet-qa.md": "1a055c3fadf36a2303c82dab07bad4ca57953cfbbb4b5cba517de6387eac4cbe",
+    "skills/equity-research/output/tearsheet.css": "346684661883ad27acd142169aabd79d5359666ce96a89be964a9819f1db3c27",
+    "skills/equity-research/references/analysis-brief-template.md": "edf329d86e8025867b80ad44da6a50a2152ad1e41b061b3c6f92056097188569",
+    "skills/equity-research/references/data-sources-detail.md": "613ae68dc321bdf1937cf8ed905f3c6768c57d90fd621aa28151cf6c2c1b12d3",
+    "skills/equity-research/references/data-sources.md": "8779f4edc3ad1eaec6eee224ed401e23fa4dac73f0a27db99f2ec793d56dd274",
+    "skills/equity-research/references/financial-model-spec.md": "fd900c6ecb954302b640fd8372a3332fd2f9457b72e5e2600340af3bf8449ef4",
+    "skills/equity-research/references/output-schema.md": "48a2dd4ff991925cd38a892fefd37d52a3b919190a8c3091b2ebacacb276009f",
+    "skills/equity-research/references/research-document-template.md": "53a40060fa71d83897b184ccfce06773a59b56b13e9a2cb78a5b84234eb658a5",
+    "skills/equity-research/scripts/chart_generator.py": "7e6e82c36c8b3d3cbb9fb330e9250d86187afccb0d66bccd3bf77fb1754e4233",
+    "skills/equity-research/scripts/embed_charts.py": "9681915ce04f946b43cbaa19db4120ea06fff49fd6ae62f3efad0ff68074adf1",
+    "skills/equity-research/scripts/report_validator.py": "13880bd442a200224a6b3539636daee5a803502482d4b0ece3348504c5b74f91",
+    "skills/equity-research/scripts/stock_chart_generator.py": "03883af30d181162d49806cb23a8a84a4568a07bdfdce5555f92bc861a6242ee",
+    "skills/equity-research/valuation/comparable.md": "c3053d72b08cc13d9b2516523a16b3a29cd74b38aaccda0bc15bac7a8e17bd66",
+    "skills/equity-research/valuation/dcf-and-sensitivity.md": "f17af5d10240437f91457c1f2cb03c0d6afeac9b38f4136b03646e7b251a5602",
+    "skills/fast-browser-use/CODEBUDDY.md": "8353da163a31fef96d6559fc8fc0c99e948e70456b64eaa3039a29cce59a3231",
+    "skills/fast-browser-use/Cargo.toml": "9bb039d5903edd0d4429bb9738a495426cfa87cae14ea3c6c78088fd3130f293",
+    "skills/fast-browser-use/README.md": "3f92ccaee9fc23a26554e74f17f8a36a06d417ba28069a73103c17cc465fa60d",
+    "skills/fast-browser-use/_meta.json": "64daca6576feefd0444c84b4e2c9c05fba7cb7288659742face409c47215b303",
+    "skills/fast-browser-use/package.json": "ad268e83427a33d59a0870d61ecbb0a0e87d200ae65ec5f372d44242d70f63f2",
+    "skills/fast-browser-use/rustfmt.toml": "861277a94fa90914187b41e7666413c050de5a05c86a852108cb0574d1a89f3a",
+    "skills/fast-browser-use/src/browser/config.rs": "714580226c178380abc3e75eaaa4732380c1f9423a24589896e8a878c5ee4d45",
+    "skills/fast-browser-use/src/browser/debug.rs": "6e6fdc800c7686591f89f117dc343cb0cac2ee3df1b414915494e85d66161e3c",
+    "skills/fast-browser-use/src/browser/mod.rs": "db8eb1835268eab1413d4b5021ad1ba482b5ba2108fae1ea93c9279a0fe07a82",
+    "skills/fast-browser-use/src/browser/session.rs": "d4c515ae717d5cc60e880bdb75725e11258bb6c0dce9bdb39483782e347cbecf",
+    "skills/fast-browser-use/src/dom/element.rs": "9591067e99ed19b4411921ae3c3f1b586c5d8c82fa4e9f0618e2917f18fe2731",
+    "skills/fast-browser-use/src/dom/extract_dom.js": "f2ca12d6d0815cd990e97a5682933fb8c91b909a75b9e6502dda03d41e90f116",
+    "skills/fast-browser-use/src/dom/mod.rs": "658a99ef01f68fe77adc54779aba46d574649f7bf1700b4e193cdf97855cb313",
+    "skills/fast-browser-use/src/dom/tree.rs": "cb6cc3ef15e7cb659dab195df0813634d83de07ead3b4d951761a628333c74e0",
+    "skills/fast-browser-use/src/dom/yaml.rs": "879607eea186ce485946a2e01be27ebbb43dcaa47ddd4344bf0d3ad6ddb4fed1",
+    "skills/fast-browser-use/src/error.rs": "8695a872b008e2d6ecd9bc6b6b907414b4707a08f2913dbcf5036c39394c7b03",
+    "skills/fast-browser-use/src/lib.rs": "9054d34ed5d6378488fbdff525370b5b8213b93186d487d869694c090e0c5688",
+    "skills/fast-browser-use/src/mcp/handler.rs": "9924569c79f0baf52bf42b6f5117347dd511c524a0198bae8310e5513b29f0d7",
+    "skills/fast-browser-use/src/mcp/mod.rs": "23678976da993952c2977e25d99537affba20ae934a44ef1091a666de4025908",
+    "skills/fast-browser-use/src/tools/Readability.min.js": "980a6bfe3003c5499eac242939fb5bb00a6ba49d0544372f7b448146db69c6dd",
+    "skills/fast-browser-use/src/tools/annotate.rs": "92ec6833ba83e60e3901e16e7e7645adb690b6dbd1115b03441fc77ea012b392",
+    "skills/fast-browser-use/src/tools/click.rs": "c0e9685415b5800862e2987f3042930270e520188e9c2d72f564dcbe1b5e8b54",
+    "skills/fast-browser-use/src/tools/close.rs": "db7eab190485dbebf732a1002386c2e50e5aa5f3ae8d8ffb131a933845fe03d7",
+    "skills/fast-browser-use/src/tools/close_tab.rs": "5d20d9fe4b148d33d47823f3290457da1f78b19ded2acd5b6f519df329c99d8b",
+    "skills/fast-browser-use/src/tools/convert_to_markdown.js": "fb372ea930ddc4b4c0391f40ebf345dcf3c6fa61e709165e223a9b9ec687cd40",
+    "skills/fast-browser-use/src/tools/cookies.rs": "0b524fe153391e906939400602568dd7e58d9a17522b179c744abc0f0939fc89",
+    "skills/fast-browser-use/src/tools/debug.rs": "648926d41c0b96ede3377c9bcd57da94ed3a0037700632987e89d414d81f762d",
+    "skills/fast-browser-use/src/tools/evaluate.rs": "2ee76398d3959906de33e39ccd1f9a353dd465e1203e993c49059ee26d113706",
+    "skills/fast-browser-use/src/tools/extract.rs": "8ac6b5b5e2e9398671fc5c8ff03ba9c56582ce8137d16d783582dd07d148f0fe",
+    "skills/fast-browser-use/src/tools/go_back.rs": "d6cd6f8b2966a09c59cc577aab2bbf36e8a4484a11225d31c50191c981c14a35",
+    "skills/fast-browser-use/src/tools/go_forward.rs": "72c6c020767cdd7e73492a0d218f46eb5f2cb248905bbb4a1fcc5ba8c08aa4c5",
+    "skills/fast-browser-use/src/tools/hover.js": "819296db00a14212355343722c98a5368035d182068e7b1410d3355778b89da2",
+    "skills/fast-browser-use/src/tools/hover.rs": "d15662fba483da603810bd150fb6f8bfa5f3148e951e0d72b300733d14278f06",
+    "skills/fast-browser-use/src/tools/html_to_markdown.rs": "e0825615a2564c1a2ed4aec6d42fc9281d301713bbef85bf47e1bc73645cca6f",
+    "skills/fast-browser-use/src/tools/input.rs": "ff74deb20c753bf66865bba0d80fd570aae14c0935c0c6ee7ee5ab097e81f499",
+    "skills/fast-browser-use/src/tools/local_storage.rs": "17c6f791678fdcf4302f2363973fdf0c93be72416a3ab9e1662f886db558538d",
+    "skills/fast-browser-use/src/tools/markdown.rs": "3a4bcb5938347ae43665dfd376852e2bec1528e65a99ea396b28d8ae66ab4d35",
+    "skills/fast-browser-use/src/tools/mod.rs": "7fdccdd1b7d8f4ce227b2a458fdb420255c53bed73a5a0b9dada174b0565fe04",
+    "skills/fast-browser-use/src/tools/navigate.rs": "c2751176b6e8739c8e9b83ae24783680283f47d74caa7d51052a4ed48009222c",
+    "skills/fast-browser-use/src/tools/new_tab.rs": "e6333577d91efe17c13bcae6227a48099198b65866965973cf9da502f9893a8c",
+    "skills/fast-browser-use/src/tools/press_key.rs": "a05ad6b64ad1c8db814a81c7447cde0609d6932c08bc686a55db3d590eed4878",
+    "skills/fast-browser-use/src/tools/read_links.rs": "6e1d9380c7070da77c9daf4a9d8eb7d108d5a98491ca6c16109ff8d50e5f2ade",
+    "skills/fast-browser-use/src/tools/readability_script.rs": "82c88272fee7890a811fe376d144f94ff0b25eff7ef58b3e2b042e5243a7b166",
+    "skills/fast-browser-use/src/tools/screenshot.rs": "da1330ba14e4a279e4e6f6fe7b0c537c325c912c7a032b052976dc38f7b7f4df",
+    "skills/fast-browser-use/src/tools/scroll.js": "ab851de7f17809ce4f4aeb7a8ecdd2c7496f1a1dcc3f7c39e3cde2b2722e1648",
+    "skills/fast-browser-use/src/tools/scroll.rs": "dbc8c6da38a4abfade98542aa9dce5b6b6120258832c877a3134e7b7cb52faf9",
+    "skills/fast-browser-use/src/tools/select.js": "cb971eb9e17ca6f8889f73843a8a923d98d028e24fdc54d25238fa74eca093cf",
+    "skills/fast-browser-use/src/tools/select.rs": "8948542f6d8b98a3633b78b3240941b672be09730cfaed6eee2f85d83a83d015",
+    "skills/fast-browser-use/src/tools/sitemap.rs": "0417421e9d3898b498fbaa45582b2b9306b567ccbd394f5d6d1a08d7efebf5d3",
+    "skills/fast-browser-use/src/tools/snapshot.rs": "1d2927a081b75a7e700b6218866444f871c5b135a1645bea98cdebba08add7dc",
+    "skills/fast-browser-use/src/tools/switch_tab.rs": "bda94feec1ac9b33cb13ee29eb98dd73aa336510bfd2a159d1d71dbbcf32f812",
+    "skills/fast-browser-use/src/tools/tab_list.rs": "f7372cce3892f4808ce2b2b1357ea7746695097a23a794c53dad5d89c166515a",
+    "skills/fast-browser-use/src/tools/utils.rs": "71b8170ceabc76e4fcd19f2f30704ed0922a4acfce00728f8ac68e46d2e5e3b2",
+    "skills/fast-browser-use/src/tools/wait.rs": "3300bb30653f46979eb08cd6cb7e62a80260cdc97eb4615d833223a1ca1f0658",
+    "skills/fast-browser-use/test_auth.json": "431fcabd1bb80d90fcef74fd79c0544c0db914e90f97e58135a0a8067a0610a1",
+    "skills/fast-browser-use/test_state.json": "ba525aa13aa87a29ef926c3835b1170271ad267f08a015e6658ec5a81a450483",
+    "skills/fast-browser-use/tests/browser_tools_integration.rs": "99a3777d1bde214036d5b9e0e4dcda3907443a53ed55bff9f8d9176eaa0fa44d",
+    "skills/fast-browser-use/tests/cli_recipes_integration.rs": "5ae79c0e0759f4df71e59f2367104382037a5fa8019e99d98bdf01273a39667f",
+    "skills/fast-browser-use/tests/cookies_integration.rs": "a9bee1c64ea699639836ab3333e02157fa939983421671a4dae9c57a0e46b494",
+    "skills/fast-browser-use/tests/debug_integration.rs": "acf55f55d832515539459210472b79a683f0d66ab30969247f630a33ad2d1847",
+    "skills/fast-browser-use/tests/dom_integration.rs": "c53d73bc8c6d6cf51609895d9030eacec9ea5cc3287e553732bf99349eb881fe",
+    "skills/fast-browser-use/tests/local_storage_integration.rs": "0e8353820dd43ebc284564a63a6224cf193a455db274414ce0967a98c895f3a5",
+    "skills/fast-browser-use/tests/markdown_integration.rs": "2e7267f62f0a200bbfdd3391cf23284cd1481aff6236e85e9c65cae4e32b9e5a",
+    "skills/fast-browser-use/tests/navigation_integration.rs": "e3c88eeb75ee628ed0befba9371452cda8d113eb6f588d261429dc035cbcae8b",
+    "skills/fast-browser-use/tests/sitemap_integration.rs": "fde4bdad0a4ed915d43be3e483e1691d08e97d7177fb78a4c4871fd1d07ea58b",
+    "skills/fast-browser-use/tests/tab_management_integration.rs": "db5e538908ad1410e404597d6319692ee1553422a211b0ca9468794ab976d4a0",
+    "skills/financial-ratio-toolkit/LICENSE": "10b0ea257e6540a844670269a0730ee4a8f4a3a1ecff04f2afbf5a7c41ca0db4",
+    "skills/financial-ratio-toolkit/scripts/analyze.py": "3a4a9030f71dc5b27771b462cf567454dbbac337735d34f0b161a5b42dcefb11",
+    "skills/financial-statement-analyzer/LICENSE": "3c42f2fb6dfc061c6ceacbcfc5afd4011bf1d7999c0fa2476dec54db898fadb5",
+    "skills/financial-statement-analyzer/scripts/analyze_financials.py": "3febb56171afae57feb805a34fd8504bbfa462da03f5fa01b8c1e9ccc810ad31",
+    "skills/fund-risk-compare/LICENSE": "706685d9f8e4a722400324dbe5d98f98ef49c703e0103fb681dd2028c25ea4ae",
+    "skills/fund-risk-compare/scripts/etf_screener.py": "e2397e8fe77c92008932df518966a78b39ebb251ffd976c961ef39959185c454",
+    "skills/gantt-planner/LICENSE": "aa1ac79f577916d61ceb1ef5f0521b69e8d805bd5b565f37433e1b289c5bebff",
+    "skills/gantt-planner/scripts/gantt_generator.py": "f2bb09304231e6ae33146cf21d07a35294f57db809a2de3368a65fd0f4f63584",
+    "skills/geo-magazine-slides/references/structure_contract.md": "78205896a3ed528be7180aed7ed4f1af82bc43920d80e7847320657d8aae86e8",
+    "skills/geo-magazine-slides/references/style_contract.md": "2345c9e1b05f64a1b96f4a3feb2a7d260493bdd5d4539594bc5ae563109fede4",
+    "skills/gitlab-cli-skills/README.md": "103821f2a99803fab2d8fb35ae680a4c0c1f15efb4a7121f8f6eee224049ce03",
+    "skills/gitlab-cli-skills/SECURITY.md": "5a82ce64c1bfd6feae16caee08695bbc54816ce9e6d01e8a20d555ec9fd0de39",
+    "skills/gitlab-cli-skills/_meta.json": "e45e29069b8a3299d5acaf2ef20ed041702596261886ab5a420c1dd96a3c0b24",
+    "skills/gitlab-cli-skills/glab-alias/references/commands.md": "21600e0f4c950630d492ca0b195ea1294dff9a773e40383d545e428fff758917",
+    "skills/gitlab-cli-skills/glab-attestation/references/commands.md": "7d8ac7b739760913f6cf5b7c7f7019dca1c3d580dc343e9b22f863815e5bce6e",
+    "skills/gitlab-cli-skills/glab-auth/references/commands.md": "e879abe48f5e6bb8853a68e8aef0ea8476c178991a8e3e192a33b8a34a697a95",
+    "skills/gitlab-cli-skills/glab-changelog/references/commands.md": "69d2abd3dd68e65c81b9f2a1cabd11f08b828f761ba35f2ef3754d91900027b5",
+    "skills/gitlab-cli-skills/glab-ci/references/commands.md": "64cb146f06058a099f13341eae5799c93dba625d646e4325130c181301777d61",
+    "skills/gitlab-cli-skills/glab-ci/references/pipeline-best-practices.md": "a369b3f5a6d075c31a4ca918061decd98275e97b8e92722b1d70a31f0c8de380",
+    "skills/gitlab-cli-skills/glab-ci/templates/README.md": "6e6151eea7395613eefc3cd21fcf35a308066406e084fd547d35455b00a16ec0",
+    "skills/gitlab-cli-skills/glab-ci/templates/docker-build.yml": "764f275c29c59063efb34a71a4022b8c4cb920217245a8c1817f23b953d3915f",
+    "skills/gitlab-cli-skills/glab-ci/templates/nodejs-basic.yml": "6a184e9698be2eef7f7647be72434a35612efa30b2c25bd3ad61141bf1f3b1db",
+    "skills/gitlab-cli-skills/glab-ci/templates/nodejs-multistage.yml": "ae3b68231894e303d44a47330592edfaa98882b98b54ade3f0993ea7d9ec42bf",
+    "skills/gitlab-cli-skills/glab-cluster/references/commands.md": "37783607de9dd277ee09b59b6fdfafdd3465342e0c5ab4cbc2367db869629061",
+    "skills/gitlab-cli-skills/glab-config/references/commands.md": "fa34a3d41ce07dc1579e5d98a2cd0e3ffa691b16ce90e01ea7b622a8a00e1bac",
+    "skills/gitlab-cli-skills/glab-deploy-key/references/commands.md": "8a6b7471c17b260c05d451769a612c28422b0c0ca2ffc83f23bb33aa99871625",
+    "skills/gitlab-cli-skills/glab-duo/references/commands.md": "63a61549878bd88525c99e1312d053bab3a575bf0a072296a4e45630a0f1cfd2",
+    "skills/gitlab-cli-skills/glab-gpg-key/references/commands.md": "09cbbf5c2d6bf6a258be505539f2a4982775d036597ad10a2d94146e715354b9",
+    "skills/gitlab-cli-skills/glab-incident/references/commands.md": "1ea30068b3b7d01cb7e019b2c230304443a0221e14842625f81d644331ffbc37",
+    "skills/gitlab-cli-skills/glab-issue/references/commands.md": "8da8130c85f6c9185968695770a266292a741ae96feea23666e7f2c4b90c4e87",
+    "skills/gitlab-cli-skills/glab-iteration/references/commands.md": "132ee604079f28dbcbe7701d207e77df5306db4f71d1323d03a118dbd5c6450c",
+    "skills/gitlab-cli-skills/glab-job/references/commands.md": "dd1d78fcc2778f6f5324e954006db8e16756597b4cb77252461fe081518b549c",
+    "skills/gitlab-cli-skills/glab-label/references/commands.md": "67a1af0d4384f1ce41b728306eb85c173fe3f02b47681b8a8564c0c9489cceeb",
+    "skills/gitlab-cli-skills/glab-mcp/references/commands.md": "48a826386c71b24061ea0c22b267b35fb56014a3c47c9efe00be8dbd4be4b80a",
+    "skills/gitlab-cli-skills/glab-milestone/references/commands.md": "6a5a67022855e42e48446f10a75bbd5714aeefe28b654e903c2392140cb71efb",
+    "skills/gitlab-cli-skills/glab-mr/references/commands.md": "43a9f0e6630944b142812e01d5f32e55e7ae462b349952bac1fdcfe5220c6f12",
+    "skills/gitlab-cli-skills/glab-opentofu/references/commands.md": "da4b1ea0142c2e7dbfaedfed2180cc044a8c7fb4ee7f41f5d52bb80068b854de",
+    "skills/gitlab-cli-skills/glab-release/references/commands.md": "55a8ea47505c3cd50377aef9b0059c39e3660a236daad1c68b2e94a3c410044f",
+    "skills/gitlab-cli-skills/glab-repo/references/commands.md": "125002d0a98808eedca90afe2ede9d98c0fc7f616f3d563d3dcc6bafc7cdfca9",
+    "skills/gitlab-cli-skills/glab-runner-controller/references/commands.md": "02c3b20816ed4f4f71823a377affaac15db45173249f99a1ad4554a10e26facc",
+    "skills/gitlab-cli-skills/glab-schedule/references/commands.md": "7decfb2311b25b5058014d5247ed1234673d70572f1d0e0bbbda5a0c2a0f99f5",
+    "skills/gitlab-cli-skills/glab-securefile/references/commands.md": "6af704bc61acde12316804a3d3c95560ba8d6c251430db821216f83a03517cb6",
+    "skills/gitlab-cli-skills/glab-snippet/references/commands.md": "f84bec7fc8a159fd5949d71fdf0160fee7bef59035802b483420aa385f78d111",
+    "skills/gitlab-cli-skills/glab-ssh-key/references/commands.md": "5cea6d6341361ee17d8974c017653981d0710bffa9cb8abc9441df89ebdbd762",
+    "skills/gitlab-cli-skills/glab-stack/references/commands.md": "4fb098f81311a88c1ca0231cf4ca665d65705c3d5b14149d1fa98adb90612a56",
+    "skills/gitlab-cli-skills/glab-token/references/commands.md": "acea6949ef65e4e18954e45655df0b3c95e5785b66022b627b88d970dbba133f",
+    "skills/gitlab-cli-skills/glab-user/references/commands.md": "443e57139daf3280ac2f1df93f490758eecb932064912243ed3cd9f4ba236c2c",
+    "skills/gitlab-cli-skills/glab-variable/references/commands.md": "ea9ab5126bfb0a32a1a4cfc29a87db06dbb0bd3be4a0e716a49d195cca35cf2b",
+    "skills/gitlab-cli-skills/scripts/README-inline-comments.md": "d4170448849e571ba76ce0da9f45a81ffb8bca3f8087d4ae48ef96ace87f5efb",
+    "skills/gitlab-cli-skills/scripts/README.md": "1d785c88f72541b4d0883c89406dd8d5a470310b2f0c07832b09600422077da5",
+    "skills/gitlab-cli-skills/scripts/add-inline-comment.sh": "e24ccc863626bdda9bde3f3e1b19da377570316c092ab5aa8538823aaed8d8da",
+    "skills/gitlab-cli-skills/scripts/batch-label-issues.sh": "013120f63b5e783a3654619c8b7547e8f2c3fb477553820c6af5afb0b649eae4",
+    "skills/gitlab-cli-skills/scripts/build-claude-skill.sh": "89a33b67c23e3d5d0f17415a2d0c6c955f055213656fcbc44cf70af4ebac09d0",
+    "skills/gitlab-cli-skills/scripts/ci-debug.sh": "35962134f9c5fda9ae3e5dd06cbcb9acc9afad323adfcd026b45256ec535e568",
+    "skills/gitlab-cli-skills/scripts/create-mr-from-issue.sh": "8d0d6d53fc15deb4dccd6ec0390d9f383d08fb782267086aa331a600ea0bca69",
+    "skills/gitlab-cli-skills/scripts/mr-review-workflow.sh": "1308e926bc75641fca3e5a883282724e42dd4ac2a8f019aacaa169b5f1c09468",
+    "skills/gitlab-cli-skills/scripts/post-inline-comment.py": "1021d6f75a1a7d1c39a47cd21f884f3ce0ba31e68308cff215fef10b72d9a854",
+    "skills/gitlab-cli-skills/scripts/sync-fork.sh": "b7e6c4d3786d2314202d9c551ccdb27702c5be38f479c625ca88f326a61bd0be",
+    "skills/grilling/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/grilling/PROVENANCE.md": "7fe61c941775b459fdf04fd2192c263794d48478bbc1350a9a9b2c0da6b37fb5",
+    "skills/html-mailer-builder/LICENSE": "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685",
+    "skills/html-mailer-builder/scripts/generate_email_template.py": "421ce8f3a7daef50293297dbda0ba3d9eeb8f9759aefa9ceabb99e542ed190e6",
+    "skills/http-load-profiler/LICENSE": "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685",
+    "skills/http-load-profiler/scripts/http_benchmark.py": "3d5211f08d93d1e6abdcc720a7edd9838f107ff2db5cdcde4a445df9b5637fc9",
+    "skills/humanizer/LICENSE": "3a0da8397170d2d4f60ec3f835444286fc0503d85acda54a16a53e5ccadf2cfe",
+    "skills/humanizer/README.md": "4f3f9414dc2b7605dc551a180fe9cd2de140f43373064d07ba87b5eceeba7fb8",
+    "skills/imap-smtp-email/_meta.json": "ae0704745b2275b1debae754487431e294700c316428740b8f3a5aeed924f51b",
+    "skills/imap-smtp-email/package.json": "cc8c393bea967ba49c13f39c9516f11e82b50851d2f61c9aae84c109226f4970",
+    "skills/imap-smtp-email/scripts/imap.js": "fb0520f048aaa8bd25f643750a3b3ff81343ca9894a8128e702f152fc981415e",
+    "skills/imap-smtp-email/scripts/smtp.js": "aada233ea6ef19aa75eb9bd9c8fc2672ad4dfe37c9f40733976514594cfa9df0",
+    "skills/imap-smtp-email/setup.sh": "cc525bad7db713fd8c18189b739ef05126dfafd5aea3e4117aedf7c385dc433e",
+    "skills/incident-review-guide/LICENSE": "0beaefcd97e462f28f215a41d42c4ae3ad565e4b0654a005b3d89e55ade026f4",
+    "skills/incident-review-guide/scripts/generate_postmortem.py": "887ee0606d807d7b0799da4107b359d104b47f0b81958cac02ba55ebe474b5fa",
+    "skills/investor-letter-writer/references/analysis_framework.md": "498ad57fb9ab5f094b0d659c0ebc90db118b962f3415455a731591346ee5f9f6",
+    "skills/investor-letter-writer/references/structure_contract.md": "678e7dfa9d7b8c2e18561e51cbbc2eff2a0ef0050da82d05cc87e04e66b9ac1c",
+    "skills/investor-letter-writer/references/style_contract.md": "0976ba4a29dd41bd5836e0d2ddd726fc059320a1cbd2cf41c25874cbf27ded6c",
+    "skills/investor-pitch-planner/LICENSE": "28d1d755d18e4d4dbf6d171a51e1ced0a54e4e33ae408e13374ba670f5951b45",
+    "skills/iso-27001-evidence-collection/CONNECTORS.md": "3d218cb9affd5b7b037997e1914e592c9cfde144edaf3d11b02577788478da1e",
+    "skills/iso-27001-evidence-collection/_meta.json": "74461a80500e1c2f615d2ccda4b5c62d7eb92d6fc0ad1976c3830f3333cf0256",
+    "skills/iso-27001-evidence-collection/rules/api-exports.md": "c5e2f833c29f2c5d9884768e0b1c11da20b2e72928e55dcc936927fd376892a6",
+    "skills/iso-27001-evidence-collection/rules/evidence-types.md": "c9b86185298ba3fa9698aa16833b8778d412c82c199c058b555e2731a258952e",
+    "skills/iso-27001-evidence-collection/rules/screenshot-guide.md": "f7b4d8d5b3b6a825a7b60a8e18ed84d4510dbe9f002e45f01aa5dc4ea7208f85",
+    "skills/journalistic-portrait/references/structure_contract.md": "b733a23439d6a94ae02878d80f1a729c42311ddf24e6be6b0ec8b2a7db016d6e",
+    "skills/journalistic-portrait/references/style_contract.md": "02adc7dd1751f191fdebbdad3817ec97a0dbc0683c4b39b71f5ce678492f9558",
+    "skills/keynote-composer/LICENSE": "e9e8612ab5a86c118cf0ac2e4afc219225f3cb0cb470a522f0ac1a39523c6d89",
+    "skills/kubectl/README.md": "4f139da763c68b04c02ae510653bf053c937c815702591218278f47b8af05c91",
+    "skills/kubectl/_meta.json": "a712fe94cbb98811951c1ecf97d182aa3299e156b17bda8b7bc2ca247123770b",
+    "skills/kubectl/references/REFERENCE.md": "e6b66b4a0c4c6850784bdcb90229a9e1f2bf60439e2165333584c57d5007eadd",
+    "skills/kubectl/scripts/kubectl-cluster-info.sh": "553cb433498e52eb919c8bbb413b5dfa749b1a45bfa68c198456248e310976ee",
+    "skills/kubectl/scripts/kubectl-deploy-update.sh": "2b61c36684d4c69e55fb96c3462b9dd193b06420f906430062b8820bcb27c9e4",
+    "skills/kubectl/scripts/kubectl-node-drain.sh": "b6208c15ddc72abeeb6a90cc08433eefdc65c54a0c0c8e3d7323b39b0233f2c6",
+    "skills/kubectl/scripts/kubectl-pod-debug.sh": "fcb140c24b9cbf63ff3e79543f55da77a1f9265452c39943c22a2da605148a92",
+    "skills/landing-page-scaffold/LICENSE": "9aff4dd04923755fb29370d3962d4482c4294a966fbeac5697c4fb75b37e553b",
+    "skills/landing-page-scaffold/scripts/generate_landing_page.py": "469763cfb3f15941b8cc53a334280e1eb3dd54bdc8c3cf302c59d1f55c1064cb",
+    "skills/legal-risk-assessment/LICENSE.txt": "7505b489cc8ad7f16ba08343184320f1583303cfacdb9121b9b756bc073df1ab",
+    "skills/localization-toolkit/.security-scan-passed": "984ca6ad82c7b87b7d3207918bad8d6838ff4e5bcfbc347a0f599c065c88abe4",
+    "skills/localization-toolkit/LICENSE": "945fb5acb5c4bc9af45b54b9a02be060f5dfca5e0a77244e8aa567de63aed5d1",
+    "skills/localization-toolkit/scripts/i18n_audit.py": "716c9597a7d86cff2b51d2354b314ec125de78ac459d01c3a6bcc7289af35f51",
+    "skills/log-error-digest/LICENSE": "40bcc52972364d9cdafa73ed035eb0a2f084440eb9e7e103b16c4a9c910320ff",
+    "skills/log-error-digest/scripts/analyze_logs.py": "5e69522137e16fdb31958b45ff7b3f22d8c313e0c99059860c8ba3713c52321a",
+    "skills/market-research-brief/references/analysis_framework.md": "ee34e1fc8d0c289f0be3c0bf6dcd6ab0aded11c8fc2ab9be8cefc764e34e8f81",
+    "skills/market-research-brief/references/chart_creation_guide.md": "3f986a5ab9a27c6624e8e95806dc2baa1e0ed4d59eb9ea8314df8d328b017a4c",
+    "skills/market-research-brief/references/sota_analysis.md": "9bfce381b7204dd79fd08f20005ab48b684a17a4f0ecf05c4bd2c22733160554",
+    "skills/market-research-brief/references/structure_contract.md": "c9b8519e4f128f0394bed3223c64e04f9fcbaeff8ddc16663af84e2b87a4eb88",
+    "skills/market-research-brief/references/style_contract.md": "c4de4aaa9541145059cf23130c9e9731659a3a6a1667c48e234af2f8597c4a8f",
+    "skills/mock-interview-drill/LICENSE": "6bdbad7ea6905caab2cd666f4b53f98704409eed503c8b58a56296552f782a84",
+    "skills/okr-strategist/LICENSE": "3e21df309e92a472071cd7cb14ffb82a1a4f895b198fac3a1909feb00543c7d0",
+    "skills/photo-magazine/references/structure_contract.md": "24dd6fceeb8c8bf9167662c219f0a7427e27a9cd15404cf2d163eec8d2fe6628",
+    "skills/photo-magazine/references/style_contract.md": "4a75e7caa1541c0d9ae6c99875e6b7cf19428539ef75dc3f4a6c2f24aef132fd",
+    "skills/pipeline-blueprint/LICENSE": "6dc6cfc995f95e8665cff8b8e3ba91376e30341bb6f1d63f854e9a41be543baf",
+    "skills/pitch-deck-creator/references/structure_contract.md": "ab852c1babf6ad2eb000e2c3b35a738f3a9089adce5fbb43c6b27c9cb7fe98e1",
+    "skills/pitch-deck-creator/references/style_contract.md": "1b29d1b73e8c52c2f5b79eaeb1472b5167fed1827da2570abcd61438e137134e",
+    "skills/playwright-scraper-skill/CHANGELOG.md": "124b12f49a5abe7d36177bc7d9c873bea78c419cf238e573247e43a494abad2d",
+    "skills/playwright-scraper-skill/CONTRIBUTING.md": "84e39b85a36f685e1633860144b345d065a2da6d5aee31e9a74382aef17d8b15",
+    "skills/playwright-scraper-skill/INSTALL.md": "8a9cbfe21c4aabb457ddd0a2ab6514dfcb2d0cb825ee3d42ccc1d700e66b4c27",
+    "skills/playwright-scraper-skill/README.md": "eeb306a0f6842460c80331b44375f201a463e10d93d72413a5448e4c23d536de",
+    "skills/playwright-scraper-skill/README_ZH.md": "8d440826643b5ee25c769903594e52d4d4a15e23887b8d784ac46efe8d505221",
+    "skills/playwright-scraper-skill/_meta.json": "b9200a0a949641349a15309547edc0dbd85dc8ab47ed9a2f77bb032e0e0aba19",
+    "skills/playwright-scraper-skill/examples/README.md": "5dcca9d3116a606988b12fa855b0d9c4dc12e918bb7f4937f61830b8d6ef0a96",
+    "skills/playwright-scraper-skill/examples/discuss-hk.sh": "44846b58553d273afbaf36dcb203b81987058421b443ca699fc38d3bb160e0ff",
+    "skills/playwright-scraper-skill/package.json": "371e3356019ab665f035fb89fe22c9221d3893ccaf712c9484d738ad6be0453e",
+    "skills/playwright-scraper-skill/scripts/playwright-simple.js": "97a8a7cfd0f96e7f4d7b8047f34f18f8494f63d1e044c4bfee93b36d1b510141",
+    "skills/playwright-scraper-skill/scripts/playwright-stealth.js": "b0eef508b8d56321da7bb00b77513286f9dd84500eb032e0d7ade1fa4890ba00",
+    "skills/playwright-scraper-skill/test.sh": "f07de4f7807a6fbf3c0609c21d6b3184f0896fb6e50931eb333ad4b0188a2637",
+    "skills/podcast-episode-writer/LICENSE": "c120f81853e1ea909c12113228ec5f2a82bff7d2f985c5d373511fcf88358404",
+    "skills/pricing-strategy/LICENSE": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591",
+    "skills/pricing-strategy/references/pricing-models.md": "9f6c3a31c8e39d0dc63e564817bbf4fd6c36d6e464650e235edc934d0c9cd1ef",
+    "skills/pricing-strategy/references/pricing-page-playbook.md": "d66505cad00d9aaec6c42fd5bfbca7d2f58ddd60f6c394110eee31beaac3564d",
+    "skills/pricing-strategy/scripts/pricing_modeler.py": "4ff76c1f28c8282440885c4cb860c4486415f99fef6c224552d5a20f727b96dc",
+    "skills/process-doc/LICENSE.txt": "7505b489cc8ad7f16ba08343184320f1583303cfacdb9121b9b756bc073df1ab",
+    "skills/product-spec-writer/LICENSE": "724ca07dd37b4ce2a8d02d34a2f6e7b153a184abf77a2fc4ca142ae62ab9dcdc",
+    "skills/professional-email-composer/LICENSE": "b34e8102d1d915341d4765a530f95d1fb3ac3a0ca5da419f9e05c9f3f72d4aea",
+    "skills/project-sizing-guide/LICENSE": "88a9bb408aaaa1f3897dd2f69cefcaee1774c4038e21041a009934d9103c75b1",
+    "skills/project-sizing-guide/scripts/estimate_calculator.py": "00d23e9812eb9bad30d5ce8913bdd482da26814b98c6624920b6b784f5fe60c8",
+    "skills/r2-upload/CLAWDHUB.md": "6e89454c903068e839e7112cce430947f3838d4b242bea3d76834f26875a02d7",
+    "skills/r2-upload/README.md": "093a9b5cca6ce9ca335abc82f2d205bab5c1bd9297e79ace485045e59226a559",
+    "skills/r2-upload/SECURITY.md": "12364c2ab02b363151af37e2f74fe6058d320fbbf9babfaef3317012d89f4822",
+    "skills/r2-upload/_meta.json": "768a8b03ed159d28dc5a20793409dba98721cb1945a2e200509e5fa770c902cd",
+    "skills/r2-upload/example-config.yml": "7ef535180188319bf9ff3729c0a0c4a522c077eaee2e68275d18f006a66e6e31",
+    "skills/r2-upload/package.json": "942c599152a8c8f98ae5255519a2d3d599b65863203a8a75ddff70d5e86ffa0d",
+    "skills/r2-upload/pnpm-lock.yaml": "759d512a60915696b396c4f72a756a5846f397526c74bb5ca8d3be6852ac254a",
+    "skills/r2-upload/src/index.ts": "86c4786b27d0831a73f8286715b47e8b7ad65464fbdc9a06bf8fa9515411639c",
+    "skills/r2-upload/src/onboard.ts": "4f4b6045dbbad7f2992673d4f1e7fa087a574b3d8d1c8e2f723a6eaea83e3e7e",
+    "skills/r2-upload/tsconfig.json": "2ae9ea754663e8debb58b06d51ad142a6209ab572fa6b5905137383905492aa8",
+    "skills/regression-modeler/LICENSE": "9d8eda4ee240650e5e1f64651200f9d0e8086f1486e0bc43f553164e681550b1",
+    "skills/regression-modeler/scripts/regression_analyzer.py": "b96602a2d20d349eed5d674ca82b3039fd6b4229b122672454d0d83a7d745a2d",
+    "skills/regulatory-audit-generator/LICENSE": "75486ea0af9309140ca6e2c401d7e67bea8f4892344e5707f6394dc5e83dfc44",
+    "skills/repo-audit/LICENSE": "c931094ea9d81125c986686d02f791234e50305ae06690dd32493a41b3d6bddf",
+    "skills/repo-audit/scripts/hotfiles.sh": "f187e3988ce31e5ea81e43405eb084c20a89d0ac153295ba4c6fe5eca8b8c42b",
+    "skills/repo-audit/scripts/ownership.sh": "c77ce8696dc7815e16e16c083d5eea1e3277da018aea0cb9886bce2c7ca6a12c",
+    "skills/repo-audit/scripts/secret-scan.sh": "bfaa560bdf446eb75853f765bf8fc235b7022c91b1d64e1d0494314a7b354d83",
+    "skills/retro-tech-illustration/references/sota_analysis.md": "1e5984103373ed2c9643860245cff9578340755ebe3915def80fa18542b6876d",
+    "skills/retro-tech-illustration/references/structure_contract.md": "3f2dbb5efbf731ae1d62c01955339c342d84270ec196e7d93edbdb99db3a655b",
+    "skills/retro-tech-illustration/references/style_contract.md": "42667aff5728b2e2e67638a6fcb40454325aa61977857d6682948a9062a9704c",
+    "skills/route-to-openapi/LICENSE": "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685",
+    "skills/route-to-openapi/scripts/generate_api_doc.py": "2d8447cc444471ca7e0382f12053990ea7d56d5a0bac23d48ef3dfba057d737a",
+    "skills/saas-metrics-coach/LICENSE": "7cf882bd93abdd6720aee2420f1bda6c603bdccc8d81f2b2dab007ba3f08168e",
+    "skills/saas-metrics-coach/assets/input-template.md": "235fcd9768c07b96baf32a34eea747d2647515dc4da067cc9ed5b0c61e1077b3",
+    "skills/saas-metrics-coach/references/benchmarks.md": "c06584d2494a41710f7ac6e16bf878742078413fa17a3255a94e7dd094af2c0c",
+    "skills/saas-metrics-coach/references/formulas.md": "df7acae541e96cb5164329e63aa1a4fdd9f67c32bf68a88e5f58ac07604497ff",
+    "skills/saas-metrics-coach/scripts/metrics_calculator.py": "1bfcacc27aca6699cb955ec0dcfbad22bc5369617228b4744a8e26f1e4f176d9",
+    "skills/saas-metrics-coach/scripts/quick_ratio_calculator.py": "d8decbb580d18d08c12c3072b14831415521eb72e63df497e1b9441316897f19",
+    "skills/saas-metrics-coach/scripts/unit_economics_simulator.py": "e0f9b8c0686ec205b135cefc246f50c2d269fed69c6d28214517c222ea79a9dd",
+    "skills/scholarly-writing-refiner/LICENSE": "dffa2224dae7bf134f3bf1dde73c1bdc6296856be9d96815720a2f6b580f585d",
+    "skills/sci-paper/references/figure_table_guidelines.md": "23c0fb99f653601a403067a1d259e3829f33c2f9da3a7d16e5e9c2727cc4ad2d",
+    "skills/sci-paper/references/latex_template.md": "9c2f8b00ebfd1f02531711bbe101efdd9eb2c82d76837a95a1ff5910db5eaa37",
+    "skills/sci-paper/references/structure_contract.md": "113104e24e47877cbed4644b9fe756e916dc79b5deb87b9ad5f7c0677f40df29",
+    "skills/sci-paper/references/style_contract.md": "c415f22a24c4f0592094358c45017ea81a2dbc3d650303fa46af2a9a173ea73b",
+    "skills/scientific-problem-selection/LICENSE.txt": "7505b489cc8ad7f16ba08343184320f1583303cfacdb9121b9b756bc073df1ab",
+    "skills/scientific-problem-selection/references/01-intuition-pumps.md": "b29e16c5e55d32ff133aef8ee933cc1abdafae30390f9bb775a8d2e26d129876",
+    "skills/scientific-problem-selection/references/02-risk-assessment.md": "4643c7d964060df29c5dc71a41c93e4f6f399fdd4b4f5ffbc3bc5c3919b8a626",
+    "skills/scientific-problem-selection/references/03-optimization-function.md": "478641cbcc20e245903543df0d57a86b96e7365eacd2aa61892914488e005bea",
+    "skills/scientific-problem-selection/references/04-parameter-strategy.md": "8a286e9e7e21926b7d9e02c50b960f7f9ea03c43542b8ae60c4ce40604966906",
+    "skills/scientific-problem-selection/references/05-decision-tree.md": "3a9e164a029b3dc7626f7c3e92978dacca67656e91b5ab60fef21e6381e04f8b",
+    "skills/scientific-problem-selection/references/06-adversity-planning.md": "e00b671c3493725339f0bbdb12ad4d876d95f124948ef8ee7c0eb77bf604cda5",
+    "skills/scientific-problem-selection/references/07-problem-inversion.md": "19211d825ea39931f2c67b1032f8521462c64a3874116a630aa9e1246d413979",
+    "skills/scientific-problem-selection/references/08-integration-synthesis.md": "17e2ddcbb943d2d1053f18b29c858afb91eb3815aa66df3006701ce7659d6189",
+    "skills/scientific-problem-selection/references/09-meta-framework.md": "91f4880cef12916d33cf9f12cd42aa23d7cf97f9b9d18e0fb5f0f64e36166602",
+    "skills/secure-code-review/LICENSE": "99a3857b6bbf540f014e8b4466193189090dc7adcf97d927bcc004c85fb94fcb",
+    "skills/seo-audit/LICENSE": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591",
+    "skills/seo-audit/references/ai-writing-detection.md": "f1e273f56ce7e2215ff218bf903680ddcec0fd026ab90c3ebfb3439ed0edfaa4",
+    "skills/seo-content-writer/_meta.json": "02bc9f41602d36691ba759ad246c89e4ee4ba53cc7d393e9a24e711e59a02c54",
+    "skills/seo-content-writer/references/content-structure-templates.md": "5339b35b1e4e10b2fc17a5e9cc39c72c48020c429c3efd4a138574f07f80fb8b",
+    "skills/seo-content-writer/references/seo-writing-checklist.md": "11800fb4c9049777baf32476a053e755dbed10d4e1d3881b8c8f18200ed92a40",
+    "skills/seo-content-writer/references/title-formulas.md": "ac4d6d83896e480d2d184b556153ccb626bcd4e3d53741f7eeadee59204c82e6",
+    "skills/sprint-plan-builder/LICENSE": "76c1018801dbd4273ad76e82c2f48ab0a8999767479f422a0a09de6bcfc8eaf0",
+    "skills/sql-insight/LICENSE": "4d8313da913171e7f3bf73bee63cff1f9d8a35e09b6f9260e6b4d59efcd9a104",
+    "skills/sql-insight/scripts/sql_query_helper.py": "6492ce141af64a918c2fcb58a82dd06d4d1b437860bae0c04e8ba9c4f48f7999",
+    "skills/stock-research-report/references/structure_contract.md": "1aa8f6e2d9402f76d9a637c23b80dba62513fce28a2cdcff65e42e8c0a4efa17",
+    "skills/stock-research-report/references/style_contract.md": "d5aeb8e7c680fa6ec76bc1d6e1697e6039ddf07654fb5cbbcb5cd63d594a84ed",
+    "skills/stock-signal-analyzer/LICENSE": "1a05e19d58bcd22f6f772dcaf5d26d85abd690582027a2b63f1e538a389ecedb",
+    "skills/stock-signal-analyzer/scripts/compute_indicators.py": "3596361fdc77e060a6210ef81e14d369973c0500d8ad77c94e58ac3e39372cb9",
+    "skills/story-map-builder/LICENSE": "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685",
+    "skills/story-map-builder/scripts/generate_story_map.py": "af66ff0a60afda148be539a72facf706fcd99efd3fdb6d61243c05682050fd75",
+    "skills/structured-minutes/LICENSE": "3e39a92cc84802c3c113c0848ef4b3d18531ea990f071d355ed922bafa5bb356",
+    "skills/structured-minutes/scripts/validate_minutes.py": "4100fe4610277c4116041df6fe0ec2408437bfc0b0ce0cf6a2f229fd76f0ed95",
+    "skills/sun-path/PUBLISH.md": "fe07e4505e38f8315d3580dcf4bf063952a2ca97580c8a42739df26ef78ae7be",
+    "skills/sun-path/_meta.json": "3ae0409df5a2b3a35dc213e38febe9753d96688aad26023616fdee484f527208",
+    "skills/sun-path/clawhub.json": "a80ea772fa5016dc73c93169b078b67eb431d946cbcf745ae4609edf8e87f939",
+    "skills/sun-path/requirements.txt": "2f57d8c66705d91ff5d4b32cd6357d2d3dc8aef893df423e2a988b414db22c8e",
+    "skills/sun-path/scripts/annual_sun_hours.py": "c074efc2be6eba1586d6cb6640fbe4c65806d83e4072b6d87c242b73cba4c89f",
+    "skills/sun-path/scripts/comfort_calc.py": "d5ec97f194796a8733f43c3c93697a1399591e699b5fead85b64ad16370599dd",
+    "skills/sun-path/scripts/plot_sunpath.py": "330677a80fac21a0a02eb1e017801249717be9760ce38c60ded0a7814d151b63",
+    "skills/sun-path/scripts/shadow_calc.py": "b07234c89ab88ecf627d001f67388373c9fc435a71f2415896579d54edeea873",
+    "skills/sun-path/scripts/sun_calc.py": "90c5cc0b49498be7748eb3088edbe4bb7632a474a5ee15f0879cc38caa5b441d",
+    "skills/sun-path/scripts/terrain_shadow.py": "c5ce71f3969935c7eb0a695dd1bc22e0fc44f6779e15d76e8c856de244518248",
+    "skills/support-response-writer/LICENSE": "9f83c60e54d022041772eec97aacda25565b62311511a97ee146f7c53da3b631",
+    "skills/terraform-deploy-pitfalls/.security-scan-passed": "6d3d2a156624f4c35a4a5fe2b842446dbd241bd19ea61bb09956a1d7a5550cf6",
+    "skills/terraform-deploy-pitfalls/LICENSE": "945fb5acb5c4bc9af45b54b9a02be060f5dfca5e0a77244e8aa567de63aed5d1",
+    "skills/terraform-deploy-pitfalls/references/multi-env-isolation.md": "3e67909edd4d3fafa92f3677134e3e3e30cc88bf1d4f13f0e1d8533bb16db928",
+    "skills/terraform-deploy-pitfalls/references/pre-deploy-validation.md": "85796aec5a05ccbd5d91155c916025353f9385b9a1732a45d55b5df612e0e1b6",
+    "skills/terraform-deploy-pitfalls/references/zero-to-deploy-checklist.md": "de0e12c0454e2d99cd445863eaec7cb0dcdf61ed26abd46f18c6d624973ef2a6",
+    "skills/test-driven-dev/LICENSE": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5",
+    "skills/test-driven-dev/deep-modules.md": "f2123700bf953db1740625686c75bdd145efd486357c47c6818c869fee657a32",
+    "skills/test-driven-dev/interface-design.md": "764c5ff0e3fa6b4ab7095eb65ccc7201e090baf19fa16051dfdb72c06d27417d",
+    "skills/test-driven-dev/mocking.md": "3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef",
+    "skills/test-driven-dev/refactoring.md": "54fced22dd1911b7094c3fe7979b7c1a40d40be307482c4adf7dc0588f27d6cc",
+    "skills/test-driven-dev/tests.md": "e12182f5c4c6a844b7c6ab4b8d2623b642aaaae5460fe58ed087efd4f3d5fb8a",
+    "skills/test-suite-architect/.security-scan-passed": "2f4f692ac7678af40a5fac20992ac4603db2d864c4879db0ae509c10c7a517f2",
+    "skills/test-suite-architect/LICENSE": "945fb5acb5c4bc9af45b54b9a02be060f5dfca5e0a77244e8aa567de63aed5d1",
+    "skills/test-suite-architect/assets/templates/TEST-CASE-TEMPLATE.md": "bdbc08fbf879a770885c5dee2363539c3220894f09a57ad5c407d0bbdf2a3766",
+    "skills/test-suite-architect/references/day1_onboarding.md": "0b3c0d92b4cd867877aa0e1068b23d01e35cad99a395d1d15d85e5d02c505394",
+    "skills/test-suite-architect/references/google_testing_standards.md": "013b15a355a573f44c470024b6d87dcd3d13fb8851eb8e4a44110c86a0c78e28",
+    "skills/test-suite-architect/references/ground_truth_principle.md": "635f88f4e83506d5e8c6854abbcefcd4b57f02cd1d470d5154c3f3d0844ea7ed",
+    "skills/test-suite-architect/references/llm_prompts_library.md": "bc7a0e80c436a880cdd530a7ad2cfefbec5ef55bf59f40de68233a784df1fc93",
+    "skills/test-suite-architect/references/master_qa_prompt.md": "2cdf046bc12ca97da63871310aaa636a92de4daeb692a20c436d5e9776c0a5db",
+    "skills/test-suite-architect/scripts/calculate_metrics.py": "ae7265dd5310dd20c9838e52a746b0e9e7404a839b09db732cadeebc0a19252a",
+    "skills/test-suite-architect/scripts/init_qa_project.py": "e35d9d4a939a63ae1f678ff4bd4acbd42a68d03a6879be0b1ddb7a30e2b1a271",
+    "skills/theme-factory/LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+    "skills/theme-factory/theme-showcase.pdf": "3e126eca9fe99088051f7cb984c97cedb31c7d9e09ce0ba5d61bd01e70a0d253",
+    "skills/theme-factory/themes/arctic-frost.md": "868a75a8fb5b2a61d0f0ab87c437fe632d3cbab6371c418f06aa2816ac109ae0",
+    "skills/theme-factory/themes/botanical-garden.md": "222cb8e7496abc9b75b29453c809fb9839e7e4b01fa45deecdd896b38d087765",
+    "skills/theme-factory/themes/desert-rose.md": "bd065b8629be3b64655183927e248e3d892a27b8d184b009cfba89c96102744f",
+    "skills/theme-factory/themes/forest-canopy.md": "ecb722efa24688e808b5bf323c334ca2349e989cfddd72ce8400ce5d4c4bd3e7",
+    "skills/theme-factory/themes/golden-hour.md": "3444a00df971d3c2f06b665e21a2e9eb5d7d7d6f6281f2758773b8345776a139",
+    "skills/theme-factory/themes/midnight-galaxy.md": "0e134c4c0324df41e34ac314269aa6829cd378cf3c304b31858d0cd158d2f944",
+    "skills/theme-factory/themes/modern-minimalist.md": "b8bc572b75948d4df69c401af703b9262ed6820a3ceb270da30a529e92763614",
+    "skills/theme-factory/themes/ocean-depths.md": "a7ad8eec85341dbfcb2665da827a4b6a4baee08ab3335ac02421f18e6b46b2e2",
+    "skills/theme-factory/themes/sunset-boulevard.md": "658af11ab04be4923692571081ffb42a428141ae537703117b9236d9f8ee22a3",
+    "skills/theme-factory/themes/tech-innovation.md": "183648163026dd5eeba3df5effa335b55ba333c3ee1fe215278605e55f40a52a",
+    "skills/timeline-builder/LICENSE": "25af31ecf76dc4581a34e2f6112f4eb4ae0fbdfcf5b1e2dcf5f10e0fa4500b21",
+    "skills/timeline-builder/scripts/generate_timeline.py": "75f91d5ec565d7a3c86ebbb747a51859cdbfcd4fc058950dcce220889c7ed6ee",
+    "skills/tos-clause-scanner/LICENSE": "4de107074ae9d49ff4b1c5682e3ca8099c29a0978723b7bc13fad42f077d6256",
+    "skills/translation-craft/LICENSE": "0b89dcf1c892b42807c1c4897d3d91d4e5c4d3755a87da85892a1e086889e438",
+    "skills/value-investing-scorecard/LICENSE": "eebea66eb1eb588380a9dc97e91d83e3d26dffff2820e3c9bc1778f07a4a50ee",
+    "skills/vc-industry-research/references/structure_contract.md": "a373fafc1052102d1c1bffe12f1d3c8dab6956bca0fac55bf4d7329a10028b25",
+    "skills/vc-industry-research/references/style_contract.md": "a6a0b2c84fb671a7316f17a61f66a2d87b8ce1f66af5b82a6facf8c3b20d3165",
+    "skills/video-quality-diff/.security-scan-passed": "73b0d21178afd1dcce4bdda0d151ac2f096dba4da1321e67bfb6d12c44347654",
+    "skills/video-quality-diff/LICENSE": "945fb5acb5c4bc9af45b54b9a02be060f5dfca5e0a77244e8aa567de63aed5d1",
+    "skills/video-quality-diff/README.md": "7e04c7b054d61c3277d74bbed6941af70a7c786a128c23d846bbdc46c41a3c5b",
+    "skills/video-quality-diff/assets/template.html": "a0639ea2a6481ae12817ad194d4cd3a73adcb88dcc1cc8b700227ccd0aef74fa",
+    "skills/video-quality-diff/references/configuration.md": "ec3498ae4be7559eb2256b0f2015bdd55f57cba804e4db3a32b01ba14b003fb2",
+    "skills/video-quality-diff/references/ffmpeg_commands.md": "bb510ad7d1171549ede064bc5a9bb4161a5d429db9a7c44d4f59371c721bd1cc",
+    "skills/video-quality-diff/references/video_metrics.md": "6c552bcefb575eedb59254a21a97876e6bf879bbf5c6cd2c592f9a773dd168a9",
+    "skills/video-quality-diff/scripts/compare.py": "ddcaaa84b077bc184891b858dd7cd50a0e02ab059ccaa1daea700f4440067278",
+    "skills/weighted-scorer/LICENSE": "3605b3eaca7ee6c0643d8055a4f8c6c2318a982b597e793ef0c4fffaa8d30db5",
+    "skills/weighted-scorer/scripts/decision_matrix.py": "24ff4e24686db8476d896b7c4531e23ad957315e8f9adaa29c6dffc4af4e8baa",
+    "skills/whatsapp-integration/_meta.json": "bd24789224cd24826a66da9b8bcb282c90d000fdf38ebe758078102159a65b2e",
+    "skills/work-recap-writer/LICENSE": "562a3089adf103772acb6f844c840e334cdabc35dfc84582d030a739ee742951",
+    "skills/x-thread-crafter/LICENSE": "5c05b28bb154efe21c6604d34d00673232e8132ab8ff91ae27f453716c23231c",
+    "skills/xlsx/LICENSE.txt": "b414060586eb1f0f7326968afca8933169dc89ac7bb1dac784601589eab17691",
+    "skills/xlsx/reference/3_statement_model_skill.md": "ee1fe5ec2904466134cc543edb86d830e0eb006fed0e4d3b62b5d5eef537615c",
+    "skills/xlsx/reference/DCF_SKILL.md": "19050167be79012a7cb44709335a1d892ef74e0f53015251443f78d1da03846d",
+    "skills/xlsx/reference/comps-analysis/Comps_analysis SKILL.md": "6f769b10b03472c7d370afe249bd5c609a7fdf32e1ca7f8bfa345738c1d92810",
+    "skills/xlsx/reference/comps-analysis/references/calculation_guide.md": "8996f595284513964503b18a7bc540a7dd7c3cd64a7f5b3992026fc0eef4dcac",
+    "skills/xlsx/reference/comps-analysis/references/model_construction.md": "c603242b7b5fd00e48aabf88d354cd952ff54c0b49639c4d0f5231357620222c",
+    "skills/xlsx/reference/comps-analysis/references/workbook_format.md": "fd45d69b3b67dc9e3abacda635d0ca7846ee1d2c4e4c351b7135cbc8314b6287",
+    "skills/xlsx/reference/pivot-table.md": "67b48bda49dd146f318f7e236ab5c9501750760f698c8678847a22908945e362",
+    "skills/xlsx/scripts/Xlsx": "a3c7331ac248effdc269641b22b55fa91b9b3fee6f208f222877e3a4e74d8aff"
+  }
+}

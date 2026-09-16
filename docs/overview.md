@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code, Codex, and OpenCode adapters` · `v4.7.2 · MIT` · `116 skills built in`
+`Claude Code, Codex, and OpenCode adapters` · `v4.7.2 · MIT` · `116 packages · 156 native entries`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
@@ -123,8 +123,9 @@ A run is not throwaway chat — it is recorded, on disk, as structured JSON unde
 - **ATLAS-WEAVE** — for larger changes. Splits the work into a file-disjoint plan, runs the pieces in
   parallel, and merges them through a combined-tree gate — falling back to a single atlas run when
   the work doesn't split.
-- **116 skill packages** — a built-in library of official skill packages (spreadsheets, email, scraping,
-  and more) that atlas selects automatically for your task, or that you can invoke on their own.
+- **116 registry skill packages** — 153 vendored skill entries including 37 nested GitLab skills.
+  Codex and OpenCode each discover 156 names after selecting five native overrides. See
+  [catalogue support and verification](catalogue-support.md) for capability guards and execution limits.
 - **The agentic backbone** — run-state awareness: a live map of the run (a *ContextGraph*), an
   explicit state machine, and safe forward-only rollback confined to the isolated worktree — so long
   runs stay reliable and recoverable.
@@ -158,14 +159,9 @@ Then start a run: `/atlas-orchestrator:atlas` · `/atlas-orchestrator:atlas-weav
 To work on the plugin itself, load it straight from the working tree — no install, no registry, and
 **no version bump**: `claude --plugin-dir .`
 
-**opencode** — point `skills.paths` at **`runtimes/opencode/skill`**, never at the repository's root
-`skills/`. Pointed at the root, opencode silently loads the *Claude Code* skill, whose
-`Agent` / `AskUserQuestion` / `BashOutput` tool names do not exist there. See
-[`runtimes/opencode/README.md`](../runtimes/opencode/README.md).
+**OpenCode and Codex** — preview `python3 scripts/atlasctl.py plan`, then use `apply` to install or update all three hosts from the selected remote revision; `rollback` restores the previous managed revision. Revisions containing the full adapters preserve the five native skills and expose the complete catalogue. Codex uses its native plugin manifest; OpenCode installs generated adapters and native overrides, rather than raw root `skills/` instructions.
 
-**Codex** — run `python3 scripts/atlasctl.py plan` to preview the native Codex adapter installation,
-then `apply` to install or update Claude Code, Codex, and OpenCode together. Codex roles use the
-packaged `gpt-5.6-luna`/low economy profile and fail closed if that model is unavailable.
+The catalogue changes are currently local and unpublished. Remote-ref installation does not install unpushed workspace changes. [Catalogue support](catalogue-support.md) gives local installation, deterministic regeneration, and native inventory commands. Codex workers use the packaged Terra/Sol quality profile; missing capabilities or models stop the affected operation. Native discovery is verified on both hosts; execution of every package and automatic triggering are separate claims.
 
 `MIT licensed` · `stdlib-only Python 3.12` · Claude Code, Codex, and OpenCode adapters.
 
@@ -174,7 +170,7 @@ packaged `gpt-5.6-luna`/low economy profile and fail closed if that model is una
 ## Honest scope
 
 atlas-orchestrator is for real implementation work you want verified — not throwaway snippets, and
-not a standalone IDE. It runs inside Claude Code (and opencode), never on its own. When it genuinely
+not a standalone IDE. It runs inside Claude Code, Codex, or OpenCode, never on its own. When it genuinely
 can't verify a change, it labels the result `UNVERIFIED` instead of guessing. **That restraint is the
 feature.**
 

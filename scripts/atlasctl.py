@@ -12,13 +12,18 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
 
 REPO = "https://github.com/null0xxx/atlas-orchestrator.git"
 PLUGIN = "atlas-orchestrator@atlas-orchestrator"
 SKILLS = ("atlas", "atlas-weave", "atlas-resume", "grill-me", "grilling")
+CATALOGUE_PACKAGES = 116
+CATALOGUE_SKILLS = 153
 
 
 def paths(home: Path) -> dict[str, str]:
@@ -29,6 +34,7 @@ def paths(home: Path) -> dict[str, str]:
 
 
 def _link_specs(home: Path, checkout: Path) -> dict[str, list[tuple[Path, Path]]]:
+    catalogue = checkout / "runtimes" / "opencode" / "catalogue"
     return {
         "codex": [(checkout / "runtimes" / "codex" / "skill" / skill,
                    home / ".codex" / "skills" / skill) for skill in SKILLS],
@@ -36,7 +42,11 @@ def _link_specs(home: Path, checkout: Path) -> dict[str, list[tuple[Path, Path]]
             (source, home / ".config" / "opencode" / "agent" / source.name)
             for source in sorted((checkout / "runtimes" / "opencode" / "agent").glob("*.md"))
         ] + [(checkout / "runtimes" / "opencode" / "skill" / skill,
-              home / ".config" / "opencode" / "skills" / skill) for skill in SKILLS],
+              home / ".config" / "opencode" / "skills" / skill) for skill in SKILLS]
+        + ([(entry, home / ".config" / "opencode" / "skills" / entry.name)
+            for entry in sorted(catalogue.iterdir())
+            if entry.is_dir() and entry.name not in {"grill-me", "grilling"}]
+           if catalogue.is_dir() else []),
     }
 
 
@@ -94,17 +104,68 @@ def _restore_files(snapshot: dict[Path, bytes | None]) -> None:
 
 
 def _is_managed_link(destination: Path, source: Path) -> bool:
-    return destination.is_symlink() and destination.resolve() == source.resolve()
+    """Accept an existing link only when it resolves to this managed checkout.
+
+    The literal link spelling is intentionally not constrained: absolute and
+    relative links made by previous Atlas releases are both valid. The resolved
+    target, however, must be the exact expected adapter, never merely a path
+    that happens to share a final basename.
+    """
+    try:
+        # ``strict=False`` is necessary during rollback: an adapter introduced
+        # by the newer checkout has a dangling source after checkout moves back,
+        # and that exact managed link is the one we must remove.
+        return destination.is_symlink() and destination.resolve() == source.resolve()
+    except OSError:
+        return False
 
 
-def _validate_links(specs: dict[str, list[tuple[Path, Path]]]) -> None:
+def _is_adoptable_atlas_link(destination: Path, source: Path) -> bool:
+    """Recognise a legacy Atlas native link without claiming arbitrary links.
+
+    Releases before atlasctl used repository or plugin-cache roots, so their
+    resolved target cannot equal today's managed checkout. The complete runtime
+    path and a real SKILL.md prove the link is one of the five Atlas identities;
+    a same-named user directory never qualifies.
+    """
+    if not destination.is_symlink():
+        return False
+    try:
+        target = destination.resolve(strict=True)
+    except OSError:
+        return False
+    parts = target.parts
+    signature = ("runtimes", "opencode", "skill", destination.name)
+    return target.is_dir() and (target / "SKILL.md").is_file() and any(
+        parts[index:index + 4] == signature for index in range(len(parts) - 3)
+    )
+
+
+def _safe_destination(destination: Path, home: Path) -> bool:
+    """Reject an adapter destination reached through an unowned parent link."""
+    try:
+        destination.relative_to(home)
+    except ValueError:
+        return False
+    parent = destination.parent
+    while parent != home:
+        if parent.is_symlink():
+            return False
+        parent = parent.parent
+    return not home.is_symlink()
+
+
+def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> None:
     """Fail before mutation when a user already owns a host destination."""
     missing, conflicts = [], []
     for entries in specs.values():
         for source, destination in entries:
-            if not source.exists():
+            if not _safe_destination(destination, home):
+                conflicts.append(str(destination) + " (unowned parent path)")
+            elif not source.exists():
                 missing.append(str(source))
-            elif (destination.exists() or destination.is_symlink()) and not _is_managed_link(destination, source):
+            elif (destination.exists() or destination.is_symlink()) and not (
+                _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source)):
                 conflicts.append(str(destination))
     if missing:
         raise ValueError("adapter sources missing from checkout: " + ", ".join(sorted(missing)))
@@ -112,9 +173,26 @@ def _validate_links(specs: dict[str, list[tuple[Path, Path]]]) -> None:
         raise ValueError("refusing to overwrite existing host paths: " + ", ".join(sorted(conflicts)))
 
 
+def _validate_destination_parents(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> None:
+    bad = [str(destination) for entries in specs.values() for _, destination in entries
+           if not _safe_destination(destination, home)]
+    if bad:
+        raise ValueError("refusing unowned parent paths: " + ", ".join(sorted(bad)))
+
+
 def _write_json(path: Path, value: dict[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
+                                     prefix="." + path.name + ".", delete=False) as handle:
+        handle.write(json.dumps(value, indent=2, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+        temporary = Path(handle.name)
+    try:
+        os.replace(temporary, path)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _backup_state(state_path: Path, backups: Path) -> str | None:
@@ -133,12 +211,29 @@ def _install_links(specs: dict[str, list[tuple[Path, Path]]], installed: list[st
     installed = installed if installed is not None else []
     for entries in specs.values():
         for source, destination in entries:
-            if _is_managed_link(destination, source):
+            if _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source):
                 continue
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.symlink_to(source, target_is_directory=source.is_dir())
             installed.append(str(destination))
     return installed
+
+
+def _validate_catalogue(checkout: Path) -> None:
+    """Refuse a modern checkout whose tracked adapter catalogue is incomplete."""
+    if not (checkout / "references" / "skill-registry.json").is_file():
+        return  # minimal historical fixture/legacy checkout; no catalogue contract existed.
+    for host in ("codex", "opencode"):
+        root = checkout / "runtimes" / host / "catalogue"
+        receipt = root / ".atlas-catalogue.json"
+        try:
+            value = json.loads(receipt.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError("missing or unreadable %s catalogue receipt: %s" % (host, exc)) from exc
+        if value.get("package_count") != CATALOGUE_PACKAGES or value.get("expanded_skill_count") != CATALOGUE_SKILLS:
+            raise ValueError("invalid %s catalogue receipt counts" % host)
+        if len([entry for entry in root.iterdir() if entry.is_dir()]) != CATALOGUE_PACKAGES:
+            raise ValueError("incomplete %s catalogue package tree" % host)
 
 
 def _checkout(ref: str, checkout: Path) -> str | None:
@@ -176,17 +271,24 @@ def apply(home: Path, ref: str) -> dict[str, object]:
     """Explicitly install/update after all pre-existing host paths are checked."""
     p, checkout = paths(home), Path(paths(home)["checkout"])
     state_path, specs = Path(p["state"]), _link_specs(home, checkout)
+    for managed in (checkout, state_path, Path(p["backups"])):
+        if not _safe_destination(managed, home):
+            raise ValueError("refusing managed path through unowned parent: " + str(managed))
+    _validate_destination_parents(specs, home)
     if checkout.exists():
-        _validate_links(specs)
-    checkout.parent.mkdir(parents=True, exist_ok=True)
-    previous = _checkout(ref, checkout)
+        _validate_links(specs, home)
     installed: list[str] = []
     original_state = {state_path: state_path.read_bytes() if state_path.exists() else None}
     host_state = _host_snapshot(home)
+    previous: str | None = None
+    created_checkout = not checkout.exists()
     try:
+        checkout.parent.mkdir(parents=True, exist_ok=True)
+        previous = _checkout(ref, checkout)
+        _validate_catalogue(checkout)
         # Clone/update may introduce agents absent from the previous checkout.
         specs = _link_specs(home, checkout)
-        _validate_links(specs)
+        _validate_links(specs, home)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
         current = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
@@ -209,6 +311,11 @@ def apply(home: Path, ref: str) -> dict[str, object]:
             _run(["git", "-C", str(checkout), "checkout", "--detach", previous])
         _restore_files(host_state)
         _restore_files(original_state)
+        if created_checkout and checkout.exists():
+            # The target was validated under the managed root above and was
+            # created by this transaction. Never leave a half-cloned checkout
+            # that would make a corrected retry look like a dirty install.
+            shutil.rmtree(checkout)
         raise
 
 
@@ -236,7 +343,7 @@ def rollback(home: Path) -> dict[str, object]:
     try:
         _run(["git", "-C", str(checkout), "checkout", "--detach", str(previous)])
         specs = _link_specs(home, checkout)
-        _validate_links(specs)
+        _validate_links(specs, home)
         _install_links(specs, installed)
         for host_commands in _host_commands(checkout, update=True).values():
             for command in host_commands:

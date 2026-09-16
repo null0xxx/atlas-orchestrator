@@ -48,6 +48,31 @@ class TestAtlasCtl(unittest.TestCase):
   p=self.home/'.codex/skills/atlas'; p.parent.mkdir(parents=True); p.write_text('user')
   with self.assertRaisesRegex(ValueError,'overwrite'): atlasctl.apply(self.home,'main')
   self.assertEqual(p.read_text(),'user'); self.assertEqual(self.commands,[])
+ def test_existing_legacy_atlas_native_link_is_adopted_without_rewrite(self):
+  legacy=self.base/'old-atlas'/'runtimes'/'opencode'/'skill'/'atlas'; legacy.mkdir(parents=True)
+  (legacy/'SKILL.md').write_text('legacy')
+  destination=self.home/'.config'/'opencode'/'skills'/'atlas'; destination.parent.mkdir(parents=True)
+  destination.symlink_to(legacy,target_is_directory=True)
+  atlasctl.apply(self.home,'main')
+  self.assertTrue(destination.is_symlink())
+  self.assertEqual(destination.resolve(),legacy.resolve())
+ def test_symlinked_host_parent_is_refused_before_checkout_mutation(self):
+  outside=self.base/'outside'; outside.mkdir()
+  target=self.home/'.codex'; target.symlink_to(outside,target_is_directory=True)
+  with self.assertRaisesRegex(ValueError,'unowned parent'):
+   atlasctl.apply(self.home,'main')
+  self.assertFalse(self.checkout.exists())
+ def test_symlinked_managed_root_and_bad_initial_ref_leave_no_checkout(self):
+  outside=self.base/'outside'; outside.mkdir()
+  (self.home/'.local').symlink_to(outside,target_is_directory=True)
+  with self.assertRaisesRegex(ValueError,'managed path'):
+   atlasctl.apply(self.home,'main')
+  self.assertFalse(self.checkout.exists())
+  (self.home/'.local').unlink()
+  with self.assertRaises(subprocess.CalledProcessError):
+   atlasctl.apply(self.home,'does-not-exist')
+  self.assertFalse(self.checkout.exists())
+  self.assertTrue(atlasctl.apply(self.home,'main')['current'])
  def test_failed_update_restores_git_state_links_and_host_registry(self):
   atlasctl.apply(self.home,'main'); old=self.head()
   state=Path(atlasctl.paths(self.home)['state']); original=state.read_bytes()
@@ -86,6 +111,11 @@ class TestAtlasCtl(unittest.TestCase):
   with mock.patch.object(atlasctl.subprocess,'run') as run: atlasctl._host_run(['codex','plugin','add','fixture'],self.home)
   self.assertEqual(run.call_args.kwargs['env']['CODEX_HOME'],str(self.home/'.codex'))
   self.host_patch.start()
+ def test_state_write_is_atomic_on_replace_failure(self):
+  state=self.base/'install.json'; state.write_text('old')
+  with mock.patch.object(atlasctl.os,'replace',side_effect=OSError('disk failure')):
+   with self.assertRaises(OSError): atlasctl._write_json(state,{'new':True})
+  self.assertEqual(state.read_text(),'old')
  def test_failed_rollback_restores_current_and_host_settings(self):
   atlasctl.apply(self.home,'main')
   p=self.repo/'runtimes/opencode/agent/new-role.md'; p.write_text('new'); self.commit('next')
