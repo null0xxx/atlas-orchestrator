@@ -7,5 +7,6 @@ __pycache__/
 # gentle-ai's per-repo scratch (skill registry + its cache). Tool residue, like .atlas/ above.
 # Left untracked it puts an unreferenced .md in the tree and the doc-inventory gate fails.
 .atl/
+.scratch/
 tmp_*/
 Skills/

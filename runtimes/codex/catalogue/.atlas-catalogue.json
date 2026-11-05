@@ -50,7 +50,7 @@
       "unsupported_operations": []
     }
   },
-  "manifest_sha256": "3fb404c08a00dcae1965cfc353c7fe2cf85d619d38697796a95fd93e7300618f",
+  "manifest_sha256": "2d7fd741fc38a43579875cb60c9a12ccfd2d02afc3022a497360670be7fa665e",
   "operations": {
     "skills/academic-paper-reviewer/SKILL.md": {
       "action": "Follow host resource/cwd/trust contract",
@@ -3220,7 +3220,7 @@
     "skills/regression-modeler/scripts/regression_analyzer.py": "b96602a2d20d349eed5d674ca82b3039fd6b4229b122672454d0d83a7d745a2d",
     "skills/regulatory-audit-generator/LICENSE": "75486ea0af9309140ca6e2c401d7e67bea8f4892344e5707f6394dc5e83dfc44",
     "skills/repo-audit/LICENSE": "c931094ea9d81125c986686d02f791234e50305ae06690dd32493a41b3d6bddf",
-    "skills/repo-audit/scripts/hotfiles.sh": "f187e3988ce31e5ea81e43405eb084c20a89d0ac153295ba4c6fe5eca8b8c42b",
+    "skills/repo-audit/scripts/hotfiles.sh": "21ae70a9dcba798bd629eef1589ff9f0183f3d4e938c0cbf37245174d871a9f6",
     "skills/repo-audit/scripts/ownership.sh": "c77ce8696dc7815e16e16c083d5eea1e3277da018aea0cb9886bce2c7ca6a12c",
     "skills/repo-audit/scripts/secret-scan.sh": "bfaa560bdf446eb75853f765bf8fc235b7022c91b1d64e1d0494314a7b354d83",
     "skills/retro-tech-illustration/references/sota_analysis.md": "1e5984103373ed2c9643860245cff9578340755ebe3915def80fa18542b6876d",

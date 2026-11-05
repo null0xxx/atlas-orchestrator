@@ -16,6 +16,12 @@ atlas-orchestrator is a **no-patch overlay elevated to a real plugin**. It chang
 4. **A 6-lens verification harness** (3 isolated `plan` critics + 3 deterministic gates) that must be green before "done".
 5. **On-disk state** (`ctxstore`) so the plan, ledger, and intent survive compaction, plus a `sessionStart` resume instruction.
 
+## Test Execution & Verification Harness
+
+The execution engine and differential test runners (`suiterun`, `runcheck`) evaluate candidate changes by executing verification commands:
+
+- **Named Trusted Operator Boundary (`suiterun.py:88`):** Shell execution in `scripts/suiterun.py` runs the operator-supplied `verify_cmd` from internal/harness callers by design. This execution perimeter is an intentional trusted boundary formalized in [ADR-0001](../docs/adr/0001-suiterun-trusted-boundary.md). Any execution failure, timeout, or cap exhaustion degrades safely to `{}` without privilege escalation or false greens.
+
 ## Why this is the right shape for Kimi
 
 - **Uses only verified extension points** (see [kimi-runtime.md](kimi-runtime.md)); no source patch, no re-bundle.

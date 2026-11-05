@@ -94,6 +94,21 @@ def parse_junit(xml_text: str) -> dict:
     return results
 
 
+# ---------------------------------------------------------------------------
+# Named Trusted Operator Boundary (ADR-0001: docs/adr/0001-suiterun-trusted-boundary.md)
+# ---------------------------------------------------------------------------
+# Test suite execution in run_suite / _launch_capped (historically invoked directly
+# as subprocess.run(..., shell=True) at scripts/suiterun.py:88 and now routed through
+# proccap capped execution) runs the operator-supplied `verify_cmd` from
+# internal/harness callers by design.
+#
+# This is an intentional trusted execution boundary formalized in ADR-0001
+# (`docs/adr/0001-suiterun-trusted-boundary.md`).
+# Any execution failure or timeout degrades safely to `{}` (scripts/suiterun.py:93-94
+# in original architecture, preserved across all runner branches here).
+# ---------------------------------------------------------------------------
+
+
 def run_suite(cmd: str, cwd: str, timeout_s: int = 1800) -> dict:
     """Run ``cmd`` and return ``{test_id: status}`` — runner-aware, fail-safe.
 
@@ -154,6 +169,8 @@ def _run_junit(cmd: str, cwd: str, timeout_s: int) -> dict:
         else:
             full = f"{cmd} --junit-xml={junit_path}"
 
+        # Named Trusted Operator Boundary (ADR-0001: docs/adr/0001-suiterun-trusted-boundary.md):
+        # Shell execution of operator-supplied verify_cmd; failure degrades safely to {}.
         res = _launch_capped(full, cwd, timeout_s)
         if res is None:
             return {}
@@ -173,6 +190,8 @@ def _run_junit(cmd: str, cwd: str, timeout_s: int) -> dict:
 
 def _run_whole_suite(cmd: str, cwd: str, timeout_s: int, tags: tuple) -> dict:
     """Whole-suite green/red via runsignal (fail-safe): sentinel dict or ``{}``."""
+    # Named Trusted Operator Boundary (ADR-0001: docs/adr/0001-suiterun-trusted-boundary.md):
+    # Shell execution of operator-supplied verify_cmd; failure degrades safely to {}.
     res = _launch_capped(cmd, cwd, timeout_s)
     if res is None:
         return {}

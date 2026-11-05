@@ -1598,8 +1598,8 @@
         },
         {
           "path": "skills/repo-audit/scripts/hotfiles.sh",
-          "sha256": "f187e3988ce31e5ea81e43405eb084c20a89d0ac153295ba4c6fe5eca8b8c42b",
-          "bytes": 3656
+          "sha256": "21ae70a9dcba798bd629eef1589ff9f0183f3d4e938c0cbf37245174d871a9f6",
+          "bytes": 3671
         },
         {
           "path": "skills/repo-audit/scripts/ownership.sh",

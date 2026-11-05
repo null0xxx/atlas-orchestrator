@@ -47,7 +47,7 @@ from scripts import skillpkgs  # noqa: E402  (path shim precedes this import)
 # Project fixtures whose filenames are fixed by convention — exempt from all
 # naming rules (DS-9) so uppercase docs (README.md, SKILL.md, …) never fail CI.
 EXCLUSION_SET = {"README.md", "SKILL.md", "LICENSE", "Makefile", "PLAN.md", "AGENTS.md",
-                 "CHANGELOG.md",
+                 "CHANGELOG.md", "GLOSSARY.md",
                  # GitHub's community-health files. These are NOT a style
                  # preference to be overridden: GitHub surfaces each one only at
                  # this exact uppercase name, so "fixing" the name silently

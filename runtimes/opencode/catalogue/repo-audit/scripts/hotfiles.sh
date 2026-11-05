@@ -61,7 +61,7 @@ if [[ -n "$AUTHOR" ]]; then
     git_log_args+=("--author=$AUTHOR")
 fi
 
-raw_data=$(git -C "$REPO_PATH" log "${git_log_args[@]}" --name-only --pretty=format: -- | awk 'NF' | sort | uniq -c | sort -rn | head -n "$TOP_N")
+raw_data=$(git -C "$REPO_PATH" log "${git_log_args[@]}" --name-only --pretty=format: -- | awk 'NF' | sort | uniq -c | sort -rn | awk -v top="$TOP_N" 'NR <= top')
 
 if [[ -z "$raw_data" ]]; then
     echo "未找到符合条件的变更记录。" >&2

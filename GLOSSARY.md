@@ -1,0 +1,25 @@
+# Atlas Orchestrator
+
+The autonomous multi-agent software engineering framework providing deterministic verification, multi-lens consensus, and multi-host runtime support across Antigravity, Claude Code, Codex, and OpenCode.
+
+## Language
+
+**6-Lens Verification Gate**:
+The deterministic pass/fail evaluation pipeline computed by `scripts/verdict.py` covering correctness, quality, security, paths, AST integrity, and adversarial critic consensus.
+_Avoid_: LLM grading, subjective review, probabilistic gate
+
+**Trusted Boundary**:
+An intentional, declared boundary (such as `scripts/suiterun.py:88` `shell=True`) where operator-supplied input is executed by design and is isolated from untrusted input sinks.
+_Avoid_: Unsafe shell, shell injection vulnerability, unescaped exec
+
+**Manifest Anchor**:
+A cryptographic SHA-256 integrity hash committed in `references/skills-manifest.json` that asserts on-disk skill packages match their verified source bytes.
+_Avoid_: Dynamic fetch, unverified package, loose dependency
+
+**Ghost Node**:
+An obsolete architectural node in `references/system-graph.json` whose file path has been deleted from the working tree.
+_Avoid_: Dangling pointer, orphan link, dead module
+
+**Progressive Disclosure**:
+The Antigravity and Atlas customization loading mechanism where only metadata is injected initially, pulling full instructions only when activated.
+_Avoid_: Full-prompt preloading, unconditional context injection

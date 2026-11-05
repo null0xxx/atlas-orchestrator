@@ -1,6 +1,6 @@
 # atlas-orchestrator — system map
 
-> **Regenerated 2026-07-23 on `faa48be`** — the whole-system "graphify": **10 subsystems · 99 nodes · 180 edges · 95 invariants**. The structured graph is [`system-graph.json`](system-graph.json). This rebuild added the **universal-floor** subsystem (P1 run-signal + P2 syntax + P3 advisory — 7 nodes that the pre-P1 graph was missing entirely) and a small **external** layer, then a deterministic structural audit fixed the pre-existing inconsistencies it surfaced (a `atlas-skill`/`atlas-SKILL` case mismatch, ~167 function-level/file-path/external edge endpoints normalized to their declared node, 2 duplicate node ids, self-loops). Post-rebuild the graph is **verified clean**: 0 dangling edges, every node path exists, every real Python import is represented, no duplicate ids. Every claim is grounded in the current tree; pure-core/I-O-hand kinds mirror the plugin's own split. `make test` is the authoritative test count.
+> **Regenerated 2026-07-23 on `faa48be`** — the whole-system "graphify": **10 subsystems · 98 nodes · 178 edges · 95 invariants**. The structured graph is [`system-graph.json`](system-graph.json). This rebuild added the **universal-floor** subsystem (P1 run-signal + P2 syntax + P3 advisory — 7 nodes that the pre-P1 graph was missing entirely) and a small **external** layer, then a deterministic structural audit fixed the pre-existing inconsistencies it surfaced (a `atlas-skill`/`atlas-SKILL` case mismatch, ~167 function-level/file-path/external edge endpoints normalized to their declared node, 2 duplicate node ids, self-loops). Post-rebuild the graph is **verified clean**: 0 dangling edges, every node path exists, every real Python import is represented, no duplicate ids. Every claim is grounded in the current tree; pure-core/I-O-hand kinds mirror the plugin's own split. `make test` is the authoritative test count.
 
 ## Subsystems at a glance
 
@@ -13,7 +13,7 @@
 | **agentic-backbone** | 9 | The agentic-backbone is the Graph+Loop+Verification layer that sits atop ctxstore's append-only ledger. |
 | **skill-system** | 6 | The skill-system vendors 114 official skill packages into the plugin and makes the right one addressable at the right moment. |
 | **bench** | 7 | A standalone benchmark harness (new; absent from the old graphify) that measures not just whether atlas-orchestrator solves a coding task, but whether its 6-lens gate tells the truth when it says OK. |
-| **build-ci** | 11 | The build-ci subsystem is atlas-orchestrator's quality gate and packaging layer. |
+| **build-ci** | 10 | The build-ci subsystem is atlas-orchestrator's quality gate and packaging layer. |
 | **tests** | 21 | The tests/ subsystem is the plugin's proof engine: 59 test_*.py unittest modules totaling 928 tests, all green via `make test` (python3 -m unittest discover -s tests -v). |
 
 ---
@@ -278,7 +278,7 @@ Two machine-checked doc gates share one walk: **artifact-naming** (recursive low
 
 The red-team drivers PROVE the gate has teeth. `run_negative_gate.py` is the single-change E2E gate: for each `tests/fixtures/<name>/` it forces every deterministic gate green then dispatches the real judgment critic prose to Kimi, asserting a `bad_*` blocks on its intended lens (an OK is a RUBBER STAMP that fails the build), plus a deterministic semgrep SAST floor that blocks a mechanically-detectable vuln with no critic dispatched. `run_weave_negative_gate.py` is its pure combined-tree sibling: seven crafted adversarial scenarios (overlap, combined-red, cyclic-DAG, dropped-requirement, gas-exhausted, illegal-transition, rollback-refused) pushed straight through the real integration cores, each required to BLOCK — an evaluator that raises is ERROR, never a matched block.
 
-Packaging: `install.sh` git-archives HEAD into `$KIMI_CODE_HOME/plugins/atlas-orchestrator` and atomically registers the entry in `installed.json` (idempotent, `--uninstall` path). `hooks/guard-destructive.sh` is an opt-in, disabled-by-default, fail-open PreToolUse Bash guard that denies only a tight command-position destructive denylist and is intentionally NOT wired into `plugin.json`.
+Packaging: The legacy source installer (`scripts/install.sh`) was removed in commit `c9e6b41`. `hooks/guard-destructive.sh` is an opt-in, disabled-by-default, fail-open PreToolUse Bash guard that denies only a tight command-position destructive denylist and is intentionally NOT wired into `plugin.json`.
 
 | To change X | Go to |
 |---|---|
@@ -290,7 +290,6 @@ Packaging: `install.sh` git-archives HEAD into `$KIMI_CODE_HOME/plugins/atlas-or
 | Add judgment/SAST fixture | tests/fixtures/<name>/fixture.json; run_negative_gate.py |
 | Add combined-tree scenario | run_weave_negative_gate.py `_eval_*` |
 | Destructive denylist / enable guard | guard-destructive.sh:84 CMDPOS; plugin.json hooks[] |
-| Install/registration | install.sh:61 archive, :66 installed.json |
 
 **Invariants:** `make ci` must stay Kimi/network/semgrep-free and equal to check-strict+test+inventory-drift+check-shell; negative gates live outside it. EXCLUSION_SET (README.md, SKILL.md, LICENSE, Makefile, PLAN.md, AGENTS.md, CHANGELOG.md) is exempt from all naming rules. The skill-package exemption is owned once in skillpkgs. inventory-drift is phase-aware (never reads PLAN.md as a source). guard-destructive is opt-in, fail-open, never wired by default. A `bad_*` returning OK fails the build; a raising weave scenario is never a matched block. check-shell is a real `sh -n` gate (F1). rubric vocabulary is single-sourced via `rubric.BLOCKING` (F6).
 
