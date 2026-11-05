@@ -77,27 +77,9 @@ def merge(critic_outputs: list[dict], script_defects: list[dict]) -> dict:
     (consistent with ``enforce_critic_schema``). Defects are collected verbatim so a
     malformed one surfaces downstream rather than being silently dropped.
     """
-    all_defects: list[dict] = []
-    for critic in critic_outputs:
-        all_defects.extend(critic.get("defects", []) or [])
-    all_defects.extend(script_defects or [])
+    from scripts.verification_harness import VerificationGate
 
-    explicit_no: set[str] = set()
-    for critic in critic_outputs:
-        for key, value in (critic.get("dimensions") or {}).items():
-            if value == "no":
-                explicit_no.add(key)
-
-    blocking_categories = {
-        d.get("category") for d in all_defects if d.get("severity") in _BLOCKING
-    }
-
-    dimensions = {
-        dim: ("no" if dim in explicit_no or dim in blocking_categories else "yes")
-        for dim in _DIMENSIONS
-    }
-    verdict = "FAIL" if any(d.get("severity") in _BLOCKING for d in all_defects) else "OK"
-    return {"dimensions": dimensions, "defects": all_defects, "verdict": verdict}
+    return VerificationGate.merge(critic_outputs, script_defects)
 
 
 def gate(critic_dict: dict, gate_results: dict) -> str:
@@ -119,33 +101,9 @@ def gate(critic_dict: dict, gate_results: dict) -> str:
     cannot be confirmed. The advisory lenses (3, 4) and docs check (5) default to
     "clean" when their key is absent (no defect evidence = pass).
     """
-    if _has_blocking(critic_dict):
-        return "UNVERIFIED"
+    from scripts.verification_harness import VerificationGate
 
-    runcheck = gate_results.get("runcheck") or {}
-    if not (
-        runcheck.get("ok")
-        and runcheck.get("test_count", 0) > 0
-        and runcheck.get("new_tests_collected")
-    ):
-        return "UNVERIFIED"
-
-    if _has_blocking({"defects": gate_results.get("lint_defects", [])}):
-        return "UNVERIFIED"
-
-    if _has_blocking({"defects": gate_results.get("reqcoverage_defects", [])}):
-        return "UNVERIFIED"
-
-    if gate_results.get("pathcheck_defects"):
-        return "UNVERIFIED"
-
-    if not gate_results.get("docs_clean", True):
-        return "UNVERIFIED"
-
-    if gate_results.get("schema_errors"):
-        return "UNVERIFIED"
-
-    return "OK"
+    return VerificationGate.gate(critic_dict, gate_results)
 
 
 def aggregate(node_verdicts: list[dict], integration_verdict: dict | None = None) -> dict:
