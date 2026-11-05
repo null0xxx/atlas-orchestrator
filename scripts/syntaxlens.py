@@ -136,20 +136,8 @@ def _config_defect(basename: str, location: str, parser: str, text: str) -> dict
     return None
 
 
-def check(changed_files: dict[str, str], cwd: str) -> list[dict]:
-    """Classify the changed files into canonical defects, sorted by ``location``.
-
-    Config files (basename in :data:`_STRICT_CONFIG`) are parsed in-process for
-    blocking; every other ``.json``/``.toml`` is skipped (never blocked). Source
-    files (ext in :data:`langfloor.SYNTAX_ARGV`) are dispatched to
-    :func:`nativefloor.run` as one batch — the single side effect — and a
-    ``signature_matched`` result becomes a HIGH ``DOES-IT-RUN`` defect;
-    ``ran=False``/``signature_matched=False`` is fail-open (no defect). ``cwd`` is
-    the review root; it is currently unused (node ESM/CJS ``package.json``
-    resolution was removed when JS was dropped from the floor) but is retained in
-    the signature for call-site stability — the VERIFIED heredoc calls
-    ``syntaxlens.check(changed_files, review_root)``.
-    """
+def _check_impl(changed_files: dict[str, str], cwd: str) -> list[dict]:
+    """Internal implementation preserved for mutpolarity calibration."""
     defects: list[dict] = []
     source_jobs: list[dict] = []
 
@@ -219,3 +207,28 @@ def check(changed_files: dict[str, str], cwd: str) -> list[dict]:
     for index, defect in enumerate(defects, start=1):
         defect["id"] = f"SYN{index}-{defect['id']}"
     return defects
+
+
+def check(changed_files: dict[str, str], cwd: str) -> list[dict]:
+    """Classify the changed files into canonical defects, sorted by ``location``.
+
+    Thin backward-compatible facade delegating to :meth:`SyntaxFloor.check_syntax`.
+
+    Config files (basename in :data:`_STRICT_CONFIG`) are parsed in-process for
+    blocking; every other ``.json``/``.toml`` is skipped (never blocked). Source
+    files (ext in :data:`langfloor.SYNTAX_ARGV`) are dispatched to
+    :func:`nativefloor.run` as one batch — the single side effect — and a
+    ``signature_matched`` result becomes a HIGH ``DOES-IT-RUN`` defect;
+    ``ran=False``/``signature_matched=False`` is fail-open (no defect). ``cwd`` is
+    the review root; it is currently unused (node ESM/CJS ``package.json``
+    resolution was removed when JS was dropped from the floor) but is retained in
+    the signature for call-site stability — the VERIFIED heredoc calls
+    ``syntaxlens.check(changed_files, review_root)``.
+    """
+    from scripts.syntax_floor import SyntaxFloor
+
+    return SyntaxFloor.check_syntax(
+        changed_files,
+        options={"cwd": cwd, "legacy": True, "facade": "syntaxlens"},
+    )
+

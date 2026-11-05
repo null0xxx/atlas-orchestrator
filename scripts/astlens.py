@@ -241,19 +241,8 @@ def check_syntax(path: str, text: str) -> dict | None:
     return None
 
 
-def lint(changed_files: dict[str, str]) -> list[dict]:
-    """Run the deterministic ast lens over the changed Python source (pure).
-
-    Non-``.py`` paths are skipped. Per file: a syntax/parse failure is a HIGH
-    DOES-IT-RUN defect (and no further analysis). Otherwise the lint floor emits an
-    ``undefined-name`` HIGH DOES-IT-RUN defect for a name loaded at runtime but never
-    bound module-wide and not a builtin (a runtime ``NameError``), and an
-    ``unused-import`` MEDIUM CODE-QUALITY defect for an import never referenced or
-    re-exported. The undefined-name pass is skipped when the module star-imports or
-    dynamically manipulates its namespace (``exec``/``eval``/``globals``/…), so it
-    never blocks a valid build. Files sorted; ids ``AST<n>-*`` unique — fully
-    deterministic.
-    """
+def _lint_impl(changed_files: dict[str, str]) -> list[dict]:
+    """Internal implementation preserved for mutpolarity calibration."""
     defects: list[dict] = []
     counter = 0
     for path in sorted(changed_files):
@@ -287,3 +276,27 @@ def lint(changed_files: dict[str, str]) -> list[dict]:
                     f"{path}:{imported[name]}",
                     f"imported name {name!r} is never used; remove the dead import."))
     return defects
+
+
+def lint(changed_files: dict[str, str]) -> list[dict]:
+    """Run the deterministic ast lens over the changed Python source (pure).
+
+    Thin backward-compatible facade delegating to :meth:`SyntaxFloor.check`.
+
+    Non-``.py`` paths are skipped. Per file: a syntax/parse failure is a HIGH
+    DOES-IT-RUN defect (and no further analysis). Otherwise the lint floor emits an
+    ``undefined-name`` HIGH DOES-IT-RUN defect for a name loaded at runtime but never
+    bound module-wide and not a builtin (a runtime ``NameError``), and an
+    ``unused-import`` MEDIUM CODE-QUALITY defect for an import never referenced or
+    re-exported. The undefined-name pass is skipped when the module star-imports or
+    dynamically manipulates its namespace (``exec``/``eval``/``globals``/…), so it
+    never blocks a valid build. Files sorted; ids ``AST<n>-*`` unique — fully
+    deterministic.
+    """
+    from scripts.syntax_floor import SyntaxFloor
+
+    return SyntaxFloor.check(
+        changed_files,
+        options={"legacy": True, "python_only": True, "facade": "astlens"},
+    )
+
