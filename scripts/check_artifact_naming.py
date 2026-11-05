@@ -124,7 +124,16 @@ PREFIX_PATTERNS = {
 }
 
 # Directory segments never walked when scanning the tree.
-_SKIP_SEGMENTS = {".git", "__pycache__", "node_modules"}
+_SKIP_SEGMENTS = {
+    ".git",
+    "__pycache__",
+    "node_modules",
+    ".superpowers",
+    ".atlas",
+    ".atl",
+    ".scratch",
+    "graphify-out",
+}
 
 
 def check_file(project_root: Path, rel_path: str) -> tuple[list[str], list[str]]:

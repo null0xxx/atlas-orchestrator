@@ -66,7 +66,7 @@ EXCLUDED_BASENAMES: frozenset[str] = frozenset({"SKILL.md"})
 # All four are git-ignored generated scratch, so scanning them would fail the
 # gate on a file no human authored and no doc could reasonably link.
 _SKIP_SEGMENTS: frozenset[str] = frozenset(
-    {".git", "__pycache__", "node_modules", ".superpowers", ".atlas", ".atl", ".scratch"}
+    {".git", "__pycache__", "node_modules", ".superpowers", ".atlas", ".atl", ".scratch", "graphify-out"}
 )
 
 # Markdown inline-link target: the URL/path inside ``](...)``.

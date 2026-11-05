@@ -8,5 +8,6 @@ __pycache__/
 # Left untracked it puts an unreferenced .md in the tree and the doc-inventory gate fails.
 .atl/
 .scratch/
+graphify-out/
 tmp_*/
 Skills/
