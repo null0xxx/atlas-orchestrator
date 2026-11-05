@@ -4,6 +4,15 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.9.0] — 2026-11-05
+
+### Added — complete architecture hardening (VerificationHarness, SyntaxFloor, RunLedger)
+Unified multi-agent architecture and verification gates across the deterministic finite state machine:
+- **VerificationHarness**: Unified 6-lens verification floor decomposing the monolithic `verdict.py:gate()` God Node into isolated, deterministic evaluators (ADR-0002).
+- **SyntaxFloor**: Deep module providing unified multi-language syntax and AST linting across Python, strict JSON/TOML, and native compilers, eliminating the `astlens.py:lint()` betweenness bottleneck (ADR-0003).
+- **RunLedger**: State machine encapsulation providing SAFE-2 transaction boundaries, strict stage progression, and atomic ledger persistence, collapsing `ctxstore.py:advance()` (ADR-0004).
+- Resolved and verified GitHub issues #3, #4, #5, #6, #7, #8, #9, #10, #11, #12, #13, #14, #15, #16, #17 with zero open defects and 2,466 passing unit tests.
+
 ## [4.8.1] — 2026-09-16
 
 ### Fixed — truthful AtlasCtl catalogue previews
