@@ -198,3 +198,32 @@ class TestAtlasCtl(unittest.TestCase):
   self.assertEqual(config.read_text(),'user-owned config')
   self.assertFalse((self.home/'.codex/skills/grilling').is_symlink())
   self.assertFalse(Path(atlasctl.paths(self.home)['state']).exists())
+ def test_antigravity_plan_global_and_workspace(self):
+  workspace = self.base / 'workspace'; workspace.mkdir()
+  plan = atlasctl.plan(self.home, 'main', hosts=('antigravity',), workspace=workspace)
+  links = plan['hosts']['antigravity']['links']
+  self.assertEqual(len(links), 2)
+  destinations = {item['destination'] for item in links}
+  self.assertIn(str(self.home / '.gemini' / 'config' / 'plugins' / 'atlas-orchestrator'), destinations)
+  self.assertIn(str(workspace / '.agents' / 'plugins' / 'atlas-orchestrator'), destinations)
+ def test_antigravity_apply_and_rollback(self):
+  workspace = self.base / 'workspace'; workspace.mkdir()
+  result = atlasctl.apply(self.home, 'main', hosts=('antigravity',), workspace=workspace)
+  global_link = self.home / '.gemini' / 'config' / 'plugins' / 'atlas-orchestrator'
+  ws_link = workspace / '.agents' / 'plugins' / 'atlas-orchestrator'
+  self.assertTrue(global_link.is_symlink())
+  self.assertTrue(ws_link.is_symlink())
+  self.assertEqual(global_link.resolve(), self.checkout.resolve())
+  self.assertEqual(ws_link.resolve(), self.checkout.resolve())
+  # Make an update so rollback has a previous commit
+  (self.repo / 'new.txt').write_text('update'); self.commit('next')
+  atlasctl.apply(self.home, 'main', hosts=('antigravity',), workspace=workspace)
+  atlasctl.rollback(self.home, workspace=workspace)
+  self.assertTrue(global_link.is_symlink())
+  self.assertTrue(ws_link.is_symlink())
+ def test_cli_forwards_antigravity_and_workspace(self):
+  workspace = self.base / 'workspace'; workspace.mkdir()
+  with mock.patch.object(atlasctl, 'plan', return_value={}) as plan, mock.patch.object(atlasctl.sys.stdout, 'write'):
+   atlasctl.main(['plan', '--home', str(self.home), '--hosts', 'agy', '--workspace', str(workspace)])
+  self.assertEqual(plan.call_args.args, (self.home, 'stable', str(self.repo), ('agy',)))
+  self.assertEqual(plan.call_args.kwargs, {'workspace': workspace})

@@ -88,12 +88,24 @@ try:
 except Exception:
     d = {}
 
+is_agy = bool(d.get("conversationId") or d.get("workspacePaths") or d.get("artifactDirectoryPath"))
 cwd = d.get("cwd")
+if not cwd and is_agy:
+    paths = d.get("workspacePaths") or []
+    if paths and isinstance(paths[0], str) and paths[0]:
+        cwd = paths[0]
+    else:
+        cwd = os.getcwd()
+
 if not isinstance(cwd, str) or not cwd:
+    if is_agy:
+        print("{}")
     sys.exit(0)
 
 atlas_dir = os.path.join(cwd, ".atlas")
 if not os.path.isdir(atlas_dir):
+    if is_agy:
+        print("{}")
     sys.exit(0)
 
 # One level deep only (".atlas/*/state.json"), never recursive: this naturally
@@ -120,6 +132,8 @@ for state_path in sorted(glob.glob(os.path.join(atlas_dir, "*", "state.json"))):
     unfinished.append((run_id, current))
 
 if not unfinished:
+    if is_agy:
+        print("{}")
     sys.exit(0)
 
 lines = [
@@ -134,7 +148,19 @@ lines.append(
     "continue -- it reads the on-disk ledger and decides how to resume; this "
     "hook never does either of those things itself."
 )
-print("\n".join(lines))
+msg = "\n".join(lines)
+if is_agy:
+    print(json.dumps({
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": msg
+                }
+            }
+        ]
+    }))
+else:
+    print(msg)
 ' 2>/dev/null
 
 exit 0

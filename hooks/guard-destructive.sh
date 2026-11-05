@@ -55,17 +55,29 @@
 
 INPUT="$(cat 2>/dev/null || printf '%s' '{}')"
 
-# tool_name; fail-open to allow if it cannot be read or is not Bash.
-TOOL="$(printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
+# tool_name; fail-open to allow if it cannot be read or is neither Bash nor run_command.
+TOOL_AND_TYPE="$(printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import sys, json
 try:
     d = json.load(sys.stdin)
-    print((d.get("tool_name") or "") if isinstance(d, dict) else "")
+    if not isinstance(d, dict):
+        d = {}
+    name = d.get("tool_name") or ""
+    is_agy = "0"
+    if not name and isinstance(d.get("toolCall"), dict):
+        name = d.get("toolCall", {}).get("name") or ""
+        is_agy = "1"
+    print(name)
+    print(is_agy)
 except Exception:
     print("")
+    print("0")
 ' 2>/dev/null)" || exit 0
 
-[ "$TOOL" = "Bash" ] || exit 0
+TOOL="$(printf '%s\n' "$TOOL_AND_TYPE" | sed -n '1p')"
+IS_AGY="$(printf '%s\n' "$TOOL_AND_TYPE" | sed -n '2p')"
+
+[ "$TOOL" = "Bash" ] || [ "$TOOL" = "run_command" ] || exit 0
 
 # The raw command string (may span multiple lines — command substitution keeps
 # internal newlines). Empty/unreadable → allow.
@@ -73,9 +85,19 @@ CMD="$(printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3
 import sys, json
 try:
     d = json.load(sys.stdin)
-    ti = d.get("tool_input") or {} if isinstance(d, dict) else {}
-    c = ti.get("command") if isinstance(ti, dict) else None
-    sys.stdout.write(c if isinstance(c, str) else "")
+    if isinstance(d, dict):
+        ti = d.get("tool_input") or {}
+        if isinstance(ti, dict) and "command" in ti:
+            c = ti.get("command")
+            sys.stdout.write(c if isinstance(c, str) else "")
+            sys.exit(0)
+        tc = d.get("toolCall") or {}
+        if isinstance(tc, dict):
+            args = tc.get("args") or {}
+            if isinstance(args, dict):
+                c = args.get("CommandLine") or args.get("command")
+                sys.stdout.write(c if isinstance(c, str) else "")
+                sys.exit(0)
 except Exception:
     pass
 ' 2>/dev/null)" || exit 0
@@ -135,15 +157,20 @@ if [ -n "$REASON" ]; then
     DENY="atlas-orchestrator guard-destructive: DENY — command matches the destructive denylist: ${REASON}."
     # (a) stderr reason for the exit-2 blocking contract.
     printf '%s\n' "$DENY" >&2
-    # (b) permissionDecision JSON on stdout — the structured deny shape Claude
-    #     Code documents for PreToolUse. REASON is a fixed ASCII phrase with no
-    #     quotes/backslashes, so this hand-built JSON is always valid.
-    printf '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DENY"
-    # Exit 2 is CONFIRMED to block regardless of the JSON body (see header); it
-    # is emitted here as the authoritative signal, with the JSON as a
-    # belt-and-suspenders structured reason alongside it.
-    exit 2
+    # (b) Structured deny JSON on stdout for Antigravity (decision: deny) and Claude Code.
+    if [ "$IS_AGY" = "1" ]; then
+        printf '{"decision":"deny","reason":"%s","hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DENY" "$DENY"
+        exit 0
+    else
+        printf '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DENY"
+        # Exit 2 is CONFIRMED to block regardless of the JSON body (see header); it
+        # is emitted here as the authoritative signal for Claude Code.
+        exit 2
+    fi
 fi
 
 # Not destructive → allow.
+if [ "$IS_AGY" = "1" ]; then
+    printf '{"decision":"allow"}\n'
+fi
 exit 0

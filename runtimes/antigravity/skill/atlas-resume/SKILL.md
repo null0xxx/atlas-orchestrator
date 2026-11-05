@@ -1,0 +1,56 @@
+---
+name: atlas-resume
+description: Use at session start (and after compaction) to resume an interrupted atlas-orchestrator run — whether a single-change `atlas` run or a multi-node `atlas-weave` graph run. If the cwd holds an unfinished `.atlas/<run_id>/` ledger, pick up from the durable on-disk state instead of restarting. Safe no-op when there is no `.atlas/` here.
+---
+
+# atlas-resume — On-Disk Run Resumption (Antigravity Runtime)
+
+Use this skill whenever you suspect an unfinished Atlas run, or when notified by the `SessionStart` hook alert.
+
+Atlas maintains authoritative run state on disk under `.atlas/<run_id>/` (never purely in conversational memory). This skill inspects the durable ledger, determines the exact execution frontier, and resumes the deterministic state machine.
+
+---
+
+## Resumption Procedure
+
+### 1. Environment & Preconditions
+
+When executing script calls, use `run_command` with environment isolation flags:
+
+```bash
+python3 -c "import sys; from scripts import resume, ctxstore; print('ok')"
+```
+
+Ensure `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` are set for Python executions.
+
+### 2. Discover Active Runs
+
+Inspect `.atlas/` in the current project workspace:
+
+1. If `.atlas/` does not exist or contains no run directories, stop silently. There is nothing to resume.
+2. Read each `.atlas/<run_id>/state.json`. A run is unfinished if its `current_state != "OUTPUT"`.
+3. Check whether the run is a single-change run or an `atlas-weave` graph run (indicated by the presence of `plan.dag.json`).
+
+### 3. Graph Run Resumption (`atlas-weave`)
+
+If `plan.dag.json` exists in `.atlas/<run_id>/`:
+1. Use `scripts/resume.py` (`select_graph_run`) to identify the authoritative graph root.
+2. Load the DAG and check node status:
+   - Nodes marked `DONE` remain settled and are never re-executed.
+   - Nodes marked `RUNNING` or `FAILED` are reset to `PENDING` if their worker process has terminated.
+3. Compute the unblocked DAG frontier (nodes whose dependencies are all `DONE`).
+4. Dispatch `invoke_subagent(TypeName="elite-coder", Role="Elite Coder", ...)` for frontier nodes.
+5. Apply successful node diffs using `scripts/integrate.py` and invoke `integration-critic`.
+
+### 4. Single-Change Run Resumption (`atlas`)
+
+If no `plan.dag.json` is present:
+1. Identify the active run directory (the most recently modified `.atlas/<run_id>/` where `current_state != "OUTPUT"`).
+2. Inspect `current_state` in `state.json`:
+   - `INIT` / `INTENT_CAPTURED`: re-read intent from `packet.json` or user prompt, proceed to `TRIAGED`.
+   - `TRIAGED`: verify scope and grounding context, proceed to `GROUNDED`.
+   - `GROUNDED`: check `context.json`; if absent, dispatch `context-scout`; if present, advance to `CODED`.
+   - `CODED`: check if coder completed implementation in worktree. If unfinished, re-dispatch `elite-coder`.
+   - `VERIFIED`: execute deterministic gate (`scripts/verdict.py`). If defects exist, advance to `REFINE`.
+   - `REFINE`: inspect refine counter (max 3); dispatch targeted refine task to `elite-coder`.
+3. Once all verification lenses pass, advance to `OUTPUT` and report final diff and test results to the user.

@@ -211,6 +211,16 @@
 # there a trap would override the deny `exit 2`.)
 set -eu
 
+INPUT="$(cat 2>/dev/null || printf '%s' '{}')"
+
+# Antigravity host detection: protojson payload carrying conversationId or workspacePaths.
+case "$INPUT" in
+    *'"conversationId"'*|*'"workspacePaths"'*|*'"artifactDirectoryPath"'*)
+        printf '{}\n'
+        exit 0
+        ;;
+esac
+
 PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:?CLAUDE_PLUGIN_ROOT is not set}"
 ENV_FILE="${CLAUDE_ENV_FILE:?CLAUDE_ENV_FILE is not set}"
 
@@ -540,7 +550,6 @@ printf 'export PYTHONSAFEPATH=1\nexport PYTHONNOUSERSITE=1\nexport ATLAS_PLUGIN_
 # `python3 -c 'import json'` idiom and are reachable the same way — measured,
 # telemetry.sh loaded the same hostile json.py. They are NOT touched from here;
 # they need their own repo-wide pass.
-INPUT="$(cat 2>/dev/null || printf '%s' '{}')"
 RAW_SESSION_ID="$(unset PYTHONPATH PYTHONUSERBASE PYTHONHOME; printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 python3 -c '
 import sys, json
 try:

@@ -1,0 +1,64 @@
+{
+  "runtime": "antigravity",
+  "version": "4.8.1",
+  "displayName": "Antigravity Native Runtime Adapter",
+  "description": "Production-grade Antigravity host adapter with native tool mapping, asynchronous subagent invocation, protojson lifecycle hooks, and deterministic 6-lens verification.",
+  "tools": {
+    "command": "run_command",
+    "read": "read_file",
+    "write": "write_file",
+    "edit": "edit_file",
+    "agent": "invoke_subagent",
+    "question": "ask_question"
+  },
+  "roles": {
+    "context-scout": {
+      "model": "flash",
+      "writable": false,
+      "description": "Grounds coding intent against repository conventions, files, and ASTs"
+    },
+    "elite-coder": {
+      "model": "pro",
+      "writable": true,
+      "description": "Implements changes strictly within scoped worktree and self-verifies"
+    },
+    "planner": {
+      "model": "pro",
+      "writable": false,
+      "description": "Decomposes task packet into file-disjoint DAG nodes"
+    },
+    "correctness-critic": {
+      "model": "pro",
+      "writable": false,
+      "description": "Evaluates behavioral correctness, edge cases, and test assertions"
+    },
+    "code-quality-critic": {
+      "model": "flash",
+      "writable": false,
+      "description": "Audits maintainability, dead abstractions, and project conventions"
+    },
+    "security-critic": {
+      "model": "pro",
+      "writable": false,
+      "description": "Analyzes adversarial attack surfaces, secret leaks, and SAST findings"
+    },
+    "integration-critic": {
+      "model": "pro",
+      "writable": false,
+      "description": "Inspects cross-file seams and emergent regressions in combined multi-node diffs"
+    }
+  },
+  "hooks": {
+    "manifest": "hooks.json",
+    "SessionStart": ["hooks/init-env.sh", "hooks/session-resume.sh"],
+    "PreToolUse": ["hooks/guard-destructive.sh"],
+    "PostToolUse": ["hooks/telemetry.sh"]
+  },
+  "skills": [
+    "atlas",
+    "atlas-weave",
+    "atlas-resume",
+    "grill-me",
+    "grilling"
+  ]
+}

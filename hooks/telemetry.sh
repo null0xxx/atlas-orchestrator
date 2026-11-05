@@ -83,10 +83,18 @@ except Exception:
     d = {}
 
 cwd = d.get("cwd") or ""
+if not cwd and isinstance(d.get("workspacePaths"), list) and d["workspacePaths"]:
+    cwd = d["workspacePaths"][0]
+
+tool_name = d.get("tool_name") or ""
+if not tool_name and isinstance(d.get("toolCall"), dict):
+    tool_name = d["toolCall"].get("name") or ""
+
+event_name = d.get("hook_event_name") or ("PostToolUse" if "toolCall" in d else "")
 
 rec = {
-    "event": d.get("hook_event_name") or "",
-    "tool_name": d.get("tool_name") or "",
+    "event": event_name,
+    "tool_name": tool_name,
 }
 # Timestamp strictly from stdin (no date call). Accept whichever key the runtime uses.
 for k in ("timestamp", "ts", "time", "hook_ts"):
@@ -95,10 +103,10 @@ for k in ("timestamp", "ts", "time", "hook_ts"):
         rec["ts"] = v
         break
 # Session/agent identifiers help the §8 concurrency measurement; include when present.
-for k in ("session_id", "subagent_id", "agent_id", "id"):
+for k in ("session_id", "subagent_id", "agent_id", "conversationId", "id"):
     v = d.get(k)
     if isinstance(v, str) and v:
-        rec[("agent_id" if k != "session_id" else "session_id")] = v
+        rec[("agent_id" if k not in ("session_id", "conversationId") else "session_id")] = v
 
 # ContextGraph event tagging (Ph2, extended for Claude Code split PostToolUse /
 # PostToolUseFailure events and for SubagentStop): tag a root PostToolUse as a
@@ -137,13 +145,20 @@ if kind:
             payload["untrusted_output"] = str(out)[:2000]
     rec["payload"] = payload
 
+is_agy = "1" if bool(d.get("conversationId") or d.get("workspacePaths") or "toolCall" in d) else "0"
 print(cwd if isinstance(cwd, str) else "")
 print(json.dumps(rec, ensure_ascii=False))
+print(is_agy)
 ' 2>/dev/null)" || exit 0
 
-# Split: first line = cwd, remainder = the JSON record.
+# Split: first line = cwd, second line = the JSON record, third line = is_agy flag.
 CWD="$(printf '%s\n' "$OUT" | sed -n '1p')"
 LINE="$(printf '%s\n' "$OUT" | sed -n '2p')"
+IS_AGY="$(printf '%s\n' "$OUT" | sed -n '3p')"
+
+if [ "$IS_AGY" = "1" ]; then
+    printf '{}\n'
+fi
 
 [ -n "$CWD" ] || exit 0
 [ -n "$LINE" ] || exit 0

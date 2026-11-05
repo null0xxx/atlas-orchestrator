@@ -30,12 +30,13 @@ def paths(home: Path) -> dict[str, str]:
     base = home / ".local" / "share" / "atlas-orchestrator"
     return {"checkout": str(base / "current"), "state": str(base / "install.json"),
             "backups": str(base / "backups"), "claude": str(home / ".claude"),
-            "codex": str(home / ".codex"), "opencode": str(home / ".config" / "opencode")}
+            "codex": str(home / ".codex"), "opencode": str(home / ".config" / "opencode"),
+            "antigravity": str(home / ".gemini" / "config" / "plugins" / "atlas-orchestrator")}
 
 
-def _link_specs(home: Path, checkout: Path) -> dict[str, list[tuple[Path, Path]]]:
+def _link_specs(home: Path, checkout: Path, workspace: Path | None = None) -> dict[str, list[tuple[Path, Path]]]:
     catalogue = checkout / "runtimes" / "opencode" / "catalogue"
-    return {
+    specs = {
         "codex": [(checkout / "runtimes" / "codex" / "skill" / skill,
                    home / ".codex" / "skills" / skill) for skill in SKILLS],
         "opencode": [
@@ -47,19 +48,35 @@ def _link_specs(home: Path, checkout: Path) -> dict[str, list[tuple[Path, Path]]
             for entry in sorted(catalogue.iterdir())
             if entry.is_dir() and entry.name not in {"grill-me", "grilling"}]
            if catalogue.is_dir() else []),
+        "antigravity": [
+            (checkout, home / ".gemini" / "config" / "plugins" / "atlas-orchestrator")
+        ],
     }
+    if workspace is not None:
+        specs["antigravity"].append(
+            (checkout, workspace / ".agents" / "plugins" / "atlas-orchestrator")
+        )
+    return specs
 
 
 def _host_commands(checkout: Path, update: bool = False) -> dict[str, list[list[str]]]:
     return {"claude": [["claude", "plugin", "marketplace", "add", str(checkout)],
                        ["claude", "plugin", "update" if update else "install", PLUGIN]],
             "codex": [["codex", "plugin", "marketplace", "add", str(checkout)],
-                      ["codex", "plugin", "add", PLUGIN]], "opencode": []}
+                      ["codex", "plugin", "add", PLUGIN]], "opencode": [],
+            "antigravity": []}
 
 
 def _selected_hosts(hosts: tuple[str, ...] | None) -> tuple[str, ...]:
-    selected = hosts or ("claude", "codex", "opencode")
-    invalid = set(selected) - {"claude", "codex", "opencode"}
+    normalized = []
+    if hosts:
+        for host in hosts:
+            if host in ("agy", "antigravity"):
+                normalized.append("antigravity")
+            else:
+                normalized.append(host)
+    selected = tuple(normalized) if hosts is not None else ("claude", "codex", "opencode")
+    invalid = set(selected) - {"claude", "codex", "opencode", "antigravity"}
     if invalid:
         raise ValueError("unknown hosts: " + ", ".join(sorted(invalid)))
     return tuple(dict.fromkeys(selected))
@@ -83,7 +100,8 @@ def _catalogue_summary(checkout: Path) -> dict[str, int]:
             "nested_skill_entries": len(entries) - len(packages)}
 
 
-def _plan_source(home: Path, ref: str, repository: str) -> tuple[dict[str, list[tuple[Path, Path]]] | None, dict[str, object]]:
+def _plan_source(home: Path, ref: str, repository: str,
+                 workspace: Path | None = None) -> tuple[dict[str, list[tuple[Path, Path]]] | None, dict[str, object]]:
     """Inspect the requested ref in an owned temporary checkout.
 
     A managed checkout may be an older ref, dirty, or absent.  Previewing from it
@@ -97,7 +115,7 @@ def _plan_source(home: Path, ref: str, repository: str) -> tuple[dict[str, list[
             _checkout(ref, checkout, repository, quiet=True)
             _validate_catalogue(checkout)
             specs = {host: [(source.relative_to(checkout), destination) for source, destination in pairs]
-                     for host, pairs in _link_specs(home, checkout).items()}
+                     for host, pairs in _link_specs(home, checkout, workspace).items()}
             return specs, {"state": "verified", "revision": _git_output(
                 ["git", "-C", str(checkout), "rev-parse", "HEAD"]), **_catalogue_summary(checkout)}
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
@@ -107,12 +125,13 @@ def _plan_source(home: Path, ref: str, repository: str) -> tuple[dict[str, list[
                       "discovered_skill_entries": "unknown", "nested_skill_entries": "unknown"}
 
 
-def _plan_readiness(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> dict[str, object]:
+def _plan_readiness(specs: dict[str, list[tuple[Path, Path]]], home: Path,
+                    workspace: Path | None = None) -> dict[str, object]:
     """Report destination conflicts without requiring projected sources to exist yet."""
     conflicts = []
     for entries in specs.values():
         for source, destination in entries:
-            if not _safe_destination(destination, home):
+            if not _safe_destination(destination, home, workspace):
                 conflicts.append(str(destination) + " (unowned parent path)")
             elif (destination.exists() or destination.is_symlink()) and not (
                     _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source)):
@@ -121,19 +140,20 @@ def _plan_readiness(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> di
 
 
 def plan(home: Path, ref: str, repository: str | None = None,
-         hosts: tuple[str, ...] | None = None) -> dict[str, object]:
+         hosts: tuple[str, ...] | None = None,
+         workspace: Path | None = None) -> dict[str, object]:
     """Describe a target ref without mutating the user's managed checkout or hosts."""
     p, checkout = paths(home), Path(paths(home)["checkout"])
     repository = repository or REPO
     selected = _selected_hosts(hosts)
-    inspected, catalogue = _plan_source(home, ref, repository)
+    inspected, catalogue = _plan_source(home, ref, repository, workspace)
     specs: dict[str, list[tuple[Path, Path]]] = {}
     if inspected is not None:
         # The inspection root is intentionally temporary. Sources in the preview
         # are spelled as apply will spell them below the managed checkout.
         specs = {host: [(checkout / source, destination) for source, destination in pairs]
-                 for host, pairs in inspected.items()}
-    readiness = (_plan_readiness(specs, home) if inspected is not None else
+                 for host, pairs in inspected.items() if host in selected}
+    readiness = (_plan_readiness(specs, home, workspace) if inspected is not None else
                  {"state": "deferred", "conflicts": []})
     commands = _host_commands(checkout, update=Path(p["state"]).exists())
     return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
@@ -213,31 +233,42 @@ def _is_adoptable_atlas_link(destination: Path, source: Path) -> bool:
         return False
     parts = target.parts
     signature = ("runtimes", "opencode", "skill", destination.name)
-    return target.is_dir() and (target / "SKILL.md").is_file() and any(
+    if target.is_dir() and (target / "SKILL.md").is_file() and any(
         parts[index:index + 4] == signature for index in range(len(parts) - 3)
-    )
+    ):
+        return True
+    if destination.name == "atlas-orchestrator" and target.is_dir() and (target / "plugin.json").is_file():
+        return True
+    return False
 
 
-def _safe_destination(destination: Path, home: Path) -> bool:
+def _safe_destination(destination: Path, home: Path, workspace: Path | None = None) -> bool:
     """Reject an adapter destination reached through an unowned parent link."""
-    try:
-        destination.relative_to(home)
-    except ValueError:
+    target_root = None
+    roots = (home, workspace) if workspace is not None else (home,)
+    for root in roots:
+        try:
+            destination.relative_to(root)
+            target_root = root
+            break
+        except ValueError:
+            continue
+    if target_root is None:
         return False
     parent = destination.parent
-    while parent != home:
+    while parent != target_root:
         if parent.is_symlink():
             return False
         parent = parent.parent
-    return not home.is_symlink()
+    return not target_root.is_symlink()
 
 
-def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> None:
+def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path, workspace: Path | None = None) -> None:
     """Fail before mutation when a user already owns a host destination."""
     missing, conflicts = [], []
     for entries in specs.values():
         for source, destination in entries:
-            if not _safe_destination(destination, home):
+            if not _safe_destination(destination, home, workspace):
                 conflicts.append(str(destination) + " (unowned parent path)")
             elif not source.exists():
                 missing.append(str(source))
@@ -250,9 +281,9 @@ def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> No
         raise ValueError("refusing to overwrite existing host paths: " + ", ".join(sorted(conflicts)))
 
 
-def _validate_destination_parents(specs: dict[str, list[tuple[Path, Path]]], home: Path) -> None:
+def _validate_destination_parents(specs: dict[str, list[tuple[Path, Path]]], home: Path, workspace: Path | None = None) -> None:
     bad = [str(destination) for entries in specs.values() for _, destination in entries
-           if not _safe_destination(destination, home)]
+           if not _safe_destination(destination, home, workspace)]
     if bad:
         raise ValueError("refusing unowned parent paths: " + ", ".join(sorted(bad)))
 
@@ -349,19 +380,20 @@ def _checkout(ref: str, checkout: Path, repository: str | None = None,
 
 
 def apply(home: Path, ref: str, repository: str | None = None,
-          hosts: tuple[str, ...] | None = None) -> dict[str, object]:
+          hosts: tuple[str, ...] | None = None,
+          workspace: Path | None = None) -> dict[str, object]:
     """Explicitly install/update after all pre-existing host paths are checked."""
     repository = repository or REPO
     selected = _selected_hosts(hosts)
     p, checkout = paths(home), Path(paths(home)["checkout"])
     state_path, specs = Path(p["state"]), {host: values for host, values in
-        _link_specs(home, checkout).items() if host in selected}
+        _link_specs(home, checkout, workspace).items() if host in selected}
     for managed in (checkout, state_path, Path(p["backups"])):
         if not _safe_destination(managed, home):
             raise ValueError("refusing managed path through unowned parent: " + str(managed))
-    _validate_destination_parents(specs, home)
+    _validate_destination_parents(specs, home, workspace)
     if checkout.exists():
-        _validate_links(specs, home)
+        _validate_links(specs, home, workspace)
     installed: list[str] = []
     original_state = {state_path: state_path.read_bytes() if state_path.exists() else None}
     host_state = _host_snapshot(home)
@@ -372,9 +404,9 @@ def apply(home: Path, ref: str, repository: str | None = None,
         previous = _checkout(ref, checkout, repository)
         _validate_catalogue(checkout)
         # Clone/update may introduce agents absent from the previous checkout.
-        specs = {host: values for host, values in _link_specs(home, checkout).items()
+        specs = {host: values for host, values in _link_specs(home, checkout, workspace).items()
                  if host in selected}
-        _validate_links(specs, home)
+        _validate_links(specs, home, workspace)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
         current = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
@@ -406,7 +438,7 @@ def apply(home: Path, ref: str, repository: str | None = None,
         raise
 
 
-def rollback(home: Path) -> dict[str, object]:
+def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
     """Restore the prior Git revision; links retain their safe managed targets."""
     state_path = Path(paths(home)["state"])
     state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -422,15 +454,15 @@ def rollback(home: Path) -> dict[str, object]:
     snapshot = _host_snapshot(home)
     # Links introduced by the last update must disappear when rolling back to
     # a revision where their adapter source did not yet exist.
-    introduced = {destination: source for entries in _link_specs(home, checkout).values()
+    introduced = {destination: source for entries in _link_specs(home, checkout, workspace).values()
                   for source, destination in entries if str(destination) in state.get("links", [])
                   and _is_managed_link(destination, source)}
     removed: dict[Path, Path] = {}
     installed: list[str] = []
     try:
         _run(["git", "-C", str(checkout), "checkout", "--detach", str(previous)])
-        specs = _link_specs(home, checkout)
-        _validate_links(specs, home)
+        specs = _link_specs(home, checkout, workspace)
+        _validate_links(specs, home, workspace)
         _install_links(specs, installed)
         for host_commands in _host_commands(checkout, update=True).values():
             for command in host_commands:
@@ -444,7 +476,7 @@ def rollback(home: Path) -> dict[str, object]:
         _write_json(state_path, state)
         return state
     except Exception:
-        for entries in _link_specs(home, checkout).values():
+        for entries in _link_specs(home, checkout, workspace).values():
             for source, destination in entries:
                 if str(destination) in installed and _is_managed_link(destination, source):
                     destination.unlink()
@@ -462,16 +494,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--channel", choices=("stable", "development"), default="stable",
                         help="stable selects the latest vMAJOR.MINOR.PATCH release tag; development tracks origin/main")
     parser.add_argument("--home", default=os.path.expanduser("~"))
+    parser.add_argument("--workspace", default=None,
+                        help="optional workspace directory for project-local plugins (e.g. Antigravity)")
     parser.add_argument("--repo", default=REPO,
                         help="Git repository URL or local path (default: official Atlas repository)")
-    parser.add_argument("--hosts", nargs="+", choices=("claude", "codex", "opencode"),
+    parser.add_argument("--hosts", nargs="+", choices=("claude", "codex", "opencode", "antigravity", "agy"),
                         help="limit apply/plan to these hosts")
     args = parser.parse_args(argv)
     home = Path(args.home)
+    workspace = Path(args.workspace) if args.workspace else None
     ref = args.ref or ("main" if args.channel == "development" else "stable")
     selected = tuple(args.hosts) if args.hosts else None
-    result = (plan(home, ref, args.repo, selected) if args.action == "plan" else
-              (apply(home, ref, args.repo, selected) if args.action == "apply" else rollback(home)))
+    if args.action == "plan":
+        result = plan(home, ref, args.repo, selected, workspace=workspace) if workspace else plan(home, ref, args.repo, selected)
+    elif args.action == "apply":
+        result = apply(home, ref, args.repo, selected, workspace=workspace) if workspace else apply(home, ref, args.repo, selected)
+    else:
+        result = rollback(home, workspace=workspace) if workspace else rollback(home)
     sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
     return 0
 
