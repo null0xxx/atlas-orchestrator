@@ -492,6 +492,8 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 - [`GLOSSARY.md`](GLOSSARY.md) — ubiquitous domain language and canonical terminology for Atlas Orchestrator
 - [`docs/adr/0001-suiterun-trusted-boundary.md`](docs/adr/0001-suiterun-trusted-boundary.md) — formalization of the suiterun operator verify_cmd trusted boundary
 - [`docs/adr/0002-god-node-decomposition.md`](docs/adr/0002-god-node-decomposition.md) — architecture decision record for decomposing the 6-lens verification gate God Node into a deep VerificationHarness
+- [`docs/adr/0003-syntax-floor-consolidation.md`](docs/adr/0003-syntax-floor-consolidation.md) — architecture decision record for consolidating multi-language syntax checking behind a deep SyntaxFloor seam
+- [`docs/adr/0004-run-ledger-encapsulation.md`](docs/adr/0004-run-ledger-encapsulation.md) — architecture decision record for encapsulating on-disk state transitions and SAFE-2 framing into a deep RunLedger module
 - [`docs/release-policy.md`](docs/release-policy.md) — how a release is cut here, and the one enforced rule: a version may not be bumped until the version before it is tagged. Includes what each version gate does and does **not** prove
 - [`docs/engineering-rules.md`](docs/engineering-rules.md) — the working rules, each with the incident that paid for it and the gate that enforces it (or a statement that none does)
 - [`CHANGELOG.md`](CHANGELOG.md) — every release and what changed, newest first (Keep a Changelog format)

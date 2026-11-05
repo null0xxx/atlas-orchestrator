@@ -27,3 +27,11 @@ _Avoid_: Full-prompt preloading, unconditional context injection
 **Verification Harness**:
 The deep module encapsulating all 6 verification lenses, floor synthesis, and critic folding behind a single evaluation seam (`VerificationGate.evaluate()`).
 _Avoid_: Ad-hoc gate coordination, multi-script manual folding, fragmented verification pipeline
+
+**Syntax Floor**:
+The deep module encapsulating multi-language AST parsing, grammar verification (Python, Go, JS/TS, Bash), and native binary sandboxing behind a single atomic seam (`SyntaxFloor.check()`).
+_Avoid_: Fragmented astlens walk, leaking syntax runners, unencapsulated native execution
+
+**Run Ledger**:
+The deep module encapsulating state transitions, atomic JSON persistence, monotonic event sourcing, and SAFE-2 untrusted input wrapping behind an atomic transition seam (`RunLedger.transition()`).
+_Avoid_: Ad-hoc file mutations, scattered ctxstore calls, raw disk JSON tampering
