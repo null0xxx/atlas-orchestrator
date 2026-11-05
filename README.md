@@ -491,6 +491,7 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 - [`docs/agents/`](docs/agents/) — per-repo configuration for the `mattpocock-skills` engineering skills: the [issue tracker](docs/agents/issue-tracker.md) they read and write (GitHub, via `gh`), the [triage label vocabulary](docs/agents/triage-labels.md), and the [domain-doc consumer rules](docs/agents/domain.md). Edit these directly to change how those skills behave here
 - [`GLOSSARY.md`](GLOSSARY.md) — ubiquitous domain language and canonical terminology for Atlas Orchestrator
 - [`docs/adr/0001-suiterun-trusted-boundary.md`](docs/adr/0001-suiterun-trusted-boundary.md) — formalization of the suiterun operator verify_cmd trusted boundary
+- [`docs/adr/0002-god-node-decomposition.md`](docs/adr/0002-god-node-decomposition.md) — architecture decision record for decomposing the 6-lens verification gate God Node into a deep VerificationHarness
 - [`docs/release-policy.md`](docs/release-policy.md) — how a release is cut here, and the one enforced rule: a version may not be bumped until the version before it is tagged. Includes what each version gate does and does **not** prove
 - [`docs/engineering-rules.md`](docs/engineering-rules.md) — the working rules, each with the incident that paid for it and the gate that enforces it (or a statement that none does)
 - [`CHANGELOG.md`](CHANGELOG.md) — every release and what changed, newest first (Keep a Changelog format)

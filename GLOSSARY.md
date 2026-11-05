@@ -23,3 +23,7 @@ _Avoid_: Dangling pointer, orphan link, dead module
 **Progressive Disclosure**:
 The Antigravity and Atlas customization loading mechanism where only metadata is injected initially, pulling full instructions only when activated.
 _Avoid_: Full-prompt preloading, unconditional context injection
+
+**Verification Harness**:
+The deep module encapsulating all 6 verification lenses, floor synthesis, and critic folding behind a single evaluation seam (`VerificationGate.evaluate()`).
+_Avoid_: Ad-hoc gate coordination, multi-script manual folding, fragmented verification pipeline
