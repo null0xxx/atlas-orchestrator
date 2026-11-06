@@ -185,9 +185,39 @@ _KIMI_TOKEN_EXEMPT_FILES: frozenset[str] = frozenset(
 _KIMI_TOKEN_EXEMPT_PREFIX = "tests/"
 
 
+#: A generated host bundle (``scripts/hostbundle.py``) copies exempt sources under
+#: ``dist/<host>/``; the atlas skill is split there into ``skills/atlas/references/*.md``.
+_BUNDLE_PREFIX = "dist/"
+_ATLAS_SPLIT_PREFIX = "skills/atlas/references/"
+
+
+def _bundle_source(relpath: str) -> str:
+    """Map a generated bundle path back to the source it was copied from (pure).
+
+    ``dist/<host>/<path>`` -> ``<path>``; a split atlas stage file
+    ``skills/atlas/references/<n>.md`` -> ``skills/atlas/SKILL.md``. Any other path is
+    returned unchanged. Only the KIMI-token exemption consults this mapping: every
+    other pattern still scans the bundle in full.
+    """
+    if not relpath.startswith(_BUNDLE_PREFIX):
+        return relpath
+    parts = relpath.split("/", 2)
+    if len(parts) < 3:
+        return relpath
+    source = parts[2]
+    if source.startswith(_ATLAS_SPLIT_PREFIX):
+        return "skills/atlas/SKILL.md"
+    return source
+
+
 def _kimi_token_exempt(relpath: str) -> bool:
-    """Return True iff ``relpath`` is exempted from the two KIMI_* patterns only (pure)."""
-    return relpath in _KIMI_TOKEN_EXEMPT_FILES or relpath.startswith(_KIMI_TOKEN_EXEMPT_PREFIX)
+    """Return True iff ``relpath`` is exempted from the two KIMI_* patterns only (pure).
+
+    A generated bundle copy inherits its source's exemption, and nothing more.
+    """
+    source = _bundle_source(relpath)
+    return (relpath in _KIMI_TOKEN_EXEMPT_FILES or relpath.startswith(_KIMI_TOKEN_EXEMPT_PREFIX)
+            or (source != relpath and source in _KIMI_TOKEN_EXEMPT_FILES))
 
 
 # ---------------------------------------------------------------------------

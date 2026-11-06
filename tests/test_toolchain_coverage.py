@@ -47,6 +47,7 @@ DECLARED_TOOLCHAIN = {
     "git": "difftool / presnap / rollback — every git-object proof in the suite",
     "make": "predcov — the report-only recipe, invoked as the operator invokes it",
     "systemd-run": "runcheck — the live cgroup memory cap",
+    "agy": "hostbundle — Antigravity's own strict validator on the generated bundle",
 }
 
 #: The subset the RELEASE gate must have, installed explicitly by
@@ -57,7 +58,11 @@ DECLARED_TOOLCHAIN = {
 #: on honest infrastructure — the failure mode this project treats as its worst.
 #: Its absence still prints the coverage note, so the loss is visible rather than
 #: silent, which is the whole point of this module.
-REQUIRED_IN_CI = frozenset(DECLARED_TOOLCHAIN) - {"systemd-run"}
+#:
+#: `agy` is NOT here either: local and hosted CI without Antigravity must report
+#: its strict validation as NOT RUN and pass (#34); the evidence is recorded where
+#: `agy` exists, never inferred where it does not.
+REQUIRED_IN_CI = frozenset(DECLARED_TOOLCHAIN) - {"systemd-run", "agy"}
 
 REQUIRED = os.environ.get("ATLAS_REQUIRE_TOOLCHAIN") == "1"
 

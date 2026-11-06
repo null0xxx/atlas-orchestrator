@@ -1,0 +1,833 @@
+"""atlas-orchestrator deep run ledger: atomic state machine, SAFE-2 framing, event log.
+
+Encapsulates the lifecycle of an atlas-orchestrator run under `<base>/<run_id>/`:
+- Run identity (A1, #29): one request, one run. `start_run` mints a fresh run id,
+  records `owner_session_id`, and moves the session's ACTIVE pointer
+  `<base>/sessions/<session_id>.json`. A run key is a run id or a session HANDLE;
+  `resolve_run_dir` resolves a handle's leading component through that pointer, so
+  `<session>` and `<session>/tasks/<id>` address the active run and its children.
+  The pointer is untrusted target data (validated, never followed through symlinks);
+  without a valid pointer a key is literal, which keeps legacy runs (run id ==
+  session id) resolving.
+- Canonical FSM stage transitions with validation (fsm.legal_transition)
+- Atomic file persistence for state.json and artifacts (crash-safe)
+- SAFE-2 boundary isolation: automatic framing of untrusted inputs via safewrap
+- Monotonic append-only telemetry (log.jsonl) and event log (hooks.jsonl via ctxevents)
+- Two-phase rollback ledger support and confined artifact writing
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import re
+import secrets
+import time
+from typing import Sequence
+
+from scripts import ctxevents, safewrap
+from scripts.resume import TERMINAL_RUN_STATES
+
+# Single source of truth for canonical stages and subsets
+STAGES: tuple[str, ...] = (
+    "INIT",
+    "INTENT_CAPTURED",
+    "CLARIFY",
+    "TRIAGED",
+    "GROUNDED",
+    "CODED",
+    "VERIFIED",
+    "REFINE",
+    "OUTPUT",
+)
+CONDITIONAL_STAGES: tuple[str, ...] = ("CLARIFY", "REFINE")
+MANDATORY_STAGES: tuple[str, ...] = tuple(
+    s for s in STAGES if s not in CONDITIONAL_STAGES
+)
+
+FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
+    "intent", "success_criteria", "scope_paths", "verify_cmd", "baseline_sha",
+})
+PACKET_FREEZE_STAGE = "TRIAGED"
+
+_ROLLBACK_STAGE = "ROLLBACK"
+_ROLLBACK_INTENT = "rollback_intent"
+_ROLLBACK_COMPLETE = "rollback_complete"
+
+_RUN_ID_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]{1,128}\Z")
+
+#: Directory under the run base that holds one ACTIVE-run pointer per session (A1).
+SESSION_POINTER_DIR = "sessions"
+
+#: verdict.final_status() values mapped to the persisted ``final_status``.
+_FINAL_STATUS = {"OK": "VERIFIED", "UNVERIFIED": "UNVERIFIED"}
+
+
+def _now() -> str:
+    """Return the current UTC time as an ISO-8601 Z stamp."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+# Ensure ctxevents has append_event
+if not hasattr(ctxevents, "append_event"):
+    def _append_event(*args, **kwargs) -> pathlib.Path:
+        ts = kwargs.get("ts")
+        if len(args) == 4:
+            base, run_id, kind, payload = args
+            run_dir = str(pathlib.Path(base) / run_id)
+        elif len(args) == 3:
+            if isinstance(args[2], dict):
+                run_dir, kind, payload = args[0], args[1], args[2]
+            else:
+                base, run_id, kind = args[0], args[1], args[2]
+                payload = kwargs.get("payload", {})
+                run_dir = str(pathlib.Path(base) / run_id)
+        elif len(args) == 2:
+            run_dir, payload = args[0], args[1]
+            kind = kwargs.get("kind", "event")
+        elif len(args) == 1 and isinstance(args[0], dict):
+            payload = args[0]
+            run_dir = kwargs.get("run_dir", ".")
+            kind = kwargs.get("kind", "event")
+        else:
+            raise ValueError(f"Unexpected arguments to append_event: {args}, {kwargs}")
+
+        if hasattr(ctxevents, "record"):
+            return ctxevents.record(str(run_dir), str(kind), payload, ts=ts)
+        d = pathlib.Path(run_dir)
+        if not d.is_dir():
+            raise FileNotFoundError(f"run dir does not exist: {run_dir}")
+        if not isinstance(payload, dict):
+            raise TypeError("payload must be a JSON object")
+        entry = {"kind": str(kind), "ts": ts or _now(), "payload": payload}
+        p = d / "hooks.jsonl"
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        return p
+
+    ctxevents.append_event = _append_event
+
+
+class StaleRunCollisionError(RuntimeError):
+    """A second, DIFFERENT request arrived on a run id whose run already finished."""
+
+
+class SessionPointerError(ValueError):
+    """Raised when the session pointer location is unsafe (A1): a symlinked run base,
+    a symlinked ``sessions/`` dir, or a pointer path that is not a regular file."""
+
+
+class FrozenPacketError(ValueError):
+    """Raised when a transition tries to rewrite a frozen packet field."""
+
+
+class InvalidTransitionError(ValueError):
+    """Raised when an FSM transition is illegal under canonical rules."""
+
+
+def is_already_wrapped(value: str) -> bool:
+    """True iff value has already been wrapped by safewrap.wrap_untrusted."""
+    if not isinstance(value, str):
+        return False
+    v = value.strip()
+    return v.startswith("UNTRUSTED DATA (source: ") and v.endswith(safewrap.CLOSE_MARKER)
+
+
+def frame_untrusted_value(key: str, value):
+    """Frame untrusted string value using safewrap.wrap_untrusted if not already wrapped."""
+    if isinstance(value, str):
+        if not is_already_wrapped(value):
+            return safewrap.wrap_untrusted(key, value)
+        return value
+    elif isinstance(value, dict):
+        return frame_untrusted_data(value, key)
+    elif isinstance(value, list):
+        return [
+            frame_untrusted_value(key, item) if isinstance(item, (dict, list, str)) else item
+            for item in value
+        ]
+    return value
+
+
+def frame_untrusted_data(data: dict, parent_key: str = "") -> dict:
+    """Recursively frame any fields in data whose key indicates untrusted content."""
+    if not isinstance(data, dict):
+        return data
+    result = {}
+    for k, v in data.items():
+        k_str = str(k)
+        is_untrusted = "untrusted" in k_str.lower() or "untrusted" in parent_key.lower()
+        if is_untrusted:
+            result[k] = frame_untrusted_value(k_str, v)
+        elif isinstance(v, dict):
+            result[k] = frame_untrusted_data(v, k_str)
+        elif isinstance(v, list):
+            result[k] = [
+                frame_untrusted_data(item, k_str) if isinstance(item, dict) else item
+                for item in v
+            ]
+        else:
+            result[k] = v
+    return result
+
+
+class RunLedger:
+    """Encapsulates run directory creation, atomic persistence, FSM transitions, and SAFE-2 framing."""
+
+    _ARCHIVED_RUNS: list[tuple[str, str]] = []
+
+    def __init__(self, base: str, run_id: str):
+        self.base = str(base)
+        self.run_id = str(run_id)
+
+    @classmethod
+    def _run_dir(cls, base: str, run_id: str) -> pathlib.Path:
+        """Private alias of :meth:`resolve_run_dir`, kept for existing callers."""
+        return cls.resolve_run_dir(base, run_id)
+
+    @staticmethod
+    def split_handle(key: str) -> tuple[str, str]:
+        """Split a run key into ``(head, rest)``: ``"s/tasks/n1"`` -> ``("s", "tasks/n1")``."""
+        head, _, rest = str(key).partition("/")
+        return head, rest
+
+    @classmethod
+    def resolve_run_dir(cls, base: str, run_id: str) -> pathlib.Path:
+        """Return the directory for ``run_id`` — a run id, or a session HANDLE.
+
+        A1 (#29): a session OWNS runs; it is not one. When ``<base>/sessions/<head>.json``
+        names a valid active run, the leading component ``head`` is a session handle and
+        resolves to that run, so every ``(".atlas", "$ATLAS_SESSION_ID", ...)`` call site
+        addresses the run the current request started, and a weave child handle
+        ``<session>/tasks/<id>`` lands inside its root run. Without a pointer the key is
+        taken literally, which is how legacy runs (run id == session id) and explicit run
+        ids keep resolving.
+        """
+        head, rest = cls.split_handle(run_id)
+        active = cls.active_run_id(base, head) if head else None
+        if active:
+            return pathlib.Path(base) / active / rest if rest else pathlib.Path(base) / active
+        return pathlib.Path(base) / str(run_id)
+
+    @classmethod
+    def _pointer_path(cls, base: str, session_id: str) -> pathlib.Path:
+        return pathlib.Path(base) / SESSION_POINTER_DIR / ("%s.json" % session_id)
+
+    @classmethod
+    def active_run_id(cls, base: str, session_id: str) -> str | None:
+        """The run the session's current request started, or None.
+
+        The pointer lives inside the TARGET's ``.atlas/`` and is therefore untrusted:
+        it is honoured only when it is a regular file (not a symlink), names a valid
+        single-component run id, and that run directory is a real directory (not a
+        symlink) holding a ``state.json``. Anything else reads as "no active run",
+        which degrades to the literal (legacy) resolution — never to a planted path.
+        """
+        if not cls.valid_run_id(session_id):
+            return None
+        p = cls._pointer_path(base, session_id)
+        try:
+            if p.is_symlink() or not p.is_file() or p.parent.is_symlink():
+                return None
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        run_id = data.get("active_run_id") if isinstance(data, dict) else None
+        if not cls.valid_run_id(run_id):
+            return None
+        d = pathlib.Path(base) / run_id
+        if d.is_symlink() or not d.is_dir() or not (d / "state.json").is_file():
+            return None
+        return run_id
+
+    @classmethod
+    def new_run_id(cls) -> str:
+        """A fresh run id: ``r-<UTC stamp>-<random hex>``, valid under ``_RUN_ID_RE``."""
+        return "r-%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+                            secrets.token_hex(6))
+
+    @classmethod
+    def start_run(cls, base: str, session_id: str, task_packet: dict) -> str:
+        """Start a NEW run for one request in ``session_id`` and return its ``run_id``.
+
+        For a session id, never touches an earlier run of the session: a new request
+        beside an interrupted run, or an identical retry after a finished one, gets its
+        own directory, packet and refine budget. For a weave NODE key the child keeps
+        ``init_run``'s idempotence (see the node branch below). validate -> write: every check on the
+        session id and the pointer location runs BEFORE anything is created, so a
+        refusal leaves no orphan run behind. The session's active pointer is moved
+        only after the new run's state exists, so a crash in between leaves the
+        previous resolution intact.
+
+        Raises ``ValueError`` for an unsafe session id and ``SessionPointerError``
+        (a ``ValueError``) for an unsafe pointer location.
+        """
+        head, rest = cls.split_handle(session_id)
+        if rest:
+            # A weave NODE key (`<session>/tasks/<node_id>`): the inner atlas INIT of a
+            # node creates its child run under the root and never moves the pointer (B1).
+            parts = [head] + rest.split("/")
+            if (not all(cls.valid_run_id(x) for x in parts) or parts[1:2] != ["tasks"]
+                    or len(parts) != 3 or head == SESSION_POINTER_DIR):
+                raise ValueError("unsafe node run key: %r" % (session_id,))
+            base_dir = pathlib.Path(base)
+            if base_dir.is_symlink() or (base_dir / SESSION_POINTER_DIR).is_symlink():
+                raise SessionPointerError("symlinked run base or session pointer dir: %s" % base_dir)
+            root = cls.active_run_id(base, head) or head
+            root_dir = base_dir / root
+            if root_dir.is_symlink() or not (root_dir / "state.json").is_file():
+                raise ValueError("node %r has no root run to live in" % (session_id,))
+            # NOTE: a node key keeps init_run's idempotence -- re-dispatching a node with
+            # the same packet continues its existing child run (weave lease semantics).
+            return cls.init_run(base, session_id, task_packet)["run_id"]
+        if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
+            raise ValueError("unsafe session_id: %r" % (session_id,))
+        base_dir = pathlib.Path(base)
+        pointer = cls._pointer_path(base, session_id)
+        if base_dir.is_symlink() or pointer.parent.is_symlink():
+            raise SessionPointerError(
+                "symlinked run base or session pointer dir: %s" % pointer.parent)
+        if pointer.exists() and not pointer.is_symlink() and not pointer.is_file():
+            raise SessionPointerError("session pointer is not a regular file: %s" % pointer)
+        base_dir.mkdir(parents=True, exist_ok=True)
+        pointer.parent.mkdir(parents=True, exist_ok=True)
+        while True:
+            run_id = cls.new_run_id()
+            try:
+                (base_dir / run_id).mkdir()
+                break
+            except FileExistsError:
+                continue
+        (base_dir / run_id / "intent.txt").write_text(
+            str(task_packet.get("intent", "")), encoding="utf-8")
+        state = cls._initial_state(run_id, task_packet)
+        state["owner_session_id"] = session_id
+        cls._write_state_atomic(base, run_id, state)
+        cls._write_pointer(pointer, {"session_id": session_id, "active_run_id": run_id})
+        return run_id
+
+    @classmethod
+    def _write_pointer(cls, pointer: pathlib.Path, data: dict) -> None:
+        if pointer.is_symlink():
+            pointer.unlink()
+        tmp = pointer.with_name("%s.%d.%d.tmp" % (pointer.name, os.getpid(), time.time_ns()))
+        tmp.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, pointer)
+
+    @classmethod
+    def activate_run(cls, base: str, session_id: str, run_id: str, adopt: bool = False) -> str:
+        """Point the session handle at an existing, NON-terminal run; return its id.
+
+        Resume (A1, #29) uses this so every ``$ATLAS_SESSION_ID`` call site addresses the
+        run being continued, not the session's newest run. ``run_id`` is a literal
+        single-component run id (a legacy run whose id equals a session id included).
+        The run must be a real directory holding ``state.json``. A run owned by another
+        session is refused with ``PermissionError`` unless ``adopt`` is set; adoption is
+        recorded in the pointer only, so the run's own files stay byte-identical.
+        """
+        if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
+            raise ValueError("unsafe session_id: %r" % (session_id,))
+        if not cls.valid_run_id(run_id) or run_id == SESSION_POINTER_DIR:
+            raise ValueError("unsafe run_id: %r" % (run_id,))
+        base_dir = pathlib.Path(base)
+        d = base_dir / run_id
+        pointer = cls._pointer_path(base, session_id)
+        if base_dir.is_symlink() or pointer.parent.is_symlink():
+            raise SessionPointerError(
+                "symlinked run base or session pointer dir: %s" % pointer.parent)
+        if d.is_symlink() or not d.is_dir() or not (d / "state.json").is_file():
+            raise ValueError("no such run: %r" % (run_id,))
+        try:
+            st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError("unreadable state for run %r: %s" % (run_id, exc)) from exc
+        if not isinstance(st, dict):
+            raise ValueError("state for run %r is not an object" % (run_id,))
+        if pointer.exists() and not pointer.is_symlink() and not pointer.is_file():
+            raise SessionPointerError("session pointer is not a regular file: %s" % pointer)
+        if st.get("current_state") in TERMINAL_RUN_STATES:
+            raise ValueError("run %r is finished (%s); it cannot be resumed"
+                             % (run_id, st.get("current_state")))
+        owner = cls.run_owner(st, run_id)
+        if owner != session_id and not adopt:
+            raise PermissionError("run %r is owned by session %r, not %r"
+                                  % (run_id, owner, session_id))
+        pointer.parent.mkdir(parents=True, exist_ok=True)
+        data = {"session_id": session_id, "active_run_id": run_id}
+        if owner != session_id:
+            data["adopted_from_session"] = owner
+        cls._write_pointer(pointer, data)
+        return run_id
+
+    @classmethod
+    def run_owner(cls, state: dict, run_id: str) -> str:
+        """The session that owns a run; a legacy run (no owner recorded) owns itself."""
+        owner = state.get("owner_session_id") if isinstance(state, dict) else None
+        return owner if isinstance(owner, str) and owner else str(run_id)
+
+    @classmethod
+    def _read_state_or_empty(cls, base: str, run_id: str) -> dict:
+        try:
+            return json.loads((pathlib.Path(base) / run_id / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    @classmethod
+    def _initial_state(cls, run_id: str, task_packet: dict) -> dict:
+        return {
+            "run_id": run_id,
+            "created_ts": _now(),
+            "updated_ts": _now(),
+            "current_state": "INIT",
+            "intent": str(task_packet.get("intent", "")),
+            "success_criteria": list(task_packet.get("success_criteria", [])),
+            "stages": {},
+            "refine_passes": 0,
+            "draft_ref": "",
+            "verify_cmd": str(task_packet.get("verify_cmd", "")),
+            "scope_paths": list(task_packet.get("scope_paths", [])),
+            "baseline_sha": str(task_packet.get("baseline_sha", "")),
+        }
+
+    @classmethod
+    def _now(cls) -> str:
+        return _now()
+
+    @classmethod
+    def archived_runs(cls) -> list[tuple[str, str]]:
+        return list(cls._ARCHIVED_RUNS)
+
+    @classmethod
+    def _archive_finished_run(cls, base: str, run_id: str) -> str:
+        d = cls._run_dir(base, run_id)
+        n = 1
+        while cls._run_dir(base, "%s.%d" % (run_id, n)).exists():
+            n += 1
+        archived = "%s.%d" % (run_id, n)
+        d.rename(cls._run_dir(base, archived))
+        return archived
+
+    @classmethod
+    def _write_state_atomic(cls, base: str, run_id: str, state: dict) -> pathlib.Path:
+        """Atomically persist state to state.json, refreshing updated_ts."""
+        state["updated_ts"] = _now()
+        target = cls._run_dir(base, run_id) / "state.json"
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.{time.time_ns()}.tmp")
+        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        os.replace(tmp, target)
+        return target
+
+    @classmethod
+    def _append_log(cls, base: str, run_id: str, entry: dict) -> None:
+        p = cls._run_dir(base, run_id) / "log.jsonl"
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    @classmethod
+    def _iter_log_records(cls, base: str, run_id: str):
+        p = cls._run_dir(base, run_id) / "log.jsonl"
+        if not p.exists():
+            return
+        for line in p.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(rec, dict):
+                yield rec
+
+    @classmethod
+    def init_run(cls, base: str, run_id: str, task_packet: dict) -> dict:
+        """Create the run directory, write intent.txt, and initialize state.json atomically."""
+        d = cls._run_dir(base, run_id)
+        d.mkdir(parents=True, exist_ok=True)
+        intent = str(task_packet.get("intent", ""))
+        intent_path = d / "intent.txt"
+
+        if (d / "state.json").exists():
+            prior = cls.get_state(base, run_id)
+            if (
+                prior.get("current_state") in TERMINAL_RUN_STATES
+                and str(prior.get("intent", "")) != intent
+            ):
+                try:
+                    import sys
+                    ctxstore_mod = sys.modules.get("scripts.ctxstore")
+                    archive_fn = (
+                        getattr(ctxstore_mod, "_archive_finished_run", None)
+                        if ctxstore_mod
+                        else None
+                    ) or cls._archive_finished_run
+                    archived = archive_fn(base, run_id)
+                except OSError as exc:
+                    raise StaleRunCollisionError(
+                        "run %r already finished at %s with a different intent, and it "
+                        "could not be archived (%s). Continuing would review THIS "
+                        "request against the FIRST one's frozen packet -- its intent, "
+                        "scope_paths, verify_cmd and baseline_sha -- while reporting on "
+                        "this one. Start a new session for a new review."
+                        % (run_id, prior.get("current_state"), exc)
+                    ) from exc
+                d = cls._run_dir(base, run_id)
+                d.mkdir(parents=True, exist_ok=True)
+                intent_path = d / "intent.txt"
+                cls._ARCHIVED_RUNS.append((run_id, archived))
+
+        if not intent_path.exists():
+            intent_path.write_text(intent, encoding="utf-8")
+
+        if not (d / "state.json").exists():
+            head, rest = cls.split_handle(run_id)
+            active = cls.active_run_id(base, head) if rest else None
+            if active:
+                # A weave child addressed through its session handle: record the
+                # REAL ids, so the child is distinct from and attributable to its root.
+                initial_state = cls._initial_state(active + "/" + rest, task_packet)
+                initial_state["parent_run_id"] = active
+                initial_state["owner_session_id"] = head
+            elif rest.startswith("tasks/"):
+                # A child addressed by its root's literal run id (e.g. on resume).
+                initial_state = cls._initial_state(run_id, task_packet)
+                initial_state["parent_run_id"] = head
+                initial_state["owner_session_id"] = cls.run_owner(
+                    cls._read_state_or_empty(base, head), head)
+            else:
+                initial_state = cls._initial_state(run_id, task_packet)
+            cls._write_state_atomic(base, run_id, initial_state)
+
+        return cls.get_state(base, run_id)
+
+    @classmethod
+    def get_state(cls, base: str, run_id: str) -> dict:
+        """Load and return the run's state.json."""
+        p = cls._run_dir(base, run_id) / "state.json"
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    @classmethod
+    def packet_is_frozen(cls, state: dict) -> bool:
+        rec = (state.get("stages") or {}).get(PACKET_FREEZE_STAGE) or {}
+        return rec.get("status") == "done"
+
+    @classmethod
+    def transition(
+        cls,
+        base: str,
+        run_id: str,
+        stage: str,
+        updates: dict | None = None,
+        enforce_fsm: bool = True,
+        **telemetry,
+    ) -> dict:
+        """Record stage transition: validate FSM, frame untrusted updates, log telemetry and events, and write state atomically."""
+        st = cls.get_state(base, run_id)
+        current_state = st.get("current_state", "INIT")
+
+        if enforce_fsm:
+            from scripts import fsm
+            if not fsm.legal_transition(current_state, stage):
+                raise InvalidTransitionError(
+                    f"Illegal stage transition from {current_state!r} to {stage!r}"
+                )
+
+        previous_resolution = st.get("clarify_resolution")
+
+        def structured(value):
+            return isinstance(value, (dict, list)) or (
+                isinstance(value, str) and value.lstrip().startswith(("{", "["))
+            )
+
+        if (
+            updates
+            and "clarify_resolution" in updates
+            and structured(previous_resolution)
+            and not structured(updates["clarify_resolution"])
+        ):
+            raise ValueError("cannot erase a structured grilling interview")
+
+        if (
+            updates
+            and "clarify_resolution" in updates
+            and isinstance(previous_resolution, str)
+        ):
+            replacement = updates["clarify_resolution"]
+            if (
+                structured(previous_resolution)
+                and isinstance(replacement, str)
+                and structured(replacement)
+            ):
+                try:
+                    old_interview = json.loads(previous_resolution)
+                    new_interview = json.loads(replacement)
+                except ValueError:
+                    pass
+                else:
+                    if (
+                        isinstance(old_interview, dict)
+                        and isinstance(new_interview, dict)
+                        and old_interview.get("clear_task") is False
+                        and new_interview.get("clear_task") is True
+                    ):
+                        raise ValueError(
+                            "cannot relabel an existing interview as a clear task"
+                        )
+
+        if stage == PACKET_FREEZE_STAGE:
+            resolution = (updates or {}).get(
+                "clarify_resolution", previous_resolution
+            )
+            if structured(previous_resolution) and not structured(resolution):
+                raise ValueError(
+                    "cannot erase structured grilling resolution before packet freeze"
+                )
+            if structured(resolution):
+                from scripts import grilling_state
+
+                if not isinstance(resolution, str):
+                    raise ValueError(
+                        "structured grilling resolution must be a JSON string"
+                    )
+                interview = grilling_state.load(resolution)
+                if not grilling_state.triage_ready(interview):
+                    raise ValueError(
+                        "cannot freeze packet before explicit grilling confirmation"
+                    )
+
+        if updates and cls.packet_is_frozen(st):
+            frozen = sorted(FROZEN_PACKET_FIELDS & set(updates))
+            if frozen:
+                raise FrozenPacketError(
+                    "refusing to rewrite frozen packet field(s) %s at stage %r: the packet "
+                    "froze when %s was recorded. These fields are the basis of the whole "
+                    "verification -- rewriting verify_cmd or success_criteria mid-run makes "
+                    "the mandatory deterministic lenses pass on a run that tested nothing. "
+                    "If the intent genuinely changed, that is a NEW run, not an update."
+                    % (frozen, stage, PACKET_FREEZE_STAGE)
+                )
+
+        # Frame untrusted inputs via safewrap
+        framed_updates = frame_untrusted_data(updates) if updates else None
+
+        st["current_state"] = stage
+        if framed_updates:
+            st.update(framed_updates)
+        st.setdefault("stages", {})[stage] = {"status": "done", "ts": _now()}
+
+        # Canonical log.jsonl append
+        entry = {"run_id": st.get("run_id") or run_id, "stage": stage, "ts": _now()}
+        entry.update(telemetry)
+        cls._append_log(base, run_id, entry)
+
+        # Monotonic event logging via ctxevents.append_event
+        event_payload = {"stage": stage}
+        if telemetry:
+            event_payload.update(telemetry)
+        ctxevents.append_event(
+            str(cls._run_dir(base, run_id)), "stage_transition", event_payload
+        )
+
+        if stage == "REFINE":
+            st["refine_passes"] = cls.get_refine_passes(base, run_id)
+
+        if stage == "OUTPUT":
+            # A1: the final status is readable from the primary ledger, not only
+            # from the printed line. Unknown verdicts never read as verified.
+            st["final_status"] = _FINAL_STATUS.get(telemetry.get("verdict"), "UNVERIFIED")
+
+        # Atomic state write
+        cls._write_state_atomic(base, run_id, st)
+        return st
+
+    @classmethod
+    def get_refine_passes(cls, base: str, run_id: str) -> int:
+        """Return the authoritative refine-pass count from log.jsonl."""
+        count = 0
+        for rec in cls._iter_log_records(base, run_id):
+            if rec.get("stage") == "REFINE":
+                count += 1
+        return count
+
+    @classmethod
+    def write_artifact(cls, base: str, run_id: str, name: str, data) -> str:
+        p = cls._run_dir(base, run_id) / name
+        p.write_text(
+            json.dumps(data, indent=2) if isinstance(data, (dict, list)) else str(data),
+            encoding="utf-8",
+        )
+        return str(p)
+
+    @classmethod
+    def write_artifact_atomic(cls, base: str, run_id: str, name: str, data) -> pathlib.Path:
+        """Crash-safe write_artifact via temporary file and atomic replace."""
+        p = cls._run_dir(base, run_id) / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        payload = (
+            json.dumps(data, indent=2) if isinstance(data, (dict, list)) else str(data)
+        )
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, p)
+        return p
+
+    @classmethod
+    def read_artifact(cls, base: str, run_id: str, name: str):
+        p = cls._run_dir(base, run_id) / name
+        txt = p.read_text(encoding="utf-8")
+        return json.loads(txt) if name.endswith(".json") else txt
+
+    @classmethod
+    def write_draft(cls, base: str, run_id: str, text: str) -> str:
+        d = cls._run_dir(base, run_id)
+        n = len(list(d.glob("draft.v*.md"))) + 1
+        name = f"draft.v{n}.md"
+        p = d / name
+        p.write_text(text, encoding="utf-8")
+        (d / "draft.md").write_text(text, encoding="utf-8")
+        st = cls.get_state(base, run_id)
+        st["draft_ref"] = name
+        cls._write_state_atomic(base, run_id, st)
+        return str(p)
+
+    @classmethod
+    def read_draft(cls, base: str, run_id: str) -> str:
+        return (cls._run_dir(base, run_id) / "draft.md").read_text(encoding="utf-8")
+
+    @classmethod
+    def valid_run_id(cls, run_id) -> bool:
+        if not isinstance(run_id, str):
+            return False
+        if run_id in (".", ".."):
+            return False
+        return bool(_RUN_ID_RE.match(run_id))
+
+    @classmethod
+    def write_artifact_confined(cls, base: str, run_id: str, name: str, data) -> pathlib.Path:
+        if not cls.valid_run_id(run_id):
+            raise ValueError("unsafe run_id: %r" % (run_id,))
+        rel = pathlib.PurePosixPath(name)
+        if rel.is_absolute() or not rel.parts or any(p in ("", ".", "..") for p in rel.parts):
+            raise ValueError("unsafe artifact name: %r" % (name,))
+        base_dir = pathlib.Path(base).resolve()
+        run_dir = base_dir / (cls.active_run_id(base, run_id) or run_id)
+        if run_dir.is_symlink():
+            raise ValueError("symlinked run dir: %s" % run_dir)
+        probe = run_dir
+        for part in rel.parts:
+            probe = probe / part
+            if probe.is_symlink():
+                raise ValueError("symlinked path component: %s" % probe)
+        resolved = probe
+        if not resolved.resolve().is_relative_to(run_dir):
+            raise ValueError("artifact escapes the run dir: %r" % (name,))
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        text = data if isinstance(data, str) else json.dumps(data, indent=2, sort_keys=True)
+        tmp = resolved.parent / ("%s.%d.tmp" % (resolved.name, os.getpid()))
+        tmp.unlink(missing_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp, flags, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+        os.replace(tmp, resolved)
+        return resolved
+
+    @classmethod
+    def last_green_stage(cls, state: dict) -> str | None:
+        checkpoints = state.get("checkpoints") or {}
+        named = [s for s in checkpoints if s in STAGES]
+        if not named:
+            return None
+        return max(named, key=STAGES.index)
+
+    @classmethod
+    def rollback_to(
+        cls, base: str, run_id: str, target_sha: str, target_stage: str, event: str
+    ) -> dict:
+        if event not in (_ROLLBACK_INTENT, _ROLLBACK_COMPLETE):
+            raise ValueError(f"unknown rollback event: {event!r}")
+        if target_stage not in STAGES:
+            raise ValueError(f"unknown rollback target stage: {target_stage!r}")
+        st = cls.get_state(base, run_id)
+        entry = {
+            "run_id": run_id,
+            "stage": _ROLLBACK_STAGE,
+            "event": event,
+            "target_sha": target_sha,
+            "target_stage": target_stage,
+            "ts": _now(),
+        }
+        cls._append_log(base, run_id, entry)
+        if event == _ROLLBACK_INTENT:
+            st["rollback_pending"] = {
+                "target_sha": target_sha,
+                "target_stage": target_stage,
+            }
+        else:
+            st.pop("rollback_pending", None)
+            st["current_state"] = target_stage
+        cls._write_state_atomic(base, run_id, st)
+        return st
+
+    @classmethod
+    def pending_rollback(cls, base: str, run_id: str) -> dict | None:
+        pending: dict | None = None
+        for rec in cls._iter_log_records(base, run_id):
+            if rec.get("stage") != _ROLLBACK_STAGE:
+                continue
+            if rec.get("event") == _ROLLBACK_INTENT:
+                pending = {
+                    "target_sha": rec.get("target_sha", ""),
+                    "target_stage": rec.get("target_stage", ""),
+                }
+            elif rec.get("event") == _ROLLBACK_COMPLETE:
+                pending = None
+        return pending
+
+    # Instance-level convenience methods
+    def init(self, packet: dict) -> dict:
+        return self.init_run(self.base, self.run_id, packet)
+
+    def transition_to(
+        self,
+        stage: str,
+        updates: dict | None = None,
+        enforce_fsm: bool = True,
+        **telemetry,
+    ) -> dict:
+        return self.transition(
+            self.base,
+            self.run_id,
+            stage,
+            updates=updates,
+            enforce_fsm=enforce_fsm,
+            **telemetry,
+        )
+
+    def state(self) -> dict:
+        return self.get_state(self.base, self.run_id)
+
+    def refine_passes(self) -> int:
+        return self.get_refine_passes(self.base, self.run_id)
+
+
+# Module-level convenience functions
+init_run = RunLedger.init_run
+transition = RunLedger.transition
+get_state = RunLedger.get_state
+get_refine_passes = RunLedger.get_refine_passes
+write_artifact = RunLedger.write_artifact
+write_artifact_atomic = RunLedger.write_artifact_atomic
+read_artifact = RunLedger.read_artifact
+write_draft = RunLedger.write_draft
+read_draft = RunLedger.read_draft
+write_artifact_confined = RunLedger.write_artifact_confined
+last_green_stage = RunLedger.last_green_stage
+rollback_to = RunLedger.rollback_to
+pending_rollback = RunLedger.pending_rollback
+valid_run_id = RunLedger.valid_run_id
+packet_is_frozen = RunLedger.packet_is_frozen

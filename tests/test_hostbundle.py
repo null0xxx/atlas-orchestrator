@@ -1,0 +1,478 @@
+"""Tests for ``scripts/hostbundle.py`` -- the host bundle generator (ticket A6, #34).
+
+The seam under test is the generator CLI: ``main(argv)`` builds a complete
+Antigravity plugin root from the canonical sources plus the host profile, and
+``--verify`` regenerates into a temp dir and compares. Every assertion reads
+the GENERATED tree (or ``agy``'s own verdict on it), never prompt wording.
+
+``TestAgyStrictValidation`` runs the real ``agy plugin validate --strict
+--json`` when ``agy`` is on PATH and otherwise skips LOUDLY with the reason
+``NOT RUN: agy not installed`` -- a skip is never reported as a pass.
+"""
+from __future__ import annotations
+
+import io
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts import hostbundle  # noqa: E402
+
+_PROFILE = _ROOT / "references" / "host-profiles" / "antigravity.json"
+_SKILLS = {"atlas", "atlas-weave", "atlas-resume"}
+_ROLES = {
+    "code-quality-critic",
+    "context-scout",
+    "correctness-critic",
+    "elite-coder",
+    "integration-critic",
+    "planner",
+    "security-critic",
+}
+_LIMIT = 24000
+#: Claude Code tool wire names (an oracle independent of the profile). Every one the
+#: bundled text mentions must be mapped to a host tool or declared unavailable.
+#: ``Task`` is left out on purpose: the canonical text uses it only as English
+#: ("Task packet").
+_CLAUDE_TOOLS = (
+    "Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep",
+    "KillShell", "LS", "MultiEdit", "NotebookEdit", "Read", "SendMessage", "SlashCommand",
+    "Skill", "TaskOutput", "KillBash", "TodoWrite", "WebFetch", "WebSearch", "Write",
+)
+_VOCAB_LINE = re.compile(r"^- `([A-Za-z]+)` → (.+)$", re.M)
+_NON_HOST_TOOLS = ("read_file", "write_file", "edit_file")
+_WRITE_OR_SHELL = {
+    "run_command",
+    "write_to_file",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "invoke_subagent",
+    "define_subagent",
+}
+
+
+def _run(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = hostbundle.main(argv)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _tree(root: pathlib.Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def _frontmatter(text: str) -> tuple[list[str], str]:
+    """Return (frontmatter lines, body) of a generated markdown file."""
+    assert text.startswith("---\n"), text[:40]
+    end = text.index("\n---\n", 4)
+    return text[4:end].split("\n"), text[end + 5:]
+
+
+def _tools_block(lines: list[str]) -> list[str] | None:
+    """Return the YAML block-list under ``tools:`` or None when not a list."""
+    for i, line in enumerate(lines):
+        if line == "tools:":
+            items = []
+            for nxt in lines[i + 1:]:
+                m = re.fullmatch(r"  - ([a-z_]+)", nxt)
+                if not m:
+                    break
+                items.append(m.group(1))
+            return items
+        if line.startswith("tools:"):
+            return None  # scalar or flow form -- not the block list we emit
+    return None
+
+
+class _GeneratedBundle(unittest.TestCase):
+    """One generated bundle shared by the shape tests (generation is ~1s)."""
+
+    tmp: tempfile.TemporaryDirectory
+    bundle: pathlib.Path
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.bundle = pathlib.Path(cls.tmp.name) / "bundle"
+        rc, _, err = _run(["--host", "antigravity", "--out", str(cls.bundle)])
+        if rc != 0:
+            raise AssertionError(f"generation failed rc={rc}: {err}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+
+class TestDeterminism(unittest.TestCase):
+    def test_two_runs_are_byte_identical(self):
+        with tempfile.TemporaryDirectory() as td:
+            a, b = pathlib.Path(td) / "a", pathlib.Path(td) / "b"
+            self.assertEqual(_run(["--host", "antigravity", "--out", str(a)])[0], 0)
+            self.assertEqual(_run(["--host", "antigravity", "--out", str(b)])[0], 0)
+            ta, tb = _tree(a), _tree(b)
+            self.assertGreater(len(ta), 20)
+            self.assertEqual(sorted(ta), sorted(tb))
+            for rel in ta:
+                self.assertEqual(ta[rel], tb[rel], rel)
+
+    def test_build_is_pure_over_the_source(self):
+        profile = hostbundle.load_profile(_PROFILE)
+        self.assertEqual(hostbundle.build(_ROOT, profile), hostbundle.build(_ROOT, profile))
+
+
+class TestWriteDiscipline(unittest.TestCase):
+    def test_refuses_to_overwrite_an_existing_destination(self):
+        with tempfile.TemporaryDirectory() as td:
+            dest = pathlib.Path(td) / "bundle"
+            dest.mkdir()
+            (dest / "keep.txt").write_text("mine\n", encoding="utf-8")
+            rc, _, err = _run(["--host", "antigravity", "--out", str(dest)])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("exists", err)
+            self.assertEqual(_tree(dest), {"keep.txt": b"mine\n"})
+
+    def test_invalid_build_writes_nothing(self):
+        """A SKILL.md that cannot fit the load limit fails validation BEFORE any write."""
+        with tempfile.TemporaryDirectory() as td:
+            profile = json.loads(_PROFILE.read_text(encoding="utf-8"))
+            profile["skill_load_limit_bytes"] = 500
+            prof = pathlib.Path(td) / "tiny.json"
+            prof.write_text(json.dumps(profile), encoding="utf-8")
+            dest = pathlib.Path(td) / "bundle"
+            rc, _, err = _run(["--host", "antigravity", "--profile", str(prof), "--out", str(dest)])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("SKILL.md", err)
+            self.assertFalse(dest.exists())
+            self.assertEqual(sorted(p.name for p in pathlib.Path(td).iterdir()), ["tiny.json"])
+
+
+class TestVerifyMode(unittest.TestCase):
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.dest = pathlib.Path(self._td.name) / "bundle"
+        self.assertEqual(_run(["--host", "antigravity", "--out", str(self.dest)])[0], 0)
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _verify(self):
+        return _run(["--host", "antigravity", "--out", str(self.dest), "--verify"])
+
+    def test_clean_bundle_verifies(self):
+        rc, out, _ = self._verify()
+        self.assertEqual(rc, 0, out)
+
+    def test_hand_edit_fails_verify(self):
+        target = self.dest / "agents" / "security-critic.md"
+        target.write_text(target.read_text(encoding="utf-8") + "\nhand edit\n", encoding="utf-8")
+        rc, _, err = self._verify()
+        self.assertEqual(rc, 1)
+        self.assertIn("agents/security-critic.md", err)
+
+    def test_extra_file_fails_verify(self):
+        (self.dest / "skills" / "rogue").mkdir()
+        (self.dest / "skills" / "rogue" / "SKILL.md").write_text("x\n", encoding="utf-8")
+        rc, _, err = self._verify()
+        self.assertEqual(rc, 1)
+        self.assertIn("skills/rogue/SKILL.md", err)
+
+    def test_missing_file_fails_verify(self):
+        (self.dest / "hooks.json").unlink()
+        rc, _, err = self._verify()
+        self.assertEqual(rc, 1)
+        self.assertIn("hooks.json", err)
+
+    def test_missing_bundle_fails_verify(self):
+        shutil.rmtree(self.dest)
+        rc, _, _ = self._verify()
+        self.assertEqual(rc, 1)
+
+
+class TestSkills(_GeneratedBundle):
+    def test_exactly_three_skills(self):
+        skill_dirs = {p.name for p in (self.bundle / "skills").iterdir() if p.is_dir()}
+        self.assertEqual(skill_dirs, _SKILLS)
+        self.assertEqual(
+            {p.parent.name for p in self.bundle.rglob("SKILL.md")}, _SKILLS,
+            "a SKILL.md outside the three first-party skills would be loaded as a skill",
+        )
+
+    def test_every_skill_md_within_host_load_limit(self):
+        found = list(self.bundle.rglob("SKILL.md"))
+        self.assertEqual(len(found), 3)
+        for path in found:
+            size = path.stat().st_size
+            self.assertLessEqual(size, _LIMIT, f"{path.relative_to(self.bundle)} is {size} bytes")
+
+    def test_split_skill_points_at_every_stage_file_and_each_exists(self):
+        skill = self.bundle / "skills" / "atlas"
+        text = (skill / "SKILL.md").read_text(encoding="utf-8")
+        refs = sorted((skill / "references").glob("*.md"))
+        self.assertGreater(len(refs), 5)
+        cited = re.findall(r"`skills/atlas/(references/[0-9]{2}-[a-z0-9-]+\.md)`", text)
+        self.assertEqual(sorted(cited), [f"references/{ref.name}" for ref in refs])
+        for rel in cited:
+            self.assertTrue((skill / rel).is_file(), rel)
+
+    def test_split_preserves_every_canonical_byte_of_the_body(self):
+        canonical = (_ROOT / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8")
+        _, body = _frontmatter(canonical)
+        skill = self.bundle / "skills" / "atlas"
+        parts = "".join(p.read_text(encoding="utf-8") for p in sorted((skill / "references").glob("*.md")))
+        # The lead (before the first split heading) stays inline; the rest is in stage files.
+        lead = body[: len(body) - len(parts)]
+        self.assertEqual(lead + parts, body)
+        self.assertIn(lead.strip()[:200], (skill / "SKILL.md").read_text(encoding="utf-8"))
+
+    def test_frontmatter_names_match_directories(self):
+        for name in _SKILLS:
+            lines, _ = _frontmatter((self.bundle / "skills" / name / "SKILL.md").read_text(encoding="utf-8"))
+            self.assertIn(f"name: {name}", lines)
+
+
+class TestStageIndex(_GeneratedBundle):
+    def test_every_non_stage_section_is_read_now_and_every_stage_on_entry(self):
+        text = (self.bundle / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8")
+        entries = re.findall(r"^( *)- `skills/atlas/references/[^`]+` -- (.+)$", text, re.M)
+        self.assertGreater(len(entries), 5)
+        for indent, rest in entries:
+            if indent:  # a ### stage under the state machine
+                self.assertIn("on entering this stage", rest)
+            else:  # a ## section: applies to every stage
+                self.assertIn("read now", rest)
+        tail = [rest for indent, rest in entries if not indent][-2:]
+        self.assertTrue(all("read now" in r for r in tail), "sections AFTER the stages must be read now too")
+
+
+class TestSplitSectionsPure(unittest.TestCase):
+    def test_heading_inside_a_code_fence_is_not_a_split_point(self):
+        body = ("lead\n## A\ntext\n```bash\n## not a heading\n### nor this\n```\n"
+                "~~~\n## still fenced\n~~~\n### B\nend\n")
+        lead, sections = hostbundle.split_sections(body)
+        self.assertEqual(lead, "lead\n")
+        self.assertEqual([(lvl, title) for lvl, title, _ in sections], [(2, "A"), (3, "B")])
+        self.assertEqual(lead + "".join(c for _, _, c in sections), body)
+
+    def test_other_fence_marker_does_not_close_the_fence(self):
+        body = "```\n~~~\n## inside\n```\n## out\n"
+        lead, sections = hostbundle.split_sections(body)
+        self.assertEqual([t for _, t, _ in sections], ["out"])
+
+
+class TestHostVocabulary(_GeneratedBundle):
+    """One host vocabulary, everywhere: rules, every skill and every agent agree with the profile."""
+
+    def _profile(self):
+        return json.loads(_PROFILE.read_text(encoding="utf-8"))
+
+    def _texts(self):
+        files = sorted(self.bundle.glob("skills/*/SKILL.md")) + sorted(self.bundle.glob("skills/*/references/*.md"))
+        files += sorted((self.bundle / "agents").glob("*.md"))
+        return {p.relative_to(self.bundle).as_posix(): p.read_text(encoding="utf-8") for p in files}
+
+    def test_every_claude_tool_in_bundled_text_is_mapped_or_declared_unavailable(self):
+        profile = self._profile()
+        covered = set(profile["agents"]["tool_map"]) | set(profile["unavailable_tools"])
+        self.assertEqual(profile["agents"]["tool_map"]["AskUserQuestion"], ["ask_question"])
+        for rel, text in self._texts().items():
+            used = {name for name in _CLAUDE_TOOLS if re.search(rf"\b{name}\b", text)}
+            self.assertLessEqual(used, covered, f"{rel}: {sorted(used - covered)}")
+
+    def test_rules_and_every_preamble_carry_the_same_vocabulary(self):
+        profile = self._profile()
+        expected = set(profile["agents"]["tool_map"]) | set(profile["unavailable_tools"])
+        rules = (self.bundle / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        reference = dict(_VOCAB_LINE.findall(rules))
+        self.assertEqual(set(reference), expected)
+        for name, hosts in profile["agents"]["tool_map"].items():
+            for host_tool in hosts:
+                self.assertIn(f"`{host_tool}`", reference[name], name)
+        carriers = list(self.bundle.glob("skills/*/SKILL.md")) + list((self.bundle / "agents").glob("*.md"))
+        self.assertEqual(len(carriers), 10)
+        for path in carriers:
+            self.assertEqual(dict(_VOCAB_LINE.findall(path.read_text(encoding="utf-8"))), reference,
+                             path.relative_to(self.bundle).as_posix())
+
+    def test_rules_name_no_non_host_tool_and_no_auto_apply_claim(self):
+        rules = (self.bundle / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        for bad in _NON_HOST_TOOLS:
+            self.assertNotIn(bad, rules)
+        self.assertNotIn("All mutations occur in", rules)
+        self.assertIn("never auto-appl", rules)
+
+    def test_rules_role_table_matches_generated_agents(self):
+        rules = (self.bundle / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        for path in sorted((self.bundle / "agents").glob("*.md")):
+            lines, _ = _frontmatter(path.read_text(encoding="utf-8"))
+            model = next(ln.split(":", 1)[1].strip() for ln in lines if ln.startswith("model:"))
+            tools = ", ".join(f"`{t}`" for t in _tools_block(lines))
+            row = re.search(rf"^\| `{path.stem}` \| `{model}` \| (read-only|writable) \| {re.escape(tools)} \|$", rules, re.M)
+            self.assertIsNotNone(row, path.stem)
+
+    def test_skill_preamble_overrides_the_claude_only_tool_rule(self):
+        for path in self.bundle.glob("skills/*/SKILL.md"):
+            text = path.read_text(encoding="utf-8")
+            first_heading = text.index("\n# ")
+            self.assertIn("fabricated and banned", text[:first_heading], path.parent.name)
+
+
+class TestAgents(_GeneratedBundle):
+    def _agents(self):
+        return {p.stem: p.read_text(encoding="utf-8") for p in (self.bundle / "agents").glob("*.md")}
+
+    def test_seven_roles(self):
+        self.assertEqual(set(self._agents()), _ROLES)
+
+    def test_tools_are_yaml_lists_of_host_tool_names(self):
+        profile = json.loads(_PROFILE.read_text(encoding="utf-8"))
+        host_tools = {t for ts in profile["agents"]["tool_map"].values() for t in ts}
+        host_tools |= set(profile["agents"]["base_tools"])
+        for role, text in self._agents().items():
+            lines, _ = _frontmatter(text)
+            tools = _tools_block(lines)
+            self.assertIsNotNone(tools, f"{role}: tools is not a YAML block list")
+            self.assertTrue(tools, role)
+            self.assertEqual(tools, sorted(set(tools)), role)
+            self.assertLessEqual(set(tools), host_tools, role)
+
+    def test_read_only_roles_get_no_write_and_no_shell(self):
+        for role, text in self._agents().items():
+            tools = set(_tools_block(_frontmatter(text)[0]) or [])
+            if role == "elite-coder":
+                self.assertIn("write_to_file", tools)
+                self.assertIn("run_command", tools)
+                continue
+            self.assertFalse(tools & _WRITE_OR_SHELL, f"{role}: {sorted(tools & _WRITE_OR_SHELL)}")
+            self.assertIn("view_file", tools, role)
+
+    def test_models_are_valid_host_tiers(self):
+        for role, text in self._agents().items():
+            models = [ln for ln in _frontmatter(text)[0] if ln.startswith("model:")]
+            self.assertEqual(len(models), 1, role)
+            self.assertIn(models[0].split(":", 1)[1].strip(), {"pro", "flash", "inherit"}, role)
+
+    def test_body_is_the_canonical_body(self):
+        for role, text in self._agents().items():
+            canonical = (_ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8")
+            body = _frontmatter(text)[1]
+            self.assertTrue(body.endswith(_frontmatter(canonical)[1]), role)
+            self.assertNotEqual(body, _frontmatter(canonical)[1], f"{role}: no host preamble")
+
+    def test_preamble_states_the_actual_grant(self):
+        for role, text in self._agents().items():
+            lines, body = _frontmatter(text)
+            canonical = _frontmatter((_ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8"))[1]
+            preamble = body[: len(body) - len(canonical)]
+            m = re.search(r"^Your tool grant on this host: (.+)\.$", preamble, re.M)
+            self.assertIsNotNone(m, role)
+            granted = re.findall(r"`([a-z_]+)`", m.group(1))
+            self.assertEqual(granted, _tools_block(lines), role)
+            if "run_command" not in granted:
+                self.assertIn("no shell", preamble, role)
+
+    def test_scout_is_told_to_report_sha_unavailable_not_guess(self):
+        text = self._agents()["context-scout"]
+        body = _frontmatter(text)[1]
+        canonical = _frontmatter((_ROOT / "agents" / "context-scout.md").read_text(encoding="utf-8"))[1]
+        preamble = body[: len(body) - len(canonical)]
+        self.assertIn("sha", preamble)
+        self.assertIn('"unavailable"', preamble)
+
+
+class TestPluginRoot(_GeneratedBundle):
+    def test_manifest_has_at_most_three_prompts(self):
+        manifest = json.loads((self.bundle / ".antigravity-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["name"], "atlas-orchestrator")
+        self.assertLessEqual(len(manifest.get("suggestedPrompts", [])), 3)
+        self.assertFalse((self.bundle / "plugin.json").exists(), "a root plugin.json would be shadowed")
+
+    def test_hooks_rules_and_hook_scripts(self):
+        hooks = json.loads((self.bundle / "hooks.json").read_text(encoding="utf-8"))
+        self.assertTrue(hooks)
+        self.assertFalse((self.bundle / "hooks" / "hooks.json").exists())
+        for cmd in re.findall(r"\./(hooks/[A-Za-z0-9_.-]+\.sh)", json.dumps(hooks)):
+            self.assertTrue((self.bundle / cmd).is_file(), cmd)
+        self.assertTrue((self.bundle / "rules" / "AGENTS.md").is_file())
+        self.assertFalse((self.bundle / "AGENTS.md").exists())
+
+    def test_python_runtime_import_closure_is_complete(self):
+        scripts = self.bundle / "scripts"
+        self.assertTrue((scripts / "__init__.py").is_file())
+        for mod in ("ctxstore", "verdict", "floorsynth", "resume", "validate", "rubric"):
+            self.assertTrue((scripts / f"{mod}.py").is_file(), mod)
+        bundled = {p.stem for p in scripts.glob("*.py")}
+        for path in scripts.glob("*.py"):
+            for dep in hostbundle.script_imports(path.read_text(encoding="utf-8")):
+                self.assertIn(dep, bundled, f"{path.name} imports scripts.{dep}")
+
+    def test_runtime_imports_from_the_bundle_alone(self):
+        """The skills' core modules import with ONLY the bundle on sys.path."""
+        code = "from scripts import ctxstore, verdict, floorsynth, validate, resume, rubric; print('ok')"
+        proc = subprocess.run(
+            [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(self.bundle)!r}); {code}"],
+            capture_output=True, text=True, cwd=self.bundle, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "ok")
+
+    def test_no_python_caches_in_bundle(self):
+        self.assertEqual([p for p in self.bundle.rglob("*") if "__pycache__" in p.parts or p.suffix == ".pyc"], [])
+
+
+class TestCommittedBundle(unittest.TestCase):
+    """The TRACKED bundle equals a fresh regeneration from the tracked sources."""
+
+    def test_tracked_bundle_verifies(self):
+        rc, out, err = _run(["--host", "antigravity", "--verify"])
+        self.assertEqual(rc, 0, out + err)
+
+    def test_bundle_location_is_scanned_by_no_host(self):
+        profile = json.loads(_PROFILE.read_text(encoding="utf-8"))
+        first = pathlib.PurePosixPath(profile["bundle_dir"]).parts[0]
+        self.assertNotIn(first, {"skills", "agents", "rules", "hooks", "commands", ".claude", ".agents",
+                                 ".agent", ".codex", ".opencode", ".antigravity-plugin", ".claude-plugin"})
+        # Claude's discovery of the repo root is unchanged: its manifest names no bundle path.
+        claude_manifest = (_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+        self.assertNotIn(profile["bundle_dir"], claude_manifest)
+
+
+class TestAgyStrictValidation(_GeneratedBundle):
+    """agy's own strict validator on the generated bundle (acceptance criterion A1)."""
+
+    def test_agy_strict_validation(self):
+        agy = shutil.which("agy")
+        if agy is None:
+            sys.stderr.write("\nNOT RUN: agy not installed -- Antigravity strict validation was NOT run\n")
+            self.skipTest("NOT RUN: agy not installed")
+        proc = subprocess.run(
+            [agy, "plugin", "validate", str(self.bundle), "--strict", "--json"],
+            capture_output=True, text=True, timeout=120,
+        )
+        report = json.loads(proc.stdout)
+        errors = [f for f in report["findings"] if f["severity"] == "error"]
+        warnings = [f for f in report["findings"] if f["severity"] == "warning"]
+        self.assertEqual(proc.returncode, 0, json.dumps(report["findings"], indent=1))
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(report["components"]["agents"], 7)
+        self.assertEqual(report["components"]["skills"], 3)
+        self.assertFalse([f for f in report["findings"] if "only the first" in f["message"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

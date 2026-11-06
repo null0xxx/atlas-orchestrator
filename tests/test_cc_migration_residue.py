@@ -276,5 +276,39 @@ class TestMainRealRepo(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue() + err.getvalue())
 
 
+
+class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
+    """A generated host bundle (dist/<host>/, scripts/hostbundle.py) carries copies of
+    exempt sources; the KIMI-token exemption follows the copy, and nothing else does."""
+
+    TOKEN = "Kimi CLI's `${KIMI_SKILL_DIR}` token\n"
+
+    def test_a_bundle_copy_of_an_exempt_source_is_exempt_for_kimi_tokens(self) -> None:
+        for rel in ("dist/antigravity/scripts/contextgraph.py",
+                    "dist/antigravity/hooks/init-env.sh",
+                    "dist/antigravity/skills/atlas-resume/SKILL.md",
+                    "dist/antigravity/skills/atlas/references/01-claude-code-platform-facts.md"):
+            with self.subTest(rel=rel):
+                self.assertEqual(residue.find_residue_in_text(rel, self.TOKEN), [])
+
+    def test_a_bundle_copy_of_a_non_exempt_source_is_still_caught(self) -> None:
+        hits = residue.find_residue_in_text("dist/antigravity/scripts/verdict.py", self.TOKEN)
+        self.assertEqual(len(hits), 1)
+
+    def test_other_patterns_are_still_caught_in_the_bundle(self) -> None:
+        hits = residue.find_residue_in_text("dist/antigravity/scripts/contextgraph.py",
+                                            "ReadMediaFile(x)\n")
+        self.assertEqual(len(hits), 1)
+
+    def test_a_non_atlas_split_or_skill_in_the_bundle_is_still_caught(self) -> None:
+        """Pins _ATLAS_SPLIT_PREFIX: only the atlas skill's stage files map to its SKILL.md."""
+        for rel in ("dist/antigravity/skills/atlas-weave/SKILL.md",
+                    "dist/antigravity/skills/atlas-weave/references/01-state-machine.md",
+                    "dist/antigravity/skills/other/references/01-x.md",
+                    "dist/antigravity/skills/atlas-resume/references/01-x.md"):
+            with self.subTest(rel=rel):
+                self.assertEqual(len(residue.find_residue_in_text(rel, self.TOKEN)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

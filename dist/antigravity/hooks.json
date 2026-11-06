@@ -1,0 +1,40 @@
+{
+  "atlas-orchestrator": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./hooks/init-env.sh",
+        "timeout": 15
+      },
+      {
+        "type": "command",
+        "command": "sh ./hooks/session-resume.sh",
+        "timeout": 15
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./hooks/guard-destructive.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./hooks/telemetry.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
