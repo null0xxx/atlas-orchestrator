@@ -1,4 +1,7 @@
 ### OUTPUT  (terminal — the third and last sanctioned gate)
+- **Headless assumptions (A4, #32).** If `assumptions.json` exists in the run directory, list every
+  assumption (id, question, what was assumed) in the report — the user must see what was decided
+  without them.
 - **Compute final status, record OUTPUT first, then run the bookkeeping backstop** (recording
   OUTPUT *before* `missing_stages` prevents OUTPUT itself showing as "missing"):
   ```

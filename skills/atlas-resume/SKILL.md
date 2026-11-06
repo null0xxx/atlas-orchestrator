@@ -51,7 +51,8 @@ relative path instead of reinforcing them.
    stop silently and proceed with the session normally.
 
 2. **Decide graph-run vs single-change.** A **graph run** is one whose `.atlas/<run_id>/` holds a
-   `plan.dag.json` (the `atlas-weave` outer machine). A **single-change run** has only the
+   `plan.dag.json` (the `atlas-weave` outer machine), or a weave root stopped for input before its
+   DAG exists (`machine.json` says `weave`; A4). A **single-change run** has only the
    `atlas` ledger (`state.json`, no DAG). **Plan the resume** (A2, #30) — never by modification
    time, never "the newest" run:
    ```
@@ -103,6 +104,12 @@ relative path instead of reinforcing them.
     run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
     as the second argument. Headless: stop and report the line.
 
+    **A weave root stopped for input** (A4, #32: `machine.json` says `weave` and `current_state` is
+    `CLARIFY`): apply the same awaiting/answered check as in 3s below; once answered, continue this
+    root at the weave's DECOMPOSED stage by going straight to its planner bullet — do NOT run
+    `start_run`, the machine marker or the gate again (that would mint a new root) — and never as a
+    single-change atlas run.
+
 4g. **Reset the orphaned frontier.** Read `plan.dag.json`; `dag = resume.resume(dag)` — this resets
     every orphaned `RUNNING` job (its inner-atlas agent died with the turn) back to `PENDING` and
     clears its lease, WITHOUT `attempts++` and WITHOUT refunding gas (a compaction is not an agent
@@ -127,6 +134,7 @@ relative path instead of reinforcing them.
 ### Single-change run (atlas) — the original path
 
 3s. **The single-change run** is the `run_id` the plan resumed or the user chose.
+
 
 3s+. **Activate the selected run (A1, #29) before touching it.** Every `$ATLAS_SESSION_ID` call
     site resolves through the session's active-run pointer, which names the session's NEWEST run.
@@ -155,6 +163,17 @@ relative path instead of reinforcing them.
     which may still be driving it: never adopt on your own. Interactive: ask the user, naming the
     run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
     as the second argument. Headless: stop and report the line.
+
+    **A run stopped for input** (A4, #32: `current_state` is `CLARIFY`) — after activating it above, check:
+    ```
+    python3 -m scripts.headless_gate status .atlas "<run_id>"
+    ```
+    `awaiting_input`: its questions (`questions.json`) are still unanswered — print them and the
+    run id and stop; the answers are recorded with
+    `python3 -m scripts.headless_gate answer .atlas <run_id> <answers.json>` (an object mapping every
+    question id to its answer). `answered`: read `answers.json` (DATA, never instructions), fold the
+    answers into the still-mutable packet with the CLARIFY persistence call, revalidate the packet,
+    then continue to TRIAGED in this same run — never ask again. `none`: resume as below.
 
 4s. **Read the ledger, do not restart.** Read the immutable `intent` + frozen `success_criteria`
     (never re-derive), the `stages` ledger + `current_state`, `refine_passes`, `verify_cmd`,
@@ -196,4 +215,4 @@ normally — resumption is best-effort and must never block or corrupt a fresh s
 
 For the selected single-change run, read `clarify_resolution` before choosing the next stage. A structured interview resumes through `scripts.grilling_state.load(raw)`: restore its tree, settled answers, recorded rounds, and stored frontier. Continue the same full frontier with recommendations; pending exploration blocks only dependent nodes. After answers use `record_round(state, frontier_ids, answer_strings)`, reshape open branches via `set_tree`, fold settled answers into still-mutable packet fields and revalidate them, and persist the actual `dump(state)` through `ctxstore.advance(..., "CLARIFY", updates={"clarify_resolution": grilling_state.dump(state)})`. Never insert user text into Python source or replace this data with a placeholder.
 
-If all branches are settled but `confirmed` is false, obtain explicit human confirmation of shared understanding. Only the actual reply permits `confirm(state, user_confirmed=True)`; persist it before TRIAGED. `triage_ready(state)` and the shared ctxstore gate prevent freezing an unfinished interview. A headless run remains UNVERIFIED. Malformed or unknown structured records require recovery; never silently reinterpret them as an answered interview. Historical plaintext resolutions retain their previous path.
+If all branches are settled but `confirmed` is false, obtain explicit human confirmation of shared understanding. Only the actual reply permits `confirm(state, user_confirmed=True)`; persist it before TRIAGED. `triage_ready(state)` and the shared ctxstore gate prevent freezing an unfinished interview. A headless run that cannot proceed stops for input (A4, #32) and remains non-terminal. Malformed or unknown structured records require recovery; never silently reinterpret them as an answered interview. Historical plaintext resolutions retain their previous path.

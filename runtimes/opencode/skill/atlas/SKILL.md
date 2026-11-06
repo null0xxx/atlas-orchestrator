@@ -459,7 +459,25 @@ refine-pass counter).
 - After the complete round's answers, call `record_round(state, frontier_ids, answer_strings)` and persist `dump(state)` again. This records decisions and computes the next frontier. Fold settled answers into the still-mutable task packet (intent, success criteria, scope paths, verification command) as appropriate; include these packet updates alongside the actual structured resolution in the same CLARIFY persistence call. Keep the raw request as immutable source data. Revalidate the updated task packet and load-bearing fields before confirmation; do not freeze a confirmed interview whose missing packet fields were never filled. Recompute the design tree as answers reveal branches, persist it, and continue. Resume the stored tree, answers, and frontier after interruption; never restart or infer missing answers.
 - An empty frontier is insufficient while any fact or dependent branch remains unsettled. When every tree node is answered, summarize the shared understanding and wait for explicit human confirmation. Only on the actual confirming reply call `confirm(state, user_confirmed=True)` and persist `dump(state)` again. Require `triage_ready(state)` before TRIAGED; `ctxstore.advance` enforces this for structured interviews. It rejects malformed or unknown structured states. Legacy plaintext resolutions retain their prior behavior; they are not the format for new interviews.
 - **Headless:** no human is present. do **not**
-    attempt to ask. Never treat automatic replies as user answers or call `confirm`. Persist explicit assumptions as separate data without settling user-owned decisions, and output UNVERIFIED before TRIAGED. A clear headless task retains the existing fast path.
+    attempt to ask, never treat automatic replies as user answers, and never call `confirm`. Apply the **headless stop rule** (A4, #32) on EVERY
+    headless run before TRIAGED — also when the task looked clear and CLARIFY would be skipped (a
+    missing `verify_cmd` still stops it): write every
+    open question you identified as a JSON list `[{"id", "category", "question", "recommendation"}]`
+    to `/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json` (an empty list `[]` when there is none), using
+    category `scope`, `acceptance`, `permission`, `naming`, `style`, `implementation` or
+    `test-placement`, then run:
+    ```
+    python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" "/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json"
+    ```
+    - **Exit 3 (stop):** the run is now at CLARIFY with `clarify_status: awaiting_input` and a
+      `questions.json` artifact. Print the questions and the run id, state that nothing was changed
+      and no worktree exists, and END the run here — do not advance to TRIAGED. Scope, acceptance
+      behaviour, required permissions and a missing verification command are never assumed.
+      `/atlas-resume` continues this same run once `scripts.headless_gate answer` has recorded the
+      answers.
+    - **Exit 0 (proceed):** continue to TRIAGED; any recorded assumptions (`assumptions.json`) are
+      listed at OUTPUT.
+    - Any other exit: stop and report the line verbatim.
   Historical mechanism: the measured Kimi CLI print-mode runtime forced `permission: "auto"`, denied asking with a reasonable-decision policy, and installed a null question handler returning an automatic answer. See `references/live-validation.md:34`. This is measured history, not a claim that Claude Code, OpenCode, or Codex uses that mechanism. The current headless prohibition is a policy regardless of whether a host can return an automatic answer.
 - → After actual confirmation (or the clear-task skip), proceed immediately to **TRIAGED**.
 
@@ -1428,6 +1446,9 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   ⚠️ UNVERIFIED and let the human choose **revert / keep / discard** (see the OUTPUT gate below).
 
 ### OUTPUT  (terminal — the third and last sanctioned gate)
+- **Headless assumptions (A4, #32).** If `assumptions.json` exists in the run directory, list every
+  assumption (id, question, what was assumed) in the report — the user must see what was decided
+  without them.
 - **Compute final status, record OUTPUT first, then run the bookkeeping backstop** (recording
   OUTPUT *before* `missing_stages` prevents OUTPUT itself showing as "missing"):
   ```
