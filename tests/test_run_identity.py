@@ -1,0 +1,242 @@
+# tests/test_run_identity.py — A1 (#29): one request, one run; the session only
+# OWNS runs, it never IS one.
+#
+# Before A1 the run id WAS the session id, so a new `/atlas` request in a session
+# that still held an interrupted run was absorbed into that run (W3-03), and an
+# identical retry after a finished run was a silent no-op with no refine budget
+# (W3-07). `RunLedger.start_run` now mints a fresh `run_id` per request, records
+# the `owner_session_id`, and points the session's ACTIVE handle at it, so every
+# `ctxstore.*(".atlas", "$ATLAS_SESSION_ID", ...)` site keeps addressing the run
+# the current request started — while earlier runs stay where they were, byte for
+# byte. Legacy run directories (run id == session id) keep resolving as before.
+import json
+import os
+import pathlib
+import tempfile
+import unittest
+
+from scripts import ctxstore
+from scripts.run_ledger import RunLedger
+
+_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def _packet(intent, baseline="aaa"):
+    return {"intent": intent, "success_criteria": ["a"], "scope_paths": ["."],
+            "verify_cmd": "true", "baseline_sha": baseline}
+
+
+def _snapshot(directory: pathlib.Path) -> dict:
+    return {str(p.relative_to(directory)): p.read_bytes()
+            for p in sorted(directory.rglob("*")) if p.is_file()}
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = os.path.join(self._tmp.name, ".atlas")
+        self.sid = "session-abc"
+
+    def finish(self, key):
+        for stage in ("INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED",
+                      "VERIFIED", "OUTPUT"):
+            ctxstore.advance(self.base, key, stage)
+
+
+class TestEachRequestGetsItsOwnRun(_Base):
+    def test_start_run_mints_a_run_id_distinct_from_the_session(self):
+        run_id = ctxstore.start_run(self.base, self.sid, _packet("review 1"))
+        self.assertNotEqual(run_id, self.sid)
+        self.assertTrue(ctxstore.valid_run_id(run_id))
+        st = ctxstore.get_state(self.base, self.sid)
+        self.assertEqual(st["run_id"], run_id)
+        self.assertEqual(st["owner_session_id"], self.sid)
+        self.assertEqual(ctxstore.active_run_id(self.base, self.sid), run_id)
+        self.assertTrue((pathlib.Path(self.base) / run_id / "state.json").is_file())
+
+    def test_a_new_request_beside_an_interrupted_run_leaves_it_untouched(self):
+        first = ctxstore.start_run(self.base, self.sid, _packet("review 1"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        ctxstore.write_artifact(self.base, self.sid, "context.json", {"k": 1})
+        first_dir = pathlib.Path(self.base) / first
+        before = _snapshot(first_dir)
+
+        second = ctxstore.start_run(self.base, self.sid, _packet("review 2", "bbb"))
+
+        self.assertNotEqual(first, second)
+        self.assertEqual(_snapshot(first_dir), before)
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["intent"], "review 2")
+        self.assertEqual(ctxstore.get_state(self.base, first)["intent"], "review 1")
+        self.assertEqual(ctxstore.get_state(self.base, first)["current_state"],
+                         "INTENT_CAPTURED")
+
+    def test_an_identical_retry_after_a_finished_run_is_a_fresh_run(self):
+        first = ctxstore.start_run(self.base, self.sid, _packet("review 1"))
+        self.finish(self.sid)
+        ctxstore.advance(self.base, self.sid, "REFINE")
+        second = ctxstore.start_run(self.base, self.sid, _packet("review 1"))
+        self.assertNotEqual(first, second)
+        self.assertEqual(ctxstore.get_refine_passes(self.base, self.sid), 0)
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["current_state"], "INIT")
+
+    def test_run_ids_never_collide_within_one_session(self):
+        ids = {ctxstore.start_run(self.base, self.sid, _packet("r%d" % i))
+               for i in range(20)}
+        self.assertEqual(len(ids), 20)
+
+    def test_an_unsafe_session_id_is_refused(self):
+        for bad in ("../x", "", ".", "a/b", "-x"):
+            with self.assertRaises(ValueError):
+                ctxstore.start_run(self.base, bad, _packet("r"))
+
+
+class TestLegacyRunsKeepResolving(_Base):
+    def test_a_legacy_directory_is_owned_by_its_own_id(self):
+        ctxstore.init_run(self.base, self.sid, _packet("legacy"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        st = ctxstore.get_state(self.base, self.sid)
+        self.assertEqual(ctxstore.run_owner(st, self.sid), self.sid)
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+        self.assertEqual(ctxstore.run_dir(self.base, self.sid),
+                         str(pathlib.Path(self.base) / self.sid))
+
+    def test_a_new_request_beside_a_legacy_interrupted_run_leaves_it_untouched(self):
+        ctxstore.init_run(self.base, self.sid, _packet("legacy"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        legacy_dir = pathlib.Path(self.base) / self.sid
+        before = _snapshot(legacy_dir)
+        new = ctxstore.start_run(self.base, self.sid, _packet("new"))
+        self.assertEqual(_snapshot(legacy_dir), before)
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["run_id"], new)
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["intent"], "new")
+
+    def test_owner_of_a_new_run_is_its_session(self):
+        run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
+        self.assertEqual(ctxstore.run_owner(ctxstore.get_state(self.base, run_id), run_id),
+                         self.sid)
+
+
+class TestTheActivePointerIsNotTrustedBlindly(_Base):
+    def _pointer(self):
+        return pathlib.Path(self.base) / "sessions" / ("%s.json" % self.sid)
+
+    def test_a_pointer_naming_an_unsafe_run_id_is_ignored(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        self._pointer().write_text(json.dumps({"active_run_id": "../../etc"}))
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+
+    def test_a_symlinked_pointer_is_ignored(self):
+        run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
+        real = pathlib.Path(self._tmp.name) / "elsewhere.json"
+        real.write_text(json.dumps({"active_run_id": run_id}))
+        self._pointer().unlink()
+        self._pointer().symlink_to(real)
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+
+    def test_a_pointer_to_a_symlinked_run_dir_is_ignored(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        target = pathlib.Path(self._tmp.name) / "outside"
+        target.mkdir()
+        (pathlib.Path(self.base) / "r-planted").symlink_to(target)
+        self._pointer().write_text(json.dumps({"active_run_id": "r-planted"}))
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+
+    def test_confined_artifact_writes_still_work_through_the_session_handle(self):
+        run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
+        p = ctxstore.write_artifact_confined(self.base, self.sid, "x.json", {"a": 1})
+        self.assertEqual(p.parent.name, run_id)
+
+
+class TestFinalStatusIsPersisted(_Base):
+    def test_output_with_ok_records_verified(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, self.sid, stage)
+        ctxstore.advance(self.base, self.sid, "OUTPUT", verdict="OK")
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["final_status"], "VERIFIED")
+
+    def test_output_with_unverified_records_unverified(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        ctxstore.advance(self.base, self.sid, "OUTPUT", verdict="UNVERIFIED", cancelled=True)
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["final_status"], "UNVERIFIED")
+
+    def test_output_without_a_known_verdict_records_unverified(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        ctxstore.advance(self.base, self.sid, "OUTPUT", verdict="something-else")
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["final_status"], "UNVERIFIED")
+
+
+class TestWeaveRootAndChildren(_Base):
+    def test_children_get_distinct_ids_and_record_their_root(self):
+        root = ctxstore.start_run(self.base, self.sid, _packet("weave"))
+        ctxstore.init_run(self.base, "%s/tasks/n1" % self.sid, _packet("node 1"))
+        ctxstore.init_run(self.base, "%s/tasks/n2" % self.sid, _packet("node 2"))
+        c1 = ctxstore.get_state(self.base, "%s/tasks/n1" % self.sid)
+        c2 = ctxstore.get_state(self.base, "%s/tasks/n2" % self.sid)
+        self.assertEqual(c1["run_id"], "%s/tasks/n1" % root)
+        self.assertEqual(c2["run_id"], "%s/tasks/n2" % root)
+        self.assertNotEqual(c1["run_id"], root)
+        self.assertEqual(c1["parent_run_id"], root)
+        self.assertEqual(c1["owner_session_id"], self.sid)
+        self.assertTrue((pathlib.Path(self.base) / root / "tasks" / "n1" / "state.json").is_file())
+
+    def test_a_new_request_beside_an_interrupted_weave_leaves_it_and_its_children(self):
+        root = ctxstore.start_run(self.base, self.sid, _packet("weave"))
+        ctxstore.init_run(self.base, "%s/tasks/n1" % self.sid, _packet("node 1"))
+        ctxstore.advance(self.base, "%s/tasks/n1" % self.sid, "INTENT_CAPTURED")
+        weave_dir = pathlib.Path(self.base) / root
+        before = _snapshot(weave_dir)
+        new_root = ctxstore.start_run(self.base, self.sid, _packet("weave 2"))
+        self.assertNotEqual(new_root, root)
+        self.assertEqual(_snapshot(weave_dir), before)
+        self.assertFalse(ctxstore.run_dir(self.base, "%s/tasks/n1" % self.sid)
+                         .startswith(str(weave_dir)))
+
+
+class TestCliResolvesTheRunDirectory(_Base):
+    def test_run_dir_cli_prints_the_active_run_directory(self):
+        import contextlib
+        import io
+        run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ctxstore.main(["run-dir", self.base, self.sid])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue().strip(), str(pathlib.Path(self.base) / run_id))
+
+    def test_run_dir_cli_refuses_an_unsafe_key(self):
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = ctxstore.main(["run-dir", self.base, "../x"])
+        self.assertNotEqual(rc, 0)
+
+
+class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
+    """Pin the call site: every host's /atlas INIT uses start_run, and no INIT
+    block tells the model to absorb a new request into a resumable run."""
+
+    HOSTS = ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md",
+             "runtimes/opencode/skill/atlas/SKILL.md")
+
+    def test_init_calls_start_run(self):
+        for rel in self.HOSTS:
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn('ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)', text, rel)
+            self.assertNotIn('ctxstore.init_run(".atlas", "$ATLAS_SESSION_ID", packet)', text, rel)
+
+    def test_init_no_longer_resumes_instead_of_starting(self):
+        for rel in self.HOSTS:
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("If a resumable run exists, do NOT restart", text, rel)
+
+    def test_worktree_is_keyed_by_the_run_not_the_session(self):
+        for rel in self.HOSTS:
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("git worktree add -B atlas/$ATLAS_SESSION_ID", text, rel)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -225,7 +225,8 @@ def _confined_run_dir(base: str, run_id) -> pathlib.Path | None:
         return None
     if any(part in ("", ".", "..") for part in rel.parts):
         return None
-    return pathlib.Path(base) / text
+    from scripts.run_ledger import RunLedger  # lazy: resolves a session handle (A1)
+    return RunLedger._run_dir(base, text)
 
 
 def record_coder_self_verify(

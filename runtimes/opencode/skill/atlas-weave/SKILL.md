@@ -62,7 +62,7 @@ it for the whole run:
    `ctxstore._run_dir`). The node runs its own `INIT→OUTPUT` 6-lens machine in an **isolated
    worktree** over its `scope_paths`, and **reports its completion** — the orchestrator (which holds the
    stamped lease) forms the fenced receipt from that outcome (SCHEDULE step 5). The node writes its own
-   `.atlas/${SESSION}/tasks/<id>/` ledger; you never inherit its context.
+   `.atlas/<root run_id>/tasks/<id>/` ledger (addressed as `${SESSION}/tasks/<id>`); you never inherit its context.
 4. **Star topology, ≤3 concurrent, builds-in-pool.** Subagents cannot spawn subagents. You launch at
    most **3 node runs at once** (memory-bound; a build counts against the pool and is never overlapped
    with a coder wave — the `free -m` guard below). Total nodes across the run are unbounded; only the
@@ -92,13 +92,14 @@ are the coverage contract for the whole run.
 
 Canonical outer stages: `DECOMPOSED → BUDGETED → SCHEDULE* → INTEGRATE → AGGREGATE → OUTPUT`
 (`SCHEDULE` repeats per wave until the pool drains). Persist every transition and the `plan.dag.json`
-via `ctxstore` under `.atlas/$ATLAS_SESSION_ID/`; write the DAG with the **atomic**
+via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_id>/`); write the DAG with the **atomic**
 `ctxstore.write_artifact_atomic` so a crash mid-write never leaves a torn DAG.
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
 
-- **Initialize the run + freeze the packet.** `ctxstore.init_run(".atlas","${SESSION}", packet)` —
-  this creates `.atlas/${SESSION}/` and writes `state.json` with the frozen `intent` +
+- **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet)` —
+  this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
+  points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
   assume the run dir + `state.json` already exist).
 - Dispatch the **planner** via `task(subagent_type="planner",

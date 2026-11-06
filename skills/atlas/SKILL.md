@@ -233,10 +233,13 @@ refine-pass counter).
   print(json.dumps(cands[0]) if cands else "NONE")
   PY
   ```
-  Prefer the run whose `run_id == $ATLAS_SESSION_ID` if it is non-terminal; else the newest
-  non-terminal run above. **If a resumable run exists, do NOT restart** — load its `ctxstore` state
-  and jump to the stage after its last recorded ledger entry, reusing every persisted artifact
-  (`context.json`, `plan.md`, the diff, and the critic artifacts that actually exist — `critic_<lens>.json`, `merged_critic.json`, `det_evidence.json`, `review_root`). *(A8: this list used to name `critic.json`, which has no writer anywhere — a resume instructed to reuse it would find nothing. `plan.md` stays: this line is its only reader.)* If the result is `NONE`, start fresh below.
+  **A new `/atlas` request always starts a NEW run** (A1, #29): never absorb it into a run found
+  above. If the scan lists non-terminal runs, tell the user once that they remain intact and that
+  `/atlas-resume` continues them, then start fresh below. Continuing an interrupted run is
+  `/atlas-resume`'s job, not this skill's; when it continues one, it loads its `ctxstore` state,
+  and it must jump to the stage after its last recorded ledger entry, reusing every persisted
+  artifact (`context.json`, `plan.md`, the diff, and the critic artifacts that actually exist —
+  `critic_<lens>.json`, `merged_critic.json`, `det_evidence.json`, `review_root`).
   **`REFINE` is the one entry whose successor is NOT the next `STAGES` member.** A last recorded
   `REFINE` means the gate already decided `REFINE?=True`, so resume by **re-entering the refine loop
   at `CODED`, never `OUTPUT`** — re-dispatch the coder, then `VERIFIED`. Resuming at `OUTPUT` would print a status
@@ -317,29 +320,28 @@ refine-pass counter).
       print("PACKET_INVALID: %s" % exc)
       raise SystemExit(2)
   try:
-      ctxstore.init_run(".atlas", "$ATLAS_SESSION_ID", packet)
-  except ctxstore.StaleRunCollisionError as exc:
-      print("SESSION_ALREADY_USED: %s" % exc)
+      run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except ValueError as exc:
+      print("SESSION_ID_UNSAFE: %s" % exc)
       raise SystemExit(3)
-  print("PACKET_FROZEN")
+  print("PACKET_FROZEN run_id=" + run_id)
   PY
   ```
   On `PACKET_INVALID` the fault is **your** JSON encoding, never the user's text: re-`Write` the
   file and run the block again. **Never** fall back to inlining the request into the block.
 
-  A **second request in the same session is now supported** (H5). `init_run` archives the finished
-  run to `.atlas/$ATLAS_SESSION_ID.<n>/` — intact, with its state, ledger, artifacts and draft —
-  and takes the id back, so this request gets a genuinely fresh run under the id every other block
-  here already writes. Mention the archive location once, so the user knows where their previous
-  review went.
+  **One request, one run** (A1, #29). `start_run` mints a fresh `run_id`, records
+  `owner_session_id`, and points this session's handle at it, so every
+  `ctxstore.*(".atlas", "$ATLAS_SESSION_ID", ...)` call below addresses THIS request's run.
+  Earlier runs of the session — interrupted or finished, including an identical earlier
+  request — are never touched and keep their own directories under `.atlas/<run_id>/`.
+  Report the printed `run_id` once. A session handle is not itself a directory: where a
+  shell command needs the run directory, use `$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")`.
 
-  **`SESSION_ALREADY_USED` (exit 3) is now the FAIL-CLOSED path only**, reached when the finished
-  run could not be archived (a read-only `.atlas/`, a permission fault). Stop there: do not retry,
-  do not pick a different run id, do not continue. Continuing would review THIS request against the
-  FIRST one's frozen packet — its intent, `scope_paths`, `verify_cmd` and `baseline_sha`. Print the
-  reason and the remedy (start a new session) and end.
-  `init_run` writes `intent.txt` once (never overwritten) and a `state.json` that already carries
-  every field the `context` schema requires.
+  **`SESSION_ID_UNSAFE` (exit 3)** means the session id is not a safe path component. Stop:
+  do not pick a different id, do not continue; report the line verbatim.
+  `start_run` writes `intent.txt` and a `state.json` that already carries every field the
+  `context` schema requires.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then
   `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INTENT_CAPTURED")`.
 - → **Do not end your turn here.** Proceed immediately to **CLARIFY?**.
@@ -432,10 +434,10 @@ refine-pass counter).
   makes tool-use completeness a REAL signal: a dispatch with a matching marker is `COMPLETE`; a
   dispatch whose marker never lands (a crash/skip between the advance and this step) legitimately
   surfaces `PARTIAL` for `GROUNDED` at OUTPUT — a recording gap, by design, not a constant. Its
-  first argument is the **run directory** `.atlas/$ATLAS_SESSION_ID` (NOT the base + run_id pair):
+  first argument is the **run directory** `ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID')` (NOT the base + run_id pair):
   ```
   python3 -c \
-    "from scripts import ctxevents; ctxevents.record('.atlas/$ATLAS_SESSION_ID', 'tool_call', {'tool': 'Agent', 'stage': 'GROUNDED'})" \
+    "from scripts import ctxevents, ctxstore; ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID'), 'tool_call', {'tool': 'Agent', 'stage': 'GROUNDED'})" \
     || true    # a failed marker only surfaces PARTIAL at OUTPUT; it never blocks the machine
   ```
 - **Select skills for the intent (advisory — V6).** After the digest persists, rank the
@@ -547,12 +549,11 @@ Then branch on the run mode:
   user's working tree or default branch. Confine the coder:
   - **Target is a git repo:** create an isolated worktree/branch off `baseline_sha` and give the
     coder that path as its only writable root —
-    `git worktree add -B atlas/$ATLAS_SESSION_ID .atlas/$ATLAS_SESSION_ID/worktree <baseline_sha>`
-    (**`-B`, not `-b`** — H5: a second request in one session archives the finished run to
-    `.atlas/$ATLAS_SESSION_ID.1/` and reuses the id, so the *directory* is free but the scratch
-    branch `atlas/$ATLAS_SESSION_ID` still exists from request 1 and `-b` would abort. `-B` resets
-    it, which is correct for a scratch branch whose run is already archived with its evidence.)
-    — then **`review_root = ".atlas/$ATLAS_SESSION_ID/worktree"`**. The worktree shares the parent
+    `RUN_DIR="$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")" && git worktree add -B "atlas/$(basename "$RUN_DIR")" "$RUN_DIR/worktree" <baseline_sha>`
+    (the branch is keyed by the RUN, not the session — A1: an interrupted earlier run of this
+    session may still have its own `atlas/<run_id>` branch checked out in its own worktree, and
+    must not be reset. `-B` only resets this run's scratch branch on a retry of this block.)
+    — then **`review_root` = the printed `$RUN_DIR/worktree`**, a path of the form `.atlas/<run_id>/worktree`. The worktree shares the parent
     repo's object DB, so `baseline_sha` still resolves inside it and `scope_paths` stay relative to
     it — VERIFIED's `difftool.capture`/`runcheck.run` against this root see the coder's real change.
   - **Not a git repo / throwaway task:** confine the coder to a throwaway sandbox dir and set
@@ -653,11 +654,11 @@ Then branch on the run mode:
     ```
 - **Record the CODED dispatch marker (REQUIRED — dispatch-integrity).** Immediately after that
   `agent="elite-coder"` advance returns, emit the **stage-tagged `tool_call`** cover for `CODED`
-  (same rule as the GROUNDED marker above: run directory `.atlas/$ATLAS_SESSION_ID` first arg; a
+  (same rule as the GROUNDED marker above: run directory `ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID')` first arg; a
   missing marker legitimately surfaces `PARTIAL` for `CODED` at OUTPUT, never blocks the machine):
   ```
   python3 -c \
-    "from scripts import ctxevents; ctxevents.record('.atlas/$ATLAS_SESSION_ID', 'tool_call', {'tool': 'Agent', 'stage': 'CODED'})" \
+    "from scripts import ctxevents, ctxstore; ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID'), 'tool_call', {'tool': 'Agent', 'stage': 'CODED'})" \
     || true    # a failed marker only surfaces PARTIAL at OUTPUT; it never blocks the machine
   ```
 - → After that call returns, proceed immediately to **VERIFIED**. **Do not present the diff here**
@@ -987,7 +988,8 @@ genuine stall rather than a still-running build:
   summary line printed above — informational only, never load-bearing (the artifact on disk is the
   only proof).
 - **Equivalent fallback** (no `BashOutput` needed): a SEPARATE, SHORT plain `Bash` call —
-  `test -f ".atlas/$ATLAS_SESSION_ID/det_evidence.json" && echo READY || echo PENDING` — each such
+  `test -f "$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")/det_evidence.json" && echo READY || echo PENDING`;
+  each such
   poll is near-instant, so it never itself risks the outer per-call ceiling. Repeat, spaced apart,
   until it reports `READY`.
 - **Do not proceed to Step 3 until `det_evidence.json` is confirmed present** (`READY`/`completed`).
@@ -1334,7 +1336,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   **erases every checkpoint recorded earlier**, including a genuinely green
   VERIFIED ref, and silently downgrades what a later rollback restores.
   Create the ref first — `git commit --no-verify`, or a recorded `git stash create`, on the isolated
-  `atlas/$ATLAS_SESSION_ID` branch — then carry its sha in the `updates=` above.
+  run's `atlas/<run_id>` branch — then carry its sha in the `updates=` above.
   `ctxstore.last_green_stage(state)` then names the **last STABLE** ref — the recorded
   `checkpoints` entry furthest along `STAGES` — so a rollback targets *that* ref, never
   `baseline_sha`.
@@ -1343,7 +1345,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   invoke the driver — `rollback_driver.run_rollback(...)` records `rollback_intent` **before**
   touching the tree, runs the idempotent `git reset --hard <sha>` seam, then records
   `rollback_complete`:
-  `python3 -m scripts.rollback_driver --base .atlas --run-id $ATLAS_SESSION_ID --cwd .atlas/$ATLAS_SESSION_ID/worktree --target-sha <last_green_sha> --target-stage VERIFIED`
+  `python3 -m scripts.rollback_driver --base .atlas --run-id $ATLAS_SESSION_ID --cwd "$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")/worktree" --target-sha <last_green_sha> --target-stage VERIFIED`
   (with `ATLAS_SANCTIONED_ROLLBACK` set). The driver **refuses** — via `sanctioned_rollback` —
   unless the target is an isolated `.atlas/<run_id>/worktree` *linked* worktree carrying the
   sanction token. On resume, an open `rollback_intent` with no `rollback_complete` re-runs the
@@ -1433,7 +1435,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   - Status header: **`✅ VERIFIED`** (status `OK`) or **`⚠️ UNVERIFIED`** (status `UNVERIFIED`).
   - If `⚠️ UNVERIFIED`: list the **residual blocking (CRITICAL/HIGH) defects** from
     `merged_critic.json` and why the gate failed (e.g. `runcheck` red, budget exhausted).
-  - The **diff location** (`.atlas/$ATLAS_SESSION_ID/diff.patch`, and the isolated worktree/branch
+  - The **diff location** (`<run dir>/diff.patch`, where `<run dir>` is what `ctxstore.run_dir` resolves the session handle to — and the isolated worktree/branch
     path if headless).
   - **Advisory lint (informational, NEVER a gate).** The SAFE-2-wrapped `lintlens-advisory` note
     printed above is shown as a non-blocking hint; if a REFINE pass is already running for a real

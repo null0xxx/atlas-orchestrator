@@ -291,7 +291,8 @@ def read_jsonl(path) -> list[dict]:
 
 def load_ledger_facts(base: str, run_id: str) -> dict:
     """Read this run's on-disk facts for `build` (ctxstore ledger is READ, never written)."""
-    d = pathlib.Path(base) / run_id
+    from scripts.run_ledger import RunLedger  # lazy: resolves a session handle (A1)
+    d = RunLedger._run_dir(base, run_id)
     try:
         state = json.loads((d / "state.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -339,7 +340,8 @@ def load_or_rebuild(base: str, run_id: str) -> dict:
     mismatched (wrong schema/run_id, or non-dict) cache is stale/poisoned and the
     ledger is authoritative, so it is rebuilt via `project` (re-caching the rebuild).
     """
-    p = pathlib.Path(base) / run_id / "context-graph.json"
+    from scripts.run_ledger import RunLedger  # lazy: resolves a session handle (A1)
+    p = RunLedger._run_dir(base, run_id) / "context-graph.json"
     if p.exists():
         try:
             cached = json.loads(p.read_text(encoding="utf-8"))

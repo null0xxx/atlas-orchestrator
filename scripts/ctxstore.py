@@ -184,3 +184,53 @@ def valid_run_id(run_id) -> bool:
 def write_artifact_confined(base: str, run_id: str, name: str, data) -> pathlib.Path:
     """Write ``data`` under the run dir, refusing traversal and symlinked components."""
     return RunLedger.write_artifact_confined(base, run_id, name, data)
+
+
+def start_run(base: str, session_id: str, task_packet: dict) -> str:
+    """Start a NEW run for one request in ``session_id``; return its fresh ``run_id``.
+
+    A1 (#29): one request, one run. Earlier runs of the session — interrupted or
+    finished — are never touched; the session's handle now resolves to this run.
+    """
+    return RunLedger.start_run(base, session_id, task_packet)
+
+
+def active_run_id(base: str, session_id: str) -> str | None:
+    """The run the session's current request started, or ``None`` (legacy / none)."""
+    return RunLedger.active_run_id(base, session_id)
+
+
+def run_owner(state: dict, run_id: str) -> str:
+    """The session owning a run; a legacy run (no ``owner_session_id``) owns itself."""
+    return RunLedger.run_owner(state, run_id)
+
+
+def run_dir(base: str, key: str) -> str:
+    """The directory a run id or session handle resolves to, as a string."""
+    return str(RunLedger._run_dir(base, key))
+
+
+def main(argv=None) -> int:
+    """CLI: ``run-dir <base> <key>`` prints the directory the key resolves to.
+
+    Shell call sites (``git worktree add``, ``test -f``) need the REAL run
+    directory, because a session handle is not itself a directory.
+    """
+    import sys
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 3 or args[0] != "run-dir":
+        sys.stderr.write("usage: python3 -m scripts.ctxstore run-dir <base> <key>\n")
+        return 2
+    _, base, key = args
+    head, _, rest = key.partition("/")
+    parts = [head] + ([p for p in rest.split("/")] if rest else [])
+    if not all(valid_run_id(p) for p in parts):
+        sys.stderr.write("ctxstore: unsafe run key: %r\n" % (key,))
+        return 2
+    sys.stdout.write(run_dir(base, key) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
