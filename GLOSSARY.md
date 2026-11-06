@@ -62,3 +62,8 @@ _Avoid_: Adapter copy, hand-maintained port, runtime fork
 **Host Profile**:
 The data-only description of a host that a Host Bundle is generated from (`references/host-profiles/<host>.json`): tool wire names, tools with no equivalent, role grant policy, model tiers, dispatch wording and load limits. Supporting a new host is a new profile, not new generator logic.
 _Avoid_: Host config code, per-host generator, adapter logic
+
+**Plugin-Root Receipt**:
+`$XDG_DATA_HOME/atlas-orchestrator/plugin-roots.json` (default `~/.local/share/...`), mapping a host to the absolute Atlas plugin root it installed. The ONLY trust anchor for which `scripts/` Atlas imports on hosts without a plugin-root variable: read and validated in-process by `pluginroot.BOOTSTRAP_READER` under `python3 -I`; a relative `HOME`/`XDG_DATA_HOME` is ignored and a root overlapping the working directory or the target repository is refused. Written by `atlasctl apply` or `scripts/pluginroot.py register`.
+_Avoid_: Deriving the plugin root from the working directory (`git rev-parse`, `pwd`)
+

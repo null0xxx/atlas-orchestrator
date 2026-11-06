@@ -1,0 +1,234 @@
+"""Trusted plugin-root interface — A5 (#33).
+
+Atlas imports its own modules (`from scripts import ...`), including the FROZEN pure
+gate `scripts/verdict.py`, from the PLUGIN ROOT. During a run the working directory
+is the untrusted TARGET repository, so the plugin root must never be derived from it:
+OpenCode's INIT used `git rev-parse --show-toplevel` in the target, which made a
+target shipping `scripts/__init__.py` + `scripts/verdict.py` the "plugin root"
+(W3-04). This module is the one place a host-installed plugin root is recorded and
+read back.
+
+Invariants:
+
+- The receipt lives under the USER's data home
+  (`$XDG_DATA_HOME/atlas-orchestrator/plugin-roots.json`, default
+  `~/.local/share/...`), never under a target repository. It maps a host name to an
+  absolute plugin root: `{"opencode": "/abs/root", ...}`.
+- A root is trusted only after `validate_root`: an absolute, existing directory with
+  `scripts/__init__.py`, `scripts/verdict.py` and a plugin manifest
+  (`.claude-plugin/plugin.json` or `plugin.json`) whose `name` is
+  `atlas-orchestrator`. Paths are resolved, so a symlinked install link is accepted
+  only for what it points to.
+- Every failure — missing or corrupt receipt, unknown host, invalid root — raises
+  `PluginRootError`; the CLI turns it into an `ATLAS-PRECONDITION-FAILED` line and
+  exit 2. There is no fallback to the working directory.
+- `register` validates before it writes and replaces the receipt atomically; other
+  hosts' entries are preserved.
+
+Consumers: the OpenCode atlas INIT bootstrap runs ``BOOTSTRAP_READER`` (below) with
+an isolated interpreter (`python3 -I`) — it validates in-process and never executes a
+file under the candidate root, because the receipt is the ONLY trust anchor and the
+candidate's own code cannot vouch for itself; `scripts/atlasctl.py` registers the managed checkout for OpenCode; the
+Antigravity bootstrap (A7, #35) uses the same interface. Codex needs no receipt:
+`scripts/codex_roles.py core` pins the root from its own file location.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+import time
+
+PLUGIN_NAME = "atlas-orchestrator"
+RECEIPT_DIR = "atlas-orchestrator"
+RECEIPT_NAME = "plugin-roots.json"
+HOSTS = ("antigravity", "claude", "codex", "opencode")
+
+
+class PluginRootError(ValueError):
+    """The plugin root cannot be established from a trusted install receipt."""
+
+
+def receipt_path(data_home: str | os.PathLike | None = None, env=None) -> pathlib.Path:
+    """Where the receipt lives: ``<data_home>/atlas-orchestrator/plugin-roots.json``.
+
+    ``data_home`` defaults to ``$XDG_DATA_HOME``, else ``$HOME/.local/share``. A
+    relative ``XDG_DATA_HOME`` or ``HOME`` is IGNORED (the XDG spec says so, and a
+    relative value would resolve against the untrusted working directory). With
+    neither usable, ``PluginRootError`` is raised.
+    """
+    if data_home is None:
+        env = os.environ if env is None else env
+        xdg = env.get("XDG_DATA_HOME") or ""
+        home = env.get("HOME") or ""
+        if os.path.isabs(xdg):
+            data_home = xdg
+        elif os.path.isabs(home):
+            data_home = pathlib.Path(home) / ".local" / "share"
+        else:
+            raise PluginRootError("neither XDG_DATA_HOME nor HOME is an absolute path")
+    return pathlib.Path(data_home) / RECEIPT_DIR / RECEIPT_NAME
+
+
+def overlaps(a: pathlib.Path, b: pathlib.Path) -> bool:
+    """True iff one resolved path contains the other (or they are equal)."""
+    a, b = pathlib.Path(a).resolve(), pathlib.Path(b).resolve()
+    return a == b or a in b.parents or b in a.parents
+
+
+def validate_root(root: str | os.PathLike) -> pathlib.Path:
+    """Return the resolved root if it is an Atlas plugin root; raise otherwise."""
+    raw = pathlib.Path(root)
+    if not raw.is_absolute():
+        raise PluginRootError("plugin root is not absolute: %s" % raw)
+    resolved = raw.resolve()
+    if not resolved.is_dir():
+        raise PluginRootError("plugin root is not a directory: %s" % resolved)
+    for rel in ("scripts/__init__.py", "scripts/verdict.py"):
+        if not (resolved / rel).is_file():
+            raise PluginRootError("plugin root lacks %s: %s" % (rel, resolved))
+    for manifest in (".claude-plugin/plugin.json", "plugin.json"):
+        p = resolved / manifest
+        if p.is_file():
+            try:
+                name = json.loads(p.read_text(encoding="utf-8")).get("name")
+            except (OSError, ValueError, AttributeError):
+                name = None
+            if name == PLUGIN_NAME:
+                return resolved
+            raise PluginRootError("%s does not name %s: %s" % (manifest, PLUGIN_NAME, resolved))
+    raise PluginRootError("plugin root has no plugin manifest: %s" % resolved)
+
+
+def _load(path: pathlib.Path) -> dict:
+    try:
+        if path.exists() and not path.is_file():
+            raise PluginRootError("plugin-root receipt is not a regular file: %s" % path)
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise PluginRootError("no plugin-root receipt at %s; install Atlas for this host "
+                              "or register it" % path) from exc
+    except (OSError, ValueError) as exc:
+        raise PluginRootError("unreadable plugin-root receipt %s: %s" % (path, exc)) from exc
+    if not isinstance(data, dict):
+        raise PluginRootError("plugin-root receipt is not an object: %s" % path)
+    return data
+
+
+def resolve(host: str, data_home: str | os.PathLike | None = None,
+            cwd: str | os.PathLike | None = None,
+            target_root: str | os.PathLike | None = None) -> pathlib.Path:
+    """The validated plugin root recorded for ``host``.
+
+    A root that overlaps the working directory (default: the current one) or the
+    target repository root (when given, e.g. its git toplevel) is refused: Atlas
+    never trusts a gate the target can edit. The overlap check is not optional.
+    """
+    path = receipt_path(data_home)
+    root = _load(path).get(host)
+    if not isinstance(root, str) or not root:
+        raise PluginRootError("no plugin root registered for host %r in %s" % (host, path))
+    resolved = validate_root(root)
+    for label, other in (("working directory", os.getcwd() if cwd is None else cwd),
+                         ("target repository", target_root)):
+        if other and os.path.isabs(str(other)) and overlaps(resolved, pathlib.Path(other)):
+            raise PluginRootError("plugin root %s overlaps the %s %s; Atlas does not review "
+                                  "the checkout it runs from"
+                                  % (resolved, label, pathlib.Path(other).resolve()))
+    return resolved
+
+
+def register(host: str, root: str | os.PathLike,
+             data_home: str | os.PathLike | None = None) -> pathlib.Path:
+    """Validate ``root`` and record it for ``host``; return the resolved root."""
+    if host not in HOSTS:
+        raise PluginRootError("unknown host %r" % (host,))
+    resolved = validate_root(root)
+    path = receipt_path(data_home)
+    data = _load(path) if path.exists() else {}
+    data[host] = str(resolved)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name("%s.%d.%d.tmp" % (path.name, os.getpid(), time.time_ns()))
+    try:
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return resolved
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="pluginroot", description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("resolve", help="print the validated plugin root for a host")
+    r.add_argument("host")
+    r.add_argument("--data-home")
+    r.add_argument("--cwd", help="working directory to check for overlap (default: current)")
+    r.add_argument("--target-root", help="target repository root to check for overlap")
+    g = sub.add_parser("register", help="validate and record a plugin root for a host")
+    g.add_argument("host", choices=HOSTS)
+    g.add_argument("root")
+    g.add_argument("--data-home")
+    c = sub.add_parser("check", help="exit 0 iff ROOT is an Atlas plugin root")
+    c.add_argument("root")
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "resolve":
+            sys.stdout.write("%s\n" % resolve(args.host, args.data_home, args.cwd, args.target_root))
+        elif args.cmd == "register":
+            sys.stdout.write("%s\n" % register(args.host, args.root, args.data_home))
+        else:
+            validate_root(args.root)
+    except PluginRootError as exc:
+        sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % exc)
+        return 2
+    return 0
+
+
+
+#: The self-contained receipt reader that host bootstraps run as
+#: ``python3 -I - <host> [<target repository root>] <<'ROOT_PY' ... ROOT_PY``. It mirrors receipt_path / validate_root /
+#: overlaps exactly (pinned by tests/test_pluginroot.py against an env matrix), prints
+#: the resolved root on success, and prints nothing (reason on stderr) on failure.
+BOOTSTRAP_READER = """\
+import json, os, sys
+def fail(msg):
+    sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\\n" % msg); raise SystemExit(2)
+host = sys.argv[1]
+xdg, home = os.environ.get("XDG_DATA_HOME") or "", os.environ.get("HOME") or ""
+if os.path.isabs(xdg): base = xdg
+elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
+else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
+path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
+try:
+    if not os.path.isfile(path): raise OSError("not a regular file")
+    data = json.load(open(path, encoding="utf-8"))
+except Exception as exc:
+    fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
+root = data.get(host) if isinstance(data, dict) else None
+if not isinstance(root, str) or not os.path.isabs(root): fail("no absolute %s root in %s" % (host, path))
+root = os.path.realpath(root)
+for rel in ("scripts/__init__.py", "scripts/verdict.py"):
+    if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
+name = None
+for m in (".claude-plugin/plugin.json", "plugin.json"):
+    if os.path.isfile(os.path.join(root, m)):
+        try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
+        except Exception: name = None
+        break
+if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
+def overlap(a, b):
+    return os.path.commonpath([a, b]) in (a, b)
+for label, other in (("working directory", os.getcwd()),
+                     ("target repository", sys.argv[2] if len(sys.argv) > 2 else "")):
+    if other and os.path.isabs(other) and overlap(root, os.path.realpath(other)):
+        fail("plugin root %s overlaps the %s %s" % (root, label, os.path.realpath(other)))
+sys.stdout.write(root)
+"""
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+

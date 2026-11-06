@@ -93,21 +93,66 @@ effect ONCE at the very start of every run — the INIT stage, on the first `Bas
 holds for the whole run:
 
 ```
-export ATLAS_PLUGIN_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+ATLAS_TARGET_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"   # used ONLY to refuse an overlapping root
+ATLAS_PLUGIN_ROOT="$(python3 -I - opencode "$ATLAS_TARGET_TOPLEVEL" <<'ROOT_PY'
+import json, os, sys
+def fail(msg):
+    sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % msg); raise SystemExit(2)
+host = sys.argv[1]
+xdg, home = os.environ.get("XDG_DATA_HOME") or "", os.environ.get("HOME") or ""
+if os.path.isabs(xdg): base = xdg
+elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
+else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
+path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
+try:
+    if not os.path.isfile(path): raise OSError("not a regular file")
+    data = json.load(open(path, encoding="utf-8"))
+except Exception as exc:
+    fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
+root = data.get(host) if isinstance(data, dict) else None
+if not isinstance(root, str) or not os.path.isabs(root): fail("no absolute %s root in %s" % (host, path))
+root = os.path.realpath(root)
+for rel in ("scripts/__init__.py", "scripts/verdict.py"):
+    if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
+name = None
+for m in (".claude-plugin/plugin.json", "plugin.json"):
+    if os.path.isfile(os.path.join(root, m)):
+        try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
+        except Exception: name = None
+        break
+if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
+def overlap(a, b):
+    return os.path.commonpath([a, b]) in (a, b)
+for label, other in (("working directory", os.getcwd()),
+                     ("target repository", sys.argv[2] if len(sys.argv) > 2 else "")):
+    if other and os.path.isabs(other) and overlap(root, os.path.realpath(other)):
+        fail("plugin root %s overlaps the %s %s" % (root, label, os.path.realpath(other)))
+sys.stdout.write(root)
+ROOT_PY
+)"
+if [ -n "$ATLAS_PLUGIN_ROOT" ]; then
+  export ATLAS_PLUGIN_ROOT PYTHONPATH="$ATLAS_PLUGIN_ROOT"
+else
+  unset ATLAS_PLUGIN_ROOT
+  export PYTHONPATH=/nonexistent/atlas-plugin-root-unavailable
+  echo "ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root -- abort this run"
+fi
 export ATLAS_SESSION_ID="$(uuidgen || cat /proc/sys/kernel/random/uuid | tr -d '-')"
 export PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1
-export PYTHONPATH="$ATLAS_PLUGIN_ROOT"
 export ATLAS_ORIG_PYTHONPATH="${ATLAS_ORIG_PYTHONPATH:-}"   # empty marker: proccap.target_env strips the pinned PYTHONPATH for the target's own build (parity with the old hook)
 ```
 
-**NOTE:** `ATLAS_PLUGIN_ROOT` must be computed as shown above, never hardcoded to a literal
-path. An earlier draft of this port hardcoded a single developer machine's absolute path here,
-which silently broke `from scripts import <mod>` (ModuleNotFoundError at the very first Bash
-call) on every other install. If this skill's own file is not itself inside the repo whose
-`scripts/` package it needs (e.g. a symlinked/copied opencode skill install), replace the
-`git rev-parse` fallback with whatever concrete path this install actually uses -- but that
-substitution must happen once, deliberately, at install time, never left as a silent per-machine
-assumption baked into shared, checked-in prose.
+**NOTE (A5, #33): the plugin root comes from the INSTALL, never from the target.** It is read
+from the plugin-root receipt under the user's data home (`plugin-roots.json`, written by
+`scripts/atlasctl.py` or by `scripts/pluginroot.py register opencode <root>` for a development
+checkout) by an isolated interpreter that validates it in-process (`pluginroot.BOOTSTRAP_READER`,
+copied verbatim above): no file under the candidate root runs before it is trusted, a relative
+`HOME`/`XDG_DATA_HOME` is ignored, and a root overlapping the working directory is refused. On
+failure `PYTHONPATH` points nowhere, so no later block can import a target module. Never derive
+it from the working directory (`git rev-parse`, `pwd`): the working directory is the untrusted
+target, and a target shipping `scripts/__init__.py` + `scripts/verdict.py` would replace the frozen
+gate. If the check prints `ATLAS-PRECONDITION-FAILED`, **abort the run** and report the line; do not
+substitute any other path.
 
 **SUBSTITUTION RULE -- read before ANY quoted-heredoc `python3` call below.** Inside a **quoted**
 heredoc (using `<<` followed by a quoted `PY` marker) bash does **NOT** expand `$ATLAS_SESSION_ID`:

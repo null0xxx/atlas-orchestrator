@@ -18,6 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+if __package__ in (None, ""):  # `python3 scripts/atlasctl.py`: make `scripts` importable
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import pluginroot  # noqa: E402
+
 
 REPO = "https://github.com/null0xxx/atlas-orchestrator.git"
 PLUGIN = "atlas-orchestrator@atlas-orchestrator"
@@ -379,6 +383,18 @@ def _checkout(ref: str, checkout: Path, repository: str | None = None,
     return previous
 
 
+def _receipt_path(home: Path) -> Path:
+    """The plugin-root receipt the host bootstraps will read for ``home``.
+
+    For the real home this is ``pluginroot.receipt_path()`` (``$XDG_DATA_HOME`` when
+    absolute), so writer and reader agree; a scoped ``--home`` gets its own
+    ``<home>/.local/share``, never the operator's real receipt.
+    """
+    if home.resolve() == Path.home().resolve():
+        return pluginroot.receipt_path()
+    return pluginroot.receipt_path(home / ".local" / "share")
+
+
 def apply(home: Path, ref: str, repository: str | None = None,
           hosts: tuple[str, ...] | None = None,
           workspace: Path | None = None) -> dict[str, object]:
@@ -395,7 +411,9 @@ def apply(home: Path, ref: str, repository: str | None = None,
     if checkout.exists():
         _validate_links(specs, home, workspace)
     installed: list[str] = []
-    original_state = {state_path: state_path.read_bytes() if state_path.exists() else None}
+    receipt = _receipt_path(home)
+    original_state = {path: path.read_bytes() if path.exists() else None
+                      for path in (state_path, receipt)}
     host_state = _host_snapshot(home)
     previous: str | None = None
     created_checkout = not checkout.exists()
@@ -409,6 +427,10 @@ def apply(home: Path, ref: str, repository: str | None = None,
         _validate_links(specs, home, workspace)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
+        if "opencode" in selected:
+            # A5 (#33): the OpenCode INIT reads its plugin root from this receipt,
+            # never from the target repository's working directory.
+            pluginroot.register("opencode", checkout, data_home=receipt.parent.parent)
         current = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
         commands = {host: commands for host, commands in _host_commands(
             checkout, update=original_state[state_path] is not None).items() if host in selected}
