@@ -99,6 +99,11 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
 
+- **Headless stop rule first (A4, #32).** After the root run is started and before the planner or
+  any child run, a headless weave applies the same gate as atlas's CLARIFY to the ROOT packet
+  (`python3 -m scripts.headless_gate check .atlas "${SESSION}" <ambiguities.json>`): exit 3 means
+  stop at the root CLARIFY with no child run and no worktree; exit 0 means continue.
+
 - **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet)` —
   this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
   points the session handle at it, and writes `state.json` with the frozen `intent` +
