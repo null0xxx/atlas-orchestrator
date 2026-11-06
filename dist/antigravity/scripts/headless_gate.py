@@ -33,6 +33,7 @@ if str(_ROOT) not in sys.path:  # CLI shim: `python3 scripts/headless_gate.py ..
 from scripts import ctxstore  # noqa: E402
 
 _OPEN_STAGES = frozenset({"INIT", "INTENT_CAPTURED", "CLARIFY"})
+_RESERVED = frozenset({"scope-paths", "success-criteria", "verify-cmd"})
 PROCEED_CATEGORIES = frozenset({"naming", "style", "implementation", "test-placement"})
 STOP_CATEGORIES = frozenset({"scope", "acceptance", "permission", "verification"})
 AWAITING, ANSWERED = "awaiting_input", "answered"
@@ -51,6 +52,8 @@ def _validated(ambiguities) -> list[dict]:
             raise ValueError("each ambiguity needs a non-empty id, category and question")
         if aid in seen:
             raise ValueError("duplicate ambiguity id %r" % aid)
+        if aid in _RESERVED:
+            raise ValueError("ambiguity id %r is reserved for the mechanical checks" % aid)
         seen.add(aid)
         out.append(a)
     return out
@@ -134,7 +137,7 @@ def answer(base: str, key: str, answers: dict) -> None:
     asked = ctxstore.read_artifact(base, key, "questions.json")
     ids = {q["id"] for q in asked.get("questions", [])}
     if not isinstance(answers, dict) or set(answers) != ids:
-        raise ValueError("answers must cover exactly the questions %s" % sorted(ids))
+        raise ValueError("answers must cover exactly the outstanding questions %s" % sorted(ids))
     if not all(isinstance(v, str) and v.strip() for v in answers.values()):
         raise ValueError("every answer must be a non-empty string")
     st = ctxstore.get_state(base, key)
@@ -143,16 +146,27 @@ def answer(base: str, key: str, answers: dict) -> None:
         if qid in answers:
             raw = answers[qid].strip()
             if field == "scope_paths":
-                updates[field] = [x for x in raw.replace(",", " ").split() if x]
+                # One path per line or comma; a path never contains whitespace.
+                parts = [x.strip() for x in raw.replace(",", "\n").splitlines() if x.strip()]
+                if not parts or any(len(x.split()) != 1 for x in parts):
+                    raise ValueError("scope paths: one path per line or comma, no spaces")
+                updates[field] = parts
             elif field == "success_criteria":
                 updates[field] = [x.strip() for x in raw.splitlines() if x.strip()]
             else:
+                if "\n" in raw or "\r" in raw:
+                    raise ValueError("verify command must be a single line")
                 updates[field] = raw
     folded = dict(st, **updates)
     if [q for q in evaluate(folded, [])["questions"]]:
         raise ValueError("the answers do not complete the packet (scope, criteria and "
                          "verify_cmd must all be non-empty)")
-    _write(base, key, "answers.json", answers)
+    try:
+        previous = ctxstore.read_artifact(base, key, "answers.json")
+    except (OSError, ValueError):
+        previous = {}
+    merged = dict(previous if isinstance(previous, dict) else {}, **answers)
+    _write(base, key, "answers.json", merged)
     updates["clarify_status"] = ANSWERED
     ctxstore.advance(base, key, "CLARIFY", updates=updates)
 

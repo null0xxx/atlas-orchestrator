@@ -47,7 +47,8 @@ broken relative path instead of reinforcing them.
    stop silently and proceed with the session normally.
 
 2. **Decide graph-run vs single-change.** A **graph run** is one whose `.atlas/<run_id>/` holds a
-   `plan.dag.json` (the `atlas-weave` outer machine). A **single-change run** has only the
+   `plan.dag.json` (the `atlas-weave` outer machine), or a weave root stopped for input before its
+   DAG exists (`machine.json` says `weave`; A4). A **single-change run** has only the
    `atlas` ledger (`state.json`, no DAG). **Plan the resume** (A2, #30) — never by modification
    time, never "the newest" run:
    ```
@@ -101,7 +102,9 @@ broken relative path instead of reinforcing them.
 
     **A weave root stopped for input** (A4, #32: `machine.json` says `weave` and `current_state` is
     `CLARIFY`): apply the same awaiting/answered check as in 3s below; once answered, continue this
-    root at the weave's DECOMPOSED stage (the planner), never as a single-change atlas run.
+    root at the weave's DECOMPOSED stage by going straight to its planner bullet — do NOT run
+    `start_run`, the machine marker or the gate again (that would mint a new root) — and never as a
+    single-change atlas run.
 
 4g. **Reset the orphaned frontier.** Read `plan.dag.json`; `dag = resume.resume(dag)` — this resets
     every orphaned `RUNNING` job (its inner-atlas agent died with the turn) back to `PENDING` and

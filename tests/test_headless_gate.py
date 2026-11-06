@@ -221,6 +221,125 @@ class TestReviewRoundOneA4(_Run):
             self.assertEqual(headless_gate.main(["check", self.base, "s", str(tmp / "amb.json")]), 2)
 
 
+class TestReviewRoundTwoA4(_Run):
+    def _headless(self):
+        base = self.base
+        run = ctxstore.start_run(base, "h", dict(_packet(), invocation_form="headless"))
+        for st in ("INIT", "INTENT_CAPTURED"):
+            ctxstore.advance(base, "h", st)
+        return run
+
+    def _check(self, key, ambiguities):
+        tmp = pathlib.Path(self._tmp.name)
+        (tmp / "amb.json").write_text(json.dumps(ambiguities))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = headless_gate.main(["check", self.base, key, str(tmp / "amb.json")])
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_headless_run_cannot_freeze_without_the_gate(self):
+        self._headless()
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, "h", "TRIAGED")
+        self.assertEqual(self._check("h", [])[0], 0)
+        ctxstore.advance(self.base, "h", "TRIAGED")
+
+    def test_a_stop_stamp_alone_does_not_unlock_a_headless_freeze(self):
+        run = self._headless()
+        self.assertEqual(self._check("h", [{"id": "q1", "category": "scope", "question": "?"}])[0], 3)
+        self.assertEqual(ctxstore.read_artifact(self.base, run, "headless_gate.json"), {"decision": "stop"})
+        headless_gate.answer(self.base, run, {"q1": "numbers.py"})
+        ctxstore.advance(self.base, "h", "TRIAGED")
+
+    def test_clarify_status_cannot_be_cleared_without_answers(self):
+        self._stop_s()
+        for bad in (None, "none", "x"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ctxstore.advance(self.base, "s", "CLARIFY", updates={"clarify_status": bad})
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, "s", "CLARIFY", updates={"clarify_status": "answered"})
+
+    def _stop_s(self):
+        d = headless_gate.evaluate(ctxstore.get_state(self.base, "s"),
+                                   [{"id": "q1", "category": "scope", "question": "?"}])
+        headless_gate.stop(self.base, "s", d)
+
+    def test_a_run_awaiting_input_cannot_end_green(self):
+        self._stop_s()
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, "s", "OUTPUT", verdict="OK")
+        ctxstore.advance(self.base, "s", "OUTPUT", verdict="UNVERIFIED", cancelled=True)
+        self.assertEqual(ctxstore.get_state(self.base, "s")["final_status"], "UNVERIFIED")
+
+    def test_two_rounds_keep_every_answer(self):
+        self._stop_s()
+        headless_gate.answer(self.base, self.run_id, {"q1": "numbers.py"})
+        rc, _, _ = self._check(self.run_id, [{"id": "q9", "category": "permission", "question": "net?"}])
+        self.assertEqual(rc, 3)
+        headless_gate.answer(self.base, self.run_id, {"q9": "no"})
+        self.assertEqual(ctxstore.read_artifact(self.base, self.run_id, "answers.json"),
+                         {"q1": "numbers.py", "q9": "no"})
+        rc, _, _ = self._check(self.run_id, [{"id": "q1", "category": "scope", "question": "?"},
+                                             {"id": "q9", "category": "permission", "question": "?"}])
+        self.assertEqual(rc, 0)
+
+    def test_reserved_ids_are_refused(self):
+        for rid in ("scope-paths", "success-criteria", "verify-cmd"):
+            with self.subTest(rid=rid), self.assertRaises(ValueError):
+                headless_gate.evaluate(_packet(), [{"id": rid, "category": "permission", "question": "?"}])
+
+    def test_scope_answers_are_paths_not_prose(self):
+        ctxstore.advance(self.base, "s", "CLARIFY", updates={"scope_paths": []})
+        self._stop_s()
+        with self.assertRaises(ValueError):
+            headless_gate.answer(self.base, self.run_id,
+                                 {"scope-paths": "only the file numbers.py, please", "q1": "x"})
+        headless_gate.answer(self.base, self.run_id, {"scope-paths": "numbers.py, lib/a.py", "q1": "x"})
+        self.assertEqual(ctxstore.get_state(self.base, self.run_id)["scope_paths"], ["numbers.py", "lib/a.py"])
+
+    def test_a_multiline_verify_command_is_refused(self):
+        ctxstore.advance(self.base, "s", "CLARIFY", updates={"verify_cmd": ""})
+        self._stop_s()
+        with self.assertRaises(ValueError):
+            headless_gate.answer(self.base, self.run_id,
+                                 {"verify-cmd": "make test\nrm -rf /", "q1": "x"})
+
+    def test_answers_that_leave_the_packet_incomplete_are_refused(self):
+        ctxstore.advance(self.base, "s", "CLARIFY", updates={"verify_cmd": "", "scope_paths": []})
+        self._stop_s()
+        with self.assertRaises(ValueError):
+            headless_gate.answer(self.base, self.run_id, {"verify-cmd": "make", "scope-paths": "a.py",
+                                                          "q1": "x"} | {"verify-cmd": " "})
+
+    def test_cli_reports_type_errors_cleanly(self):
+        self._stop_s()
+        tmp = pathlib.Path(self._tmp.name)
+        (tmp / "ans.json").write_text("5")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(headless_gate.main(["answer", self.base, self.run_id, str(tmp / "ans.json")]), 2)
+
+    def test_non_string_assumed_and_recommendation_are_ignored(self):
+        d = headless_gate.evaluate(_packet(), [{"id": "a", "category": "naming", "question": "?",
+                                                "recommendation": ["x"]},
+                                               {"id": "q", "category": "scope", "question": "?",
+                                                "recommendation": {"y": 1}}])
+        self.assertEqual(d["assumptions"][0]["assumed"], "")
+        self.assertNotIn("recommendation", d["questions"][0])
+
+    def test_a_symlinked_machine_marker_is_ignored(self):
+        outside = pathlib.Path(self._tmp.name) / "m.json"
+        outside.write_text(json.dumps({"machine": "weave"}))
+        (pathlib.Path(self.base) / self.run_id / "machine.json").symlink_to(outside)
+        self.assertEqual(resume.plan_resume(resume.scan_runs(self.base), "s")["kind"], "single")
+
+    def test_a_machine_marker_after_clarify_is_ignored(self):
+        for st in ("TRIAGED", "GROUNDED"):
+            ctxstore.advance(self.base, "s", st)
+        ctxstore.write_artifact(self.base, "s", "machine.json", {"machine": "weave"})
+        self.assertEqual(resume.plan_resume(resume.scan_runs(self.base), "s")["kind"], "single")
+
+
 class TestWeaveRootStop(_Run):
     def test_a_stopped_weave_root_resumes_as_a_graph_run_and_cannot_decompose(self):
         ctxstore.write_artifact(self.base, "s", "machine.json", {"machine": "weave"})

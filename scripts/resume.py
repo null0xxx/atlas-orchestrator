@@ -157,7 +157,10 @@ def scan_runs(base: str) -> list[dict]:
             continue
         machine = None
         mp = os.path.join(d, "machine.json")
-        if os.path.isfile(mp) and not os.path.islink(mp):
+        # The marker only matters before a weave has its DAG (A4, #32), so it is
+        # honoured only in the pre-freeze stages; afterwards plan.dag.json decides.
+        if (st["current_state"] in ("INIT", "INTENT_CAPTURED", "CLARIFY")
+                and os.path.isfile(mp) and not os.path.islink(mp)):
             try:
                 with open(mp, encoding="utf-8") as fh:
                     m = json.load(fh)

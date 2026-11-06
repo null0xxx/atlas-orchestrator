@@ -263,6 +263,18 @@ class RunLedger:
         return (run_id, source) if cls.run_owner(st, run_id) == source else None
 
     @classmethod
+    def _headless_gate_passed(cls, base: str, run_id: str, st: dict) -> bool:
+        """A headless run may freeze only after the gate proceeded or its stop was answered."""
+        if st.get("clarify_status") == "answered":
+            return True
+        try:
+            stamp = json.loads((cls._run_dir(base, run_id) / "headless_gate.json")
+                               .read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(stamp, dict) and stamp.get("decision") == "proceed"
+
+    @classmethod
     def new_run_id(cls) -> str:
         """A fresh run id: ``r-<UTC stamp>-<random hex>``, valid under ``_RUN_ID_RE``."""
         return "r-%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
@@ -409,6 +421,8 @@ class RunLedger:
             "verify_cmd": str(task_packet.get("verify_cmd", "")),
             "scope_paths": list(task_packet.get("scope_paths", [])),
             "baseline_sha": str(task_packet.get("baseline_sha", "")),
+            **({"invocation_form": task_packet["invocation_form"]}
+               if task_packet.get("invocation_form") in ("interactive", "headless") else {}),
         }
 
     @classmethod
@@ -596,11 +610,26 @@ class RunLedger:
                             "cannot relabel an existing interview as a clear task"
                         )
 
-        if st.get("clarify_status") == "awaiting_input" and stage not in ("CLARIFY", "OUTPUT"):
-            # A4 (#32): a headless run stopped for input cannot be frozen and
-            # carried on until its questions are answered.
-            raise ValueError("cannot freeze packet: the run is awaiting input "
-                             "(answer its questions with scripts.headless_gate answer)")
+        awaiting = st.get("clarify_status") == "awaiting_input"
+        if awaiting and stage not in ("CLARIFY", "OUTPUT"):
+            # A4 (#32): a headless run stopped for input cannot be carried on
+            # (TRIAGED for atlas, DECOMPOSED for weave) until it is answered.
+            raise ValueError("cannot advance to %s: the run is awaiting input "
+                             "(answer its questions with scripts.headless_gate answer)" % stage)
+        if awaiting and stage == "OUTPUT" and not telemetry.get("cancelled") \
+                and telemetry.get("verdict") == "OK":
+            raise ValueError("a run awaiting input can only end cancelled or UNVERIFIED")
+        if awaiting and updates and "clarify_status" in updates and \
+                updates["clarify_status"] not in ("awaiting_input", "answered"):
+            raise ValueError("clarify_status leaves awaiting_input only through answers")
+        if awaiting and updates and updates.get("clarify_status") == "answered" and \
+                not (cls._run_dir(base, run_id) / "answers.json").is_file():
+            raise ValueError("cannot mark a run answered without answers.json")
+        if stage == PACKET_FREEZE_STAGE and st.get("invocation_form") == "headless" and \
+                not cls._headless_gate_passed(base, run_id, st):
+            # A4 (#32): a headless run must have passed the headless gate.
+            raise ValueError("cannot freeze a headless run that never ran the headless gate "
+                             "(scripts.headless_gate check)")
         if stage == PACKET_FREEZE_STAGE:
             resolution = (updates or {}).get(
                 "clarify_resolution", previous_resolution
