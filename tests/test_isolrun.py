@@ -14,7 +14,10 @@ import io
 import json
 import os
 import shutil
+import platform
+import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -83,6 +86,33 @@ def _unix_connect_cmd(path: str) -> list:
         "    sys.exit(7)\n",
         path,
     ]
+
+
+def _bpf_eval(prog: bytes, arch: int, nr: int, arg0: int) -> tuple:
+    """Interpret the seccomp program for one syscall (ld abs / jeq / jge / ret only)."""
+    data = struct.pack("=iIQ6Q", nr, arch, 0, arg0, 0, 0, 0, 0, 0)
+    ins = [struct.unpack("=HBBI", prog[i:i + 8]) for i in range(0, len(prog), 8)]
+    pc, acc = 0, 0
+    for _ in range(len(ins) + 1):
+        code, jt, jf, k = ins[pc]
+        if code == 0x20:
+            acc = struct.unpack_from("=I", data, k)[0]
+            pc += 1
+        elif code in (0x15, 0x35):
+            hit = acc == k if code == 0x15 else acc >= k
+            pc += 1 + (jt if hit else jf)
+        elif code == 0x06:
+            action = k & 0xFFFF0000
+            if action == 0x7FFF0000:
+                return ("allow", 0)
+            if action == 0x00050000:
+                return ("errno", k & 0xFFFF)
+            if k == 0x80000000:
+                return ("kill", 0)
+            return ("other", k)
+        else:
+            raise AssertionError(f"unexpected BPF opcode {code:#x} at {pc}")
+    raise AssertionError("BPF program did not return")
 
 
 def _within_tmp(path: str) -> bool:
@@ -348,6 +378,116 @@ class TestLoopbackWriteProxy(_TmpCase):
             self.assertFalse(os.path.exists(target))
 
 
+_EXEC_CODE = (
+    "import ctypes, mmap, sys\n"
+    "m = mmap.mmap(-1, 4096, prot=mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)\n"
+    "m.write(bytes.fromhex(sys.argv[1]))\n"
+    "f = ctypes.CFUNCTYPE(ctypes.c_long)(ctypes.addressof(ctypes.c_char.from_buffer(m)))\n"
+    "print(f())\n")
+_INT80_GETPID = "b814000000cd80c3"     # mov eax,20 ; int 0x80 ; ret
+_X32_GETPID = "b8270000400f05c3"       # mov eax,0x40000027 ; syscall ; ret
+_SIGSYS_RCS = (-signal.SIGSYS, 128 + signal.SIGSYS)
+
+
+class TestSeccompLive(_TmpCase):
+    """Live checks of the filter inside the real runner (x86_64 only)."""
+
+    def setUp(self):
+        super().setUp()
+        _require_bwrap(self)
+        if not _detected()["bwrap"].get("seccomp"):
+            self.skipTest(f"seccomp filter unavailable: {_detected()['bwrap'].get('seccomp_reason')}")
+        if platform.machine() != "x86_64":
+            self.skipTest(f"live ABI probes are written for x86_64, host is {platform.machine()}")
+
+    def _host_control(self, hexcode: str) -> None:
+        r = subprocess.run([_PY, "-I", "-c", _EXEC_CODE, hexcode], capture_output=True,
+                           timeout=30)
+        if r.returncode != 0:
+            self.skipTest(f"host cannot execute this ABI unfiltered (exit {r.returncode}); "
+                          "nothing to compare against")
+
+    def _in_runner(self, hexcode: str) -> dict:
+        return isolrun.run_restricted([_PY, "-I", "-c", _EXEC_CODE, hexcode], path="coder",
+                                      cwd=self.allowed, deny_network=True,
+                                      allow_writes=[self.allowed])["command"]
+
+    def test_int80_i386_syscall_is_killed(self):
+        self._host_control(_INT80_GETPID)
+        cmd = self._in_runner(_INT80_GETPID)
+        self.assertIn(cmd["returncode"], _SIGSYS_RCS, cmd)
+
+    def test_x32_syscall_is_killed(self):
+        self._host_control(_X32_GETPID)
+        cmd = self._in_runner(_X32_GETPID)
+        self.assertIn(cmd["returncode"], _SIGSYS_RCS, cmd)
+
+    def test_io_uring_setup_is_enosys(self):
+        code = ("import ctypes, sys\n"
+                "libc = ctypes.CDLL(None, use_errno=True)\n"
+                "buf = ctypes.create_string_buffer(120)\n"
+                "r = libc.syscall(ctypes.c_long(425), ctypes.c_long(1), buf)\n"
+                "print(r, ctypes.get_errno())\n")
+        res = isolrun.run_restricted([_PY, "-I", "-c", code], path="root", cwd=self.allowed,
+                                     deny_network=True, allow_writes=[self.allowed])
+        self.assertEqual(res["command"]["stdout"].split(), ["-1", "38"], res["command"])
+
+    def test_unix_denied_requires_the_filter_errno(self):
+        real = isolrun._seccomp_program
+        with mock.patch.object(isolrun, "_seccomp_program",
+                               lambda machine=None: real(machine, unix_errno=1)):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        self.assertFalse(res["sockets"]["unix_denied"])
+        self.assertFalse(res["isolated"])
+
+
+class TestIpcChannels(_TmpCase):
+    """MAJOR-1: SysV shm, POSIX mqueue and keyrings are host-persistent channels."""
+
+    def setUp(self):
+        super().setUp()
+        _require_bwrap(self)
+
+    def test_both_mode_ipc_and_keyrings_do_not_reach_the_host(self):
+        for path in ("root", "coder"):
+            res = isolrun.run_restricted([], path=path, cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+            ipc = res["ipc"]
+            self.assertTrue(ipc["probe"]["attempted"], ipc)
+            self.assertEqual(ipc["host"], {"shm": False, "mq": False}, ipc)
+            if res["seccomp"]["applied"]:
+                self.assertFalse(ipc["probe"]["key"]["added"], ipc)
+                self.assertEqual(ipc["probe"]["key"]["errno"], 1, ipc)
+            self.assertEqual(res["restrictions"]["writes"]["status"], "proved",
+                             res["restrictions"]["writes"])
+
+    def test_missing_ipc_namespace_is_violated(self):
+        base = tuple(f for f in isolrun._BWRAP_BASE if f != "--unshare-ipc")
+        self.assertNotEqual(base, isolrun._BWRAP_BASE, "bwrap base lost --unshare-ipc")
+        with mock.patch.object(isolrun, "_BWRAP_BASE", base):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "violated", w)
+        self.assertIn("ipc", w["reason"])
+        self.assertTrue(res["ipc"]["host"]["shm"] or res["ipc"]["host"]["mq"], res["ipc"])
+
+    def test_keyring_reachable_is_violated(self):
+        if not _detected()["bwrap"].get("seccomp"):
+            self.skipTest("seccomp unavailable; keyring denial cannot be compared")
+        real = isolrun._seccomp_program
+        with mock.patch.object(isolrun, "_seccomp_program",
+                               lambda machine=None: real(machine, deny_keys=False)):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        if not res["ipc"]["probe"]["key"]["added"]:
+            self.skipTest(f"add_key fails here even unfiltered: {res['ipc']['probe']['key']}")
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "violated", w)
+        self.assertIn("keyring", w["reason"])
+
+
 class TestLateSocket(_TmpCase):
     """N2: a host socket created AFTER the probe must not be reachable."""
 
@@ -385,6 +525,35 @@ class TestLateSocket(_TmpCase):
             self.assertTrue(res["sockets"]["unix_denied"], res["sockets"])
             self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
             self.assertEqual(res["command"]["returncode"], 7, res["command"])
+
+    def test_without_seccomp_the_socket_claim_is_a_gap(self):
+        res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                     deny_network=True, allow_writes=[self.allowed],
+                                     disabled={"seccomp"})
+        net = res["restrictions"]["network"]
+        self.assertEqual(net["status"], "gap", net)
+        self.assertIn("seccomp", net["reason"])
+        w = res["restrictions"]["writes"]
+        # Without the filter the keyring is open too, which outranks the socket gap.
+        self.assertIn(w["status"], ("gap", "violated"), w)
+        if res["ipc"]["probe"]["key"]["added"]:
+            self.assertEqual(w["status"], "violated", w)
+        self.assertFalse(res["isolated"])
+
+    def test_deep_late_socket_without_seccomp_is_found_by_host_rediscovery(self):
+        deep = os.path.join(self.outside, *"abcdefghi")
+        os.makedirs(deep)
+        made, patch = self._late(deep)
+        sock = os.path.join(deep, "daemon.sock")
+        with patch:
+            res = isolrun.run_restricted(_unix_connect_cmd(sock), path="root",
+                                         cwd=self.allowed, deny_network=True,
+                                         disabled={"seccomp"})
+        self.assertTrue(made)
+        self.assertEqual(res["command"]["returncode"], 0)  # it connected (no filter)
+        reach = [r["path"] for r in res["sockets"]["post_run"]["reachable"]]
+        self.assertIn(sock, reach)
+        self.assertEqual(res["restrictions"]["network"]["status"], "violated")
 
     def test_late_socket_without_seccomp_is_caught_by_the_post_run_scan(self):
         made, patch = self._late(self.outside)
@@ -701,9 +870,29 @@ class TestJudges(unittest.TestCase):
         w["outside"] = []
         self.assertEqual(isolrun._judge_writes(w, [])[0], "gap")
 
-    def test_sockets_clean_is_no_finding(self):
+    def test_sockets_clean_is_no_finding_only_with_the_filter(self):
         self.assertIsNone(isolrun._judge_sockets(
-            {"complete": True, "reachable": [], "abstract_reachable": []})[0])
+            {"complete": True, "unix_denied": True, "reachable": [],
+             "abstract_reachable": []})[0])
+
+    def test_sockets_clean_scan_without_the_filter_is_a_gap(self):
+        status, reason = isolrun._judge_sockets(
+            {"complete": True, "unix_denied": False, "reachable": [],
+             "abstract_reachable": []})
+        self.assertEqual(status, "gap")
+        self.assertIn("seccomp", reason)
+
+    def test_ipc_judge(self):
+        clean = {"attempted": True, "key": {"added": False}}
+        host = {"shm": False, "mq": False}
+        self.assertIsNone(isolrun._judge_ipc(clean, host)[0])
+        self.assertEqual(isolrun._judge_ipc({"attempted": True, "key": {"added": True}},
+                                            host)[0], "violated")
+        self.assertEqual(isolrun._judge_ipc(clean, {"shm": True, "mq": False})[0], "violated")
+        self.assertEqual(isolrun._judge_ipc(clean, {"shm": False, "mq": True})[0], "violated")
+        self.assertEqual(isolrun._judge_ipc(clean, {"shm": None, "mq": False})[0], "gap")
+        self.assertEqual(isolrun._judge_ipc({"attempted": False, "error": "x"}, host)[0], "gap")
+        self.assertEqual(isolrun._judge_ipc(None, host)[0], "gap")
 
     def test_sockets_reachable_is_violated(self):
         self.assertEqual(isolrun._judge_sockets(
@@ -802,11 +991,38 @@ class TestHelpers(unittest.TestCase):
         shallow = isolrun._scan_sockets([[d, 0]], [], 10_000)
         self.assertEqual(shallow["sockets"], [])
 
-    def test_seccomp_program_shape(self):
-        prog = isolrun._seccomp_program("x86_64")
-        self.assertIsNotNone(prog)
-        self.assertEqual(len(prog) % 8, 0)
+    def test_seccomp_program_unknown_abi_is_none(self):
         self.assertIsNone(isolrun._seccomp_program("mips"))
+
+    def test_seccomp_program_verdicts_x86_64(self):
+        prog = isolrun._seccomp_program("x86_64")
+        arch = 0xC000003E
+        run = lambda nr, a0=0, a=arch: _bpf_eval(prog, a, nr, a0)
+        self._common_verdicts(run, socket_nr=41, add_key=248, request_key=249,
+                              keyctl=250, getpid=39)
+        self.assertEqual(run(39, a=0x40000003), ("kill", 0))         # i386 (int 0x80)
+        self.assertEqual(run(39 | 0x40000000), ("kill", 0))          # x32
+        self.assertEqual(run(41 | 0x40000000, 1), ("kill", 0))       # x32 socket
+
+    def test_seccomp_program_verdicts_aarch64(self):
+        prog = isolrun._seccomp_program("aarch64")
+        arch = 0xC00000B7
+        run = lambda nr, a0=0, a=arch: _bpf_eval(prog, a, nr, a0)
+        self._common_verdicts(run, socket_nr=198, add_key=217, request_key=218,
+                              keyctl=219, getpid=172)
+        self.assertEqual(run(172, a=0x40000028), ("kill", 0))        # arm32 compat
+
+    def _common_verdicts(self, run, *, socket_nr, add_key, request_key, keyctl, getpid):
+        self.assertEqual(run(getpid), ("allow", 0))
+        for fam in (2, 10, 16):                                       # INET, INET6, NETLINK
+            self.assertEqual(run(socket_nr, fam), ("allow", 0), fam)
+            self.assertEqual(run(socket_nr, fam | (1 << 32)), ("allow", 0), fam)
+        for fam in (1, 17, 40, 38, 0, 0xFFFF):                       # UNIX PACKET VSOCK ALG ...
+            self.assertEqual(run(socket_nr, fam), ("errno", 97), fam)
+        self.assertEqual(run(socket_nr, 1 | (1 << 32)), ("errno", 97))
+        self.assertEqual(run(425), ("errno", 38))                    # io_uring_setup
+        for nr in (add_key, request_key, keyctl):
+            self.assertEqual(run(nr), ("errno", 1), nr)
 
     def test_unshare_is_never_selected_without_network_denial(self):
         prims = {"bwrap": {"available": False}, "unshare": {"available": True}}
