@@ -159,6 +159,13 @@ Loop until `scheduler.is_terminated(dag)` is true:
    `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
 4. **Spawn the node runs (≤3, in parallel).** For each wave job, dispatch its node as an inner atlas
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
+   **Before EVERY subagent dispatch made for a node run** (its scout, coder and each critic — not
+   only the first), declare it for telemetry attribution (A3, #31) so that node's events land in
+   the node's own `hooks.jsonl`, never the root's or a sibling's:
+   `python3 -m scripts.telemetry_route expect .atlas "${SESSION}" "${SESSION}/tasks/<node_id>" <role>`
+   with `<role>` the subagent type you are about to dispatch (e.g. `elite-coder`)
+   (with several nodes in flight at once, their events are recorded as unattributed rather than guessed;
+   hosts without telemetry hooks -- Codex, OpenCode -- have nothing to attribute and skip this).
    (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`
    and collapse N→1 **before** that node's VERIFIED — the merge machinery is never touched intra-node.)
    A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill selection

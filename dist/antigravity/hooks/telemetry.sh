@@ -3,7 +3,8 @@
 #
 # Wired in hooks/hooks.json for the OBSERVE-ONLY events PostToolUse,
 # PostToolUseFailure, SubagentStart, and SubagentStop. It appends one telemetry
-# line to the ACTIVE atlas run's .atlas/<run_id>/hooks.jsonl when — and ONLY
+# line to the run the event is unambiguously attributed to (scripts/telemetry_route.py,
+# A3 #31: by dispatch, else by an unambiguous session) when — and ONLY
 # when — there is a live atlas-orchestrator run in the session's working directory.
 # Otherwise it is a pure no-op.
 #
@@ -34,7 +35,8 @@
 #   * ALWAYS exits 0. An EXIT trap forces exit 0 on any error, signal, or
 #     `set`-trip, so this hook can NEVER break Bash / tool use for another
 #     session.  It is observe-only and never blocks.
-#   * No-op when the session cwd has no active `.atlas/<run_id>/` run dir.
+#   * No-op when the session cwd has no `.atlas/`, or when this session drives no
+#     run there (nothing is logged for sessions unrelated to Atlas).
 #   * Lightweight: one short interpreter read of stdin + one append. No network.
 #   * ISOLATED (v1.5.1, HARDENING, carried forward unchanged): that read carries
 #     `PYTHONSAFEPATH=1`, because CPython otherwise ranks the interpreter's OWN
@@ -51,8 +53,9 @@
 #     kept unchanged on purpose — do not rename it; a rename risks colliding
 #     with `.githooks/pre-commit`'s unrelated `ATLAS_NO_HOOK` guard) so a
 #     possible future nested-run scenario stays silent.
-#   * Timestamp comes ONLY from the event JSON on stdin — this hook never calls
-#     `date`, keeping it a pure function of its input.
+#   * The record's timestamp comes ONLY from the event JSON on stdin — this hook
+#     never calls `date`. Attribution (the router) may read the clock only to
+#     expire stale dispatch declarations; it never stamps the record.
 #
 # Invoked as: sh "$CLAUDE_PLUGIN_ROOT/hooks/telemetry.sh". Hook execution cwd
 # for a manifest-registered command hook is unconfirmed for Claude Code (see
@@ -146,8 +149,12 @@ if kind:
     rec["payload"] = payload
 
 is_agy = "1" if bool(d.get("conversationId") or d.get("workspacePaths") or "toolCall" in d) else "0"
+# Only the routing keys reach the router (A3, #31): session, agent, event, time.
+ev = {k: d.get(k) for k in ("hook_event_name", "session_id", "conversationId", "agent_id",
+                            "subagent_id", "timestamp", "ts", "time", "hook_ts") if d.get(k) not in (None, "")}
+ev.setdefault("hook_event_name", rec["event"])
 print(cwd if isinstance(cwd, str) else "")
-print(json.dumps(rec, ensure_ascii=False))
+print(json.dumps({"event": ev, "record": rec}, ensure_ascii=False))
 print(is_agy)
 ' 2>/dev/null)" || exit 0
 
@@ -164,22 +171,15 @@ fi
 [ -n "$LINE" ] || exit 0
 [ -d "$CWD/.atlas" ] || exit 0
 
-# Find the ACTIVE run = the .atlas/<run_id>/ whose state.json is most recently
-# modified. Absent any state.json, the glob stays literal and nothing matches
-# (no-op). This targets the run the orchestrator is currently driving.
-NEWEST=""
-RUN_DIR=""
-for sj in "$CWD"/.atlas/*/state.json; do
-    [ -f "$sj" ] || continue
-    if [ -z "$NEWEST" ] || [ "$sj" -nt "$NEWEST" ]; then
-        NEWEST="$sj"
-        RUN_DIR="$(dirname "$sj")"
-    fi
-done
-
-[ -n "$RUN_DIR" ] || exit 0
-
-# Append one telemetry line; best-effort, never fatal.
-printf '%s\n' "$LINE" >> "$RUN_DIR/hooks.jsonl" 2>/dev/null || true
+# Attribute the event (A3, #31): by dispatch (the subagent's agent id, bound at its
+# start to the run that dispatched it -- a role-matched weave node declaration, else
+# the session's single driven run outside a node phase), else by session only when
+# exactly one unfinished run is driven by it (owned, or adopted with consent), it has
+# no unfinished weave child, and the event is not older than the run; otherwise it is
+# recorded as unattributed (reason only). Never by modification time. The router is run by path from the
+# plugin root with an isolated interpreter, so the target cannot replace it.
+ROOT="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
+[ -f "$ROOT/scripts/telemetry_route.py" ] || exit 0
+printf '%s' "$LINE" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -I "$ROOT/scripts/telemetry_route.py" ingest "$CWD/.atlas" >/dev/null 2>&1 || true
 
 exit 0

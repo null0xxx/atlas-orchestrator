@@ -16,6 +16,10 @@ _HOOK = Path(__file__).resolve().parent.parent / "hooks" / "telemetry.sh"
 
 
 def _run(event: dict) -> subprocess.CompletedProcess:
+    # A3 (#31): events are attributed by session, so every synthetic event carries
+    # the session that owns the fixture run.
+    event = dict(event)
+    event.setdefault("session_id", "s")
     return subprocess.run(["sh", str(_HOOK)], input=json.dumps(event),
                           capture_output=True, text=True)
 
@@ -26,7 +30,9 @@ class TelemetryEventTest(unittest.TestCase):
         self.cwd = self.tmp.name
         run = Path(self.cwd) / ".atlas" / "run1"
         run.mkdir(parents=True)
-        (run / "state.json").write_text("{}", encoding="utf-8")
+        (run / "state.json").write_text(json.dumps(
+            {"run_id": "run1", "current_state": "CODED", "owner_session_id": "s",
+             "created_ts": "2000-01-01T00:00:00Z"}), encoding="utf-8")
         self.hooks = run / "hooks.jsonl"
 
     def tearDown(self):
