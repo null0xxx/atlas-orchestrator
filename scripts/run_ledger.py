@@ -1,6 +1,14 @@
 """atlas-orchestrator deep run ledger: atomic state machine, SAFE-2 framing, event log.
 
 Encapsulates the lifecycle of an atlas-orchestrator run under `<base>/<run_id>/`:
+- Run identity (A1, #29): one request, one run. `start_run` mints a fresh run id,
+  records `owner_session_id`, and moves the session's ACTIVE pointer
+  `<base>/sessions/<session_id>.json`. A run key is a run id or a session HANDLE;
+  `resolve_run_dir` resolves a handle's leading component through that pointer, so
+  `<session>` and `<session>/tasks/<id>` address the active run and its children.
+  The pointer is untrusted target data (validated, never followed through symlinks);
+  without a valid pointer a key is literal, which keeps legacy runs (run id ==
+  session id) resolving.
 - Canonical FSM stage transitions with validation (fsm.legal_transition)
 - Atomic file persistence for state.json and artifacts (crash-safe)
 - SAFE-2 boundary isolation: automatic framing of untrusted inputs via safewrap
@@ -104,6 +112,11 @@ class StaleRunCollisionError(RuntimeError):
     """A second, DIFFERENT request arrived on a run id whose run already finished."""
 
 
+class SessionPointerError(ValueError):
+    """Raised when the session pointer location is unsafe (A1): a symlinked run base,
+    a symlinked ``sessions/`` dir, or a pointer path that is not a regular file."""
+
+
 class FrozenPacketError(ValueError):
     """Raised when a transition tries to rewrite a frozen packet field."""
 
@@ -169,6 +182,17 @@ class RunLedger:
 
     @classmethod
     def _run_dir(cls, base: str, run_id: str) -> pathlib.Path:
+        """Private alias of :meth:`resolve_run_dir`, kept for existing callers."""
+        return cls.resolve_run_dir(base, run_id)
+
+    @staticmethod
+    def split_handle(key: str) -> tuple[str, str]:
+        """Split a run key into ``(head, rest)``: ``"s/tasks/n1"`` -> ``("s", "tasks/n1")``."""
+        head, _, rest = str(key).partition("/")
+        return head, rest
+
+    @classmethod
+    def resolve_run_dir(cls, base: str, run_id: str) -> pathlib.Path:
         """Return the directory for ``run_id`` — a run id, or a session HANDLE.
 
         A1 (#29): a session OWNS runs; it is not one. When ``<base>/sessions/<head>.json``
@@ -179,12 +203,11 @@ class RunLedger:
         taken literally, which is how legacy runs (run id == session id) and explicit run
         ids keep resolving.
         """
-        key = str(run_id)
-        head, sep, rest = key.partition("/")
+        head, rest = cls.split_handle(run_id)
         active = cls.active_run_id(base, head) if head else None
         if active:
-            key = active + sep + rest
-        return pathlib.Path(base) / key
+            return pathlib.Path(base) / active / rest if rest else pathlib.Path(base) / active
+        return pathlib.Path(base) / str(run_id)
 
     @classmethod
     def _pointer_path(cls, base: str, session_id: str) -> pathlib.Path:
@@ -200,7 +223,7 @@ class RunLedger:
         symlink) holding a ``state.json``. Anything else reads as "no active run",
         which degrades to the literal (legacy) resolution — never to a planted path.
         """
-        if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
+        if not cls.valid_run_id(session_id):
             return None
         p = cls._pointer_path(base, session_id)
         try:
@@ -210,7 +233,7 @@ class RunLedger:
         except (OSError, ValueError):
             return None
         run_id = data.get("active_run_id") if isinstance(data, dict) else None
-        if not cls.valid_run_id(run_id) or run_id == SESSION_POINTER_DIR:
+        if not cls.valid_run_id(run_id):
             return None
         d = pathlib.Path(base) / run_id
         if d.is_symlink() or not d.is_dir() or not (d / "state.json").is_file():
@@ -229,34 +252,93 @@ class RunLedger:
 
         Never touches an earlier run of the session: a new request beside an
         interrupted run, or an identical retry after a finished one, gets its own
-        directory, packet and refine budget. The session's active pointer is moved
+        directory, packet and refine budget. validate -> write: every check on the
+        session id and the pointer location runs BEFORE anything is created, so a
+        refusal leaves no orphan run behind. The session's active pointer is moved
         only after the new run's state exists, so a crash in between leaves the
         previous resolution intact.
+
+        Raises ``ValueError`` for an unsafe session id and ``SessionPointerError``
+        (a ``ValueError``) for an unsafe pointer location.
         """
+        head, rest = cls.split_handle(session_id)
+        if rest:
+            # A weave NODE key (`<session>/tasks/<node_id>`): the inner atlas INIT of a
+            # node creates its child run under the root and never moves the pointer (B1).
+            parts = [head] + rest.split("/")
+            if not all(cls.valid_run_id(x) for x in parts) or parts[1:2] != ["tasks"] or len(parts) != 3:
+                raise ValueError("unsafe node run key: %r" % (session_id,))
+            return cls.init_run(base, session_id, task_packet)["run_id"]
         if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
             raise ValueError("unsafe session_id: %r" % (session_id,))
         base_dir = pathlib.Path(base)
+        pointer = cls._pointer_path(base, session_id)
+        if base_dir.is_symlink() or pointer.parent.is_symlink():
+            raise SessionPointerError(
+                "symlinked run base or session pointer dir: %s" % pointer.parent)
+        if pointer.exists() and not pointer.is_symlink() and not pointer.is_file():
+            raise SessionPointerError("session pointer is not a regular file: %s" % pointer)
         base_dir.mkdir(parents=True, exist_ok=True)
+        pointer.parent.mkdir(parents=True, exist_ok=True)
         while True:
             run_id = cls.new_run_id()
-            d = base_dir / run_id
             try:
-                d.mkdir()
+                (base_dir / run_id).mkdir()
                 break
             except FileExistsError:
                 continue
-        cls._create_run(base, run_id, task_packet,
-                        {"owner_session_id": session_id})
-        pointer = cls._pointer_path(base, session_id)
-        if pointer.parent.is_symlink():
-            raise ValueError("symlinked session pointer dir: %s" % pointer.parent)
-        pointer.parent.mkdir(parents=True, exist_ok=True)
+        (base_dir / run_id / "intent.txt").write_text(
+            str(task_packet.get("intent", "")), encoding="utf-8")
+        state = cls._initial_state(run_id, task_packet)
+        state["owner_session_id"] = session_id
+        cls._write_state_atomic(base, run_id, state)
+        cls._write_pointer(pointer, {"session_id": session_id, "active_run_id": run_id})
+        return run_id
+
+    @classmethod
+    def _write_pointer(cls, pointer: pathlib.Path, data: dict) -> None:
         if pointer.is_symlink():
             pointer.unlink()
         tmp = pointer.with_name("%s.%d.%d.tmp" % (pointer.name, os.getpid(), time.time_ns()))
-        tmp.write_text(json.dumps({"session_id": session_id, "active_run_id": run_id},
-                                  sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
         os.replace(tmp, pointer)
+
+    @classmethod
+    def activate_run(cls, base: str, session_id: str, run_id: str, adopt: bool = False) -> str:
+        """Point the session handle at an existing, NON-terminal run; return its id.
+
+        Resume (A1, #29) uses this so every ``$ATLAS_SESSION_ID`` call site addresses the
+        run being continued, not the session's newest run. ``run_id`` is a literal
+        single-component run id (a legacy run whose id equals a session id included).
+        The run must be a real directory holding ``state.json``. A run owned by another
+        session is refused with ``PermissionError`` unless ``adopt`` is set; adoption is
+        recorded in the pointer only, so the run's own files stay byte-identical.
+        """
+        if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
+            raise ValueError("unsafe session_id: %r" % (session_id,))
+        if not cls.valid_run_id(run_id) or run_id == SESSION_POINTER_DIR:
+            raise ValueError("unsafe run_id: %r" % (run_id,))
+        base_dir = pathlib.Path(base)
+        d = base_dir / run_id
+        pointer = cls._pointer_path(base, session_id)
+        if base_dir.is_symlink() or pointer.parent.is_symlink():
+            raise SessionPointerError(
+                "symlinked run base or session pointer dir: %s" % pointer.parent)
+        if d.is_symlink() or not d.is_dir() or not (d / "state.json").is_file():
+            raise ValueError("no such run: %r" % (run_id,))
+        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        if st.get("current_state") in TERMINAL_RUN_STATES:
+            raise ValueError("run %r is finished (%s); it cannot be resumed"
+                             % (run_id, st.get("current_state")))
+        owner = cls.run_owner(st, run_id)
+        if owner != session_id and not adopt:
+            raise PermissionError("run %r is owned by session %r, not %r"
+                                  % (run_id, owner, session_id))
+        pointer.parent.mkdir(parents=True, exist_ok=True)
+        data = {"session_id": session_id, "active_run_id": run_id}
+        if owner != session_id:
+            data["adopted_from_session"] = owner
+        cls._write_pointer(pointer, data)
         return run_id
 
     @classmethod
@@ -266,18 +348,11 @@ class RunLedger:
         return owner if isinstance(owner, str) and owner else str(run_id)
 
     @classmethod
-    def _create_run(cls, base: str, run_id: str, task_packet: dict, extra: dict) -> None:
-        d = pathlib.Path(base) / run_id
-        d.mkdir(parents=True, exist_ok=True)
-        intent = str(task_packet.get("intent", ""))
-        (d / "intent.txt").write_text(intent, encoding="utf-8")
-        state = cls._initial_state(run_id, task_packet)
-        state.update(extra)
-        target = d / "state.json"
-        state["updated_ts"] = _now()
-        tmp = target.with_name(f"{target.name}.{os.getpid()}.{time.time_ns()}.tmp")
-        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-        os.replace(tmp, target)
+    def _read_state_or_empty(cls, base: str, run_id: str) -> dict:
+        try:
+            return json.loads((pathlib.Path(base) / run_id / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
 
     @classmethod
     def _initial_state(cls, run_id: str, task_packet: dict) -> dict:
@@ -387,14 +462,20 @@ class RunLedger:
             intent_path.write_text(intent, encoding="utf-8")
 
         if not (d / "state.json").exists():
-            head, sep, rest = str(run_id).partition("/")
-            active = cls.active_run_id(base, head) if sep else None
+            head, rest = cls.split_handle(run_id)
+            active = cls.active_run_id(base, head) if rest else None
             if active:
                 # A weave child addressed through its session handle: record the
                 # REAL ids, so the child is distinct from and attributable to its root.
-                initial_state = cls._initial_state(active + sep + rest, task_packet)
+                initial_state = cls._initial_state(active + "/" + rest, task_packet)
                 initial_state["parent_run_id"] = active
                 initial_state["owner_session_id"] = head
+            elif rest.startswith("tasks/"):
+                # A child addressed by its root's literal run id (e.g. on resume).
+                initial_state = cls._initial_state(run_id, task_packet)
+                initial_state["parent_run_id"] = head
+                initial_state["owner_session_id"] = cls.run_owner(
+                    cls._read_state_or_empty(base, head), head)
             else:
                 initial_state = cls._initial_state(run_id, task_packet)
             cls._write_state_atomic(base, run_id, initial_state)
@@ -517,7 +598,7 @@ class RunLedger:
         st.setdefault("stages", {})[stage] = {"status": "done", "ts": _now()}
 
         # Canonical log.jsonl append
-        entry = {"run_id": run_id, "stage": stage, "ts": _now()}
+        entry = {"run_id": st.get("run_id") or run_id, "stage": stage, "ts": _now()}
         entry.update(telemetry)
         cls._append_log(base, run_id, entry)
 

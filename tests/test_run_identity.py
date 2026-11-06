@@ -142,10 +142,65 @@ class TestTheActivePointerIsNotTrustedBlindly(_Base):
         self._pointer().write_text(json.dumps({"active_run_id": "r-planted"}))
         self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
 
+    def test_a_symlinked_sessions_dir_is_ignored_on_read(self):
+        run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
+        sessions = pathlib.Path(self.base) / "sessions"
+        moved = pathlib.Path(self._tmp.name) / "sessions-elsewhere"
+        sessions.rename(moved)
+        sessions.symlink_to(moved)
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+        self.assertNotEqual(ctxstore.run_dir(self.base, self.sid),
+                            str(pathlib.Path(self.base) / run_id))
+
+    def test_the_reserved_name_is_never_a_session_or_a_run(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        with self.assertRaises(ValueError):
+            ctxstore.start_run(self.base, "sessions", _packet("r"))
+        self.assertIsNone(ctxstore.active_run_id(self.base, "sessions"))
+        self._pointer().write_text(json.dumps({"active_run_id": "sessions"}))
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+
+
     def test_confined_artifact_writes_still_work_through_the_session_handle(self):
         run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
         p = ctxstore.write_artifact_confined(self.base, self.sid, "x.json", {"a": 1})
         self.assertEqual(p.parent.name, run_id)
+
+
+class TestStartRunValidatesBeforeWriting(_Base):
+    """validate -> write: a refused start leaves no orphan run behind."""
+
+    def _runs(self):
+        return sorted(p.name for p in pathlib.Path(self.base).glob("r-*"))
+
+    def test_a_symlinked_sessions_dir_refuses_without_creating_a_run(self):
+        pathlib.Path(self.base).mkdir(parents=True)
+        elsewhere = pathlib.Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        (pathlib.Path(self.base) / "sessions").symlink_to(elsewhere)
+        with self.assertRaises(ctxstore.SessionPointerError):
+            ctxstore.start_run(self.base, self.sid, _packet("r"))
+        self.assertEqual(self._runs(), [])
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_a_symlinked_run_base_refuses_without_creating_a_run(self):
+        elsewhere = pathlib.Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        pathlib.Path(self.base).symlink_to(elsewhere)
+        with self.assertRaises(ctxstore.SessionPointerError):
+            ctxstore.start_run(self.base, self.sid, _packet("r"))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_an_unsafe_session_id_creates_nothing(self):
+        with self.assertRaises(ValueError):
+            ctxstore.start_run(self.base, "../x", _packet("r"))
+        self.assertFalse(pathlib.Path(self.base).exists())
+
+    def test_a_pointer_path_that_is_a_directory_refuses(self):
+        (pathlib.Path(self.base) / "sessions" / ("%s.json" % self.sid)).mkdir(parents=True)
+        with self.assertRaises(ctxstore.SessionPointerError):
+            ctxstore.start_run(self.base, self.sid, _packet("r"))
+        self.assertEqual(self._runs(), [])
 
 
 class TestFinalStatusIsPersisted(_Base):
@@ -194,24 +249,89 @@ class TestWeaveRootAndChildren(_Base):
                          .startswith(str(weave_dir)))
 
 
-class TestCliResolvesTheRunDirectory(_Base):
-    def test_run_dir_cli_prints_the_active_run_directory(self):
-        import contextlib
-        import io
-        run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = ctxstore.main(["run-dir", self.base, self.sid])
-        self.assertEqual(rc, 0)
-        self.assertEqual(out.getvalue().strip(), str(pathlib.Path(self.base) / run_id))
+class TestWeaveNodeInitThroughStartRun(_Base):
+    """B1: the inner atlas INIT of a weave node calls start_run with the node key;
+    that must create the child under the root and must NEVER move the pointer."""
 
-    def test_run_dir_cli_refuses_an_unsafe_key(self):
-        import contextlib
-        import io
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            rc = ctxstore.main(["run-dir", self.base, "../x"])
-        self.assertNotEqual(rc, 0)
+    def test_start_run_on_a_node_key_creates_the_child_and_keeps_the_pointer(self):
+        root = ctxstore.start_run(self.base, self.sid, _packet("weave"))
+        child = ctxstore.start_run(self.base, "%s/tasks/n1" % self.sid, _packet("node 1"))
+        self.assertEqual(child, "%s/tasks/n1" % root)
+        self.assertEqual(ctxstore.active_run_id(self.base, self.sid), root)
+        st = ctxstore.get_state(self.base, "%s/tasks/n1" % self.sid)
+        self.assertEqual((st["run_id"], st["parent_run_id"], st["owner_session_id"]),
+                         (child, root, self.sid))
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["intent"], "weave")
+
+    def test_a_node_key_with_an_unsafe_component_is_refused(self):
+        ctxstore.start_run(self.base, self.sid, _packet("weave"))
+        with self.assertRaises(ValueError):
+            ctxstore.start_run(self.base, "%s/../x" % self.sid, _packet("node"))
+
+    def test_a_child_addressed_by_its_real_root_id_records_parent_and_owner(self):
+        root = ctxstore.start_run(self.base, self.sid, _packet("weave"))
+        ctxstore.init_run(self.base, "%s/tasks/n2" % root, _packet("node 2"))
+        st = ctxstore.get_state(self.base, "%s/tasks/n2" % root)
+        self.assertEqual((st["parent_run_id"], st["owner_session_id"]), (root, self.sid))
+
+
+class TestResumeActivatesTheSelectedRun(_Base):
+    """M1/M2: resuming a run that is not the session's newest must address THAT run."""
+
+    def test_resuming_an_older_interrupted_run_never_writes_into_the_newer_one(self):
+        r1 = ctxstore.start_run(self.base, self.sid, _packet("first"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        r2 = ctxstore.start_run(self.base, self.sid, _packet("second"))
+        self.finish(self.sid)
+        r2_before = _snapshot(pathlib.Path(self.base) / r2)
+        self.assertEqual(ctxstore.activate_run(self.base, self.sid, r1), r1)
+        ctxstore.write_artifact(self.base, self.sid, "context.json", {"k": 1})
+        ctxstore.advance(self.base, self.sid, "TRIAGED")
+        self.assertEqual(_snapshot(pathlib.Path(self.base) / r2), r2_before)
+        self.assertEqual(ctxstore.get_state(self.base, r1)["current_state"], "TRIAGED")
+        self.assertTrue((pathlib.Path(self.base) / r1 / "context.json").is_file())
+
+    def test_a_legacy_run_stays_reachable_after_a_later_request(self):
+        ctxstore.init_run(self.base, self.sid, _packet("legacy"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        legacy_dir = pathlib.Path(self.base) / self.sid
+        new = ctxstore.start_run(self.base, self.sid, _packet("new"))
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["run_id"], new)
+        ctxstore.activate_run(self.base, self.sid, self.sid)
+        self.assertEqual(ctxstore.run_dir(self.base, self.sid), str(legacy_dir))
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["intent"], "legacy")
+
+    def test_activating_a_finished_run_is_refused(self):
+        r1 = ctxstore.start_run(self.base, self.sid, _packet("first"))
+        self.finish(self.sid)
+        ctxstore.start_run(self.base, self.sid, _packet("second"))
+        with self.assertRaises(ValueError):
+            ctxstore.activate_run(self.base, self.sid, r1)
+
+    def test_activating_another_sessions_run_needs_explicit_adoption(self):
+        other = ctxstore.start_run(self.base, "other-session", _packet("theirs"))
+        with self.assertRaises(PermissionError):
+            ctxstore.activate_run(self.base, self.sid, other)
+        self.assertEqual(ctxstore.activate_run(self.base, self.sid, other, adopt=True), other)
+        self.assertEqual(ctxstore.get_state(self.base, other)["owner_session_id"], "other-session")
+
+    def test_activating_a_missing_or_unsafe_run_is_refused(self):
+        for bad in ("r-missing", "../x", "a/b"):
+            with self.assertRaises(ValueError):
+                ctxstore.activate_run(self.base, self.sid, bad)
+
+
+class TestLedgerLinesCarryTheRealRunId(_Base):
+    """m1: two runs in one session must not share a run_id in their primary logs."""
+
+    def test_log_lines_record_the_resolved_run_id(self):
+        r1 = ctxstore.start_run(self.base, self.sid, _packet("a"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        r2 = ctxstore.start_run(self.base, self.sid, _packet("b"))
+        ctxstore.advance(self.base, self.sid, "INTENT_CAPTURED")
+        ids = {r: {rec["run_id"] for rec in ctxstore._iter_log_records(self.base, r)}
+               for r in (r1, r2)}
+        self.assertEqual(ids, {r1: {r1}, r2: {r2}})
 
 
 class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
@@ -236,6 +356,24 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
         for rel in self.HOSTS:
             text = (_ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("git worktree add -B atlas/$ATLAS_SESSION_ID", text, rel)
+
+
+    def test_weave_output_records_its_verdict(self):
+        for rel in ("skills/atlas-weave/SKILL.md", "runtimes/codex/skill/atlas-weave/SKILL.md",
+                    "runtimes/opencode/skill/atlas-weave/SKILL.md"):
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn('ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)', text, rel)
+
+    def test_resume_activates_the_selected_run_on_every_host(self):
+        for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
+                    "runtimes/opencode/skill/atlas-resume/SKILL.md"):
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("ctxstore.activate_run(", text, rel)
+
+    def test_codex_run_dir_sites_use_the_core_wrapper(self):
+        text = (_ROOT / "runtimes/codex/skill/atlas/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn('$(python3 -m scripts.ctxstore run-dir', text)
+        self.assertIn('codex_roles.py" core --run-id "<run-id>" -- -m scripts.ctxstore run-dir .atlas "<run-id>"', text)
 
 
 if __name__ == "__main__":

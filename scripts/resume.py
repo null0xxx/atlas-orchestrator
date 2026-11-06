@@ -34,9 +34,11 @@ def is_task_subrun(run_id: str) -> bool:
 def select_graph_run(runs: list[dict], session_id: str) -> str | None:
     """Select the graph ROOT run to resume among on-disk run descriptors (or None).
 
-    ``runs`` = ``[{run_id, has_dag, state, mtime}]``. A candidate is a non-terminal run
+    ``runs`` = ``[{run_id, has_dag, state, mtime, owner}]`` (``owner`` = the run's
+    ``owner_session_id``; absent for legacy runs). A candidate is a non-terminal run
     that carries a plan-DAG (``has_dag``) and is NOT a task sub-run. Prefer the candidate
-    whose ``run_id == session_id`` (DS-2 run-id stability); else the newest by ``mtime``,
+    owned by ``session_id``, then a legacy candidate whose ``run_id == session_id`` (DS-2);
+    else the newest by ``mtime``,
     breaking an mtime tie by the higher ``run_id`` so the choice is deterministic
     regardless of the root's (unordered) disk-scan order; else None. Pure over the
     supplied data (the root reads the real ``mtime`` values).
@@ -49,8 +51,13 @@ def select_graph_run(runs: list[dict], session_id: str) -> str | None:
     ]
     if not candidates:
         return None
+    # A1 (#29): new run ids never equal the session id; prefer the recorded owner,
+    # then the legacy identity (run id == session id), then the newest.
     for r in candidates:
-        if r.get("run_id") == session_id:
+        if r.get("owner") == session_id:
+            return r["run_id"]
+    for r in candidates:
+        if r.get("run_id") == session_id and not r.get("owner"):
             return r["run_id"]
     return max(candidates, key=lambda r: (r.get("mtime", 0), r.get("run_id", "")))["run_id"]
 

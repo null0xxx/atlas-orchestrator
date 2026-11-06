@@ -129,8 +129,12 @@ python3 -c "from scripts import <mod>; ..."
 
 - **Persistence base:** `.atlas` in the target's working directory (per PLAN OD-3). If the target
   is **not** a git repo, fall back to `${ATLAS_PLUGIN_ROOT}/atlas-runs/wd_<sha>/`.
-- **run_id:** `$ATLAS_SESSION_ID` (DS-2 — stable within a session across compaction). Use this
-  exact value everywhere `<run_id>` appears below. It is **never optional**: an empty
+- **Run key:** `$ATLAS_SESSION_ID` (DS-2 — stable within a session across compaction). It is a
+  **session handle**, not the run id (A1, #29): the ledger resolves it to the run this request
+  started (`start_run` prints that `run_id`) or the run `/atlas-resume` activated. Use the handle
+  exactly as written in every `ctxstore` call below; where a shell command needs the run
+  directory, resolve it with `python3 -m scripts.ctxstore run-dir`. A weave node uses its node key
+  `$ATLAS_SESSION_ID/tasks/<node_id>` in place of the handle. It is **never optional**: an empty
   `$ATLAS_SESSION_ID` collapses every `/tmp/atlas-$ATLAS_SESSION_ID-<what>` scratch path below onto the
   fixed, world-writable `/tmp/atlas--<what>`, which this SKILL then **writes and reads back** to drive
   the frozen packet — any local process can pre-create or replace those files. The INIT guard below
@@ -321,9 +325,15 @@ refine-pass counter).
       raise SystemExit(2)
   try:
       run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except ctxstore.SessionPointerError as exc:
+      print("SESSION_POINTER_UNSAFE: %s" % exc)
+      raise SystemExit(4)
   except ValueError as exc:
       print("SESSION_ID_UNSAFE: %s" % exc)
       raise SystemExit(3)
+  except OSError as exc:
+      print("RUN_START_FAILED: %s" % exc)
+      raise SystemExit(5)
   print("PACKET_FROZEN run_id=" + run_id)
   PY
   ```
@@ -338,8 +348,11 @@ refine-pass counter).
   Report the printed `run_id` once. A session handle is not itself a directory: where a
   shell command needs the run directory, use `$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")`.
 
-  **`SESSION_ID_UNSAFE` (exit 3)** means the session id is not a safe path component. Stop:
-  do not pick a different id, do not continue; report the line verbatim.
+  **`SESSION_ID_UNSAFE` (exit 3)** means the session id is not a safe path component, and
+  **`SESSION_POINTER_UNSAFE` (exit 4)** means `.atlas/` or `.atlas/sessions/` is a symlink or
+  the pointer is not a regular file. Either way nothing was created. Stop: do not pick a
+  different id, do not continue; report the line verbatim. **`RUN_START_FAILED` (exit 5)** is an
+  I/O fault (for example a read-only `.atlas/`): stop the same way — fail closed, never fall back.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then
@@ -1435,7 +1448,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   - Status header: **`✅ VERIFIED`** (status `OK`) or **`⚠️ UNVERIFIED`** (status `UNVERIFIED`).
   - If `⚠️ UNVERIFIED`: list the **residual blocking (CRITICAL/HIGH) defects** from
     `merged_critic.json` and why the gate failed (e.g. `runcheck` red, budget exhausted).
-  - The **diff location** (`<run dir>/diff.patch`, where `<run dir>` is what `ctxstore.run_dir` resolves the session handle to — and the isolated worktree/branch
+  - The **diff location** (`.atlas/<run_id>/diff.patch`, where `.atlas/<run_id>` is what `ctxstore.run_dir` resolves the session handle to — and the isolated worktree/branch
     path if headless).
   - **Advisory lint (informational, NEVER a gate).** The SAFE-2-wrapped `lintlens-advisory` note
     printed above is shown as a non-blocking hint; if a REFINE pass is already running for a real

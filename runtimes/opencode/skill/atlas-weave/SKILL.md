@@ -58,7 +58,9 @@ it for the whole run:
    node runs the **inner atlas** via `context-scout → context-scout`,
    `elite-coder → elite-coder`, the 3 critics `→ <lens>-critic`.
 3. **A node IS an inner atlas sub-run.** You dispatch each ready node as a normal atlas run whose
-   `run_id` is the **hierarchical** `$ATLAS_SESSION_ID/tasks/<node_id>` (free per-node isolation via
+   `run_id` is the **hierarchical** `$ATLAS_SESSION_ID/tasks/<node_id>` — the inner INIT calls
+   `ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID/tasks/<node_id>", packet)`, which creates the child
+   under the active root run and **never** moves the session pointer (A1) (free per-node isolation via
    `ctxstore._run_dir`). The node runs its own `INIT→OUTPUT` 6-lens machine in an **isolated
    worktree** over its `scope_paths`, and **reports its completion** — the orchestrator (which holds the
    stamped lease) forms the fenced receipt from that outcome (SCHEDULE step 5). The node writes its own
@@ -208,7 +210,8 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 - Present the aggregate verdict, the per-node summaries, the combined diff, and the conflict/regression
   /seam findings. **Never auto-apply** the union to the real tree — the merge is human-gated exactly as
-  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT")`.
+  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
+  `status` from `scheduler.run_status` above, so the root's persisted `final_status` matches what you print.
 
 ---
 

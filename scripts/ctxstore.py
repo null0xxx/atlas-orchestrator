@@ -23,7 +23,12 @@ import json
 import os
 import pathlib
 import re
+import sys
 import time
+
+_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_PLUGIN_ROOT) not in sys.path:  # CLI shim: `python3 scripts/ctxstore.py ...`
+    sys.path.insert(0, str(_PLUGIN_ROOT))
 
 from scripts.run_ledger import (
     CONDITIONAL_STAGES,
@@ -34,6 +39,7 @@ from scripts.run_ledger import (
     TERMINAL_RUN_STATES,
     FrozenPacketError,
     RunLedger,
+    SessionPointerError,
     StaleRunCollisionError,
     _ROLLBACK_COMPLETE,
     _ROLLBACK_INTENT,
@@ -51,8 +57,13 @@ def archived_runs() -> list[tuple[str, str]]:
 
 
 def _run_dir(base: str, run_id: str) -> pathlib.Path:
-    """Return the directory ``<base>/<run_id>/`` that holds one run's files."""
-    return RunLedger._run_dir(base, run_id)
+    """Return the directory holding one run's files.
+
+    ``run_id`` is a run id or a session handle (A1): a handle resolves through the
+    session's active-run pointer, otherwise the key is taken literally as
+    ``<base>/<run_id>/``. See ``RunLedger.resolve_run_dir``.
+    """
+    return RunLedger.resolve_run_dir(base, run_id)
 
 
 def _now() -> str:
@@ -195,6 +206,11 @@ def start_run(base: str, session_id: str, task_packet: dict) -> str:
     return RunLedger.start_run(base, session_id, task_packet)
 
 
+def activate_run(base: str, session_id: str, run_id: str, adopt: bool = False) -> str:
+    """Point the session handle at an existing non-terminal run (resume; A1, #29)."""
+    return RunLedger.activate_run(base, session_id, run_id, adopt=adopt)
+
+
 def active_run_id(base: str, session_id: str) -> str | None:
     """The run the session's current request started, or ``None`` (legacy / none)."""
     return RunLedger.active_run_id(base, session_id)
@@ -207,23 +223,23 @@ def run_owner(state: dict, run_id: str) -> str:
 
 def run_dir(base: str, key: str) -> str:
     """The directory a run id or session handle resolves to, as a string."""
-    return str(RunLedger._run_dir(base, key))
+    return str(RunLedger.resolve_run_dir(base, key))
 
 
 def main(argv=None) -> int:
     """CLI: ``run-dir <base> <key>`` prints the directory the key resolves to.
 
     Shell call sites (``git worktree add``, ``test -f``) need the REAL run
-    directory, because a session handle is not itself a directory.
+    directory, because a session handle is not itself a directory. Every
+    component of ``key`` must be a valid run-id component; exit 2 otherwise.
     """
-    import sys
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) != 3 or args[0] != "run-dir":
         sys.stderr.write("usage: python3 -m scripts.ctxstore run-dir <base> <key>\n")
         return 2
     _, base, key = args
-    head, _, rest = key.partition("/")
-    parts = [head] + ([p for p in rest.split("/")] if rest else [])
+    head, rest = RunLedger.split_handle(key)
+    parts = [head] + (rest.split("/") if rest else [])
     if not all(valid_run_id(p) for p in parts):
         sys.stderr.write("ctxstore: unsafe run key: %r\n" % (key,))
         return 2
@@ -232,5 +248,4 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(main())

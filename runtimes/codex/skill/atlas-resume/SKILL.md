@@ -72,10 +72,32 @@ Persistence base is always .atlas in the target, including non-git targets.
 ### Graph run (atlas-weave) — re-derive the frontier by pure projection
 
 3g. **Select the graph ROOT run.** Call `resume.select_graph_run(runs, session_id)` with the on-disk
-    run descriptors (`{run_id, has_dag, state, mtime}`). It returns the non-terminal run that carries a
+    run descriptors (`{run_id, has_dag, state, mtime, owner}`, `owner` = the run's `owner_session_id`). It returns the non-terminal run that carries a
     DAG and is **not** a task sub-run (`resume.is_task_subrun` skips any `${SESSION}/tasks/<id>`
     sub-run), preferring the current session, else the newest by `(mtime, run_id)`. If it returns
     `None`, there is no resumable graph run — fall through to the single-change path or stop.
+
+3g+. **Activate the selected run (A1, #29) before touching it.** Every `$ATLAS_SESSION_ID` call
+    site resolves through the session's active-run pointer, which names the session's NEWEST run.
+    Point it at the run you selected, or the stages below would read and write a different run:
+  ```
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "<selected run_id>" <<'PY'
+  import sys
+  from scripts import ctxstore
+  run_id = sys.argv[1]
+  try:
+      st = ctxstore.get_state(".atlas", run_id)
+      owner = ctxstore.run_owner(st, run_id)
+      adopt = owner != "$ATLAS_SESSION_ID"
+      ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
+  except (OSError, ValueError, PermissionError) as exc:
+      print("RESUME_REFUSED: %s" % exc)
+      raise SystemExit(3)
+  print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
+  PY
+  ```
+    On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
+    nothing else may be substituted. A run adopted from another session is reported as such.
 
 4g. **Reset the orphaned frontier.** exec_command `plan.dag.json`; `dag = resume.resume(dag)` — this resets
     every orphaned `RUNNING` job (its inner-atlas agent died with the turn) back to `PENDING` and
@@ -102,6 +124,28 @@ Persistence base is always .atlas in the target, including non-git targets.
 
 3s. **Find the newest unfinished run** among `.atlas/*/state.json` with `current_state != "OUTPUT"`.
     If every run is at `OUTPUT` (or none exists), **do nothing** and proceed normally.
+
+3s+. **Activate the selected run (A1, #29) before touching it.** Every `$ATLAS_SESSION_ID` call
+    site resolves through the session's active-run pointer, which names the session's NEWEST run.
+    Point it at the run you selected, or the stages below would read and write a different run:
+  ```
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "<selected run_id>" <<'PY'
+  import sys
+  from scripts import ctxstore
+  run_id = sys.argv[1]
+  try:
+      st = ctxstore.get_state(".atlas", run_id)
+      owner = ctxstore.run_owner(st, run_id)
+      adopt = owner != "$ATLAS_SESSION_ID"
+      ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
+  except (OSError, ValueError, PermissionError) as exc:
+      print("RESUME_REFUSED: %s" % exc)
+      raise SystemExit(3)
+  print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
+  PY
+  ```
+    On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
+    nothing else may be substituted. A run adopted from another session is reported as such.
 
 4s. **exec_command the ledger, do not restart.** exec_command the immutable `intent` + frozen `success_criteria`
     (never re-derive), the `stages` ledger + `current_state`, `refine_passes`, `verify_cmd`,

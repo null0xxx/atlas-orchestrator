@@ -139,6 +139,12 @@ A limitation is a statement about today's behaviour, never a verdict on what is 
 records are kept — §12 of the 2026-09-12 plan carries its own `SUPERSEDED` marker rather than
 being rewritten, because a challenge that quietly edits its conclusion teaches nothing.
 
+**Folded 2026-11-06 (A1, #29).** The archive design closed the silent half only for a
+*finished* first run; a new request beside an *interrupted* run was still absorbed. It is
+superseded by giving every request its own run id after all, without re-keying the 150 sites:
+the ledger resolves the session handle through a validated active-run pointer. The search the
+rule asks for was again not finished when it first looked finished.
+
 ## 3. Records
 
 ### 3.1 Fold in place; never quietly close over a mistake
@@ -216,6 +222,9 @@ function, no re-keying, no platform assumption. H5 closed within the hour, and i
 The challenge is kept with a `SUPERSEDED` marker rather than rewritten, because *"rigorous
 about every option it listed, wrong about the one it did not"* is a failure worth being able
 to point at.
+
+The archive design that closed it was itself superseded by A1 (#29): the option set still
+lacked "keep the sites, change what the handle resolves to" (see §2.8's fold).
 
 ### 4.5 Skip loudly; never pass quietly
 

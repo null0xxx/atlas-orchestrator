@@ -241,9 +241,15 @@ refine-pass counter).
       raise SystemExit(2)
   try:
       run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except ctxstore.SessionPointerError as exc:
+      print("SESSION_POINTER_UNSAFE: %s" % exc)
+      raise SystemExit(4)
   except ValueError as exc:
       print("SESSION_ID_UNSAFE: %s" % exc)
       raise SystemExit(3)
+  except OSError as exc:
+      print("RUN_START_FAILED: %s" % exc)
+      raise SystemExit(5)
   print("PACKET_FROZEN run_id=" + run_id)
   PY
   ```
@@ -256,10 +262,13 @@ refine-pass counter).
   Earlier runs of the session — interrupted or finished, including an identical earlier
   request — are never touched and keep their own directories under `.atlas/<run_id>/`.
   Report the printed `run_id` once. A session handle is not itself a directory: where a
-  shell command needs the run directory, use `$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")`.
+  shell command needs the run directory, use `$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.ctxstore run-dir .atlas "<run-id>")`.
 
-  **`SESSION_ID_UNSAFE` (exit 3)** means the session id is not a safe path component. Stop:
-  do not pick a different id, do not continue; report the line verbatim.
+  **`SESSION_ID_UNSAFE` (exit 3)** means the session id is not a safe path component, and
+  **`SESSION_POINTER_UNSAFE` (exit 4)** means `.atlas/` or `.atlas/sessions/` is a symlink or
+  the pointer is not a regular file. Either way nothing was created. Stop: do not pick a
+  different id, do not continue; report the line verbatim. **`RUN_START_FAILED` (exit 5)** is an
+  I/O fault (for example a read-only `.atlas/`): stop the same way — fail closed, never fall back.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then
@@ -452,7 +461,7 @@ Then branch on the run mode:
   user's working tree or default branch. Confine the coder:
   - **Target is a git repo:** create an isolated worktree/branch off `baseline_sha` and give the
     coder that path as its only writable root —
-    `RUN_DIR="$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")" && git worktree add -B "atlas/$(basename "$RUN_DIR")" "$RUN_DIR/worktree" <baseline_sha>`
+    `RUN_DIR="$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.ctxstore run-dir .atlas "<run-id>")" && git worktree add -B "atlas/$(basename "$RUN_DIR")" "$RUN_DIR/worktree" <baseline_sha>`
     (the branch is keyed by the RUN, not the session — A1: an interrupted earlier run of this
     session may still have its own `atlas/<run_id>` branch checked out in its own worktree, and
     must not be reset. `-B` only resets this run's scratch branch on a retry of this block.)
@@ -1218,7 +1227,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   invoke the driver — `rollback_driver.run_rollback(...)` records `rollback_intent` **before**
   touching the tree, runs the idempotent `git reset --hard <sha>` seam, then records
   `rollback_complete`:
-  `python3 -m scripts.rollback_driver --base .atlas --run-id $ATLAS_SESSION_ID --cwd "$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")/worktree" --target-sha <last_green_sha> --target-stage VERIFIED`
+  `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.rollback_driver --base .atlas --run-id "<run-id>" --cwd "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.ctxstore run-dir .atlas "<run-id>")/worktree" --target-sha <last_green_sha> --target-stage VERIFIED`
   (with `ATLAS_SANCTIONED_ROLLBACK` set). The driver **refuses** — via `sanctioned_rollback` —
   unless the target is an isolated `.atlas/<run_id>/worktree` *linked* worktree carrying the
   sanction token. On resume, an open `rollback_intent` with no `rollback_complete` re-runs the
@@ -1308,7 +1317,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   - Status header: **`✅ VERIFIED`** (status `OK`) or **`⚠️ UNVERIFIED`** (status `UNVERIFIED`).
   - If `⚠️ UNVERIFIED`: list the **residual blocking (CRITICAL/HIGH) defects** from
     `merged_critic.json` and why the gate failed (e.g. `runcheck` red, budget exhausted).
-  - The **diff location** (`<run dir>/diff.patch`, where `<run dir>` is what `ctxstore.run_dir` resolves the session handle to — and the isolated worktree/branch
+  - The **diff location** (`.atlas/<run_id>/diff.patch`, where `.atlas/<run_id>` is what `ctxstore.run_dir` resolves the session handle to — and the isolated worktree/branch
     path if headless).
   - **Advisory lint (informational, NEVER a gate).** The SAFE-2-wrapped `lintlens-advisory` note
     printed above is shown as a non-blocking hint; if a REFINE pass is already running for a real

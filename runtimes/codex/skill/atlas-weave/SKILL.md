@@ -62,6 +62,8 @@ Persistence base is always .atlas in the target, including non-git targets.
 
 For each ready node, the sole root executes the complete inner atlas stages with
 the hierarchical run id <outer-id>/tasks/<node-id> and its isolated review worktree.
+The node's INIT calls `ctxstore.start_run(".atlas", "<outer-id>/tasks/<node-id>", packet)`,
+which creates the child under the active root run and never moves the session pointer (A1).
 It launches the node's coder and critics through the same runner; it never asks a
 child orchestrator to spawn another agent. Keep at most three role/build processes
 concurrent and retain all lease/fenced-receipt bookkeeping below.
@@ -206,7 +208,8 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 - Present the aggregate verdict, the per-node summaries, the combined diff, and the conflict/regression
   /seam findings. **Never auto-apply** the union to the real tree — the merge is human-gated exactly as
-  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT")`.
+  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
+  `status` from `scheduler.run_status` above, so the root's persisted `final_status` matches what you print.
 
 ---
 
