@@ -93,7 +93,8 @@ effect ONCE at the very start of every run — the INIT stage, on the first `Bas
 holds for the whole run:
 
 ```
-ATLAS_PLUGIN_ROOT="$(python3 -I - opencode <<'ROOT_PY'
+ATLAS_TARGET_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"   # used ONLY to refuse an overlapping root
+ATLAS_PLUGIN_ROOT="$(python3 -I - opencode "$ATLAS_TARGET_TOPLEVEL" <<'ROOT_PY'
 import json, os, sys
 def fail(msg):
     sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % msg); raise SystemExit(2)
@@ -104,6 +105,7 @@ elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
 else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
 path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
 try:
+    if not os.path.isfile(path): raise OSError("not a regular file")
     data = json.load(open(path, encoding="utf-8"))
 except Exception as exc:
     fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
@@ -119,9 +121,12 @@ for m in (".claude-plugin/plugin.json", "plugin.json"):
         except Exception: name = None
         break
 if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
-cwd = os.path.realpath(os.getcwd())
-if cwd == root or cwd.startswith(root + os.sep) or root.startswith(cwd + os.sep):
-    fail("plugin root %s overlaps the working directory %s" % (root, cwd))
+def overlap(a, b):
+    return os.path.commonpath([a, b]) in (a, b)
+for label, other in (("working directory", os.getcwd()),
+                     ("target repository", sys.argv[2] if len(sys.argv) > 2 else "")):
+    if other and os.path.isabs(other) and overlap(root, os.path.realpath(other)):
+        fail("plugin root %s overlaps the %s %s" % (root, label, os.path.realpath(other)))
 sys.stdout.write(root)
 ROOT_PY
 )"

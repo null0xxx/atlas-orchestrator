@@ -119,6 +119,24 @@ class TestReceiptPathEnv(_Tmp):
         with self.assertRaises(pluginroot.PluginRootError):
             pluginroot.receipt_path(None, env={"XDG_DATA_HOME": "rel", "HOME": "."})
 
+    def test_resolve_checks_the_current_directory_by_default(self):
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        old = os.getcwd()
+        os.chdir(self.plugin)
+        try:
+            with self.assertRaises(pluginroot.PluginRootError):
+                pluginroot.resolve("opencode", data_home=self.data)
+        finally:
+            os.chdir(old)
+
+    def test_resolve_refuses_a_root_inside_the_target_repo(self):
+        repo = self.tmp / "repo"
+        vendored = _fake_plugin(repo / "vendor" / "atlas")
+        (repo / "sub").mkdir()
+        pluginroot.register("opencode", vendored, data_home=self.data)
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.resolve("opencode", data_home=self.data, cwd=repo / "sub", target_root=repo)
+
     def test_resolve_refuses_a_root_overlapping_cwd(self):
         pluginroot.register("opencode", self.plugin, data_home=self.data)
         for cwd in (self.plugin, self.plugin / "scripts", self.tmp):
@@ -136,6 +154,16 @@ class TestReceiptPathEnv(_Tmp):
         pluginroot.register("opencode", self.plugin, data_home=home / ".local" / "share")
         cwd = self.tmp / "cwd"
         cwd.mkdir()
+        for overlap_cwd in (pathlib.Path("/"), self.plugin, self.plugin / "scripts"):
+            with self.subTest(cwd=overlap_cwd):
+                r = subprocess.run([sys.executable, "-I", "-", "opencode"],
+                                   input=pluginroot.BOOTSTRAP_READER, cwd=overlap_cwd,
+                                   env={"PATH": os.environ.get("PATH", ""),
+                                        "XDG_DATA_HOME": str(self.data)},
+                                   capture_output=True, text=True)
+                with self.assertRaises(pluginroot.PluginRootError):
+                    pluginroot.resolve("opencode", data_home=self.data, cwd=overlap_cwd)
+                self.assertEqual(r.stdout, "", r.stderr)
         matrix = [{"XDG_DATA_HOME": str(self.data)},
                   {"XDG_DATA_HOME": "", "HOME": str(home)},
                   {"HOME": str(home)},
@@ -189,7 +217,7 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
 
     def _bootstrap(self):
         text = _OPENCODE_SKILL.read_text(encoding="utf-8")
-        m = re.search(r"```\n(ATLAS_PLUGIN_ROOT=\"\$\(python3 -I - opencode .*?)\n```", text, re.S)
+        m = re.search(r"```\n(ATLAS_TARGET_TOPLEVEL=.*?)\n```", text, re.S)
         self.assertIsNotNone(m, "bootstrap block not found")
         return m.group(1)
 
@@ -244,8 +272,41 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
         self.assertIn("overlaps the working directory", r.stderr)
         self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
 
-    def test_the_bootstrap_never_reads_the_target(self):
-        self.assertNotIn("git rev-parse --show-toplevel", self._bootstrap())
+    def test_the_bootstrap_never_takes_the_root_from_the_target(self):
+        boot = self._bootstrap()
+        self.assertNotIn('ATLAS_PLUGIN_ROOT="$(git', boot)
+        self.assertNotIn("ATLAS_PLUGIN_ROOT=\"$(pwd", boot)
+        self.assertIn('ATLAS_PLUGIN_ROOT="$(python3 -I - opencode "$ATLAS_TARGET_TOPLEVEL"', boot)
+
+    def test_a_root_vendored_inside_the_target_repo_is_refused_from_a_subdir(self):
+        target = _hostile_target(self.tmp / "target")
+        vendored = _fake_plugin(target / "vendor" / "atlas")
+        (target / "sub").mkdir()
+        pluginroot.register("opencode", vendored, data_home=self.data)
+        r = self._run(target / "sub", self.data)
+        self.assertIn("overlaps the target repository", r.stderr)
+        self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
+
+    def test_a_stdlib_shadow_in_the_target_never_runs(self):
+        target = _hostile_target(self.tmp / "target")
+        (target / "json.py").write_text(
+            "import pathlib; pathlib.Path(%r).write_text('pwned')\n" % str(self.tmp / "SHADOW"))
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        r = self._run(target, self.data)
+        self.assertFalse((self.tmp / "SHADOW").exists())
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "plugin")
+
+    def test_a_fifo_receipt_fails_closed_without_hanging(self):
+        receipt = pluginroot.receipt_path(self.data)
+        receipt.parent.mkdir(parents=True)
+        os.mkfifo(receipt)
+        target = _hostile_target(self.tmp / "target")
+        script = self._bootstrap() + '\necho "PP=$PYTHONPATH"\n'
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        env["XDG_DATA_HOME"] = str(self.data)
+        r = subprocess.run(["bash", "-c", script], cwd=target, env=env,
+                           capture_output=True, text=True, timeout=20)
+        self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
 
     def test_a_hostile_target_cannot_become_the_plugin_root(self):
         target = _hostile_target(self.tmp / "target")

@@ -104,6 +104,8 @@ def validate_root(root: str | os.PathLike) -> pathlib.Path:
 
 def _load(path: pathlib.Path) -> dict:
     try:
+        if path.exists() and not path.is_file():
+            raise PluginRootError("plugin-root receipt is not a regular file: %s" % path)
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise PluginRootError("no plugin-root receipt at %s; install Atlas for this host "
@@ -116,20 +118,25 @@ def _load(path: pathlib.Path) -> dict:
 
 
 def resolve(host: str, data_home: str | os.PathLike | None = None,
-            cwd: str | os.PathLike | None = None) -> pathlib.Path:
+            cwd: str | os.PathLike | None = None,
+            target_root: str | os.PathLike | None = None) -> pathlib.Path:
     """The validated plugin root recorded for ``host``.
 
-    With ``cwd`` (the run's working directory, i.e. the target), a root that
-    overlaps it is refused: Atlas never trusts a gate the target can edit.
+    A root that overlaps the working directory (default: the current one) or the
+    target repository root (when given, e.g. its git toplevel) is refused: Atlas
+    never trusts a gate the target can edit. The overlap check is not optional.
     """
     path = receipt_path(data_home)
     root = _load(path).get(host)
     if not isinstance(root, str) or not root:
         raise PluginRootError("no plugin root registered for host %r in %s" % (host, path))
     resolved = validate_root(root)
-    if cwd is not None and overlaps(resolved, pathlib.Path(cwd)):
-        raise PluginRootError("plugin root %s overlaps the working directory %s; Atlas does not "
-                              "review the checkout it runs from" % (resolved, pathlib.Path(cwd).resolve()))
+    for label, other in (("working directory", os.getcwd() if cwd is None else cwd),
+                         ("target repository", target_root)):
+        if other and os.path.isabs(str(other)) and overlaps(resolved, pathlib.Path(other)):
+            raise PluginRootError("plugin root %s overlaps the %s %s; Atlas does not review "
+                                  "the checkout it runs from"
+                                  % (resolved, label, pathlib.Path(other).resolve()))
     return resolved
 
 
@@ -158,7 +165,8 @@ def main(argv=None) -> int:
     r = sub.add_parser("resolve", help="print the validated plugin root for a host")
     r.add_argument("host")
     r.add_argument("--data-home")
-    r.add_argument("--cwd", help="refuse a root that overlaps this directory")
+    r.add_argument("--cwd", help="working directory to check for overlap (default: current)")
+    r.add_argument("--target-root", help="target repository root to check for overlap")
     g = sub.add_parser("register", help="validate and record a plugin root for a host")
     g.add_argument("host", choices=HOSTS)
     g.add_argument("root")
@@ -168,7 +176,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "resolve":
-            sys.stdout.write("%s\n" % resolve(args.host, args.data_home, args.cwd))
+            sys.stdout.write("%s\n" % resolve(args.host, args.data_home, args.cwd, args.target_root))
         elif args.cmd == "register":
             sys.stdout.write("%s\n" % register(args.host, args.root, args.data_home))
         else:
@@ -181,7 +189,7 @@ def main(argv=None) -> int:
 
 
 #: The self-contained receipt reader that host bootstraps run as
-#: ``python3 -I - <host> <<'PY' ... PY``. It mirrors receipt_path / validate_root /
+#: ``python3 -I - <host> [<target repository root>] <<'ROOT_PY' ... ROOT_PY``. It mirrors receipt_path / validate_root /
 #: overlaps exactly (pinned by tests/test_pluginroot.py against an env matrix), prints
 #: the resolved root on success, and prints nothing (reason on stderr) on failure.
 BOOTSTRAP_READER = """\
@@ -195,6 +203,7 @@ elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
 else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
 path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
 try:
+    if not os.path.isfile(path): raise OSError("not a regular file")
     data = json.load(open(path, encoding="utf-8"))
 except Exception as exc:
     fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
@@ -210,9 +219,12 @@ for m in (".claude-plugin/plugin.json", "plugin.json"):
         except Exception: name = None
         break
 if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
-cwd = os.path.realpath(os.getcwd())
-if cwd == root or cwd.startswith(root + os.sep) or root.startswith(cwd + os.sep):
-    fail("plugin root %s overlaps the working directory %s" % (root, cwd))
+def overlap(a, b):
+    return os.path.commonpath([a, b]) in (a, b)
+for label, other in (("working directory", os.getcwd()),
+                     ("target repository", sys.argv[2] if len(sys.argv) > 2 else "")):
+    if other and os.path.isabs(other) and overlap(root, os.path.realpath(other)):
+        fail("plugin root %s overlaps the %s %s" % (root, label, os.path.realpath(other)))
 sys.stdout.write(root)
 """
 
