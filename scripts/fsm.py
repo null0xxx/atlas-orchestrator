@@ -2,8 +2,8 @@
 
 ``legal_transition(a, b)`` answers whether moving from stage ``a`` to stage ``b``
 is a legal edge of the canonical machine. The forward-adjacent edges and the
-conditional-skip edges are DERIVED from ``ctxstore.STAGES`` +
-``ctxstore.CONDITIONAL_STAGES`` (the single source of truth), so a change to
+conditional-skip edges are DERIVED from ``run_ledger.STAGES`` +
+``run_ledger.CONDITIONAL_STAGES`` (the single source of truth), so a change to
 ``STAGES`` reshapes the derived graph automatically. Exactly ONE edge is not
 derivable and is declared as a literal: the backward refine loop
 ``REFINE -> CODED`` — the ledger records ``advance(..., "REFINE")`` then loops
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from scripts.ctxstore import CONDITIONAL_STAGES, STAGES
+from scripts.run_ledger import CONDITIONAL_STAGES, STAGES
 
 # The one non-derivable edge: the backward refine loop REFINE -> CODED.
 _DECLARED_EDGES: frozenset[tuple[str, str]] = frozenset({("REFINE", "CODED")})
