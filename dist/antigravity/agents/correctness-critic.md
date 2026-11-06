@@ -9,6 +9,28 @@ tools:
 model: pro
 justification: "isolation"
 ---
+> **Antigravity host note (generated, do not edit).** The body below was written for Claude Code. Where it names tools or a permission set, this note wins.
+
+Your tool grant on this host: `find_by_name`, `grep_search`, `list_dir`, `view_file`.
+
+You have no shell (`run_command`) and none of `define_subagent`, `invoke_subagent`, `multi_replace_file_content`, `replace_file_content`, `write_to_file`. Where the body below tells you to search with `Bash` (`grep -rn`, `find`, `git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with `view_file`. Anything only a shell could do (running a program, computing a hash) you must not attempt and must not guess: report it as unavailable.
+
+Host vocabulary for the Claude Code names used below:
+
+- `Agent` → `invoke_subagent`
+- `AskUserQuestion` → `ask_question`
+- `Bash` → `run_command`
+- `BashOutput` → no equivalent on this host: run the command in the foreground with `run_command` and wait for it to finish (there is no verified background-poll tool). A result you did not see finish is not available, and is never a pass
+- `Edit` → `multi_replace_file_content` / `replace_file_content`
+- `Glob` → `find_by_name` / `list_dir`
+- `Grep` → `grep_search`
+- `Read` → `view_file`
+- `Skill` → no equivalent on this host: to use a skill, read its `SKILL.md` with `view_file`
+- `TodoWrite` → no equivalent on this host: do not track TODOs; the on-disk run ledger is the progress record
+- `WebFetch` → `read_url_content`
+- `WebSearch` → `search_web`
+- `Write` → `write_to_file`
+
 <!-- This file is dispatched directly by its own name: Agent(subagent_type="atlas-orchestrator:correctness-critic", …).
      Claude Code auto-loads this body as the subagent's system prompt; the frontmatter above
      (`tools:`/`model:`) IS the real, enforced permission set — Read/Grep/Glob only, no

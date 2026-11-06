@@ -2,12 +2,27 @@
 name: atlas-resume
 description: Use at session start (and after compaction) to resume an interrupted atlas-orchestrator run — whether a single-change `atlas` run or a multi-node `atlas-weave` graph run. If the cwd holds an unfinished `.atlas/<run_id>/` ledger, pick up from the durable on-disk state instead of restarting. Safe no-op when there is no `.atlas/` here.
 ---
-> **Antigravity host bundle (generated, do not edit).** Built by `scripts/hostbundle.py` from the canonical `skills/atlas-resume/SKILL.md` and `references/host-profiles/antigravity.json`. The text below is the canonical source; read its host vocabulary as follows.
->
-> - Tool names: `Bash` = `run_command`; `Edit` = `multi_replace_file_content` / `replace_file_content`; `Glob` = `find_by_name` / `list_dir`; `Grep` = `grep_search`; `Read` = `view_file`; `WebFetch` = `read_url_content`; `WebSearch` = `search_web`; `Write` = `write_to_file`.
-> - Dispatch: Agent(subagent_type="atlas-orchestrator:<role>", prompt=<packet>) means: invoke_subagent for the agent named <role> that this plugin ships under agents/, passing the same task packet.
-> - Paths such as `scripts/...` and `references/...` are relative to this plugin's root, the directory holding `.antigravity-plugin/plugin.json`.
-> - Status: This bundle is validated for loading (agy plugin validate --strict). The native dispatch call shape, the environment bootstrap from the installed plugin root and a full native run are NOT yet evidenced on this host; until they are, treat any Antigravity-specific instruction below as unproven.
+> **Antigravity host bundle (generated, do not edit).** Built by `scripts/hostbundle.py` from the canonical `skills/atlas-resume/SKILL.md` and `references/host-profiles/antigravity.json`. The text below is the canonical Claude Code source; on this host read its tool names through this list.
+
+- `Agent` → `invoke_subagent`
+- `AskUserQuestion` → `ask_question`
+- `Bash` → `run_command`
+- `BashOutput` → no equivalent on this host: run the command in the foreground with `run_command` and wait for it to finish (there is no verified background-poll tool). A result you did not see finish is not available, and is never a pass
+- `Edit` → `multi_replace_file_content` / `replace_file_content`
+- `Glob` → `find_by_name` / `list_dir`
+- `Grep` → `grep_search`
+- `Read` → `view_file`
+- `Skill` → no equivalent on this host: to use a skill, read its `SKILL.md` with `view_file`
+- `TodoWrite` → no equivalent on this host: do not track TODOs; the on-disk run ledger is the progress record
+- `WebFetch` → `read_url_content`
+- `WebSearch` → `search_web`
+- `Write` → `write_to_file`
+
+Where the canonical text says only the Claude Code names are real tools and calls every other name "fabricated and banned", that rule reads differently on this host: the tools you call are the Antigravity names on the right of the list above, and the Claude Code names are vocabulary to translate, never names to call. A tool listed as having no equivalent must not be imitated; follow the instruction given for it. Names the canonical text bans outright stay banned.
+
+- Dispatch: Agent(subagent_type="atlas-orchestrator:<role>", prompt=<packet>) means: invoke_subagent for the agent named <role> that this plugin ships under agents/, passing the same task packet.
+- Paths such as `scripts/...` and `references/...` are relative to this plugin's root, the directory holding `.antigravity-plugin/plugin.json`.
+- Status: This bundle passes agy's static loader check (`agy plugin validate --strict`). The native dispatch call shape, the environment bootstrap from the installed plugin root and a full native run are NOT yet evidenced on this host; until they are, treat any Antigravity-specific instruction here as unproven.
 
 
 # atlas-resume — on-disk run resumption (F1 / P11)

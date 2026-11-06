@@ -40,6 +40,17 @@ _ROLES = {
     "security-critic",
 }
 _LIMIT = 24000
+#: Claude Code tool wire names (an oracle independent of the profile). Every one the
+#: bundled text mentions must be mapped to a host tool or declared unavailable.
+#: ``Task`` is left out on purpose: the canonical text uses it only as English
+#: ("Task packet").
+_CLAUDE_TOOLS = (
+    "Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep",
+    "KillShell", "LS", "MultiEdit", "NotebookEdit", "Read", "SlashCommand", "Skill",
+    "TodoWrite", "WebFetch", "WebSearch", "Write",
+)
+_VOCAB_LINE = re.compile(r"^- `([A-Za-z]+)` → (.+)$", re.M)
+_NON_HOST_TOOLS = ("read_file", "write_file", "edit_file")
 _WRITE_OR_SHELL = {
     "run_command",
     "write_to_file",
@@ -234,6 +245,92 @@ class TestSkills(_GeneratedBundle):
             self.assertIn(f"name: {name}", lines)
 
 
+class TestStageIndex(_GeneratedBundle):
+    def test_every_non_stage_section_is_read_now_and_every_stage_on_entry(self):
+        text = (self.bundle / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8")
+        entries = re.findall(r"^( *)- `skills/atlas/references/[^`]+` -- (.+)$", text, re.M)
+        self.assertGreater(len(entries), 5)
+        for indent, rest in entries:
+            if indent:  # a ### stage under the state machine
+                self.assertIn("on entering this stage", rest)
+            else:  # a ## section: applies to every stage
+                self.assertIn("read now", rest)
+        tail = [rest for indent, rest in entries if not indent][-2:]
+        self.assertTrue(all("read now" in r for r in tail), "sections AFTER the stages must be read now too")
+
+
+class TestSplitSectionsPure(unittest.TestCase):
+    def test_heading_inside_a_code_fence_is_not_a_split_point(self):
+        body = ("lead\n## A\ntext\n```bash\n## not a heading\n### nor this\n```\n"
+                "~~~\n## still fenced\n~~~\n### B\nend\n")
+        lead, sections = hostbundle.split_sections(body)
+        self.assertEqual(lead, "lead\n")
+        self.assertEqual([(lvl, title) for lvl, title, _ in sections], [(2, "A"), (3, "B")])
+        self.assertEqual(lead + "".join(c for _, _, c in sections), body)
+
+    def test_other_fence_marker_does_not_close_the_fence(self):
+        body = "```\n~~~\n## inside\n```\n## out\n"
+        lead, sections = hostbundle.split_sections(body)
+        self.assertEqual([t for _, t, _ in sections], ["out"])
+
+
+class TestHostVocabulary(_GeneratedBundle):
+    """One host vocabulary, everywhere: rules, every skill and every agent agree with the profile."""
+
+    def _profile(self):
+        return json.loads(_PROFILE.read_text(encoding="utf-8"))
+
+    def _texts(self):
+        files = sorted(self.bundle.glob("skills/*/SKILL.md")) + sorted(self.bundle.glob("skills/*/references/*.md"))
+        files += sorted((self.bundle / "agents").glob("*.md"))
+        return {p.relative_to(self.bundle).as_posix(): p.read_text(encoding="utf-8") for p in files}
+
+    def test_every_claude_tool_in_bundled_text_is_mapped_or_declared_unavailable(self):
+        profile = self._profile()
+        covered = set(profile["agents"]["tool_map"]) | set(profile["unavailable_tools"])
+        self.assertEqual(profile["agents"]["tool_map"]["AskUserQuestion"], ["ask_question"])
+        for rel, text in self._texts().items():
+            used = {name for name in _CLAUDE_TOOLS if re.search(rf"\b{name}\b", text)}
+            self.assertLessEqual(used, covered, f"{rel}: {sorted(used - covered)}")
+
+    def test_rules_and_every_preamble_carry_the_same_vocabulary(self):
+        profile = self._profile()
+        expected = set(profile["agents"]["tool_map"]) | set(profile["unavailable_tools"])
+        rules = (self.bundle / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        reference = dict(_VOCAB_LINE.findall(rules))
+        self.assertEqual(set(reference), expected)
+        for name, hosts in profile["agents"]["tool_map"].items():
+            for host_tool in hosts:
+                self.assertIn(f"`{host_tool}`", reference[name], name)
+        carriers = list(self.bundle.glob("skills/*/SKILL.md")) + list((self.bundle / "agents").glob("*.md"))
+        self.assertEqual(len(carriers), 10)
+        for path in carriers:
+            self.assertEqual(dict(_VOCAB_LINE.findall(path.read_text(encoding="utf-8"))), reference,
+                             path.relative_to(self.bundle).as_posix())
+
+    def test_rules_name_no_non_host_tool_and_no_auto_apply_claim(self):
+        rules = (self.bundle / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        for bad in _NON_HOST_TOOLS:
+            self.assertNotIn(bad, rules)
+        self.assertNotIn("All mutations occur in", rules)
+        self.assertIn("never auto-appl", rules)
+
+    def test_rules_role_table_matches_generated_agents(self):
+        rules = (self.bundle / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        for path in sorted((self.bundle / "agents").glob("*.md")):
+            lines, _ = _frontmatter(path.read_text(encoding="utf-8"))
+            model = next(ln.split(":", 1)[1].strip() for ln in lines if ln.startswith("model:"))
+            tools = ", ".join(f"`{t}`" for t in _tools_block(lines))
+            row = re.search(rf"^\| `{path.stem}` \| `{model}` \| (read-only|writable) \| {re.escape(tools)} \|$", rules, re.M)
+            self.assertIsNotNone(row, path.stem)
+
+    def test_skill_preamble_overrides_the_claude_only_tool_rule(self):
+        for path in self.bundle.glob("skills/*/SKILL.md"):
+            text = path.read_text(encoding="utf-8")
+            first_heading = text.index("\n# ")
+            self.assertIn("fabricated and banned", text[:first_heading], path.parent.name)
+
+
 class TestAgents(_GeneratedBundle):
     def _agents(self):
         return {p.stem: p.read_text(encoding="utf-8") for p in (self.bundle / "agents").glob("*.md")}
@@ -272,7 +369,29 @@ class TestAgents(_GeneratedBundle):
     def test_body_is_the_canonical_body(self):
         for role, text in self._agents().items():
             canonical = (_ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8")
-            self.assertEqual(_frontmatter(text)[1], _frontmatter(canonical)[1], role)
+            body = _frontmatter(text)[1]
+            self.assertTrue(body.endswith(_frontmatter(canonical)[1]), role)
+            self.assertNotEqual(body, _frontmatter(canonical)[1], f"{role}: no host preamble")
+
+    def test_preamble_states_the_actual_grant(self):
+        for role, text in self._agents().items():
+            lines, body = _frontmatter(text)
+            canonical = _frontmatter((_ROOT / "agents" / f"{role}.md").read_text(encoding="utf-8"))[1]
+            preamble = body[: len(body) - len(canonical)]
+            m = re.search(r"^Your tool grant on this host: (.+)\.$", preamble, re.M)
+            self.assertIsNotNone(m, role)
+            granted = re.findall(r"`([a-z_]+)`", m.group(1))
+            self.assertEqual(granted, _tools_block(lines), role)
+            if "run_command" not in granted:
+                self.assertIn("no shell", preamble, role)
+
+    def test_scout_is_told_to_report_sha_unavailable_not_guess(self):
+        text = self._agents()["context-scout"]
+        body = _frontmatter(text)[1]
+        canonical = _frontmatter((_ROOT / "agents" / "context-scout.md").read_text(encoding="utf-8"))[1]
+        preamble = body[: len(body) - len(canonical)]
+        self.assertIn("sha", preamble)
+        self.assertIn('"unavailable"', preamble)
 
 
 class TestPluginRoot(_GeneratedBundle):

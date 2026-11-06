@@ -47,15 +47,20 @@ What it contains:
   canonical `SKILL.md` would exceed the 24,000-byte load limit is split at its
   `##`/`###` headings into numbered stage reference files under
   `skills/<name>/references/`; the `SKILL.md` keeps the lead and an ordered index
-  telling the model to read each file on entering its stage. The split is
-  lossless. Each `SKILL.md` opens with a generated preamble mapping the canonical
-  Claude Code tool names and dispatch syntax to Antigravity's.
+  telling the model to read the non-stage sections now and each stage file on
+  entering its stage. The split is lossless. Each `SKILL.md` opens with a
+  generated preamble carrying the host vocabulary (below) and the dispatch
+  syntax, and stating that the canonical "only Claude Code names are real" rule
+  is read through that vocabulary on this host.
 - `agents/`: all seven roles, with `tools:` as a YAML list of Antigravity tool
   names and Claude model aliases mapped to Antigravity tiers (`opus` to `pro`,
   `sonnet` to `flash`). Every role except `elite-coder` is read-only: it never
   holds `run_command`, `write_to_file`, `replace_file_content`,
   `multi_replace_file_content`, `invoke_subagent` or `define_subagent`, so the
-  scout gets no shell on this host. Bodies are the canonical bodies:
+  scout gets no shell on this host. Each body is the canonical body behind a
+  generated host note stating the real grant, how to meet shell-only
+  instructions without a shell (report unavailable, never guess; the scout
+  reports every `sha` as `"unavailable"`), and the host vocabulary:
   [code-quality-critic](../dist/antigravity/agents/code-quality-critic.md),
   [context-scout](../dist/antigravity/agents/context-scout.md),
   [correctness-critic](../dist/antigravity/agents/correctness-critic.md),
@@ -63,8 +68,14 @@ What it contains:
   [integration-critic](../dist/antigravity/agents/integration-critic.md),
   [planner](../dist/antigravity/agents/planner.md),
   [security-critic](../dist/antigravity/agents/security-critic.md).
-- [`rules/AGENTS.md`](../dist/antigravity/rules/AGENTS.md), the root `hooks.json`
-  and the hook scripts it names.
+- [`rules/AGENTS.md`](../dist/antigravity/rules/AGENTS.md), GENERATED (never
+  copied): the host vocabulary, the core invariants and a role table read back
+  from the generated agents. The vocabulary is one block rendered from the
+  profile's `tool_map` plus `unavailable_tools` (Claude Code tools with no
+  Antigravity equivalent, such as `BashOutput`, `TodoWrite` and `Skill`, each
+  with what to do instead), byte-identical in the rules, every skill and every
+  agent.
+- The root `hooks.json` and the hook scripts it names.
 - `scripts/`: the `ast`-computed import closure of every runtime module the
   bundled skills, agents, rules and hooks name; plus the data the runtime reads
   ([`references/rubric.md`](../dist/antigravity/references/rubric.md), the critic
@@ -72,7 +83,7 @@ What it contains:
 
 ## Not yet evidenced
 
-Strict validation proves the bundle loads. It does not prove a run: the native
+Passing agy's static loader check (`agy plugin validate --strict`) does not prove a run: the native
 `invoke_subagent` call shape, the environment bootstrap from the installed
 plugin root and a full native run belong to the next ticket (A7). The older
 hand-written adapter skills under `runtimes/antigravity/skill/` are not carried

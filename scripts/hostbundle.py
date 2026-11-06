@@ -30,7 +30,14 @@ INVARIANTS (each enforced by :func:`validate` before anything is written).
   form, so a ``: `` inside a description can never break the frontmatter). A
   role outside ``writable_roles`` never holds a write, edit, shell or
   subagent-spawn tool -- on a host that cannot enforce read-only shell use, the
-  scout gets no shell. Bodies are the canonical bodies, unchanged.
+  scout gets no shell. Each body is the canonical body, unchanged, behind a
+  generated host note that states the REAL grant and how to satisfy
+  shell-only instructions without a shell (report unavailable, never guess).
+* **One vocabulary.** :func:`vocabulary` renders the profile's tool map and
+  its declared no-equivalent tools ONCE; the same block is emitted into every
+  skill preamble, every agent note and the generated always-on rules file,
+  whose role table is read back from the generated agents. Rules are never
+  copied from a hand-written source, so they cannot drift from the grants.
 * **Runtime.** ``scripts/`` carries exactly the import closure of the modules
   the bundled skills, agents, rules and hooks name, computed with ``ast``.
 * **Determinism.** Sorted, timestamp-free; two builds of one source tree are
@@ -64,8 +71,8 @@ from scripts import frontmatter  # noqa: E402  (path shim precedes this import)
 _PROFILE_DIR = ("references", "host-profiles")
 _REQUIRED_KEYS = (
     "agents", "bundle_dir", "copy", "dispatch", "display_name", "host",
-    "hooks_manifest", "manifest", "runtime", "skill_load_limit_bytes",
-    "skill_reference_dir", "skills", "status_note",
+    "hooks_manifest", "manifest", "rules_path", "runtime", "skill_load_limit_bytes",
+    "skill_reference_dir", "skills", "status_note", "unavailable_tools",
 )
 _IGNORED_SEGMENTS = frozenset({"__pycache__"})
 _IGNORED_SUFFIXES = (".pyc", ".pyo")
@@ -211,21 +218,43 @@ def _manifest(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
     return {spec["path"]: text.encode("utf-8")}
 
 
-def _preamble(profile: dict, skill: str) -> str:
+def vocabulary(profile: dict) -> str:
+    """The ONE host vocabulary block, emitted verbatim into rules, skills and agents (pure).
+
+    One line per canonical Claude Code tool name: either its host tool(s), or the
+    profile's explicit statement that the host has no equivalent and what to do.
+    """
     tool_map = profile["agents"]["tool_map"]
-    tools = "; ".join(
-        f"`{name}` = " + " / ".join(f"`{t}`" for t in tool_map[name]) for name in sorted(tool_map)
-    )
+    unavailable = profile["unavailable_tools"]
+    clash = set(tool_map) & set(unavailable)
+    if clash:
+        raise BundleError(f"tools both mapped and unavailable: {sorted(clash)}")
+    lines = []
+    for name in sorted(set(tool_map) | set(unavailable)):
+        if name in tool_map:
+            lines.append(f"- `{name}` → " + " / ".join(f"`{t}`" for t in tool_map[name]))
+        else:
+            lines.append(f"- `{name}` → no equivalent on this host: {unavailable[name]}")
+    return "\n".join(lines) + "\n"
+
+
+def _preamble(profile: dict, skill: str) -> str:
     return (
         f"> **{profile['display_name']} host bundle (generated, do not edit).** Built by "
         f"`scripts/hostbundle.py` from the canonical `skills/{skill}/SKILL.md` and "
         f"`references/host-profiles/{profile['host']}.json`. The text below is the canonical "
-        f"source; read its host vocabulary as follows.\n>\n"
-        f"> - Tool names: {tools}.\n"
-        f"> - Dispatch: {profile['dispatch']}.\n"
-        f"> - Paths such as `scripts/...` and `references/...` are relative to this plugin's "
+        f"Claude Code source; on this host read its tool names through this list.\n\n"
+        + vocabulary(profile)
+        + "\nWhere the canonical text says only the Claude Code names are real tools and calls "
+        "every other name \"fabricated and banned\", that rule reads differently on this host: "
+        f"the tools you call are the {profile['display_name']} names on the right of the list "
+        "above, and the Claude Code names are vocabulary to translate, never names to call. A tool "
+        "listed as having no equivalent must not be imitated; follow the instruction given for it. "
+        "Names the canonical text bans outright stay banned.\n\n"
+        f"- Dispatch: {profile['dispatch']}.\n"
+        f"- Paths such as `scripts/...` and `references/...` are relative to this plugin's "
         f"root, the directory holding `{profile['manifest']['path']}`.\n"
-        f"> - Status: {profile['status_note']}\n\n"
+        f"- Status: {profile['status_note']}\n\n"
     )
 
 
@@ -248,19 +277,22 @@ def _skill(source_root: pathlib.Path, profile: dict, name: str) -> dict[str, byt
     refdir = profile["skill_reference_dir"]
     out: dict[str, bytes] = {}
     index = [
-        "\n## Stage reference files -- read each on entering its stage\n\n",
+        "\n## Reference files -- read some now, the rest on entering each stage\n\n",
         f"This skill is over {profile['display_name']}'s {limit}-byte SKILL.md load limit, so "
         "everything after the lead above lives in the files below, in canonical order and "
-        "byte for byte. Sections listed before the first stage apply to every stage: read "
-        "them now. **Before you act in a stage, read that stage's file in full**; never run a "
-        "stage from this index alone.\n\n",
+        "byte for byte. Top-level entries are not stages: they apply to every stage, wherever "
+        "they sit in the list, so read all of them now. Indented entries are stages: **before "
+        "you act in a stage, read that stage's file in full**; never run a stage from this "
+        "index alone.\n\n",
     ]
     for n, (level, title, chunk) in enumerate(sections, start=1):
         fname = f"{n:02d}-{_slug(title)}.md"
         path = f"skills/{name}/{refdir}/{fname}"
         out[path] = chunk.encode("utf-8")
-        indent = "" if level == 2 else "  "
-        index.append(f"{indent}- `{path}` -- {title}\n")
+        if level == 2:
+            index.append(f"- `{path}` -- {title} (read now: applies to every stage)\n")
+        else:
+            index.append(f"  - `{path}` -- {title} (read on entering this stage)\n")
     out[rel] = (head + preamble + lead + "".join(index)).encode("utf-8")
     return out
 
@@ -291,7 +323,71 @@ def _agent(profile: dict, rel: str, text: str) -> bytes:
         if key in fm:
             lines.append(f"{key}: {_q(fm[key])}")
     lines.append("---")
-    return ("\n".join(lines) + "\n" + text[m.end():]).encode("utf-8")
+    preamble = _agent_preamble(profile, role, sorted(tools))
+    return ("\n".join(lines) + "\n" + preamble + text[m.end():]).encode("utf-8")
+
+
+def _agent_preamble(profile: dict, role: str, tools: list[str]) -> str:
+    """Host note prepended to a canonical role body: the REAL grant, and how to read the body."""
+    spec = profile["agents"]
+    host = profile["display_name"]
+    grant = ", ".join(f"`{t}`" for t in tools)
+    parts = [
+        f"> **{host} host note (generated, do not edit).** The body below was written for Claude "
+        "Code. Where it names tools or a permission set, this note wins.\n\n",
+        f"Your tool grant on this host: {grant}.\n\n",
+    ]
+    if "run_command" not in tools:
+        writes = sorted(set(spec["read_only_forbidden_tools"]) - {"run_command"})
+        parts.append(
+            "You have no shell (`run_command`) and none of "
+            + ", ".join(f"`{t}`" for t in writes)
+            + ". Where the body below tells you to search with `Bash` (`grep -rn`, `find`, "
+            "`git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with "
+            "`view_file`. Anything only a shell could do (running a program, computing a hash) you "
+            "must not attempt and must not guess: report it as unavailable.\n\n"
+        )
+    else:
+        parts.append(
+            "You hold a shell and write tools; every limit the body below sets on what you may "
+            "run or touch still applies.\n\n"
+        )
+    if role in spec.get("role_notes", {}):
+        parts.append(spec["role_notes"][role] + "\n\n")
+    parts.append("Host vocabulary for the Claude Code names used below:\n\n" + vocabulary(profile) + "\n")
+    return "".join(parts)
+
+
+def _rules(profile: dict, agent_files: dict[str, bytes]) -> dict[str, bytes]:
+    """The always-on rules file, generated from the profile and the generated roles."""
+    rows = []
+    for rel in sorted(agent_files):
+        role = pathlib.PurePosixPath(rel).stem
+        tools, model = _agent_tools(agent_files[rel].decode("utf-8"))
+        access = "writable" if role in profile["agents"]["writable_roles"] else "read-only"
+        rows.append(f"| `{role}` | `{model}` | {access} | " + ", ".join(f"`{t}`" for t in tools or []) + " |")
+    text = (
+        f"# Atlas Orchestrator rules for {profile['display_name']} (generated, do not edit)\n\n"
+        f"Generated by `scripts/hostbundle.py` from "
+        f"`references/host-profiles/{profile['host']}.json` and the canonical role files. "
+        f"{profile['status_note']}\n\n"
+        "## Host tool vocabulary\n\n"
+        "The bundled skills and roles name Claude Code tools. On this host they mean:\n\n"
+        + vocabulary(profile)
+        + "\n## Invariants\n\n"
+        "- The root orchestrator alone drives the `atlas` state machine. Subagents never spawn "
+        "subagents, ask the user, or manage TODOs; read-only roles return JSON and the root "
+        "persists it.\n"
+        "- No model computes pass/fail: the verdict is the pure gate in `scripts/verdict.py` over "
+        "deterministic evidence.\n"
+        "- Atlas never auto-applies a change to a real tree: every mutation is human-gated or "
+        "confined to an isolated sandbox, and the human decides at the gates.\n"
+        "- Run state lives on disk under `.atlas/<run_id>/`; resume reads it, never memory.\n\n"
+        "## Roles\n\n"
+        "| Role | Model | Access | Tools |\n|---|---|---|---|\n"
+        + "\n".join(rows) + "\n"
+    )
+    return {profile["rules_path"]: text.encode("utf-8")}
 
 
 def _agents(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
@@ -380,7 +476,8 @@ def build(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
     """
     source_root = pathlib.Path(source_root)
     files: dict[str, bytes] = {}
-    parts = [_manifest(source_root, profile), _agents(source_root, profile),
+    agents = _agents(source_root, profile)
+    parts = [_manifest(source_root, profile), agents, _rules(profile, agents),
              _copies(source_root, profile), _runtime(source_root, profile)]
     for name in profile["skills"]:
         parts.append(_skill(source_root, profile, name))
@@ -453,6 +550,8 @@ def validate(files: dict[str, bytes], profile: dict) -> None:
         prompts = json.loads(files[mpath]).get("suggestedPrompts", [])
         if len(prompts) > profile["manifest"]["max_suggested_prompts"]:
             problems.append(f"{mpath}: {len(prompts)} suggestedPrompts over the cap")
+    if profile["rules_path"] not in files:
+        problems.append(f"rules file {profile['rules_path']} missing")
     if profile["hooks_manifest"] not in files:
         problems.append(f"hooks manifest {profile['hooks_manifest']} missing")
     if problems:
