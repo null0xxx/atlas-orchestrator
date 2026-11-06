@@ -136,8 +136,9 @@ Loop until `scheduler.is_terminated(dag)` is true:
    `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
 4. **Spawn the node runs (≤3, in parallel).** For each wave job, dispatch its node as an inner atlas
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
-   **Before each node's subagent dispatch**, declare it for telemetry attribution (A3, #31) so
-   that node's events land in the node's own `hooks.jsonl`, never the root's or a sibling's:
+   **Before EVERY subagent dispatch made for a node run** (its scout, coder and each critic — not
+   only the first), declare it for telemetry attribution (A3, #31) so that node's events land in
+   the node's own `hooks.jsonl`, never the root's or a sibling's:
    `python3 -m scripts.telemetry_route expect .atlas "${SESSION}" "${SESSION}/tasks/<node_id>"`
    (with several nodes in flight at once, their events are recorded as unattributed rather than guessed;
    hosts without telemetry hooks -- Codex, OpenCode -- have nothing to attribute and skip this).

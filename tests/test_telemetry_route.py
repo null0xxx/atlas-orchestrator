@@ -38,7 +38,7 @@ class _Base(unittest.TestCase):
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
     def _unattributed(self, sid):
-        p = pathlib.Path(self.base) / "sessions" / ("%s.unattributed.jsonl" % sid)
+        p = pathlib.Path(self.base) / "sessions" / ("%s.telemetry" % sid) / "unattributed.jsonl"
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
 
@@ -138,10 +138,146 @@ class TestIngest(_Base):
         telemetry_route.ingest(self.base, {"session_id": "s"}, {"kind": "tool_call", "n": 1})
         self.assertEqual([l["n"] for l in self._lines(run)], [1])
         ctxstore.start_run(self.base, "s", {"intent": "b"})
-        telemetry_route.ingest(self.base, {"session_id": "s"}, {"kind": "tool_call", "n": 2})
+        telemetry_route.ingest(self.base, {"session_id": "s"},
+                               {"kind": "tool_call", "n": 2, "event": "PostToolUse",
+                                "payload": {"untrusted_output": "secret"}})
         un = self._unattributed("s")
-        self.assertEqual((un[0]["record"]["n"], un[0]["reason"]), (2, "ambiguous-session"))
+        self.assertEqual((un[0]["event"], un[0]["reason"]), ("PostToolUse", "ambiguous-session"))
+        self.assertNotIn("secret", json.dumps(un))
         self.assertEqual([l["n"] for l in self._lines(run)], [1])
+
+
+class TestReviewRoundOneA3(_Base):
+    def _start(self, agent, sid="s"):
+        telemetry_route.ingest(self.base, {"hook_event_name": "SubagentStart",
+                                           "session_id": sid, "agent_id": agent}, {})
+
+    def _where(self, agent, sid="s"):
+        return telemetry_route.route(self.base, {"hook_event_name": "SubagentStop",
+                                                 "session_id": sid, "agent_id": agent})
+
+    def test_a_parallel_batch_never_binds_a_leftover_to_a_sibling(self):
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        for n in ("n1", "n2", "n3"):
+            ctxstore.start_run(self.base, "s/tasks/%s" % n, {"intent": n})
+            telemetry_route.expect(self.base, "s", "s/tasks/%s" % n)
+        for a in ("a1", "a2", "a3"):
+            self._start(a)
+        self.assertEqual([self._where(a)[1] for a in ("a1", "a2", "a3")],
+                         ["ambiguous-dispatch"] * 3)
+
+    def test_sequential_node_dispatches_each_bind_to_the_node(self):
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        child = ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
+        for a in ("scout", "coder", "critic"):
+            telemetry_route.expect(self.base, "s", "s/tasks/n1")
+            self._start(a)
+            self.assertEqual(self._where(a)[0], os.path.join(self.base, child))
+
+    def test_main_thread_events_during_a_node_phase_are_not_credited_to_the_root(self):
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
+        self.assertEqual(telemetry_route.route(self.base, {"session_id": "s"}),
+                         (None, "weave-node-phase"))
+
+    def test_a_stale_expectation_from_an_earlier_root_is_dropped(self):
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
+        telemetry_route.expect(self.base, "s", "s/tasks/n1")
+        ctxstore.advance(self.base, "s/tasks/n1", "OUTPUT", verdict="OK")
+        ctxstore.advance(self.base, "s", "OUTPUT", verdict="OK")
+        new = ctxstore.start_run(self.base, "s", {"intent": "next"})
+        self._start("first")
+        self.assertEqual(self._where("first"), (os.path.join(self.base, new), "dispatch"))
+
+    def test_an_adopted_run_receives_the_adopting_sessions_events(self):
+        rb = ctxstore.start_run(self.base, "sb", {"intent": "b"})
+        ra = ctxstore.start_run(self.base, "sa", {"intent": "a"})
+        ctxstore.activate_run(self.base, "sb", ra, adopt=True)
+        d, why = telemetry_route.route(self.base, {"session_id": "sb"})
+        self.assertEqual((d, why), (None, "ambiguous-session"))  # sb drives RB and RA
+        ctxstore.advance(self.base, rb, "OUTPUT", verdict="OK")
+        self.assertEqual(telemetry_route.route(self.base, {"session_id": "sb"})[0],
+                         os.path.join(self.base, ra))
+        self.assertEqual(telemetry_route.route(self.base, {"session_id": "sa"}),
+                         (None, "no-unfinished-run"))
+
+    def test_a_planted_binding_to_another_sessions_run_is_refused(self):
+        theirs = ctxstore.start_run(self.base, "other", {"intent": "x"})
+        ctxstore.start_run(self.base, "s", {"intent": "mine"})
+        d = pathlib.Path(self.base) / "sessions" / "s.telemetry"
+        d.mkdir(parents=True)
+        (d / "agents.json").write_text(json.dumps({"ag": theirs}))
+        self.assertEqual(self._where("ag"), (None, "dispatch-not-driven"))
+
+    def test_concurrent_starts_lose_no_binding(self):
+        import sys
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        script = _ROOT / "scripts" / "telemetry_route.py"
+        procs = [subprocess.Popen([sys.executable, "-I", str(script), "ingest", self.base],
+                                  stdin=subprocess.PIPE, text=True)
+                 for _ in range(8)]
+        for i, pr in enumerate(procs):
+            pr.stdin.write(json.dumps({"event": {"hook_event_name": "SubagentStart",
+                                                 "session_id": "s", "agent_id": "ag%d" % i},
+                                       "record": {}}))
+            pr.stdin.close()
+        for pr in procs:
+            pr.wait(timeout=30)
+        agents = json.loads((pathlib.Path(self.base) / "sessions" / "s.telemetry"
+                             / "agents.json").read_text())
+        self.assertEqual(sorted(agents), sorted("ag%d" % i for i in range(8)))
+
+    def test_a_repository_with_no_runs_of_this_session_is_not_logged(self):
+        pathlib.Path(self.base).mkdir()
+        telemetry_route.ingest(self.base, {"session_id": "s"}, {"event": "PostToolUse"})
+        self.assertFalse((pathlib.Path(self.base) / "sessions").exists())
+
+    def test_symlinked_targets_are_never_followed(self):
+        run = ctxstore.start_run(self.base, "s", {"intent": "a"})
+        outside = self.cwd / "outside.jsonl"
+        outside.write_text("")
+        (pathlib.Path(self.base) / run / "hooks.jsonl").symlink_to(outside)
+        telemetry_route.ingest(self.base, {"session_id": "s"}, {"n": 1})
+        self.assertEqual(outside.read_text(), "")
+
+    def test_a_symlinked_session_dir_is_refused(self):
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        ctxstore.start_run(self.base, "s", {"intent": "b"})
+        elsewhere = self.cwd / "elsewhere"
+        elsewhere.mkdir()
+        (pathlib.Path(self.base) / "sessions" / "s.telemetry").symlink_to(elsewhere)
+        telemetry_route.ingest(self.base, {"session_id": "s"}, {"n": 1})
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        with self.assertRaises(ValueError):
+            telemetry_route.expect(self.base, "s", "s")
+
+    def test_unsafe_keys_and_ids(self):
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        for bad in ("..", "s/../x", "s/x/n1", "sessions"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                telemetry_route.expect(self.base, "s", bad)
+        self.assertEqual(telemetry_route.route(self.base, {"session_id": ".."})[1], "no-session")
+
+    def test_timestamp_formats(self):
+        p = telemetry_route._parse_ts
+        self.assertEqual(p("2026-01-01T00:00:00Z"), p("2026-01-01T01:00:00+01:00"))
+        self.assertEqual(p("2026-01-01T00:00:00.123456789Z"), p("2026-01-01T00:00:00Z"))
+        self.assertEqual(p("1767225600"), 1767225600.0)
+        self.assertEqual(p(1767225600000), 1767225600.0)
+        for junk in (10 ** 400, "nonsense", True, None):
+            self.assertIsNone(p(junk))
+
+    def test_cli_main(self):
+        import contextlib
+        import io
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(telemetry_route.main(["expect", self.base, "s", "s"]), 0)
+            self.assertEqual(telemetry_route.main(["expect", self.base, "s", "../x"]), 1)
+            self.assertEqual(telemetry_route.main(["bogus"]), 2)
+        self.assertIn("usage:", err.getvalue())
 
 
 class TestHookUsesTheRouter(_Base):
@@ -154,7 +290,7 @@ class TestHookUsesTheRouter(_Base):
     def test_the_hook_never_selects_by_mtime(self):
         text = _HOOK.read_text(encoding="utf-8")
         self.assertNotIn("-nt", text)
-        self.assertIn("telemetry_route.py", text)
+        self.assertIn('python3 -I "$ROOT/scripts/telemetry_route.py"', text)
 
     def test_a_late_event_from_an_old_run_is_not_written_to_the_new_one(self):
         old = ctxstore.start_run(self.base, "s", {"intent": "a"})

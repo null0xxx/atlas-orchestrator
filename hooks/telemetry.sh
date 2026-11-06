@@ -3,7 +3,8 @@
 #
 # Wired in hooks/hooks.json for the OBSERVE-ONLY events PostToolUse,
 # PostToolUseFailure, SubagentStart, and SubagentStop. It appends one telemetry
-# line to the ACTIVE atlas run's .atlas/<run_id>/hooks.jsonl when — and ONLY
+# line to the run the event is unambiguously attributed to (scripts/telemetry_route.py,
+# A3 #31: by dispatch, else by an unambiguous session) when — and ONLY
 # when — there is a live atlas-orchestrator run in the session's working directory.
 # Otherwise it is a pure no-op.
 #
@@ -51,8 +52,9 @@
 #     kept unchanged on purpose — do not rename it; a rename risks colliding
 #     with `.githooks/pre-commit`'s unrelated `ATLAS_NO_HOOK` guard) so a
 #     possible future nested-run scenario stays silent.
-#   * Timestamp comes ONLY from the event JSON on stdin — this hook never calls
-#     `date`, keeping it a pure function of its input.
+#   * The record's timestamp comes ONLY from the event JSON on stdin — this hook
+#     never calls `date`. Attribution (the router) may read the clock only to
+#     expire stale dispatch declarations; it never stamps the record.
 #
 # Invoked as: sh "$CLAUDE_PLUGIN_ROOT/hooks/telemetry.sh". Hook execution cwd
 # for a manifest-registered command hook is unconfirmed for Claude Code (see
