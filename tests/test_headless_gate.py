@@ -96,7 +96,7 @@ class _Run(unittest.TestCase):
 
 
 class TestStopAndResume(_Run):
-    def test_stop_records_awaiting_input_and_questions_without_a_worktree(self):
+    def test_stop_records_awaiting_input_and_questions(self):
         d = headless_gate.evaluate(_packet(), [{"id": "q1", "category": "scope",
                                                 "question": "which module?", "recommendation": "numbers.py"}])
         headless_gate.stop(self.base, "s", d)
@@ -134,6 +134,104 @@ class TestStopAndResume(_Run):
         with self.assertRaises(ValueError):
             headless_gate.answer(self.base, self.run_id, {"q1": "a", "q2": "b", "zz": "c"})
         self.assertEqual(headless_gate.status(self.base, self.run_id), "awaiting_input")
+
+
+class TestReviewRoundOneA4(_Run):
+    def _stop(self, ambiguities, key="s"):
+        d = headless_gate.evaluate(ctxstore.get_state(self.base, key), ambiguities)
+        headless_gate.stop(self.base, key, d)
+        return d
+
+    def test_the_ledger_refuses_to_freeze_a_run_awaiting_input(self):
+        self._stop([{"id": "q1", "category": "scope", "question": "?"}])
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, "s", "TRIAGED")
+        headless_gate.answer(self.base, self.run_id, {"q1": "numbers.py"})
+        ctxstore.advance(self.base, "s", "TRIAGED")
+
+    def test_the_gate_never_reopens_a_finished_run(self):
+        for st in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, "s", st)
+        ctxstore.advance(self.base, "s", "OUTPUT", verdict="OK")
+        d = {"decision": "stop", "questions": [{"id": "q", "category": "scope", "question": "?"}]}
+        with self.assertRaises(ValueError):
+            headless_gate.stop(self.base, "s", d)
+        self.assertEqual(ctxstore.get_state(self.base, "s")["current_state"], "OUTPUT")
+
+    def test_empty_answers_are_refused(self):
+        self._stop([{"id": "q1", "category": "scope", "question": "?"}])
+        with self.assertRaises(ValueError):
+            headless_gate.answer(self.base, self.run_id, {"q1": "   "})
+
+    def test_a_stop_without_questions_is_refused(self):
+        with self.assertRaises(ValueError):
+            headless_gate.stop(self.base, "s", {"decision": "stop", "questions": []})
+
+    def test_status_reports_only_known_values(self):
+        ctxstore.advance(self.base, "s", "CLARIFY", updates={"clarify_status": "pwned"})
+        self.assertEqual(headless_gate.status(self.base, "s"), "none")
+
+    def test_a_stop_keeps_the_recommendation_and_the_assumptions(self):
+        self._stop([{"id": "q1", "category": "scope", "question": "?", "recommendation": "numbers.py"},
+                    {"id": "a1", "category": "naming", "question": "n?", "recommendation": "is_even"}])
+        q = ctxstore.read_artifact(self.base, "s", "questions.json")["questions"]
+        self.assertEqual(q[0]["recommendation"], "numbers.py")
+        self.assertEqual(ctxstore.read_artifact(self.base, "s", "assumptions.json")[0]["assumed"], "is_even")
+
+    def test_a_malformed_entry_is_never_dropped_silently(self):
+        with self.assertRaises(ValueError):
+            headless_gate.evaluate(_packet(), [{"id": "q", "category": "scope", "question": "?"}, "junk"])
+
+    def test_answered_questions_are_never_asked_again(self):
+        self._stop([{"id": "q1", "category": "permission", "question": "net?"}])
+        headless_gate.answer(self.base, self.run_id, {"q1": "no"})
+        tmp = pathlib.Path(self._tmp.name)
+        (tmp / "amb.json").write_text(json.dumps([{"id": "q1", "category": "permission", "question": "net?"}]))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = headless_gate.main(["check", self.base, self.run_id, str(tmp / "amb.json")])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertEqual(ctxstore.read_artifact(self.base, self.run_id, "headless_gate.json"),
+                         {"decision": "proceed"})
+
+    def test_answers_to_mechanical_questions_are_folded_into_the_packet(self):
+        ctxstore.advance(self.base, "s", "CLARIFY", updates={"verify_cmd": ""})
+        d = self._stop([])
+        self.assertEqual([q["id"] for q in d["questions"]], ["verify-cmd"])
+        headless_gate.answer(self.base, self.run_id, {"verify-cmd": "python3 -m unittest -q"})
+        self.assertEqual(ctxstore.get_state(self.base, self.run_id)["verify_cmd"], "python3 -m unittest -q")
+
+    def test_a_different_session_resumes_the_answered_run_only_with_adoption(self):
+        self._stop([{"id": "q1", "category": "scope", "question": "?"}])
+        headless_gate.answer(self.base, self.run_id, {"q1": "numbers.py"})
+        plan = resume.plan_resume(resume.scan_runs(self.base), "later")
+        self.assertEqual((plan["action"], plan["candidates"][0]["foreign"]), ("choose", True))
+        ctxstore.activate_run(self.base, "later", self.run_id, adopt=True)
+        self.assertEqual(ctxstore.get_state(self.base, "later")["run_id"], self.run_id)
+        ctxstore.advance(self.base, "later", "TRIAGED")
+
+    def test_check_refuses_a_finished_run(self):
+        for st in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, "s", st)
+        ctxstore.advance(self.base, "s", "OUTPUT", verdict="OK")
+        tmp = pathlib.Path(self._tmp.name)
+        (tmp / "amb.json").write_text("[]")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(headless_gate.main(["check", self.base, "s", str(tmp / "amb.json")]), 2)
+
+
+class TestWeaveRootStop(_Run):
+    def test_a_stopped_weave_root_resumes_as_a_graph_run_and_cannot_decompose(self):
+        ctxstore.write_artifact(self.base, "s", "machine.json", {"machine": "weave"})
+        d = headless_gate.evaluate(ctxstore.get_state(self.base, "s"),
+                                   [{"id": "q1", "category": "scope", "question": "?"}])
+        headless_gate.stop(self.base, "s", d)
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, "s", "DECOMPOSED")
+        self.assertEqual(resume.plan_resume(resume.scan_runs(self.base), "s")["kind"], "graph")
+        headless_gate.answer(self.base, self.run_id, {"q1": "numbers.py"})
+        ctxstore.advance(self.base, "s", "DECOMPOSED")
 
 
 class TestCli(_Run):
@@ -177,11 +275,28 @@ class TestSkillsWireTheGate(unittest.TestCase):
             text = (_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("awaiting_input", text, rel)
 
-    def test_weave_applies_the_gate_before_any_child(self):
+    def test_weave_applies_the_gate_after_start_run_and_before_the_planner(self):
         for rel in ("skills/atlas-weave/SKILL.md", "runtimes/codex/skill/atlas-weave/SKILL.md",
                     "runtimes/opencode/skill/atlas-weave/SKILL.md"):
             text = (_ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn("scripts.headless_gate check", text, rel)
+            section = text[text.index("### DECOMPOSED"):]
+            gate = section.index("scripts.headless_gate check")
+            self.assertLess(section.index("ctxstore.start_run("), gate, rel)
+            self.assertLess(gate, section.index("planner", section.index("scripts.headless_gate check")), rel)
+            self.assertIn("ambiguities.json", section[gate - 600:gate + 600], rel)
+
+    def test_resume_activates_before_folding_answers(self):
+        for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
+                    "runtimes/opencode/skill/atlas-resume/SKILL.md"):
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            single = text.index("3s+.")
+            self.assertLess(single, text.index("**A run stopped for input**"), rel)
+
+    def test_no_resume_text_still_promises_headless_unverified(self):
+        for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
+                    "runtimes/opencode/skill/atlas-resume/SKILL.md"):
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("A headless run remains UNVERIFIED", text, rel)
 
 
 if __name__ == "__main__":

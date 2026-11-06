@@ -155,8 +155,18 @@ def scan_runs(base: str) -> list[dict]:
             continue
         if not isinstance(st, dict) or not _valid_state(st.get("current_state")):
             continue
+        machine = None
+        mp = os.path.join(d, "machine.json")
+        if os.path.isfile(mp) and not os.path.islink(mp):
+            try:
+                with open(mp, encoding="utf-8") as fh:
+                    m = json.load(fh)
+                machine = m.get("machine") if isinstance(m, dict) else None
+            except (OSError, ValueError):
+                machine = None
+        # A weave root is a graph run even before its plan-DAG exists (A4, #32).
         run = {"run_id": name, "state": st["current_state"],
-               "has_dag": os.path.isfile(os.path.join(d, "plan.dag.json"))}
+               "has_dag": os.path.isfile(os.path.join(d, "plan.dag.json")) or machine == "weave"}
         owner = st.get("owner_session_id")
         if valid_id(owner):
             run["owner"] = owner

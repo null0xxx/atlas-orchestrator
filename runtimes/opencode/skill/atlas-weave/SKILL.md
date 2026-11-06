@@ -99,16 +99,22 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
 
-- **Headless stop rule first (A4, #32).** After the root run is started and before the planner or
-  any child run, a headless weave applies the same gate as atlas's CLARIFY to the ROOT packet
-  (`python3 -m scripts.headless_gate check .atlas "${SESSION}" <ambiguities.json>`): exit 3 means
-  stop at the root CLARIFY with no child run and no worktree; exit 0 means continue.
-
 - **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet)` —
   this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
   points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
   assume the run dir + `state.json` already exist).
+- **Mark the root as a weave** (A4, #32) right after it starts, so a resume before the DAG exists
+  still returns here: `ctxstore.write_artifact(".atlas","${SESSION}","machine.json",{"machine": "weave"})`.
+- **Headless stop rule (A4, #32), before the planner or any child run.** A headless weave (no
+  human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
+  as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
+  CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
+  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
+  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "/tmp/atlas-${SESSION}-ambiguities.json"`.
+  Exit 3: print the questions and the root run id and END here — no planner, no child run, no
+  worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
+  continue. Any other exit: stop and report the line.
 - Dispatch the **planner** via `task(subagent_type="planner",
   description="decompose the change into a file-disjoint plan-DAG", prompt=<packet ONLY>)`
   (read-only role; opencode already auto-loaded its body) with the packet — the prompt carries

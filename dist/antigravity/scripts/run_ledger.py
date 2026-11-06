@@ -596,6 +596,11 @@ class RunLedger:
                             "cannot relabel an existing interview as a clear task"
                         )
 
+        if st.get("clarify_status") == "awaiting_input" and stage not in ("CLARIFY", "OUTPUT"):
+            # A4 (#32): a headless run stopped for input cannot be frozen and
+            # carried on until its questions are answered.
+            raise ValueError("cannot freeze packet: the run is awaiting input "
+                             "(answer its questions with scripts.headless_gate answer)")
         if stage == PACKET_FREEZE_STAGE:
             resolution = (updates or {}).get(
                 "clarify_resolution", previous_resolution

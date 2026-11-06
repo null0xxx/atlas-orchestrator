@@ -32,6 +32,7 @@ if str(_ROOT) not in sys.path:  # CLI shim: `python3 scripts/headless_gate.py ..
 
 from scripts import ctxstore  # noqa: E402
 
+_OPEN_STAGES = frozenset({"INIT", "INTENT_CAPTURED", "CLARIFY"})
 PROCEED_CATEGORIES = frozenset({"naming", "style", "implementation", "test-placement"})
 STOP_CATEGORIES = frozenset({"scope", "acceptance", "permission", "verification"})
 AWAITING, ANSWERED = "awaiting_input", "answered"
@@ -70,23 +71,42 @@ def evaluate(packet: dict, ambiguities: list) -> dict:
                           "question": "Which command verifies the change?"})
     for a in items:
         if a["category"] in PROCEED_CATEGORIES:
+            assumed = a.get("recommendation", "")
             assumptions.append({"id": a["id"], "category": a["category"], "question": a["question"],
-                                "assumed": a.get("recommendation", "")})
+                                "assumed": assumed if isinstance(assumed, str) else ""})
         else:  # STOP_CATEGORIES, and any unknown category: never guess
             q = {"id": a["id"], "category": a["category"], "question": a["question"]}
-            if a.get("recommendation"):
+            if isinstance(a.get("recommendation"), str) and a.get("recommendation"):
                 q["recommendation"] = a["recommendation"]
             questions.append(q)
     return {"decision": "stop" if questions else "proceed",
             "questions": questions, "assumptions": assumptions}
 
 
+def _require_open(base: str, key: str) -> dict:
+    st = ctxstore.get_state(base, key)
+    if st.get("current_state") not in _OPEN_STAGES or st.get("final_status"):
+        raise ValueError("run %r is at %s; the headless gate applies only before TRIAGED"
+                         % (key, st.get("current_state")))
+    return st
+
+
+def _write(base: str, key: str, name: str, data) -> None:
+    ctxstore.write_artifact_atomic(base, key, name, json.dumps(data, sort_keys=True, indent=2))
+
+
 def stop(base: str, key: str, decision: dict) -> None:
-    """Persist a stop: CLARIFY with ``awaiting_input`` and ``questions.json``."""
+    """Persist a stop: CLARIFY with ``awaiting_input`` and ``questions.json``.
+
+    The artifacts are written atomically FIRST and the status LAST, so a crash in
+    between never leaves a run marked as awaiting input without its questions.
+    """
     if decision.get("decision") != "stop" or not decision.get("questions"):
         raise ValueError("only a stop decision with questions can be persisted as a stop")
-    ctxstore.write_artifact(base, key, "questions.json", {"questions": decision["questions"],
-                                                          "assumptions": decision.get("assumptions", [])})
+    _require_open(base, key)
+    _write(base, key, "questions.json", {"questions": decision["questions"]})
+    _write(base, key, "assumptions.json", decision.get("assumptions", []))
+    _write(base, key, "headless_gate.json", {"decision": "stop"})
     ctxstore.advance(base, key, "CLARIFY", updates={"clarify_status": AWAITING})
 
 
@@ -97,8 +117,18 @@ def status(base: str, key: str) -> str:
     return value if value in (AWAITING, ANSWERED) else "none"
 
 
+#: Mechanical questions whose answers are folded into the packet by ``answer``.
+_FOLD = {"scope-paths": "scope_paths", "success-criteria": "success_criteria",
+         "verify-cmd": "verify_cmd"}
+
+
 def answer(base: str, key: str, answers: dict) -> None:
-    """Record answers for every outstanding question; the run then continues at CLARIFY."""
+    """Record answers for every outstanding question and fold the mechanical ones.
+
+    ``scope-paths`` (whitespace/comma separated) and ``success-criteria`` (one per
+    line) become lists, ``verify-cmd`` the command; the folded packet must then pass
+    the mechanical checks, or nothing is recorded. The run continues at CLARIFY.
+    """
     if status(base, key) != AWAITING:
         raise ValueError("run %r is not awaiting input" % (key,))
     asked = ctxstore.read_artifact(base, key, "questions.json")
@@ -107,8 +137,24 @@ def answer(base: str, key: str, answers: dict) -> None:
         raise ValueError("answers must cover exactly the questions %s" % sorted(ids))
     if not all(isinstance(v, str) and v.strip() for v in answers.values()):
         raise ValueError("every answer must be a non-empty string")
-    ctxstore.write_artifact(base, key, "answers.json", answers)
-    ctxstore.advance(base, key, "CLARIFY", updates={"clarify_status": ANSWERED})
+    st = ctxstore.get_state(base, key)
+    updates = {}
+    for qid, field in _FOLD.items():
+        if qid in answers:
+            raw = answers[qid].strip()
+            if field == "scope_paths":
+                updates[field] = [x for x in raw.replace(",", " ").split() if x]
+            elif field == "success_criteria":
+                updates[field] = [x.strip() for x in raw.splitlines() if x.strip()]
+            else:
+                updates[field] = raw
+    folded = dict(st, **updates)
+    if [q for q in evaluate(folded, [])["questions"]]:
+        raise ValueError("the answers do not complete the packet (scope, criteria and "
+                         "verify_cmd must all be non-empty)")
+    _write(base, key, "answers.json", answers)
+    updates["clarify_status"] = ANSWERED
+    ctxstore.advance(base, key, "CLARIFY", updates=updates)
 
 
 def _load(path: str):
@@ -126,12 +172,19 @@ def main(argv=None) -> int:
     try:
         if len(args) == 4 and args[0] == "check":
             _, base, key, amb = args
-            st = ctxstore.get_state(base, key)
-            decision = evaluate(st, _load(amb))
+            st = _require_open(base, key)
+            ambiguities = _load(amb)
+            if st.get("clarify_status") == ANSWERED:
+                # Already answered questions are never asked again (resume).
+                answered = set(ctxstore.read_artifact(base, key, "answers.json") or {})
+                ambiguities = [a for a in ambiguities
+                               if not (isinstance(a, dict) and a.get("id") in answered)]
+            decision = evaluate(st, ambiguities)
             if decision["decision"] == "stop":
                 stop(base, key, decision)
-            elif decision["assumptions"]:
-                ctxstore.write_artifact(base, key, "assumptions.json", decision["assumptions"])
+            else:
+                _write(base, key, "assumptions.json", decision["assumptions"])
+                _write(base, key, "headless_gate.json", {"decision": "proceed"})
             sys.stdout.write(json.dumps(decision, sort_keys=True) + "\n")
             return 3 if decision["decision"] == "stop" else 0
         if len(args) == 4 and args[0] == "answer":
@@ -140,7 +193,7 @@ def main(argv=None) -> int:
         if len(args) == 3 and args[0] == "status":
             sys.stdout.write(status(args[1], args[2]) + "\n")
             return 0
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         sys.stderr.write("headless_gate: %s\n" % exc)
         return 2
     sys.stderr.write("usage: headless_gate check <base> <key> <ambiguities.json> | "
