@@ -31,6 +31,17 @@ file under the candidate root, because the receipt is the ONLY trust anchor and 
 candidate's own code cannot vouch for itself; `scripts/atlasctl.py` registers the managed checkout for OpenCode; the
 Antigravity bootstrap (A7, #35) uses the same interface. Codex needs no receipt:
 `scripts/codex_roles.py core` pins the root from its own file location.
+
+Antigravity (A7, #35) runs ``python3 -I <installed root>/scripts/pluginroot.py env
+antigravity`` — this file, from the INSTALLED copy whose skill the host loaded, never
+from the target. ``env`` resolves the root through ``resolve`` (receipt, validation,
+overlap refusal against the working directory and the target's toplevel, found by
+walking up to a ``.git`` without running git) and additionally requires the receipt
+root to BE the install it runs from, so a stale or redirected receipt is refused
+rather than followed. It prints one ``ATLAS_ENV: export ...`` line (``env_line``):
+on that host every shell command is a fresh shell, so each later command starts
+with it. A one-line command replaced an inline heredoc of the reader because the
+live model abbreviated the heredoc (measured, agy 1.5.2, 2026-11-07).
 """
 from __future__ import annotations
 
@@ -38,6 +49,8 @@ import argparse
 import json
 import os
 import pathlib
+import secrets
+import shlex
 import sys
 import time
 
@@ -162,6 +175,39 @@ def register(host: str, root: str | os.PathLike,
     return resolved
 
 
+def find_toplevel(start: str | os.PathLike) -> pathlib.Path | None:
+    """The nearest directory at or above ``start`` holding ``.git``; no git is run."""
+    here = pathlib.Path(start).resolve()
+    for d in (here, *here.parents):
+        if (d / ".git").exists():
+            return d
+    return None
+
+
+def env_line(root: str | os.PathLike, host: str, session_id: str, orig_pythonpath: str = "") -> str:
+    """The shell ``export`` statement pinning the isolated Python env to ``root`` (pure)."""
+    root = str(root)
+    pairs = [("PYTHONSAFEPATH", "1"), ("PYTHONNOUSERSITE", "1"), ("PYTHONPATH", root),
+             ("ATLAS_PLUGIN_ROOT", root), ("ATLAS_ORIG_PYTHONPATH", orig_pythonpath),
+             ("ATLAS_SESSION_ID", session_id), ("ATLAS_HOST", host)]
+    return "export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs)
+
+
+def installed_env(host: str, data_home=None, cwd=None, target_root=None,
+                  session_prefix: str = "ag-", self_root=None) -> str:
+    """Resolve ``host`` via the receipt, require it to be this install, return its env line."""
+    cwd = os.getcwd() if cwd is None else cwd
+    if target_root is None:
+        target_root = find_toplevel(cwd)
+    resolved = resolve(host, data_home, cwd, str(target_root) if target_root else None)
+    here = pathlib.Path(self_root or pathlib.Path(__file__).resolve().parents[1]).resolve()
+    if resolved != here:
+        raise PluginRootError("the receipt names %s for host %r, not this install %s; "
+                              "re-register this install" % (resolved, host, here))
+    return env_line(resolved, host, session_prefix + secrets.token_hex(8),
+                    os.environ.get("PYTHONPATH", ""))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="pluginroot", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -176,9 +222,18 @@ def main(argv=None) -> int:
     g.add_argument("--data-home")
     c = sub.add_parser("check", help="exit 0 iff ROOT is an Atlas plugin root")
     c.add_argument("root")
+    e = sub.add_parser("env", help="print the ATLAS_ENV export line for this install")
+    e.add_argument("host", choices=HOSTS)
+    e.add_argument("--data-home")
+    e.add_argument("--target-root", help="target repository root (default: nearest .git above cwd)")
+    e.add_argument("--session-prefix", default="ag-")
     args = parser.parse_args(argv)
     try:
-        if args.cmd == "resolve":
+        if args.cmd == "env":
+            sys.stdout.write("ATLAS_ENV: %s\n" % installed_env(
+                args.host, args.data_home, target_root=args.target_root,
+                session_prefix=args.session_prefix))
+        elif args.cmd == "resolve":
             sys.stdout.write("%s\n" % resolve(args.host, args.data_home, args.cwd, args.target_root))
         elif args.cmd == "register":
             sys.stdout.write("%s\n" % register(args.host, args.root, args.data_home))

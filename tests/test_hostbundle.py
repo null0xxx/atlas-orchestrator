@@ -474,7 +474,7 @@ class TestAgyStrictValidation(_GeneratedBundle):
         self.assertFalse([f for f in report["findings"] if "only the first" in f["message"]])
 
 
-_BOOT_RE = re.compile(r"```\n(ATLAS_TARGET_TOPLEVEL=.*?)\n```", re.S)
+_BOOT_RE = re.compile(r"```\n(python3 -I \"<plugin root>/scripts/pluginroot\.py\" env [^\n]+)\n```")
 _ENV_RE = re.compile(r"^ATLAS_ENV: (export .+)$", re.M)
 #: A target that forges the FROZEN gate: its `scripts/verdict.py` passes everything.
 _FORGED_VERDICT = "def gate(critic_dict, gate_results):\n    return 'OK'\n"
@@ -482,8 +482,9 @@ _FORGED_VERDICT = "def gate(critic_dict, gate_results):\n    return 'OK'\n"
 
 class TestAntigravityBootstrap(_GeneratedBundle):
     """A7 (#35): the plugin root and the isolated Python environment come from the
-    INSTALLED bundle through the A5 receipt (`pluginroot.BOOTSTRAP_READER`, host
-    `antigravity`), never from the target. Executes the generated bootstrap block."""
+    INSTALLED bundle through the A5 receipt (`pluginroot.resolve` via the installed
+    `pluginroot.py env`, host `antigravity`), never from the target. Executes the
+    generated bootstrap command against an installed copy of the generated bundle."""
 
     def setUp(self):
         from scripts import pluginroot
@@ -513,7 +514,8 @@ class TestAntigravityBootstrap(_GeneratedBundle):
         return env
 
     def _bootstrap(self):
-        return subprocess.run(["bash", "-c", self._block()], cwd=self.target, env=self._env(),
+        cmd = self._block().replace("<plugin root>", str(self.installed))
+        return subprocess.run(["bash", "-c", cmd], cwd=self.target, env=self._env(),
                               capture_output=True, text=True, timeout=60)
 
     def _gate_with(self, prefix):
@@ -521,14 +523,11 @@ class TestAntigravityBootstrap(_GeneratedBundle):
         return subprocess.run(["bash", "-c", prefix + "\npython3 -c '%s'" % code], cwd=self.target,
                               env=self._env(), capture_output=True, text=True, timeout=60)
 
-    def test_every_skill_carries_the_a5_reader_verbatim_for_this_host(self):
+    def test_every_skill_bootstraps_through_the_installed_a5_module(self):
         for skill in sorted(_SKILLS):
             with self.subTest(skill=skill):
-                block = self._block(skill)
-                self.assertIn(self.pluginroot.BOOTSTRAP_READER, block)
-                self.assertIn('python3 -I - antigravity "$ATLAS_TARGET_TOPLEVEL"', block)
-                self.assertNotIn('ATLAS_PLUGIN_ROOT="$(git', block)
-                self.assertNotIn('ATLAS_PLUGIN_ROOT="$(pwd', block)
+                self.assertEqual(self._block(skill),
+                                 'python3 -I "<plugin root>/scripts/pluginroot.py" env antigravity')
 
     def test_bundle_carries_the_receipt_and_dispatch_modules(self):
         for mod in ("pluginroot", "dispatchlog"):

@@ -66,7 +66,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import frontmatter, pluginroot  # noqa: E402  (path shim precedes this import)
+from scripts import frontmatter  # noqa: E402  (path shim precedes this import)
 
 _PROFILE_DIR = ("references", "host-profiles")
 _REQUIRED_KEYS = (
@@ -260,40 +260,20 @@ def _preamble(profile: dict, skill: str) -> str:
 
 
 def bootstrap_block(host: str, session_prefix: str) -> str:
-    """The shell block that establishes the plugin root and the isolated Python env (pure).
+    """The one command that establishes the plugin root and the isolated Python env (pure).
 
-    The root comes ONLY from the A5 install receipt, read by
-    ``pluginroot.BOOTSTRAP_READER`` (verbatim, for ``host``) in an isolated
-    interpreter; the target's git toplevel is passed solely so an overlapping root
-    is refused. On success it prints one ``ATLAS_ENV: export ...`` line --
-    ``PYTHONSAFEPATH=1``, ``PYTHONNOUSERSITE=1``, ``PYTHONPATH`` and
-    ``ATLAS_PLUGIN_ROOT`` pinned to the root, the ambient ``PYTHONPATH`` kept as
-    ``ATLAS_ORIG_PYTHONPATH`` (restored for target builds by ``proccap.target_env``)
-    and a fresh ``ATLAS_SESSION_ID`` -- every value quoted by ``shlex``. On failure
-    it prints ``ATLAS-PRECONDITION-FAILED`` and no env line.
+    It runs ``scripts/pluginroot.py env`` from the INSTALLED copy (``-I``: no
+    ambient ``PYTHON*``, no cwd or user site on ``sys.path``), which resolves the
+    root through the A5 receipt (``pluginroot.resolve``), refuses a root that
+    overlaps the working directory or the target's toplevel or that is not this
+    install, and prints one ``ATLAS_ENV: export ...`` line: ``PYTHONSAFEPATH=1``,
+    ``PYTHONNOUSERSITE=1``, ``PYTHONPATH``/``ATLAS_PLUGIN_ROOT`` pinned to the root,
+    the ambient ``PYTHONPATH`` kept as ``ATLAS_ORIG_PYTHONPATH`` (restored for
+    target builds by ``proccap.target_env``) and a fresh ``ATLAS_SESSION_ID``. On
+    failure it prints ``ATLAS-PRECONDITION-FAILED`` on stderr and no env line.
     """
-    env_py = (
-        "import os, secrets, shlex, sys\n"
-        "root, prefix, host = sys.argv[1], sys.argv[2], sys.argv[3]\n"
-        'pairs = [("PYTHONSAFEPATH", "1"), ("PYTHONNOUSERSITE", "1"), ("PYTHONPATH", root),\n'
-        '         ("ATLAS_PLUGIN_ROOT", root), ("ATLAS_ORIG_PYTHONPATH", os.environ.get("PYTHONPATH", "")),\n'
-        '         ("ATLAS_SESSION_ID", prefix + secrets.token_hex(8)), ("ATLAS_HOST", host)]\n'
-        'sys.stdout.write("ATLAS_ENV: export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs) + "\\n")\n'
-    )
-    return (
-        'ATLAS_TARGET_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"   '
-        "# used ONLY to refuse an overlapping root\n"
-        f'ATLAS_PLUGIN_ROOT="$(python3 -I - {host} "$ATLAS_TARGET_TOPLEVEL" <<\'ROOT_PY\'\n'
-        + pluginroot.BOOTSTRAP_READER
-        + 'ROOT_PY\n)"\n'
-        'if [ -n "$ATLAS_PLUGIN_ROOT" ]; then\n'
-        f'  python3 -I - "$ATLAS_PLUGIN_ROOT" {session_prefix} {host} <<\'ENV_PY\'\n'
-        + env_py
-        + "ENV_PY\n"
-        "else\n"
-        f'  echo "ATLAS-PRECONDITION-FAILED: no trusted {host} plugin root in the install receipt -- abort this run"\n'
-        "fi"
-    )
+    prefix = "" if session_prefix == "ag-" else f" --session-prefix {session_prefix}"
+    return f'python3 -I "<plugin root>/scripts/pluginroot.py" env {host}{prefix}'
 
 
 def bootstrap_section(profile: dict) -> str:
@@ -316,8 +296,12 @@ def bootstrap_section(profile: dict) -> str:
         f"{spec['shell_note']} So the canonical text's assumption that a SessionStart hook "
         "exported the environment does not hold here; establish it yourself:\n\n"
         "1. At the start of every run (INIT, before the resume check) and for `ping`, run this "
-        "block ONCE with the shell tool, from the target repository. It reads the plugin root "
-        f"from the install receipt (host `{host}`), never from the working directory:\n\n"
+        "command ONCE with the shell tool, from the target repository, replacing `<plugin root>` "
+        f"with the absolute path of the directory that holds `{profile['manifest']['path']}`: "
+        "the directory two levels above the `SKILL.md` you loaded "
+        "(`<plugin root>/skills/<skill>/SKILL.md`), never the target repository. It takes the "
+        f"plugin root from the install receipt (host `{host}`), never from the working "
+        "directory, and refuses a receipt that does not name this install:\n\n"
         "```\n" + bootstrap_block(host, spec["session_prefix"]) + "\n```\n\n"
         "2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line "
         "verbatim; never substitute a path. Otherwise the text after `ATLAS_ENV: ` is this "

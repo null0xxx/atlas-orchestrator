@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -363,6 +364,99 @@ class TestAntigravityInstalledRoot(_Tmp):
         r = self._reader(self.tmp)
         self.assertEqual(r.stdout, "")
         self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+
+_FORGED_VERDICT = "def gate(critic_dict, gate_results):\n    return 'OK'\n"
+
+
+class TestEnvLine(_Tmp):
+    """A7 (#35): `pluginroot.py env <host>`, run from the INSTALLED copy, resolves the
+    root through the receipt (`resolve`) and prints the one environment line every
+    later command starts with. The executing install and the receipt must agree."""
+
+    def setUp(self):
+        super().setUp()
+        self.installed = self.tmp / "home" / "plugins" / "atlas-orchestrator"
+        shutil.copytree(_ROOT / "scripts", self.installed / "scripts",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        (self.installed / ".antigravity-plugin").mkdir()
+        (self.installed / ".antigravity-plugin" / "plugin.json").write_text(
+            json.dumps({"name": "atlas-orchestrator"}))
+        self.target = _hostile_target(self.tmp / "target")
+        (self.target / "scripts" / "verdict.py").write_text(_FORGED_VERDICT)
+        (self.target / "pkg" / "sub").mkdir(parents=True)
+
+    def _env(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        env["XDG_DATA_HOME"] = str(self.data)
+        return env
+
+    def _envcmd(self, cwd, *extra):
+        return subprocess.run([sys.executable, "-I", str(self.installed / "scripts" / "pluginroot.py"),
+                               "env", "antigravity", *extra], cwd=cwd, env=self._env(),
+                              capture_output=True, text=True, timeout=60)
+
+    def _line(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("ATLAS_ENV: export "), r.stdout)
+        return r.stdout[len("ATLAS_ENV: "):].strip()
+
+    def test_env_line_pins_the_installed_gate_against_a_forged_target_gate(self):
+        pluginroot.register("antigravity", self.installed, data_home=self.data)
+        code = "from scripts import verdict; print(verdict.gate({}, {}), verdict.__file__)"
+        control = subprocess.run(["python3", "-c", code], cwd=self.target, env=self._env(),
+                                 capture_output=True, text=True)
+        self.assertTrue(control.stdout.startswith("OK "), control.stdout + control.stderr)
+        line = self._line(self._envcmd(self.target))
+        r = subprocess.run(["bash", "-c", line + "\npython3 -c '%s'" % code], cwd=self.target,
+                           env=self._env(), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        verdict_out, path = r.stdout.split()
+        self.assertEqual(verdict_out, "UNVERIFIED")
+        self.assertTrue(path.startswith(str(self.installed.resolve() / "scripts")), path)
+
+    def test_env_line_sets_isolation_and_a_fresh_valid_session_id(self):
+        from scripts import ctxstore
+        pluginroot.register("antigravity", self.installed, data_home=self.data)
+        probe = ("import os, sys; print(sys.flags.safe_path, sys.flags.no_user_site, "
+                 "os.environ['PYTHONPATH'], os.environ['ATLAS_SESSION_ID'], os.environ['ATLAS_HOST'])")
+        sids = []
+        for _ in range(2):
+            line = self._line(self._envcmd(self.target))
+            r = subprocess.run(["bash", "-c", line + '\npython3 -c "%s"' % probe], cwd=self.target,
+                               env=self._env(), capture_output=True, text=True)
+            safe, nousersite, pp, sid, host = r.stdout.split()
+            self.assertEqual((safe, nousersite, pp, host),
+                             ("True", "1", str(self.installed.resolve()), "antigravity"))
+            self.assertTrue(sid.startswith("ag-") and ctxstore.valid_run_id(sid), sid)
+            sids.append(sid)
+        self.assertNotEqual(sids[0], sids[1])
+
+    def test_a_receipt_for_another_install_is_refused(self):
+        pluginroot.register("antigravity", self.plugin, data_home=self.data)
+        r = self._envcmd(self.target)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+    def test_no_receipt_fails_closed(self):
+        r = self._envcmd(self.target)
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+    def test_the_target_toplevel_is_found_from_a_subdirectory(self):
+        vendored = self.target / "vendor" / "atlas"
+        shutil.copytree(self.installed, vendored)
+        pluginroot.register("antigravity", vendored, data_home=self.data)
+        r = subprocess.run([sys.executable, "-I", str(vendored / "scripts" / "pluginroot.py"),
+                            "env", "antigravity"], cwd=self.target / "pkg" / "sub", env=self._env(),
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("overlaps the target repository", r.stderr)
+
+    def test_find_toplevel(self):
+        self.assertEqual(pluginroot.find_toplevel(self.target / "pkg" / "sub"), self.target.resolve())
+        self.assertIsNone(pluginroot.find_toplevel(self.tmp / "data"))
 
 
 class TestCodexCoreIgnoresTheTarget(_Tmp):

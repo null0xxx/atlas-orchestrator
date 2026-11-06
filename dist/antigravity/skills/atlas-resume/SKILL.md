@@ -29,58 +29,10 @@ Where the canonical text says only the Claude Code names are real tools and call
 
 Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it. So the canonical text's assumption that a SessionStart hook exported the environment does not hold here; establish it yourself:
 
-1. At the start of every run (INIT, before the resume check) and for `ping`, run this block ONCE with the shell tool, from the target repository. It reads the plugin root from the install receipt (host `antigravity`), never from the working directory:
+1. At the start of every run (INIT, before the resume check) and for `ping`, run this command ONCE with the shell tool, from the target repository, replacing `<plugin root>` with the absolute path of the directory that holds `.antigravity-plugin/plugin.json`: the directory two levels above the `SKILL.md` you loaded (`<plugin root>/skills/<skill>/SKILL.md`), never the target repository. It takes the plugin root from the install receipt (host `antigravity`), never from the working directory, and refuses a receipt that does not name this install:
 
 ```
-ATLAS_TARGET_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"   # used ONLY to refuse an overlapping root
-ATLAS_PLUGIN_ROOT="$(python3 -I - antigravity "$ATLAS_TARGET_TOPLEVEL" <<'ROOT_PY'
-import json, os, sys
-def fail(msg):
-    sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % msg); raise SystemExit(2)
-host = sys.argv[1]
-xdg, home = os.environ.get("XDG_DATA_HOME") or "", os.environ.get("HOME") or ""
-if os.path.isabs(xdg): base = xdg
-elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
-else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
-path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
-try:
-    if not os.path.isfile(path): raise OSError("not a regular file")
-    data = json.load(open(path, encoding="utf-8"))
-except Exception as exc:
-    fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
-root = data.get(host) if isinstance(data, dict) else None
-if not isinstance(root, str) or not os.path.isabs(root): fail("no absolute %s root in %s" % (host, path))
-root = os.path.realpath(root)
-for rel in ("scripts/__init__.py", "scripts/verdict.py"):
-    if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
-name = None
-for m in (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json"):
-    if os.path.isfile(os.path.join(root, m)):
-        try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
-        except Exception: name = None
-        break
-if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
-def overlap(a, b):
-    return os.path.commonpath([a, b]) in (a, b)
-for label, other in (("working directory", os.getcwd()),
-                     ("target repository", sys.argv[2] if len(sys.argv) > 2 else "")):
-    if other and os.path.isabs(other) and overlap(root, os.path.realpath(other)):
-        fail("plugin root %s overlaps the %s %s" % (root, label, os.path.realpath(other)))
-sys.stdout.write(root)
-ROOT_PY
-)"
-if [ -n "$ATLAS_PLUGIN_ROOT" ]; then
-  python3 -I - "$ATLAS_PLUGIN_ROOT" ag- antigravity <<'ENV_PY'
-import os, secrets, shlex, sys
-root, prefix, host = sys.argv[1], sys.argv[2], sys.argv[3]
-pairs = [("PYTHONSAFEPATH", "1"), ("PYTHONNOUSERSITE", "1"), ("PYTHONPATH", root),
-         ("ATLAS_PLUGIN_ROOT", root), ("ATLAS_ORIG_PYTHONPATH", os.environ.get("PYTHONPATH", "")),
-         ("ATLAS_SESSION_ID", prefix + secrets.token_hex(8)), ("ATLAS_HOST", host)]
-sys.stdout.write("ATLAS_ENV: export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs) + "\n")
-ENV_PY
-else
-  echo "ATLAS-PRECONDITION-FAILED: no trusted antigravity plugin root in the install receipt -- abort this run"
-fi
+python3 -I "<plugin root>/scripts/pluginroot.py" env antigravity
 ```
 
 2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line verbatim; never substitute a path. Otherwise the text after `ATLAS_ENV: ` is this run's environment line. **Begin EVERY later shell command** that runs `python3` or names `$ATLAS_SESSION_ID` / `$ATLAS_PLUGIN_ROOT` with that exact `export ...` statement, then a newline, then the command. Copy it unchanged; never edit it, never mint another in the same run, never derive the root from `git rev-parse` or `pwd`.

@@ -30,58 +30,10 @@ Where the canonical text says only the Claude Code names are real tools and call
 
 Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it. So the canonical text's assumption that a SessionStart hook exported the environment does not hold here; establish it yourself:
 
-1. At the start of every run (INIT, before the resume check) and for `ping`, run this block ONCE with the shell tool, from the target repository. It reads the plugin root from the install receipt (host `antigravity`), never from the working directory:
+1. At the start of every run (INIT, before the resume check) and for `ping`, run this command ONCE with the shell tool, from the target repository, replacing `<plugin root>` with the absolute path of the directory that holds `.antigravity-plugin/plugin.json`: the directory two levels above the `SKILL.md` you loaded (`<plugin root>/skills/<skill>/SKILL.md`), never the target repository. It takes the plugin root from the install receipt (host `antigravity`), never from the working directory, and refuses a receipt that does not name this install:
 
 ```
-ATLAS_TARGET_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"   # used ONLY to refuse an overlapping root
-ATLAS_PLUGIN_ROOT="$(python3 -I - antigravity "$ATLAS_TARGET_TOPLEVEL" <<'ROOT_PY'
-import json, os, sys
-def fail(msg):
-    sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % msg); raise SystemExit(2)
-host = sys.argv[1]
-xdg, home = os.environ.get("XDG_DATA_HOME") or "", os.environ.get("HOME") or ""
-if os.path.isabs(xdg): base = xdg
-elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
-else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
-path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
-try:
-    if not os.path.isfile(path): raise OSError("not a regular file")
-    data = json.load(open(path, encoding="utf-8"))
-except Exception as exc:
-    fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
-root = data.get(host) if isinstance(data, dict) else None
-if not isinstance(root, str) or not os.path.isabs(root): fail("no absolute %s root in %s" % (host, path))
-root = os.path.realpath(root)
-for rel in ("scripts/__init__.py", "scripts/verdict.py"):
-    if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
-name = None
-for m in (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json"):
-    if os.path.isfile(os.path.join(root, m)):
-        try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
-        except Exception: name = None
-        break
-if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
-def overlap(a, b):
-    return os.path.commonpath([a, b]) in (a, b)
-for label, other in (("working directory", os.getcwd()),
-                     ("target repository", sys.argv[2] if len(sys.argv) > 2 else "")):
-    if other and os.path.isabs(other) and overlap(root, os.path.realpath(other)):
-        fail("plugin root %s overlaps the %s %s" % (root, label, os.path.realpath(other)))
-sys.stdout.write(root)
-ROOT_PY
-)"
-if [ -n "$ATLAS_PLUGIN_ROOT" ]; then
-  python3 -I - "$ATLAS_PLUGIN_ROOT" ag- antigravity <<'ENV_PY'
-import os, secrets, shlex, sys
-root, prefix, host = sys.argv[1], sys.argv[2], sys.argv[3]
-pairs = [("PYTHONSAFEPATH", "1"), ("PYTHONNOUSERSITE", "1"), ("PYTHONPATH", root),
-         ("ATLAS_PLUGIN_ROOT", root), ("ATLAS_ORIG_PYTHONPATH", os.environ.get("PYTHONPATH", "")),
-         ("ATLAS_SESSION_ID", prefix + secrets.token_hex(8)), ("ATLAS_HOST", host)]
-sys.stdout.write("ATLAS_ENV: export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs) + "\n")
-ENV_PY
-else
-  echo "ATLAS-PRECONDITION-FAILED: no trusted antigravity plugin root in the install receipt -- abort this run"
-fi
+python3 -I "<plugin root>/scripts/pluginroot.py" env antigravity
 ```
 
 2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line verbatim; never substitute a path. Otherwise the text after `ATLAS_ENV: ` is this run's environment line. **Begin EVERY later shell command** that runs `python3` or names `$ATLAS_SESSION_ID` / `$ATLAS_PLUGIN_ROOT` with that exact `export ...` statement, then a newline, then the command. Copy it unchanged; never edit it, never mint another in the same run, never derive the root from `git rev-parse` or `pwd`.
@@ -115,18 +67,202 @@ facts** — you only marshal.
 
 ---
 
+## 🧭 CLAUDE CODE PLATFORM FACTS — read first
 
-## Reference files -- read some now, the rest on entering each stage
+Runs on **Claude Code**, validated against real `claude 2.1.235` — see
+`references/claude-agent-dispatch.md` (Phase A live probe evidence). The same four platform facts
+as `atlas` govern everything, plus the outer-loop specifics:
 
-This skill is over Antigravity's 24000-byte SKILL.md load limit, so everything after the lead above lives in the files below, in canonical order and byte for byte. Top-level entries are not stages: they apply to every stage, wherever they sit in the list, so read all of them now. Indented entries are stages: **before you act in a stage, read that stage's file in full**; never run a stage from this index alone.
+1. **Real tool wire-names only** — `Read, Write, Edit, Bash, Grep, Glob, Agent, AskUserQuestion,
+   TodoWrite`. Script calls run through **`Bash`**
+   (`python3 -c "import scripts.<mod> …"`); the user
+   is asked through **`AskUserQuestion`**; subagents through **`Agent`**.
+2. **Role-file dispatch is BY NAME.** Each `agents/<role>.md` file at the plugin root is itself
+   the dispatchable subagent definition — Claude Code auto-discovers it, its frontmatter `name:`
+   field is the `subagent_type` you dispatch against, and its markdown body is auto-loaded by the
+   runtime as that subagent's system prompt. For every subagent you call
+   `Agent(subagent_type="atlas-orchestrator:<role>", prompt=<task packet ONLY>)` — no role reference, no
+   role body.
+   **Historical note (kept intact — instructive, not stale).** Weave once held the *opposite*
+   contract until a blind adversarial review found that `agents/planner.md` and
+   `agents/integration-critic.md` — which only weave dispatches — had been rewritten to tell their
+   reader they arrived by reference, while weave still pasted them into the prompt: the role file
+   stated a falsehood and the root copied it verbatim. That by-reference fix is itself now
+   **superseded by this by-name rewrite**: under dispatch-by-name there is no prompt-carried role
+   claim left to drift out of sync with the root's actual behavior, because the runtime — not a
+   sentence in the prompt — is what loads the role. Mapping is **identity**:
+   `planner → atlas-orchestrator:planner`, `integration-critic → atlas-orchestrator:integration-critic`, and each
+   node runs the **inner atlas** via `context-scout → atlas-orchestrator:context-scout`,
+   `elite-coder → atlas-orchestrator:elite-coder`, the 3 critics `→ atlas-orchestrator:<lens>-critic`.
+3. **A node IS an inner atlas sub-run.** You dispatch each ready node as a normal atlas run whose
+   `run_id` is the **hierarchical** `$ATLAS_SESSION_ID/tasks/<node_id>` — the inner INIT calls
+   `ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID/tasks/<node_id>", packet)`, which creates the child
+   under the active root run and **never** moves the session pointer (A1) (free per-node isolation via
+   `ctxstore._run_dir`). The node runs its own `INIT→OUTPUT` 6-lens machine in an **isolated
+   worktree** over its `scope_paths`, and **reports its completion** — the orchestrator (which holds the
+   stamped lease) forms the fenced receipt from that outcome (SCHEDULE step 5). The node writes its own
+   `.atlas/<root run_id>/tasks/<id>/` ledger (addressed as `${SESSION}/tasks/<id>`); you never inherit its context.
+4. **Star topology, ≤3 concurrent, builds-in-pool.** Subagents cannot spawn subagents. You launch at
+   most **3 node runs at once** (memory-bound; a build counts against the pool and is never overlapped
+   with a coder wave — the `free -m` guard below). Total nodes across the run are unbounded; only the
+   per-wave width is capped.
 
-- `skills/atlas-weave/references/01-claude-code-platform-facts-read-first.md` -- 🧭 CLAUDE CODE PLATFORM FACTS — read first (read now: applies to every stage)
-- `skills/atlas-weave/references/02-the-invariants-you-must-preserve-never.md` -- The invariants you MUST preserve (never relitigate) (read now: applies to every stage)
-- `skills/atlas-weave/references/03-state-machine.md` -- State machine (read now: applies to every stage)
-  - `skills/atlas-weave/references/04-decomposed-plan-the-dag-1-fenced-llm-decision.md` -- DECOMPOSED — plan the DAG (1 fenced LLM decision) (read on entering this stage)
-  - `skills/atlas-weave/references/05-budgeted-size-the-spend-never-gate.md` -- BUDGETED — size the spend (never gate) (read on entering this stage)
-  - `skills/atlas-weave/references/06-schedule-drain-the-pool-flat-w-3-repeats-per.md` -- SCHEDULE* — drain the pool (flat W=3, repeats per wave) (read on entering this stage)
-  - `skills/atlas-weave/references/07-integrate-the-combined-tree-sink-the-headline.md` -- INTEGRATE — the combined-tree sink (the headline gate) (read on entering this stage)
-  - `skills/atlas-weave/references/08-aggregate-the-one-pure-fold-no-llm.md` -- AGGREGATE — the one pure fold (no LLM) (read on entering this stage)
-  - `skills/atlas-weave/references/09-output-human-gate-no-auto-apply.md` -- OUTPUT — human gate (no auto-apply) (read on entering this stage)
-- `skills/atlas-weave/references/10-live-dogfood-manual-in-claude-code.md` -- Live dogfood (manual, in Claude Code) (read now: applies to every stage)
+## The invariants you MUST preserve (never relitigate)
+
+> - **No LLM computes pass/fail.** Every verdict is a pure fold: `verdict.merge` / `verdict.aggregate`
+>   / `verdict.gate` / `integrate.integration_verdict` / `differential.regressions`. You marshal
+>   evidence; the pure functions decide.
+> - **Provable halting.** `runcaps.seed_caps` provisions `gas` that bounds total dispatches;
+>   `scheduler.dispatch_wave` is the SOLE gas-charging site; `MAX_ATTEMPTS=2` caps requeues. Never
+>   dispatch off-plan or refund gas.
+> - **Degrade byte-identically to atlas.** A 1-node DAG (or any planner failure →
+>   `planstage.coerce_dag`) runs exactly one inner atlas run — same verdict, no extra spend.
+> - **Discard post-resume in-flight receipts.** The lease token `f"{job_id}#{attempts}"` does NOT
+>   rotate across a resume, so after `atlas-resume` reconstructs the frontier you MUST ignore any
+>   receipt from a killed turn (see [`atlas-resume`](../atlas-resume/SKILL.md)).
+
+**Task packet** (immutable intent — frozen once, at DECOMPOSED): `{intent, success_criteria[],
+scope_paths[], verify_cmd, test_glob}` (`references/schemas.json`). The frozen `success_criteria`
+are the coverage contract for the whole run.
+
+---
+
+## State machine
+
+Canonical outer stages: `DECOMPOSED → BUDGETED → SCHEDULE* → INTEGRATE → AGGREGATE → OUTPUT`
+(`SCHEDULE` repeats per wave until the pool drains). Persist every transition and the `plan.dag.json`
+via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_id>/`); write the DAG with the **atomic**
+`ctxstore.write_artifact_atomic` so a crash mid-write never leaves a torn DAG.
+
+### DECOMPOSED — plan the DAG (1 fenced LLM decision)
+
+- **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet)` —
+  this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
+  points the session handle at it, and writes `state.json` with the frozen `intent` +
+  `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
+  assume the run dir + `state.json` already exist).
+- Dispatch the **planner** via `Agent(subagent_type="atlas-orchestrator:planner", …)` (`agents/planner.md`,
+  read-only) with the packet — the runtime already auto-loaded its role, so the prompt carries
+  only the packet; it RETURNS one
+  JSON object — a file-disjoint plan-DAG (or a single node) plus per-node risk features. It writes
+  nothing; **you** persist it.
+- **Coerce, never trust.** `caps = runcaps.seed_caps(packet)` (sizes the run: `gas`/`depth_max`/
+  `node_max` bound halting; the soft `token_budget` only sizes spend and never gates — per-node risk
+  is applied later at BUDGETED). `dag = planstage.coerce_dag(planner_output, packet, caps)`. `coerce_dag` returns the planner's DAG **only if**
+  `planstage.validate_planner_dag` passes (acyclic, file-disjoint scopes, every frozen criterion
+  covered); otherwise it **degrades to the 1-node atlas DAG**. A degraded (1-node) DAG means: run the
+  inner `atlas` once and you are done — skip straight to OUTPUT with that node's verdict.
+- `dag = scheduler.seed_jobs(dag)`; `ctxstore.write_artifact_atomic(".atlas", "${SESSION}",
+  "plan.dag.json", dag)`; `ctxstore.advance(".atlas","${SESSION}","DECOMPOSED", nodes=<count>)`.
+
+### BUDGETED — size the spend (never gate)
+
+- Record `caps` (`depth_max`, `node_max`, `gas`, soft `token_budget`) into the DAG meta. Spend only
+  **sizes** work (`budget.risk_score` → how many drafts a node may fund via `bestofn.fanout_n`); it
+  **never** gates correctness. `verdict.final_status` treats an exhausted budget as UNVERIFIED, never
+  a masked pass.
+- `ctxstore.advance(".atlas","${SESSION}","BUDGETED")`. → Proceed to SCHEDULE.
+
+### SCHEDULE* — drain the pool (flat W=3, repeats per wave)
+
+Loop until `scheduler.is_terminated(dag)` is true:
+
+1. **Sample memory.** `avail=$(free -m | awk '/^Mem:/{print $7}')` (MB). This is the live admission
+   input — re-sample before **every** wave.
+2. **Plan the wave.** `wave = scheduler.plan_wave(dag, free_mb=avail)` — the ready, memory-admissible
+   frontier (≤3, gas-capped, with a progress floor). An **empty wave while jobs are still RUNNING is
+   the normal in-flight/memory-blocked wait** — do NOT exit; keep iterating (the loop guard is
+   `scheduler.is_terminated`, and steps 3–7 are harmless no-ops on an empty wave). A genuinely blocked
+   frontier (every remaining node's deps FAILED) drains to the fixpoint and folds to UNVERIFIED. (A
+   cycle cannot occur here — `coerce_dag` rejected it at DECOMPOSED via `plandag.is_dag`.)
+3. **Charge + dispatch.** `dag = scheduler.dispatch_wave(dag, wave)` (charges 1 gas + marks RUNNING +
+   stamps the fence lease per job). For each RUNNING job, record a real deadline:
+   `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
+4. **Spawn the node runs (≤3, in parallel).** For each wave job, dispatch its node as an inner atlas
+   run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
+   (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`
+   and collapse N→1 **before** that node's VERIFIED — the merge machinery is never touched intra-node.)
+   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill selection
+   needs no weave-level machinery: each inner atlas run already ranks the registry at its own GROUNDED
+   stage (`.atlas/<run_id>/skills.json`); a node-level call may reuse `scripts/skillselect.py` with the node's intent.
+5. **Collect thin receipts.** The node's inner atlas run ends by presenting its OUTPUT — it emits no
+   `job_id`/`lease`/`status`. **YOU (the orchestrator) synthesize the receipt** for `apply_receipt`:
+   attach the RUNNING job's stamped `lease` (the fence token you wrote in step 3, `f"{job_id}#{attempts}"`)
+   and set `status` from the node's **completion outcome** — completed → `"ok"`, lease-expired/no-return
+   → `"timeout"` — NOT the 6-lens verdict (that travels in the node's `merged_critic.json` and is folded
+   later by `final_aggregate`). Fence: `apply_receipt` ignores any receipt whose lease ≠ the RUNNING
+   job's current lease (stale/dup — e.g. a killed turn's receipt after a resume). `dag =
+   scheduler.apply_receipt(dag, receipt)`; persist the node's `merged_critic.json` as that node's verdict.
+6. **Reap the dead.** `expired = leaseclock.expired(leases, now)`; `dag =
+   scheduler.reap_expired(dag, expired)` (a crashed/silent node is requeued, bounded by MAX_ATTEMPTS).
+7. Re-write `plan.dag.json` atomically; `ctxstore.advance(".atlas","${SESSION}","SCHEDULE",
+   wave=<n>)`. Repeat.
+
+### INTEGRATE — the combined-tree sink (the headline gate)
+
+- **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}")` where
+  `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated worktree with every node diff
+  `git apply`-ed in order. A failed apply is a hidden overlap the declared scopes missed → a blocking
+  conflict (the third disjointness net).
+- **Re-validate disjointness against ACTUAL touched files:** `conflicts =
+  integrate.actual_conflicts(changes)` (a clean `git apply` is NOT credited as proof —
+  same-file-different-hunk concatenates silently).
+- **Cross-suite differential.** First gather **`baseline_pass`** = the UNION, over all nodes, of the
+  test-ids that were green in *that node's own* isolated suite (each node's inner run recorded them; or
+  re-derive by running `suiterun.run_suite` on each node's own worktree). Then run the union suite on
+  the merged tree: `combined = suiterun.run_suite(verify_cmd, u["worktree"])` (green == exactly
+  `"pass"`); `regressions = differential.regressions(baseline_pass, combined)` — a zero-false-positive
+  combined-tree regression oracle (a test green-alone but red-combined).
+- **Fold apply-failures into the deterministic floor (the third disjointness net).**
+  `apply_defects = integrate.apply_failures(u)` — a change the union `git apply` REJECTED (`u["failed"]`),
+  or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a
+  CRITICAL blocker decided HERE, not deferred to the seam critic. This is the promise L142 makes good:
+  a clean `git apply` is never credited, and a dropped change can never fold to a false green.
+- **Seam wave.** Dispatch via `Agent(subagent_type="atlas-orchestrator:integration-critic", …)`
+  (`agents/integration-critic.md`, role already auto-loaded — prompt carries only the packet) over
+  the `combined_diff` + touched
+  exported symbols (sharded above a diff-size threshold, honestly labeled weaker there). It RETURNS a
+  critic-schema report; persist as `critic_integration.json`.
+- `integration = integrate.integration_verdict([conflicts,
+  differential.integration_defects(regressions), apply_defects, <integration critic defects>])`.
+- `ctxstore.advance(".atlas","${SESSION}","INTEGRATE")`.
+
+### AGGREGATE — the one pure fold (no LLM)
+
+- `agg = scheduler.final_aggregate(dag, node_verdicts_by_node, integration)` — folds every node's
+  6-lens verdict + a synthetic UNVERIFIED per unresolved node + the DECOMPOSE criteria-conservation
+  backstop. (The run-wide coverage assertion `verdict.coverage_partition(<union of per-node
+  success_criteria_subset>, frozen success_criteria)` was already enforced at DECOMPOSED by
+  `coerce_dag → validate_planner_dag`; re-assert it here defensively —
+  `verdict.merge([agg], coverage_partition(...))` — for a DAG reconstructed by resume.) A single
+  unresolved node, a dropped requirement, a combined regression, or a seam defect forces FAIL — a
+  passing sibling can never mask it.
+- `status = scheduler.run_status(dag, agg)` (UNVERIFIED if a genuinely-unresolved frontier ran the
+  gas out; a fully-resolved run keeps its real verdict).
+- `ctxstore.advance(".atlas","${SESSION}","AGGREGATE", verdict=agg["verdict"])`.
+
+### OUTPUT — human gate (no auto-apply)
+
+- Present the aggregate verdict, the per-node summaries, the combined diff, and the conflict/regression
+  /seam findings. **Never auto-apply** the union to the real tree — the merge is human-gated exactly as
+  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
+  `status` from `scheduler.run_status` above, so the root's persisted `final_status` matches what you print.
+
+---
+
+## Live dogfood (manual, in Claude Code)
+
+The deterministic composition of this whole pipeline is proven mechanically by
+`scripts/dogfood_weave.py` (a real temp git repo + scripted node diffs: it asserts a clean multi-file
+change greens, a hidden same-file overlap and a combined-tree regression each BLOCK, and a 1-node DAG
+degrades to atlas). That proof runs in CI and needs **no** live agents.
+
+The **live quality/throughput delta** (real coders on a real multi-file task) is a manual measurement
+— it needs the Claude Code agent runtime, not the CI env. To record it honestly:
+
+1. Pick a real multi-file change with ≥2 file-disjoint parts and a runnable `verify_cmd`.
+2. Run it once through `/atlas-orchestrator:atlas` (single-shot) and once through `/atlas-orchestrator:atlas-weave`; capture
+   wall-clock, token spend, and the final verdict for each.
+3. Report the Q (verdict + human-review findings) and T (time/tokens) delta. Do **not** fabricate a
+   number — if a live run was not performed, say so; the shipped proof is the deterministic
+   `dogfood_weave`, and the live delta is future measurement.
