@@ -90,11 +90,11 @@
     ```
 - **Record the CODED dispatch marker (REQUIRED — dispatch-integrity).** Immediately after that
   `agent="elite-coder"` advance returns, emit the **stage-tagged `tool_call`** cover for `CODED`
-  (same rule as the GROUNDED marker above: run directory `.atlas/$ATLAS_SESSION_ID` first arg; a
+  (same rule as the GROUNDED marker above: run directory `ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID')` first arg; a
   missing marker legitimately surfaces `PARTIAL` for `CODED` at OUTPUT, never blocks the machine):
   ```
   python3 -c \
-    "from scripts import ctxevents; ctxevents.record('.atlas/$ATLAS_SESSION_ID', 'tool_call', {'tool': 'Agent', 'stage': 'CODED'})" \
+    "from scripts import ctxevents, ctxstore; ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID'), 'tool_call', {'tool': 'Agent', 'stage': 'CODED'})" \
     || true    # a failed marker only surfaces PARTIAL at OUTPUT; it never blocks the machine
   ```
 - → After that call returns, proceed immediately to **VERIFIED**. **Do not present the diff here**

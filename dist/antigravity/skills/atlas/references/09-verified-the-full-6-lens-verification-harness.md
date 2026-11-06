@@ -322,7 +322,8 @@ genuine stall rather than a still-running build:
   summary line printed above — informational only, never load-bearing (the artifact on disk is the
   only proof).
 - **Equivalent fallback** (no `BashOutput` needed): a SEPARATE, SHORT plain `Bash` call —
-  `test -f ".atlas/$ATLAS_SESSION_ID/det_evidence.json" && echo READY || echo PENDING` — each such
+  `test -f "$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")/det_evidence.json" && echo READY || echo PENDING`;
+  each such
   poll is near-instant, so it never itself risks the outer per-call ceiling. Repeat, spaced apart,
   until it reports `READY`.
 - **Do not proceed to Step 3 until `det_evidence.json` is confirmed present** (`READY`/`completed`).

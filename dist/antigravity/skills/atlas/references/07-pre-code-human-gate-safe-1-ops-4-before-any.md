@@ -59,12 +59,11 @@ Then branch on the run mode:
   user's working tree or default branch. Confine the coder:
   - **Target is a git repo:** create an isolated worktree/branch off `baseline_sha` and give the
     coder that path as its only writable root —
-    `git worktree add -B atlas/$ATLAS_SESSION_ID .atlas/$ATLAS_SESSION_ID/worktree <baseline_sha>`
-    (**`-B`, not `-b`** — H5: a second request in one session archives the finished run to
-    `.atlas/$ATLAS_SESSION_ID.1/` and reuses the id, so the *directory* is free but the scratch
-    branch `atlas/$ATLAS_SESSION_ID` still exists from request 1 and `-b` would abort. `-B` resets
-    it, which is correct for a scratch branch whose run is already archived with its evidence.)
-    — then **`review_root = ".atlas/$ATLAS_SESSION_ID/worktree"`**. The worktree shares the parent
+    `RUN_DIR="$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")" && git worktree add -B "atlas/$(printf %s "${RUN_DIR#.atlas/}" | tr / -)" "$RUN_DIR/worktree" <baseline_sha>`
+    (the branch is keyed by the RUN — the root run id, plus `-tasks-<node>` for a weave node — not the session; A1: an interrupted earlier run of this
+    session may still have its own `atlas/<run_id>` branch checked out in its own worktree, and
+    must not be reset. `-B` only resets this run's scratch branch on a retry of this block.)
+    — then **`review_root` = the printed `$RUN_DIR/worktree`**, a path of the form `.atlas/<run_id>/worktree`. The worktree shares the parent
     repo's object DB, so `baseline_sha` still resolves inside it and `scope_paths` stay relative to
     it — VERIFIED's `difftool.capture`/`runcheck.run` against this root see the coder's real change.
   - **Not a git repo / throwaway task:** confine the coder to a throwaway sandbox dir and set

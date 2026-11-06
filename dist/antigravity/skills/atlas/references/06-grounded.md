@@ -46,10 +46,10 @@
   makes tool-use completeness a REAL signal: a dispatch with a matching marker is `COMPLETE`; a
   dispatch whose marker never lands (a crash/skip between the advance and this step) legitimately
   surfaces `PARTIAL` for `GROUNDED` at OUTPUT — a recording gap, by design, not a constant. Its
-  first argument is the **run directory** `.atlas/$ATLAS_SESSION_ID` (NOT the base + run_id pair):
+  first argument is the **run directory** `ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID')` (NOT the base + run_id pair):
   ```
   python3 -c \
-    "from scripts import ctxevents; ctxevents.record('.atlas/$ATLAS_SESSION_ID', 'tool_call', {'tool': 'Agent', 'stage': 'GROUNDED'})" \
+    "from scripts import ctxevents, ctxstore; ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID'), 'tool_call', {'tool': 'Agent', 'stage': 'GROUNDED'})" \
     || true    # a failed marker only surfaces PARTIAL at OUTPUT; it never blocks the machine
   ```
 - **Select skills for the intent (advisory — V6).** After the digest persists, rank the

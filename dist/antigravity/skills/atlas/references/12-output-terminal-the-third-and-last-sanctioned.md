@@ -76,7 +76,7 @@
   - Status header: **`✅ VERIFIED`** (status `OK`) or **`⚠️ UNVERIFIED`** (status `UNVERIFIED`).
   - If `⚠️ UNVERIFIED`: list the **residual blocking (CRITICAL/HIGH) defects** from
     `merged_critic.json` and why the gate failed (e.g. `runcheck` red, budget exhausted).
-  - The **diff location** (`.atlas/$ATLAS_SESSION_ID/diff.patch`, and the isolated worktree/branch
+  - The **diff location** (`.atlas/<run_id>/diff.patch`, where `.atlas/<run_id>` is what `ctxstore.run_dir` resolves the session handle to — and the isolated worktree/branch
     path if headless).
   - **Advisory lint (informational, NEVER a gate).** The SAFE-2-wrapped `lintlens-advisory` note
     printed above is shown as a non-blocking hint; if a REFINE pass is already running for a real

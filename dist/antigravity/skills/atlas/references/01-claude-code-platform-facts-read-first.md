@@ -107,8 +107,12 @@ python3 -c "from scripts import <mod>; ..."
 
 - **Persistence base:** `.atlas` in the target's working directory (per PLAN OD-3). If the target
   is **not** a git repo, fall back to `${ATLAS_PLUGIN_ROOT}/atlas-runs/wd_<sha>/`.
-- **run_id:** `$ATLAS_SESSION_ID` (DS-2 — stable within a session across compaction). Use this
-  exact value everywhere `<run_id>` appears below. It is **never optional**: an empty
+- **Run key:** `$ATLAS_SESSION_ID` (DS-2 — stable within a session across compaction). It is a
+  **session handle**, not the run id (A1, #29): the ledger resolves it to the run this request
+  started (`start_run` prints that `run_id`) or the run `/atlas-resume` activated. Use the handle
+  exactly as written in every `ctxstore` call below; where a shell command needs the run
+  directory, resolve it with `python3 -m scripts.ctxstore run-dir`. A weave node uses its node key
+  `$ATLAS_SESSION_ID/tasks/<node_id>` in place of the handle. It is **never optional**: an empty
   `$ATLAS_SESSION_ID` collapses every `/tmp/atlas-$ATLAS_SESSION_ID-<what>` scratch path below onto the
   fixed, world-writable `/tmp/atlas--<what>`, which this SKILL then **writes and reads back** to drive
   the frozen packet — any local process can pre-create or replace those files. The INIT guard below

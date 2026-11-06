@@ -38,10 +38,13 @@
   print(json.dumps(cands[0]) if cands else "NONE")
   PY
   ```
-  Prefer the run whose `run_id == $ATLAS_SESSION_ID` if it is non-terminal; else the newest
-  non-terminal run above. **If a resumable run exists, do NOT restart** — load its `ctxstore` state
-  and jump to the stage after its last recorded ledger entry, reusing every persisted artifact
-  (`context.json`, `plan.md`, the diff, and the critic artifacts that actually exist — `critic_<lens>.json`, `merged_critic.json`, `det_evidence.json`, `review_root`). *(A8: this list used to name `critic.json`, which has no writer anywhere — a resume instructed to reuse it would find nothing. `plan.md` stays: this line is its only reader.)* If the result is `NONE`, start fresh below.
+  **A new `/atlas` request always starts a NEW run** (A1, #29): never absorb it into a run found
+  above. If the scan lists non-terminal runs, tell the user once that they remain intact and that
+  `/atlas-resume` continues them, then start fresh below. Continuing an interrupted run is
+  `/atlas-resume`'s job, not this skill's; when it continues one, it loads its `ctxstore` state,
+  and it must jump to the stage after its last recorded ledger entry, reusing every persisted
+  artifact (`context.json`, `plan.md`, the diff, and the critic artifacts that actually exist —
+  `critic_<lens>.json`, `merged_critic.json`, `det_evidence.json`, `review_root`).
   **`REFINE` is the one entry whose successor is NOT the next `STAGES` member.** A last recorded
   `REFINE` means the gate already decided `REFINE?=True`, so resume by **re-entering the refine loop
   at `CODED`, never `OUTPUT`** — re-dispatch the coder, then `VERIFIED`. Resuming at `OUTPUT` would print a status
@@ -122,29 +125,37 @@
       print("PACKET_INVALID: %s" % exc)
       raise SystemExit(2)
   try:
-      ctxstore.init_run(".atlas", "$ATLAS_SESSION_ID", packet)
-  except ctxstore.StaleRunCollisionError as exc:
-      print("SESSION_ALREADY_USED: %s" % exc)
+      run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except ctxstore.SessionPointerError as exc:
+      print("SESSION_POINTER_UNSAFE: %s" % exc)
+      raise SystemExit(4)
+  except ValueError as exc:
+      print("SESSION_ID_UNSAFE: %s" % exc)
       raise SystemExit(3)
-  print("PACKET_FROZEN")
+  except OSError as exc:
+      print("RUN_START_FAILED: %s" % exc)
+      raise SystemExit(5)
+  print("PACKET_FROZEN run_id=" + run_id)
   PY
   ```
   On `PACKET_INVALID` the fault is **your** JSON encoding, never the user's text: re-`Write` the
   file and run the block again. **Never** fall back to inlining the request into the block.
 
-  A **second request in the same session is now supported** (H5). `init_run` archives the finished
-  run to `.atlas/$ATLAS_SESSION_ID.<n>/` — intact, with its state, ledger, artifacts and draft —
-  and takes the id back, so this request gets a genuinely fresh run under the id every other block
-  here already writes. Mention the archive location once, so the user knows where their previous
-  review went.
+  **One request, one run** (A1, #29). `start_run` mints a fresh `run_id`, records
+  `owner_session_id`, and points this session's handle at it, so every
+  `ctxstore.*(".atlas", "$ATLAS_SESSION_ID", ...)` call below addresses THIS request's run.
+  Earlier runs of the session — interrupted or finished, including an identical earlier
+  request — are never touched and keep their own directories under `.atlas/<run_id>/`.
+  Report the printed `run_id` once. A session handle is not itself a directory: where a
+  shell command needs the run directory, use `$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")`.
 
-  **`SESSION_ALREADY_USED` (exit 3) is now the FAIL-CLOSED path only**, reached when the finished
-  run could not be archived (a read-only `.atlas/`, a permission fault). Stop there: do not retry,
-  do not pick a different run id, do not continue. Continuing would review THIS request against the
-  FIRST one's frozen packet — its intent, `scope_paths`, `verify_cmd` and `baseline_sha`. Print the
-  reason and the remedy (start a new session) and end.
-  `init_run` writes `intent.txt` once (never overwritten) and a `state.json` that already carries
-  every field the `context` schema requires.
+  **`SESSION_ID_UNSAFE` (exit 3)** means the session id is not a safe path component, and
+  **`SESSION_POINTER_UNSAFE` (exit 4)** means `.atlas/` or `.atlas/sessions/` is a symlink or
+  the pointer is not a regular file. Either way nothing was created. Stop: do not pick a
+  different id, do not continue; report the line verbatim. **`RUN_START_FAILED` (exit 5)** is an
+  I/O fault (for example a read-only `.atlas/`): stop the same way — fail closed, never fall back.
+  `start_run` writes `intent.txt` and a `state.json` that already carries every field the
+  `context` schema requires.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then
   `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INTENT_CAPTURED")`.
 - → **Do not end your turn here.** Proceed immediately to **CLARIFY?**.

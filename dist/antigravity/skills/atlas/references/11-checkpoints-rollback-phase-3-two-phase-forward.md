@@ -23,7 +23,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   **erases every checkpoint recorded earlier**, including a genuinely green
   VERIFIED ref, and silently downgrades what a later rollback restores.
   Create the ref first — `git commit --no-verify`, or a recorded `git stash create`, on the isolated
-  `atlas/$ATLAS_SESSION_ID` branch — then carry its sha in the `updates=` above.
+  run's `atlas/<run_id>` branch — then carry its sha in the `updates=` above.
   `ctxstore.last_green_stage(state)` then names the **last STABLE** ref — the recorded
   `checkpoints` entry furthest along `STAGES` — so a rollback targets *that* ref, never
   `baseline_sha`.
@@ -32,7 +32,7 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   invoke the driver — `rollback_driver.run_rollback(...)` records `rollback_intent` **before**
   touching the tree, runs the idempotent `git reset --hard <sha>` seam, then records
   `rollback_complete`:
-  `python3 -m scripts.rollback_driver --base .atlas --run-id $ATLAS_SESSION_ID --cwd .atlas/$ATLAS_SESSION_ID/worktree --target-sha <last_green_sha> --target-stage VERIFIED`
+  `python3 -m scripts.rollback_driver --base .atlas --run-id $ATLAS_SESSION_ID --cwd "$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")/worktree" --target-sha <last_green_sha> --target-stage VERIFIED`
   (with `ATLAS_SANCTIONED_ROLLBACK` set). The driver **refuses** — via `sanctioned_rollback` —
   unless the target is an isolated `.atlas/<run_id>/worktree` *linked* worktree carrying the
   sanction token. On resume, an open `rollback_intent` with no `rollback_complete` re-runs the
