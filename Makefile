@@ -8,7 +8,7 @@
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
 .DEFAULT_GOAL := help
-.PHONY: help check check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify
+.PHONY: help check check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify
 
 check: check-artifacts ## Run the artifact naming checker (alias)
 check-artifacts:
@@ -76,6 +76,13 @@ skill-registry: ## Rebuild references/skill-registry.json from the extracted ski
 skills-extract: ## Extract the Skills/ zips into skills/ and verify the committed manifest
 	python3 scripts/skillextract.py
 	python3 scripts/skillextract.py --verify
+
+antigravity-bundle: ## Regenerate the generated Antigravity plugin root under dist/antigravity/ (see references/host-bundles.md)
+	rm -rf dist/antigravity
+	python3 scripts/hostbundle.py --host antigravity
+
+antigravity-bundle-verify: ## Fail if dist/antigravity/ differs from a fresh regeneration
+	python3 scripts/hostbundle.py --host antigravity --verify
 
 graphify-core: ## Generate optimized Core knowledge graph view in graphify-out/core/
 	python3 scripts/graphify_views.py --view core

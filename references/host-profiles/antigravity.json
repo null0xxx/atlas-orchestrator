@@ -1,0 +1,103 @@
+{
+  "agents": {
+    "base_tools": [
+      "find_by_name",
+      "grep_search",
+      "list_dir",
+      "view_file"
+    ],
+    "carry_keys": [
+      "justification"
+    ],
+    "count": 7,
+    "model_map": {
+      "haiku": "flash",
+      "inherit": "inherit",
+      "opus": "pro",
+      "sonnet": "flash"
+    },
+    "read_only_forbidden_tools": [
+      "define_subagent",
+      "invoke_subagent",
+      "multi_replace_file_content",
+      "replace_file_content",
+      "run_command",
+      "write_to_file"
+    ],
+    "source_dir": "agents",
+    "tool_map": {
+      "Bash": [
+        "run_command"
+      ],
+      "Edit": [
+        "multi_replace_file_content",
+        "replace_file_content"
+      ],
+      "Glob": [
+        "find_by_name",
+        "list_dir"
+      ],
+      "Grep": [
+        "grep_search"
+      ],
+      "Read": [
+        "view_file"
+      ],
+      "WebFetch": [
+        "read_url_content"
+      ],
+      "WebSearch": [
+        "search_web"
+      ],
+      "Write": [
+        "write_to_file"
+      ]
+    },
+    "valid_models": [
+      "flash",
+      "inherit",
+      "pro"
+    ],
+    "writable_roles": [
+      "elite-coder"
+    ]
+  },
+  "bundle_dir": "dist/antigravity",
+  "copy": [
+    "LICENSE",
+    "hooks.json",
+    "references/rubric.md",
+    "references/schemas.json",
+    "references/skill-overrides.json",
+    "references/skill-registry.json",
+    "rules/AGENTS.md"
+  ],
+  "dispatch": "Agent(subagent_type=\"atlas-orchestrator:<role>\", prompt=<packet>) means: invoke_subagent for the agent named <role> that this plugin ships under agents/, passing the same task packet",
+  "display_name": "Antigravity",
+  "host": "antigravity",
+  "hooks_manifest": "hooks.json",
+  "manifest": {
+    "max_suggested_prompts": 3,
+    "path": ".antigravity-plugin/plugin.json",
+    "source": ".antigravity-plugin/plugin.json"
+  },
+  "runtime": {
+    "package": "scripts",
+    "seed_sources": [
+      "agents",
+      "hooks",
+      "rules",
+      "skills/atlas",
+      "skills/atlas-resume",
+      "skills/atlas-weave"
+    ]
+  },
+  "skill_load_limit_bytes": 24000,
+  "skill_reference_dir": "references",
+  "skills": [
+    "atlas",
+    "atlas-resume",
+    "atlas-weave"
+  ],
+  "status_note": "This bundle is validated for loading (agy plugin validate --strict). The native dispatch call shape, the environment bootstrap from the installed plugin root and a full native run are NOT yet evidenced on this host; until they are, treat any Antigravity-specific instruction below as unproven."
+}

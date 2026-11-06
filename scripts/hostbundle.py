@@ -1,0 +1,561 @@
+"""Host bundle generator -- one self-contained plugin root per host (ticket A6, #34).
+
+WHAT IT IS. A deep module with one seam, :func:`build`: given the canonical
+plugin sources (this repository) and a HOST PROFILE (pure data, e.g.
+``references/host-profiles/antigravity.json``), it returns the complete plugin
+root for that host as an in-memory ``{relative POSIX path: bytes}`` map. The CLI
+around it is a thin hand: write that map to a NEW directory, or ``--verify``
+that a tracked bundle is exactly what the sources regenerate.
+
+WHAT THE PROFILE OWNS (data, never logic). Tool wire names (``tool_map``), the
+host's model tiers (``model_map``), which roles may write (``writable_roles``),
+the tools a read-only role may never hold, the SKILL.md load limit, which
+skills ship, which files are carried verbatim, the manifest's prompt cap, and
+the dispatch sentence. Supporting another host is a new profile, not new code.
+
+INVARIANTS (each enforced by :func:`validate` before anything is written).
+
+* **Exactly the profile's skills.** Only ``skills/<name>/SKILL.md`` for the
+  listed first-party skills; the vendored catalogue is never carried.
+* **Load limit.** Every emitted ``SKILL.md`` (whole file, frontmatter included,
+  so stricter than the host's body-only count) is at most
+  ``skill_load_limit_bytes``. A skill whose canonical text is over the limit is
+  split at its ``##``/``###`` headings (outside code fences) into stage
+  reference files ``skills/<name>/references/NN-<slug>.md``; the SKILL.md keeps
+  the lead and an ordered index telling the model to read each file on entering
+  that stage (progressive disclosure). The split is lossless: lead + stage
+  files, concatenated in order, are the canonical body byte for byte.
+* **Agents.** Every canonical role is emitted with ``tools:`` as a YAML block
+  LIST of host tool names and every scalar JSON-quoted (valid YAML double-quoted
+  form, so a ``: `` inside a description can never break the frontmatter). A
+  role outside ``writable_roles`` never holds a write, edit, shell or
+  subagent-spawn tool -- on a host that cannot enforce read-only shell use, the
+  scout gets no shell. Bodies are the canonical bodies, unchanged.
+* **Runtime.** ``scripts/`` carries exactly the import closure of the modules
+  the bundled skills, agents, rules and hooks name, computed with ``ast``.
+* **Determinism.** Sorted, timestamp-free; two builds of one source tree are
+  byte-identical. Python caches are never read or emitted.
+
+WRITE DISCIPLINE. validate -> write. The tree is written into a sibling temp
+directory and renamed into place in one step, so a failure never leaves a
+partial bundle; an existing destination is refused, never overwritten.
+
+Stdlib only. CLI: ``python3 scripts/hostbundle.py --host antigravity [--out DIR]
+[--verify]``; exit 0 ok, 1 verify drift, 2 build/usage error.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import pathlib
+import re
+import shutil
+import sys
+import tempfile
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts import frontmatter  # noqa: E402  (path shim precedes this import)
+
+_PROFILE_DIR = ("references", "host-profiles")
+_REQUIRED_KEYS = (
+    "agents", "bundle_dir", "copy", "dispatch", "display_name", "host",
+    "hooks_manifest", "manifest", "runtime", "skill_load_limit_bytes",
+    "skill_reference_dir", "skills", "status_note",
+)
+_IGNORED_SEGMENTS = frozenset({"__pycache__"})
+_IGNORED_SUFFIXES = (".pyc", ".pyo")
+_TOOL_RE = re.compile(r"[a-z][a-z0-9_]*")
+_SPLIT_HEADING_RE = re.compile(r"(##|###) (.+)")
+_FENCE_RE = re.compile(r"[ \t]{0,3}(```|~~~)")
+_FROM_SCRIPTS_RE = re.compile(r"from[ \t]+scripts[ \t]+import[ \t]+([A-Za-z0-9_, \t]+)")
+_SCRIPTS_REF_RE = re.compile(r"\bscripts[./]([A-Za-z_][A-Za-z0-9_]*)")
+_HOOK_SCRIPT_RE = re.compile(r"(?:^|[\s./])(hooks/[A-Za-z0-9_.-]+\.sh)\b")
+_SLUG_MAX = 48
+
+
+class BundleError(Exception):
+    """The sources or the profile cannot produce a valid bundle."""
+
+
+# --------------------------------------------------------------------------- profile
+
+
+def default_profile_path(host: str, source_root: pathlib.Path = _ROOT) -> pathlib.Path:
+    return source_root.joinpath(*_PROFILE_DIR, f"{host}.json")
+
+
+def load_profile(path: pathlib.Path) -> dict:
+    """Read and shape-check a host profile (a reader; raises :class:`BundleError`)."""
+    try:
+        profile = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise BundleError(f"cannot read host profile {path}: {exc}") from exc
+    missing = [k for k in _REQUIRED_KEYS if k not in profile]
+    if missing:
+        raise BundleError(f"host profile {path} lacks keys: {', '.join(missing)}")
+    return profile
+
+
+# --------------------------------------------------------------------------- pure helpers
+
+
+def script_imports(source: str) -> set[str]:
+    """Return the ``scripts.<mod>`` module names a Python source imports (pure).
+
+    Covers ``import scripts.x``, ``from scripts import x``, ``from scripts.x
+    import y`` and the package-relative ``from . import x`` / ``from .x import y``.
+    """
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if parts[0] == "scripts" and len(parts) > 1:
+                    found.add(parts[1])
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0 and node.module == "scripts":
+                found.update(a.name for a in node.names)
+            elif node.level == 0 and node.module and node.module.startswith("scripts."):
+                found.add(node.module.split(".")[1])
+            elif node.level == 1 and node.module is None:
+                found.update(a.name for a in node.names)
+            elif node.level == 1 and node.module:
+                found.add(node.module.split(".")[0])
+    return found
+
+
+def _slug(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    if len(slug) > _SLUG_MAX:
+        slug = slug[:_SLUG_MAX].rsplit("-", 1)[0]
+    return slug or "section"
+
+
+def split_sections(body: str) -> tuple[str, list[tuple[int, str, str]]]:
+    """Split a markdown body at ``##``/``###`` headings outside code fences (pure).
+
+    Returns ``(lead, [(level, heading_text, chunk), ...])`` where ``lead`` is
+    everything before the first split heading and each ``chunk`` runs from its
+    heading line up to the next split heading. ``lead + "".join(chunks)`` is
+    ``body`` exactly.
+    """
+    lines = body.splitlines(keepends=True)
+    starts: list[tuple[int, int, str]] = []
+    fence: str | None = None
+    for i, line in enumerate(lines):
+        fm = _FENCE_RE.match(line)
+        if fm:
+            marker = fm.group(1)
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+            continue
+        if fence is None:
+            hm = _SPLIT_HEADING_RE.fullmatch(line.rstrip("\r\n"))
+            if hm:
+                starts.append((i, len(hm.group(1)), hm.group(2).strip()))
+    if not starts:
+        return body, []
+    lead = "".join(lines[: starts[0][0]])
+    sections = []
+    for n, (i, level, title) in enumerate(starts):
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+        sections.append((level, title, "".join(lines[i:end])))
+    return lead, sections
+
+
+def _q(value: str) -> str:
+    """A YAML double-quoted scalar (the JSON string form is valid YAML)."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _parse_simple_frontmatter(block: str, where: str) -> dict[str, str]:
+    """Top-level ``key: value`` pairs of a canonical (flat, unquoted) frontmatter."""
+    out: dict[str, str] = {}
+    for line in block.splitlines():
+        if not line.strip() or line[0] in " \t#":
+            continue
+        if ":" not in line:
+            raise BundleError(f"{where}: unparseable frontmatter line {line!r}")
+        key, value = line.split(":", 1)
+        out[key.strip()] = value.strip()
+    return out
+
+
+# --------------------------------------------------------------------------- composition
+
+
+def _read(source_root: pathlib.Path, rel: str) -> str:
+    path = source_root / rel
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise BundleError(f"missing canonical source {rel}: {exc}") from exc
+
+
+def _manifest(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    spec = profile["manifest"]
+    try:
+        data = json.loads(_read(source_root, spec["source"]))
+    except ValueError as exc:
+        raise BundleError(f"{spec['source']}: invalid JSON: {exc}") from exc
+    if "suggestedPrompts" in data:
+        data["suggestedPrompts"] = data["suggestedPrompts"][: spec["max_suggested_prompts"]]
+    text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    return {spec["path"]: text.encode("utf-8")}
+
+
+def _preamble(profile: dict, skill: str) -> str:
+    tool_map = profile["agents"]["tool_map"]
+    tools = "; ".join(
+        f"`{name}` = " + " / ".join(f"`{t}`" for t in tool_map[name]) for name in sorted(tool_map)
+    )
+    return (
+        f"> **{profile['display_name']} host bundle (generated, do not edit).** Built by "
+        f"`scripts/hostbundle.py` from the canonical `skills/{skill}/SKILL.md` and "
+        f"`references/host-profiles/{profile['host']}.json`. The text below is the canonical "
+        f"source; read its host vocabulary as follows.\n>\n"
+        f"> - Tool names: {tools}.\n"
+        f"> - Dispatch: {profile['dispatch']}.\n"
+        f"> - Paths such as `scripts/...` and `references/...` are relative to this plugin's "
+        f"root, the directory holding `{profile['manifest']['path']}`.\n"
+        f"> - Status: {profile['status_note']}\n\n"
+    )
+
+
+def _skill(source_root: pathlib.Path, profile: dict, name: str) -> dict[str, bytes]:
+    rel = f"skills/{name}/SKILL.md"
+    text = _read(source_root, rel)
+    m = frontmatter.match(text)
+    if m is None:
+        raise BundleError(f"{rel}: no frontmatter")
+    head, body = text[: m.end()], text[m.end():]
+    preamble = _preamble(profile, name)
+    limit = profile["skill_load_limit_bytes"]
+    whole = head + preamble + body
+    if len(whole.encode("utf-8")) <= limit:
+        return {rel: whole.encode("utf-8")}
+
+    lead, sections = split_sections(body)
+    if not sections:
+        raise BundleError(f"{rel}: over the {limit}-byte load limit and has no ##/### heading to split at")
+    refdir = profile["skill_reference_dir"]
+    out: dict[str, bytes] = {}
+    index = [
+        "\n## Stage reference files -- read each on entering its stage\n\n",
+        f"This skill is over {profile['display_name']}'s {limit}-byte SKILL.md load limit, so "
+        "everything after the lead above lives in the files below, in canonical order and "
+        "byte for byte. Sections listed before the first stage apply to every stage: read "
+        "them now. **Before you act in a stage, read that stage's file in full**; never run a "
+        "stage from this index alone.\n\n",
+    ]
+    for n, (level, title, chunk) in enumerate(sections, start=1):
+        fname = f"{n:02d}-{_slug(title)}.md"
+        path = f"skills/{name}/{refdir}/{fname}"
+        out[path] = chunk.encode("utf-8")
+        indent = "" if level == 2 else "  "
+        index.append(f"{indent}- `{path}` -- {title}\n")
+    out[rel] = (head + preamble + lead + "".join(index)).encode("utf-8")
+    return out
+
+
+def _agent(profile: dict, rel: str, text: str) -> bytes:
+    spec = profile["agents"]
+    m = frontmatter.match(text)
+    if m is None:
+        raise BundleError(f"{rel}: no frontmatter")
+    fm = _parse_simple_frontmatter(m.group(1), rel)
+    role = pathlib.PurePosixPath(rel).stem
+    if fm.get("name") != role:
+        raise BundleError(f"{rel}: frontmatter name {fm.get('name')!r} != file stem {role!r}")
+    tools: set[str] = set(spec["base_tools"])
+    for canon in (t.strip() for t in fm.get("tools", "").split(",") if t.strip()):
+        if canon not in spec["tool_map"]:
+            raise BundleError(f"{rel}: tool {canon!r} has no {profile['host']} mapping")
+        tools.update(spec["tool_map"][canon])
+    if role not in spec["writable_roles"]:
+        tools -= set(spec["read_only_forbidden_tools"])
+    model = fm.get("model", "inherit")
+    if model not in spec["model_map"]:
+        raise BundleError(f"{rel}: model {model!r} has no {profile['host']} tier mapping")
+    lines = ["---", f"name: {role}", f"description: {_q(fm.get('description', ''))}", "tools:"]
+    lines += [f"  - {t}" for t in sorted(tools)]
+    lines.append(f"model: {spec['model_map'][model]}")
+    for key in spec["carry_keys"]:
+        if key in fm:
+            lines.append(f"{key}: {_q(fm[key])}")
+    lines.append("---")
+    return ("\n".join(lines) + "\n" + text[m.end():]).encode("utf-8")
+
+
+def _agents(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    src = source_root / profile["agents"]["source_dir"]
+    out: dict[str, bytes] = {}
+    for path in sorted(src.glob("*.md")):
+        rel = f"agents/{path.name}"
+        out[rel] = _agent(profile, rel, path.read_text(encoding="utf-8"))
+    return out
+
+
+def _hook_scripts(hooks_json: str) -> list[str]:
+    commands: list[str] = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "command" and isinstance(value, str):
+                    commands.append(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(json.loads(hooks_json))
+    return sorted({m for cmd in commands for m in _HOOK_SCRIPT_RE.findall(cmd)})
+
+
+def _copies(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    rels = set(profile["copy"])
+    rels.update(_hook_scripts(_read(source_root, profile["hooks_manifest"])))
+    out: dict[str, bytes] = {}
+    for rel in sorted(rels):
+        try:
+            out[rel] = (source_root / rel).read_bytes()
+        except OSError as exc:
+            raise BundleError(f"missing canonical source {rel}: {exc}") from exc
+    return out
+
+
+def _seed_files(source_root: pathlib.Path, seeds: list[str]) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    for seed in seeds:
+        path = source_root / seed
+        if path.is_dir():
+            files += [p for p in sorted(path.rglob("*")) if p.is_file() and p.suffix in (".md", ".sh", ".json")]
+        elif path.is_file():
+            files.append(path)
+        else:
+            raise BundleError(f"runtime seed {seed} does not exist")
+    return files
+
+
+def _runtime(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    pkg = profile["runtime"]["package"]
+    pkg_dir = source_root / pkg
+    present = {p.stem for p in pkg_dir.glob("*.py")}
+    wanted: set[str] = set()
+    for path in _seed_files(source_root, profile["runtime"]["seed_sources"]):
+        text = path.read_text(encoding="utf-8")
+        for group in _FROM_SCRIPTS_RE.findall(text):
+            wanted.update(n.strip() for n in group.split(",") if n.strip())
+        wanted.update(_SCRIPTS_REF_RE.findall(text))
+    queue = sorted((wanted & present) | {"__init__"})
+    closure: set[str] = set()
+    while queue:
+        mod = queue.pop()
+        if mod in closure:
+            continue
+        closure.add(mod)
+        source = (pkg_dir / f"{mod}.py").read_text(encoding="utf-8")
+        try:
+            deps = script_imports(source)
+        except SyntaxError as exc:
+            raise BundleError(f"{pkg}/{mod}.py does not parse: {exc}") from exc
+        queue.extend(sorted((deps & present) - closure))
+    return {f"{pkg}/{mod}.py": (pkg_dir / f"{mod}.py").read_bytes() for mod in sorted(closure)}
+
+
+def build(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    """THE seam: the complete host plugin root as ``{relpath: bytes}`` (a reader).
+
+    Raises :class:`BundleError` when a source is missing or the result breaks a
+    module invariant; never touches the filesystem beyond reading sources.
+    """
+    source_root = pathlib.Path(source_root)
+    files: dict[str, bytes] = {}
+    parts = [_manifest(source_root, profile), _agents(source_root, profile),
+             _copies(source_root, profile), _runtime(source_root, profile)]
+    for name in profile["skills"]:
+        parts.append(_skill(source_root, profile, name))
+    for part in parts:
+        clash = set(files) & set(part)
+        if clash:
+            raise BundleError(f"two generators emit the same path: {sorted(clash)}")
+        files.update(part)
+    validate(files, profile)
+    return dict(sorted(files.items()))
+
+
+# --------------------------------------------------------------------------- validation
+
+
+def _agent_tools(text: str) -> tuple[list[str] | None, str | None]:
+    m = frontmatter.match(text)
+    if m is None:
+        return None, None
+    lines = m.group(1).split("\n")
+    tools: list[str] | None = None
+    model = None
+    for i, line in enumerate(lines):
+        if line == "tools:":
+            tools = []
+            for nxt in lines[i + 1:]:
+                if not nxt.startswith("  - "):
+                    break
+                tools.append(nxt[4:])
+        elif line.startswith("model:"):
+            model = line.split(":", 1)[1].strip()
+    return tools, model
+
+
+def validate(files: dict[str, bytes], profile: dict) -> None:
+    """Check every module invariant over an in-memory bundle (pure; raises)."""
+    problems: list[str] = []
+    for rel in files:
+        p = pathlib.PurePosixPath(rel)
+        if p.is_absolute() or ".." in p.parts or not rel:
+            problems.append(f"unsafe path {rel!r}")
+    limit = profile["skill_load_limit_bytes"]
+    skill_mds = sorted(r for r in files if pathlib.PurePosixPath(r).name == "SKILL.md")
+    skill_names = [pathlib.PurePosixPath(r).parent.name for r in skill_mds]
+    expected = sorted(profile["skills"])
+    if sorted(skill_names) != expected or any(not r.startswith("skills/") or r.count("/") != 2 for r in skill_mds):
+        problems.append(f"skills must be exactly {expected} at skills/<name>/SKILL.md, got {skill_mds}")
+    for rel in skill_mds:
+        if len(files[rel]) > limit:
+            problems.append(f"{rel} is {len(files[rel])} bytes, over the {limit}-byte SKILL.md load limit")
+    spec = profile["agents"]
+    agents = sorted(r for r in files if r.startswith("agents/") and r.endswith(".md"))
+    if len(agents) != spec["count"]:
+        problems.append(f"expected {spec['count']} agents, got {len(agents)}")
+    forbidden = set(spec["read_only_forbidden_tools"])
+    for rel in agents:
+        tools, model = _agent_tools(files[rel].decode("utf-8"))
+        role = pathlib.PurePosixPath(rel).stem
+        if not tools or any(not _TOOL_RE.fullmatch(t) for t in tools):
+            problems.append(f"{rel}: tools must be a non-empty YAML list of host tool names")
+            continue
+        if role not in spec["writable_roles"] and set(tools) & forbidden:
+            problems.append(f"{rel}: read-only role holds {sorted(set(tools) & forbidden)}")
+        if model not in spec["valid_models"]:
+            problems.append(f"{rel}: model {model!r} is not a valid host tier {spec['valid_models']}")
+    mpath = profile["manifest"]["path"]
+    if mpath not in files:
+        problems.append(f"manifest {mpath} missing")
+    else:
+        prompts = json.loads(files[mpath]).get("suggestedPrompts", [])
+        if len(prompts) > profile["manifest"]["max_suggested_prompts"]:
+            problems.append(f"{mpath}: {len(prompts)} suggestedPrompts over the cap")
+    if profile["hooks_manifest"] not in files:
+        problems.append(f"hooks manifest {profile['hooks_manifest']} missing")
+    if problems:
+        raise BundleError("invalid bundle:\n  " + "\n  ".join(problems))
+
+
+# --------------------------------------------------------------------------- I/O hands
+
+
+def write(files: dict[str, bytes], dest: pathlib.Path) -> None:
+    """Write ``files`` as a NEW directory ``dest`` atomically (rename into place).
+
+    Refuses an existing ``dest`` (file, directory or symlink). The tree is
+    built in a sibling temp directory first, so a failure leaves nothing behind.
+    """
+    dest = pathlib.Path(dest)
+    if dest.exists() or dest.is_symlink():
+        raise BundleError(f"destination {dest} exists; refusing to overwrite it")
+    created: list[pathlib.Path] = []
+    parent = dest.parent
+    while not parent.exists():
+        created.append(parent)
+        parent = parent.parent
+    for d in reversed(created):
+        d.mkdir()
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix=f".{dest.name}.", dir=dest.parent))
+    try:
+        for rel in sorted(files):
+            path = tmp / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(files[rel])
+            os.chmod(path, 0o644)
+        os.rename(tmp, dest)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        for d in created:
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+        raise
+
+
+def read_tree(root: pathlib.Path) -> dict[str, bytes]:
+    """Every file under ``root`` as ``{relpath: bytes}``, Python caches excluded (reader)."""
+    out: dict[str, bytes] = {}
+    for path in sorted(pathlib.Path(root).rglob("*")):
+        rel = path.relative_to(root)
+        if _IGNORED_SEGMENTS & set(rel.parts) or path.name.endswith(_IGNORED_SUFFIXES):
+            continue
+        if path.is_file() or path.is_symlink():
+            out[rel.as_posix()] = path.read_bytes() if path.is_file() else b"<symlink>"
+    return out
+
+
+def diff_trees(expected: dict[str, bytes], actual: dict[str, bytes]) -> list[str]:
+    """Human-readable differences between two trees (pure, sorted)."""
+    lines = [f"missing: {r}" for r in sorted(set(expected) - set(actual))]
+    lines += [f"unexpected: {r}" for r in sorted(set(actual) - set(expected))]
+    lines += [f"differs: {r}" for r in sorted(set(expected) & set(actual)) if expected[r] != actual[r]]
+    return lines
+
+
+def verify(source_root: pathlib.Path, profile: dict, dest: pathlib.Path) -> list[str]:
+    """Regenerate into a temp dir and diff against ``dest``; ``[]`` means identical."""
+    if not pathlib.Path(dest).is_dir():
+        return [f"missing: the bundle directory {dest}"]
+    files = build(source_root, profile)
+    with tempfile.TemporaryDirectory() as td:
+        fresh = pathlib.Path(td) / "bundle"
+        write(files, fresh)
+        return diff_trees(read_tree(fresh), read_tree(dest))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate or verify a host plugin bundle.")
+    parser.add_argument("--host", required=True, help="host profile name, e.g. antigravity")
+    parser.add_argument("--profile", type=pathlib.Path, help="profile JSON (default: references/host-profiles/<host>.json)")
+    parser.add_argument("--source-root", type=pathlib.Path, default=_ROOT, help="canonical plugin root")
+    parser.add_argument("--out", type=pathlib.Path, help="bundle directory (default: the profile's bundle_dir)")
+    parser.add_argument("--verify", action="store_true", help="regenerate into a temp dir and fail on any difference")
+    args = parser.parse_args(argv)
+    try:
+        profile = load_profile(args.profile or default_profile_path(args.host, args.source_root))
+        if profile["host"] != args.host:
+            raise BundleError(f"profile is for host {profile['host']!r}, not {args.host!r}")
+        dest = args.out or (args.source_root / profile["bundle_dir"])
+        if args.verify:
+            drift = verify(args.source_root, profile, dest)
+            if drift:
+                sys.stderr.write(f"hostbundle: {dest} drifts from a fresh {args.host} build "
+                                 f"({len(drift)} difference(s)); regenerate it:\n  " + "\n  ".join(drift) + "\n")
+                return 1
+            sys.stdout.write(f"hostbundle: {dest} matches a fresh {args.host} build\n")
+            return 0
+        files = build(args.source_root, profile)
+        write(files, dest)
+    except BundleError as exc:
+        sys.stderr.write(f"hostbundle: {exc}\n")
+        return 2
+    sys.stdout.write(f"hostbundle: wrote {len(files)} files to {dest}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

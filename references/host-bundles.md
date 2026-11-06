@@ -1,0 +1,82 @@
+# Host bundles — generated, self-contained plugin roots per host
+
+`scripts/hostbundle.py` builds a complete plugin root for one host from the
+canonical sources in this repository plus a host profile. The profile is data
+only: `references/host-profiles/antigravity.json` holds the tool wire names, the
+role tool grants policy, the model tier map, the dispatch sentence, the
+`SKILL.md` load limit, the skills that ship and the files carried verbatim.
+The Claude Code plugin root (this repository's root) is unchanged and is not
+generated.
+
+## Commands
+
+```bash
+make antigravity-bundle         # regenerate dist/antigravity/ (removes the old tree first)
+make antigravity-bundle-verify  # regenerate into a temp dir; exit 1 on any difference
+```
+
+The generator refuses to write into an existing directory and writes through a
+sibling temp directory renamed into place, so a failed build leaves nothing
+behind. Output is sorted and timestamp-free: two builds of one source tree are
+byte-identical. `tests/test_hostbundle.py` pins this, and its
+`TestCommittedBundle` runs verify mode against the tracked bundle in `make ci`,
+so **any change to a bundled source (the three first-party skills, `agents/`,
+`rules/`, `hooks/`, the runtime modules under `scripts/`, or the carried
+references) must be followed by `make antigravity-bundle`** and the regenerated
+tree committed with it.
+
+## Antigravity bundle (`dist/antigravity/`)
+
+`dist/` is scanned by no host from the repository root: Claude Code reads
+`skills/`, `agents/` and `hooks/` at the root, and Antigravity reads the root
+`skills/`, `agents/`, `rules/` and `hooks.json`. Measured with agy 1.5.2 on
+2026-11-06, the root report is unchanged by the bundle (`skills=119`), and the
+bundle itself passes strict validation:
+
+```json
+{"exit": 0, "errors": 0, "warnings": 0, "components": {"agents": 7, "hooks": 1, "mcpServers": 0, "rules": 1, "sidecars": 0, "skills": 3}}
+```
+
+The only finding is a note that the manifest has no logo.
+
+What it contains:
+
+- `.antigravity-plugin/plugin.json`: the canonical Antigravity manifest with
+  `suggestedPrompts` capped at three.
+- `skills/`: only `atlas`, `atlas-weave` and `atlas-resume`. A skill whose
+  canonical `SKILL.md` would exceed the 24,000-byte load limit is split at its
+  `##`/`###` headings into numbered stage reference files under
+  `skills/<name>/references/`; the `SKILL.md` keeps the lead and an ordered index
+  telling the model to read each file on entering its stage. The split is
+  lossless. Each `SKILL.md` opens with a generated preamble mapping the canonical
+  Claude Code tool names and dispatch syntax to Antigravity's.
+- `agents/`: all seven roles, with `tools:` as a YAML list of Antigravity tool
+  names and Claude model aliases mapped to Antigravity tiers (`opus` to `pro`,
+  `sonnet` to `flash`). Every role except `elite-coder` is read-only: it never
+  holds `run_command`, `write_to_file`, `replace_file_content`,
+  `multi_replace_file_content`, `invoke_subagent` or `define_subagent`, so the
+  scout gets no shell on this host. Bodies are the canonical bodies:
+  [code-quality-critic](../dist/antigravity/agents/code-quality-critic.md),
+  [context-scout](../dist/antigravity/agents/context-scout.md),
+  [correctness-critic](../dist/antigravity/agents/correctness-critic.md),
+  [elite-coder](../dist/antigravity/agents/elite-coder.md),
+  [integration-critic](../dist/antigravity/agents/integration-critic.md),
+  [planner](../dist/antigravity/agents/planner.md),
+  [security-critic](../dist/antigravity/agents/security-critic.md).
+- [`rules/AGENTS.md`](../dist/antigravity/rules/AGENTS.md), the root `hooks.json`
+  and the hook scripts it names.
+- `scripts/`: the `ast`-computed import closure of every runtime module the
+  bundled skills, agents, rules and hooks name; plus the data the runtime reads
+  ([`references/rubric.md`](../dist/antigravity/references/rubric.md), the critic
+  schemas, the skill registry and its overrides).
+
+## Not yet evidenced
+
+Strict validation proves the bundle loads. It does not prove a run: the native
+`invoke_subagent` call shape, the environment bootstrap from the installed
+plugin root and a full native run belong to the next ticket (A7). The older
+hand-written adapter skills under `runtimes/antigravity/skill/` are not carried
+into the bundle; they are on no load path and call the ledger with a stale
+signature. The skill registry still points at the vendored catalogue, which the
+bundle does not carry, so skill selection there is advisory-only until the
+catalogue migration.

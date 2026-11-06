@@ -532,6 +532,7 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 - [`docs/superpowers/plans/2026-09-16-codex-port-grill-install.md`](docs/superpowers/plans/2026-09-16-codex-port-grill-install.md) — Codex adapter, grilling, and lifecycle implementation plan
 - [Codex adapter](runtimes/codex/README.md): [context scout](runtimes/codex/roles/context-scout.md), [elite coder](runtimes/codex/roles/elite-coder.md), [planner](runtimes/codex/roles/planner.md), [correctness critic](runtimes/codex/roles/correctness-critic.md), [quality critic](runtimes/codex/roles/code-quality-critic.md), [security critic](runtimes/codex/roles/security-critic.md), and [integration critic](runtimes/codex/roles/integration-critic.md).
 - [Antigravity adapter](runtimes/antigravity/README.md): native runtime plugin, [rules](rules/AGENTS.md), protojson lifecycle hooks, and subagent mappings.
+- [Host bundles](references/host-bundles.md): the generated, strictly valid Antigravity plugin root under `dist/antigravity/` and how to regenerate and verify it.
 - [`docs/superpowers/plans/`](docs/superpowers/plans/) — the test-first build plans, one per phase (P6–P12)
 
 ---
