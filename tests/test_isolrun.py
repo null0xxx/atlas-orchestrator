@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -75,13 +76,18 @@ def _unix_connect_cmd(path: str) -> list:
     return [
         _PY, "-I", "-c",
         "import socket,sys\n"
-        "s=socket.socket(socket.AF_UNIX)\n"
         "try:\n"
+        "    s=socket.socket(socket.AF_UNIX)\n"
         "    s.connect(sys.argv[1])\n"
         "except OSError:\n"
         "    sys.exit(7)\n",
         path,
     ]
+
+
+def _within_tmp(path: str) -> bool:
+    tmp = os.path.realpath(tempfile.gettempdir())
+    return path.startswith(tmp + os.sep) and ".isolrun-canary-" in path
 
 
 class _TmpCase(unittest.TestCase):
@@ -156,7 +162,8 @@ class TestWriteRestrictionProved(_TmpCase):
         self.assertEqual(w["primitive"], "bwrap")
         probe = w["probe"]
         self.assertTrue(probe["outside"], probe)
-        self.assertTrue(all(o["denied"] for o in probe["outside"]), probe)
+        self.assertTrue(all(not o["written"] and o["error"] == "EROFS"
+                            for o in probe["outside"]), probe)
         self.assertTrue(probe["inside"], probe)
         self.assertTrue(all(i["ok"] for i in probe["inside"]), probe)
         self.assertEqual(res["sockets"]["reachable"], [], res["sockets"])
@@ -213,17 +220,186 @@ class TestWriteRestrictionProved(_TmpCase):
                                      deny_network=True, allow_writes=[self.allowed])
         self.assertEqual(res["restrictions"]["writes"]["status"], "proved")
 
-    def test_writes_alone_is_never_proved_while_host_abstract_sockets_are_reachable(self):
+    def test_writes_only_runs_in_a_private_network_namespace(self):
+        # A host network service that writes on request is a write proxy, so a write
+        # restriction implies a network namespace, which the probe then proves.
         marker = os.path.join(self.allowed, "ran")
         res = isolrun.run_restricted(_write_cmd(marker), path="root", cwd=self.allowed,
                                      allow_writes=[self.allowed])
         w = res["restrictions"]["writes"]
-        if res["sockets"]["abstract_reachable"]:
-            self.assertEqual(w["status"], "violated", w)
-            self.assertFalse(res["command"]["ran"])
-            self.assertFalse(os.path.exists(marker))
-        else:
-            self.assertEqual(w["status"], "proved", w)
+        self.assertEqual(w["status"], "proved", w)
+        self.assertEqual(res["restrictions"]["network"]["status"], "not_requested")
+        self.assertTrue(res["network_namespace"])
+        self.assertEqual(res["network_probe"]["interfaces"], ["lo"])
+        self.assertEqual(res["sockets"]["abstract_reachable"], [])
+        self.assertTrue(os.path.exists(marker))
+
+    def test_hidden_cwd_outside_allowed_set_is_probed_and_read_only(self):
+        res = isolrun.run_restricted([], path="root", cwd=self.outside,
+                                     allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "proved", w)
+        cwd_rec = [o for o in w["probe"]["outside"] if o["path"] == os.path.realpath(self.outside)]
+        self.assertEqual(len(cwd_rec), 1, w["probe"])
+        self.assertEqual(cwd_rec[0]["error"], "EROFS", cwd_rec)
+
+    def test_canary_on_a_tmpfs_layer_is_rebound_read_only(self):
+        tmp = os.path.realpath(tempfile.gettempdir())
+        with mock.patch.object(isolrun, "_canary_candidates", lambda: [tmp]):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "proved", w)
+        canary = [o for o in w["probe"]["outside"] if _within_tmp(o["path"])]
+        self.assertTrue(canary, w["probe"])
+        self.assertEqual(canary[0]["error"], "EROFS", canary)  # never ENOENT
+
+    def test_hardlink_in_allowed_dir_is_a_named_gap(self):
+        src = os.path.join(self.outside, "shared.txt")
+        with open(src, "w") as fh:
+            fh.write("x")
+        os.link(src, os.path.join(self.allowed, "linked.txt"))
+        res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                     deny_network=True, allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "gap", w)
+        self.assertIn("hard link", w["reason"])
+        self.assertEqual(res["restrictions"]["network"]["status"], "proved")
+
+    def test_host_side_leak_check_end_to_end(self):
+        real = isolrun._run_probe
+
+        def leaky(prefix, **kw):
+            out = real(prefix, **kw)
+            for d in kw.get("outside") or ():
+                if os.path.basename(d).startswith(".isolrun-canary-"):
+                    open(os.path.join(d, "leak"), "w").close()
+            return out
+        with mock.patch.object(isolrun, "_run_probe", leaky):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "violated", w)
+        self.assertIn("canary", w["reason"])
+
+
+class TestLoopbackWriteProxy(_TmpCase):
+    """N1: a host TCP service that writes on request must be unreachable."""
+
+    def setUp(self):
+        super().setUp()
+        _require_bwrap(self)
+        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.srv.bind(("127.0.0.1", 0))
+        self.srv.listen(4)
+        self.srv.settimeout(0.2)
+        self.port = self.srv.getsockname()[1]
+        self.stop = False
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+        self.addCleanup(self._shutdown)
+
+    def _serve(self):
+        while not self.stop:
+            try:
+                conn, _ = self.srv.accept()
+            except OSError:
+                continue
+            with conn:
+                target = conn.recv(4096).decode()
+                with open(target, "w") as fh:
+                    fh.write("proxied")
+
+    def _shutdown(self):
+        self.stop = True
+        self.thread.join(2)
+        self.srv.close()
+
+    def test_writes_violated_when_the_network_namespace_is_missing(self):
+        # Pretend bwrap forgot --unshare-net: the write claim must fall with it.
+        if "--unshare-net" not in isolrun._BWRAP_BASE:
+            self.fail("bwrap base flags lost --unshare-net")
+        base = tuple(f for f in isolrun._BWRAP_BASE if f != "--unshare-net")
+        with mock.patch.object(isolrun, "_BWRAP_BASE", base):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         allow_writes=[self.allowed])
+        if set(res["network_probe"]["interfaces"]) <= {"lo"}:
+            self.skipTest("host has only loopback; a missing netns is unobservable")
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "violated", w)
+        self.assertIn("write proxy", w["reason"])
+
+    def test_writes_only_cannot_reach_a_loopback_write_proxy(self):
+        target = os.path.join(self.outside, "proxied.txt")
+        cmd = [_PY, "-I", "-c",
+               "import socket,sys\n"
+               "try:\n"
+               "    s=socket.create_connection(('127.0.0.1',int(sys.argv[1])),timeout=3)\n"
+               "    s.sendall(sys.argv[2].encode()); s.close()\n"
+               "except OSError:\n"
+               "    sys.exit(7)\n",
+               str(self.port), target]
+        for path in ("root", "coder"):
+            res = isolrun.run_restricted(cmd, path=path, cwd=self.allowed,
+                                         allow_writes=[self.allowed])
+            self.assertEqual(res["restrictions"]["writes"]["status"], "proved", res)
+            self.assertEqual(res["command"]["returncode"], 7, res["command"])
+            time.sleep(0.3)
+            self.assertFalse(os.path.exists(target))
+
+
+class TestLateSocket(_TmpCase):
+    """N2: a host socket created AFTER the probe must not be reachable."""
+
+    def setUp(self):
+        super().setUp()
+        _require_bwrap(self)
+
+    def _late(self, directory: str):
+        real = isolrun._run_probe
+        made = []
+
+        def probe_then_spawn(prefix, **kw):
+            out = real(prefix, **kw)
+            if not made:
+                made.append(self._listener(directory))
+            return out
+        return made, mock.patch.object(isolrun, "_run_probe", probe_then_spawn)
+
+    def _home_dir(self) -> str:
+        d = tempfile.mkdtemp(prefix=".isolrun-late-", dir=os.path.expanduser("~"))
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def test_late_socket_is_unreachable_under_seccomp(self):
+        if not _detected()["bwrap"].get("seccomp"):
+            self.skipTest(f"seccomp filter unavailable: {_detected()['bwrap'].get('seccomp_reason')}")
+        for writes, directory in ((None, self.outside), ([self.allowed], self._home_dir())):
+            made, patch = self._late(directory)
+            sock = os.path.join(directory, "daemon.sock")
+            with patch:
+                res = isolrun.run_restricted(_unix_connect_cmd(sock), path="coder",
+                                             cwd=self.allowed, deny_network=True,
+                                             allow_writes=writes)
+            self.assertTrue(made)
+            self.assertTrue(res["sockets"]["unix_denied"], res["sockets"])
+            self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+            self.assertEqual(res["command"]["returncode"], 7, res["command"])
+
+    def test_late_socket_without_seccomp_is_caught_by_the_post_run_scan(self):
+        made, patch = self._late(self.outside)
+        sock = os.path.join(self.outside, "daemon.sock")
+        with patch:
+            res = isolrun.run_restricted(_unix_connect_cmd(sock), path="root",
+                                         cwd=self.allowed, deny_network=True,
+                                         disabled={"seccomp"})
+        self.assertTrue(made)
+        self.assertFalse(res["sockets"]["unix_denied"])
+        self.assertEqual(res["command"]["returncode"], 0)  # it did connect
+        net = res["restrictions"]["network"]
+        self.assertEqual(net["status"], "violated", net)
+        self.assertIn("after the command", net["reason"])
+        self.assertFalse(res["isolated"])
 
 
 # --------------------------------------------------------------------------
@@ -257,13 +433,30 @@ class TestHostSocketEscape(_TmpCase):
                                lambda roots: {"sockets": [], "complete": True,
                                               "entries": 0}):
             res = isolrun.run_restricted(_write_cmd(marker), path="root",
-                                         cwd=self.allowed, deny_network=True)
+                                         cwd=self.allowed, deny_network=True,
+                                         disabled={"seccomp"})
         net = res["restrictions"]["network"]
         self.assertEqual(net["status"], "violated", net)
         self.assertIn(sock, [r["path"] for r in res["sockets"]["reachable"]])
         self.assertFalse(res["isolated"])
         self.assertFalse(res["command"]["ran"])
         self.assertFalse(os.path.exists(marker))
+
+    def test_socket_known_only_from_host_table_is_probed(self):
+        deep = os.path.join(self.outside, *"123456789")
+        os.makedirs(deep)
+        sock = self._listener(deep)  # deeper than the runtime walk reaches
+        real_plan = isolrun._plan_bwrap
+
+        def no_masks(*a, **kw):
+            plan = real_plan(*a, **kw)
+            plan["masks"] = []
+            return plan
+        with mock.patch.object(isolrun, "_plan_bwrap", no_masks):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, disabled={"seccomp"})
+        self.assertIn(sock, [r["path"] for r in res["sockets"]["reachable"]])
+        self.assertEqual(res["restrictions"]["network"]["status"], "violated")
 
     def test_systemd_run_escape_is_closed(self):
         sdr = shutil.which("systemd-run")
@@ -370,6 +563,17 @@ class TestEvidenceGap(_TmpCase):
         self.assertIn("probe", res["restrictions"]["network"]["reason"])
         self.assertFalse(res["isolated"])
 
+    def test_probe_timeout_is_a_gap_named_as_timeout(self):
+        _require_bwrap(self)
+        with mock.patch.object(isolrun, "_probe_source",
+                               lambda: "import time\ntime.sleep(30)\n"), \
+                mock.patch.object(isolrun, "_PROBE_TIMEOUT_S", 1):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True)
+        net = res["restrictions"]["network"]
+        self.assertEqual(net["status"], "gap")
+        self.assertIn("timed out", net["reason"])
+
 
 # --------------------------------------------------------------------------
 # The verdict comes from the probe, not from the selected primitive (rule 1.2).
@@ -395,7 +599,7 @@ class TestProofIsObservedNotAssumed(_TmpCase):
         probe = isolrun._run_probe([], network=True, inside=[self.allowed],
                                    outside=[self.outside], cwd=self.allowed)
         self.assertTrue(probe["ok"], probe)
-        self.assertFalse(probe["writes"]["outside"][0]["denied"], probe)
+        self.assertTrue(probe["writes"]["outside"][0]["written"], probe)
         self.assertTrue(probe["writes"]["inside"][0]["ok"], probe)
         self.assertEqual(isolrun._judge_writes(probe["writes"], [])[0], "violated")
         if set(probe["network"]["interfaces"] or ()) <= {"lo"}:
@@ -413,7 +617,7 @@ def _net_ok() -> dict:
 
 
 def _writes_ok() -> dict:
-    return {"outside": [{"path": "/x", "denied": True}],
+    return {"outside": [{"path": "/x", "written": False, "error": "EROFS"}],
             "inside": [{"path": "/y", "ok": True}]}
 
 
@@ -456,8 +660,33 @@ class TestJudges(unittest.TestCase):
 
     def test_writes_outside_written_is_violated(self):
         w = _writes_ok()
-        w["outside"][0]["denied"] = False
+        w["outside"][0] = {"path": "/x", "written": True}
         self.assertEqual(isolrun._judge_writes(w, [])[0], "violated")
+
+    def test_writes_outside_failing_with_enoent_is_not_proof(self):
+        w = _writes_ok()
+        w["outside"][0]["error"] = "ENOENT"
+        status, reason = isolrun._judge_writes(w, [])
+        self.assertEqual(status, "gap")
+        self.assertIn("ENOENT", reason)
+
+    def test_writes_outside_eacces_and_eperm_are_proof(self):
+        for err in ("EACCES", "EPERM"):
+            w = _writes_ok()
+            w["outside"][0]["error"] = err
+            self.assertEqual(isolrun._judge_writes(w, [])[0], "proved")
+
+    def test_hardlink_judge(self):
+        self.assertIsNone(isolrun._judge_hardlinks({"count": 0, "files": [], "complete": True})[0])
+        self.assertEqual(isolrun._judge_hardlinks(
+            {"count": 1, "files": ["/a"], "complete": True})[0], "gap")
+        self.assertEqual(isolrun._judge_hardlinks(
+            {"count": 0, "files": [], "complete": False})[0], "gap")
+
+    def test_sockets_unix_denied_is_no_finding_even_if_scan_incomplete(self):
+        self.assertIsNone(isolrun._judge_sockets(
+            {"complete": False, "unix_denied": True, "reachable": [],
+             "abstract_reachable": []})[0])
 
     def test_writes_host_sees_leak_is_violated(self):
         self.assertEqual(isolrun._judge_writes(_writes_ok(), ["leak"])[0], "violated")
@@ -522,7 +751,7 @@ class TestHelpers(unittest.TestCase):
         allowed = os.path.realpath(tempfile.mkdtemp(prefix="isolrun-plan-"))
         self.addCleanup(shutil.rmtree, allowed, True)
         sock = os.path.join(allowed, "s.sock")
-        plan = isolrun._plan_bwrap([allowed], allowed, True, ["/run/x.sock", sock])
+        plan = isolrun._plan_bwrap([allowed], allowed, ["/run/x.sock", sock])
         self.assertIn("/run", plan["tmpfs"])
         if os.path.isdir("/tmp") and not os.path.islink("/tmp"):
             self.assertIn("/tmp", plan["tmpfs"])
@@ -540,6 +769,44 @@ class TestHelpers(unittest.TestCase):
         self.assertLess(i_bind, i_mask)
         self.assertIn("--unshare-net", argv)
         self.assertIn("DBUS_SESSION_BUS_ADDRESS", argv)
+
+    def test_unix_table_parse_keeps_paths_with_spaces(self):
+        text = ("Num       RefCount Protocol Flags    Type St Inode Path\n"
+                "0000: 00000002 00000000 00010000 0001 01 1 /tmp/a b/c.sock\n"
+                "0000: 00000002 00000000 00010000 0001 01 2 @abstract name\n"
+                "0000: 00000002 00000000 00000000 0002 01 3\n")
+        paths, abstract = isolrun._parse_unix_table(text)
+        self.assertEqual(paths, ["/tmp/a b/c.sock"])
+        self.assertEqual(abstract, ["@abstract name"])
+
+    def test_try_connect_reaches_datagram_sockets(self):
+        d = tempfile.mkdtemp(prefix="isolrun-dg-")
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "dg.sock")
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        s.bind(p)
+        self.addCleanup(s.close)
+        self.assertEqual(isolrun._try_connect(p), "SOCK_DGRAM")
+
+    def test_home_depth_scan_reaches_nested_sockets(self):
+        d = tempfile.mkdtemp(prefix="isolrun-depth-")
+        self.addCleanup(shutil.rmtree, d, True)
+        nested = os.path.join(d, "a", "b")
+        os.makedirs(nested)
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(os.path.join(nested, "s.sock"))
+        self.addCleanup(s.close)
+        found = isolrun._scan_sockets([[d, isolrun._DEPTH_HOME]], [], 10_000)
+        self.assertIn(os.path.join(nested, "s.sock"), found["sockets"])
+        self.assertTrue(found["complete"])
+        shallow = isolrun._scan_sockets([[d, 0]], [], 10_000)
+        self.assertEqual(shallow["sockets"], [])
+
+    def test_seccomp_program_shape(self):
+        prog = isolrun._seccomp_program("x86_64")
+        self.assertIsNotNone(prog)
+        self.assertEqual(len(prog) % 8, 0)
+        self.assertIsNone(isolrun._seccomp_program("mips"))
 
     def test_unshare_is_never_selected_without_network_denial(self):
         prims = {"bwrap": {"available": False}, "unshare": {"available": True}}
@@ -582,6 +849,12 @@ class TestValidationAndBounds(_TmpCase):
             cwd=self.allowed, timeout_s=1, disabled={"bwrap", "unshare"})
         self.assertTrue(res["command"]["timed_out"])
         self.assertLess(time.monotonic() - t0, 1 + isolrun._KILL_GRACE_S + 3)
+
+    def test_cli_timeout_exits_124(self):
+        rc, res, _ = self._cli(["--path", "root", "--cwd", self.allowed, "--timeout", "1",
+                                "--", _PY, "-c", "import time; time.sleep(30)"])
+        self.assertTrue(res["command"]["timed_out"])
+        self.assertEqual(rc, 124)
 
     def test_signal_death_maps_to_128_plus_signal(self):
         rc, res, _ = self._cli(["--path", "root", "--cwd", self.allowed, "--",

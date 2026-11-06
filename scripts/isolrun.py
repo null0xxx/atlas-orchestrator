@@ -13,10 +13,11 @@ belongs to B4 / B5 (#43 / #44), not to this ticket.
 INVARIANTS
 
 * **A restriction is proved only by observation.** Before the command runs, a probe
-  is executed under the IDENTICAL wrapper prefix (same primitive, same flags, same
-  cwd, same env) and attempts every forbidden action; the pure judges
-  (:func:`_judge_network`, :func:`_judge_writes`, :func:`_judge_sockets`) turn what it
-  observed into a verdict. Which primitive was selected is never itself evidence.
+  is executed under the IDENTICAL wrapper prefix (same primitive, flags, seccomp
+  filter, cwd and env) and attempts every forbidden action; pure judges
+  (:func:`_judge_network`, :func:`_judge_writes`, :func:`_judge_sockets`,
+  :func:`_judge_hardlinks`) turn what it observed into a verdict. Which primitive was
+  selected is never itself evidence.
 * **Each requested restriction resolves to exactly one status**: ``proved``;
   ``gap`` — no primitive, the probe could not run, or its observation was incomplete
   ("cannot verify"); ``violated`` — the probe observed a forbidden action SUCCEED
@@ -27,53 +28,67 @@ INVARIANTS
   exiting 97 itself could imitate, so callers must read the JSON.
 * **On a gap the command still runs** (under whatever partial wrapper exists) so the
   caller keeps its result, but it is never presented as isolated. **On a violation
-  the command is NOT run** — a runner observed to leak does not get untrusted code.
+  observed before the command, the command is NOT run.**
+* **A write restriction implies a private network namespace.** Any host service
+  reachable over loopback or the LAN that writes on request is a write proxy, so the
+  writes verdict also requires the network probe to pass, even when network denial
+  was not itself requested (``network`` then stays ``not_requested``; the probe
+  record is in ``network_probe``).
 * ``proccap`` / ``suiterun`` cgroup caps and timeouts are NOT evidence of network or
   filesystem isolation and are not consulted. ``lintlens._netns_available`` probes
   plain ``unshare -n``, which needs CAP_SYS_ADMIN and fails unprivileged.
 
 ENFORCEMENT (primitives are probed, never installed)
 
-* ``bwrap`` provides both restrictions. Root bind (``--ro-bind / /`` when writes are
+* ``bwrap`` provides both restrictions: root bind (``--ro-bind / /`` when writes are
   restricted, else ``--bind``), private ``--dev``/``--proc``, ``--unshare-pid``,
-  ``--die-with-parent``, ``--new-session``, ``--unshare-net`` when network is denied.
-  Host daemon sockets are a bypass of BOTH restrictions (a read-only bind does not
-  stop ``connect()``; e.g. ``systemd-run --user`` over the session bus runs a process
-  on the host, outside every namespace), so the wrapper hides them: empty tmpfs over
-  ``/run`` (and a real-directory ``/var/run``) and over ``$XDG_RUNTIME_DIR``; over
-  ``/tmp`` and ``/var/tmp`` too when writes are restricted; every remaining host
-  socket it can find (``/proc/net/unix`` of the host network namespace plus a bounded
-  walk of the scan roots) is covered by a ``/dev/null`` bind; the bus / runtime
-  environment variables are unset. Allowed write dirs (and the cwd, read-only, if a
-  tmpfs hid it) are bound AFTER the tmpfs layers so they stay visible.
-* ``unshare`` (user + network namespace) provides ``network`` only and cannot hide
-  sockets; ``writes`` then records a gap naming the missing primitive, and any socket
-  the probe reaches makes ``network`` violated.
+  ``--die-with-parent``, ``--new-session``, and always ``--unshare-net``.
+* Host daemon sockets bypass BOTH restrictions (a read-only bind does not stop
+  ``connect()``; ``systemd-run --user`` over the session bus runs a process on the
+  host). The primary control is a seccomp filter (classic BPF, built here with the
+  stdlib, x86_64 and aarch64) passed with ``bwrap --seccomp``: ``socket(AF_UNIX, …)``
+  fails with EAFNOSUPPORT and ``io_uring_setup`` with ENOSYS inside the runner, so
+  no path or abstract UNIX socket can be connected — including one created after the
+  probe. ``socketpair`` stays allowed. Defence in depth, and the only control when the
+  filter is unavailable: empty tmpfs over ``/run``, a real-directory ``/var/run`` and
+  ``$XDG_RUNTIME_DIR`` (and ``/tmp``, ``/var/tmp`` when writes are restricted);
+  ``/dev/null`` binds over every other host socket found (host ``/proc/net/unix`` +
+  a bounded walk); bus / runtime env vars unset. Allowed dirs, a hidden cwd
+  (read-only) and a hidden canary (read-only) are bound after the tmpfs layers.
+* ``unshare`` (user + network namespace) provides ``network`` only, without seccomp
+  or masking; ``writes`` then records a gap naming the missing primitive.
 
 WHAT A ``proved`` COVERS (and, rule 1.3, what it does not)
 
 * ``network: proved`` — inside the runner the only interface is ``lo``, a UDP route
   lookup and a TCP connect to TEST-NET-1 (192.0.2.1) both fail without timing out,
-  and the socket scan below completed and reached nothing.
-* ``writes: proved`` — inside the runner a create in a canary directory the HOST just
-  proved writable (outside the allowed set) fails, every allowed directory accepts a
-  create + unlink, the host afterwards still sees the canary empty, and the socket
-  scan completed and reached nothing. Writes into the runner-private tmpfs layers
-  (``/tmp``, ``/var/tmp``, ``/run``, ``/dev``) are allowed and do not persist; they
-  are not writes to the host.
-* The socket scan tries ``connect()`` on every socket inode found under ``/run``,
-  ``/var/run``, ``/tmp``, ``/var/tmp`` and ``$XDG_RUNTIME_DIR`` (depth
-  :data:`_DEPTH_RUNTIME`), the home directory, cwd and allowed dirs (depth
-  :data:`_DEPTH_HOME`), every path socket the host's ``/proc/net/unix`` lists, and
-  every abstract socket visible in the runner's network namespace; more than
-  :data:`_SCAN_MAX_ENTRIES` entries makes the scan incomplete, which is a gap.
-* NOT covered: a socket bound inside ANOTHER network namespace (so absent from the
-  host ``/proc/net/unix``) that sits outside the scan roots or below the depth bound;
-  a socket created after the scan; an abstract name containing NUL bytes (rendered
-  ambiguously by ``/proc/net/unix``); file descriptors a caller passes in ``env`` or
-  via its own wrapper. The write probe samples one canary location — the read-only
-  root bind is the construction, the probe shows it held. Proof is per invocation and
-  per host; another host or kernel must be proved again.
+  and no host UNIX socket was reachable (see below).
+* ``writes: proved`` — the network conditions above hold; inside the runner a
+  create in every probed location outside the allowed set (a canary directory the
+  host just proved writable, and the cwd when it is not allowed) fails with
+  EROFS / EACCES / EPERM (an ENOENT is not proof — the location was hidden, not
+  protected); every allowed directory accepts a create + unlink; the host afterwards
+  sees the canary empty; no host UNIX socket was reachable; and no regular file under
+  an allowed directory has another hard link (bounded walk, :data:`_HARDLINK_MAX_ENTRIES`).
+  Writes into the runner-private tmpfs layers do not persist and are not host writes.
+* UNIX sockets: with the seccomp filter observed active (``sockets.unix_denied``),
+  no UNIX socket can be created at all, so the claim holds for the whole run. Without
+  it the claim is bounded by the scan window: the probe scans before the command and
+  again after it (``sockets.post_run``), trying ``connect()`` on every socket inode
+  under ``/run``, ``/var/run``, ``/tmp``, ``/var/tmp``, ``$XDG_RUNTIME_DIR`` (depth
+  :data:`_DEPTH_RUNTIME`), home, cwd and allowed dirs (depth :data:`_DEPTH_HOME`),
+  every path the host ``/proc/net/unix`` lists, and every abstract socket in the
+  runner's netns; a socket that appears after the command started is found only if
+  it still exists at the post-run scan, which then downgrades the result to
+  ``violated`` after the fact. An incomplete scan is a gap.
+* NOT covered: a socket that existed only between the two scans when seccomp is
+  unavailable; file descriptors a caller passes in via ``env`` or its own wrapper;
+  FUSE or network filesystems visible in the tree (reads on them can trigger remote
+  actions); file-watching or sync daemons on the host that act on writes made inside
+  an allowed directory (e.g. a synced folder); 32-bit/x32 binaries (the filter kills
+  foreign-ABI syscalls) and hosts whose ABI the filter does not cover. The write
+  probe samples a few locations — the read-only root bind is the construction, the
+  probe shows it held. Proof is per invocation and per host.
 """
 from __future__ import annotations
 
@@ -82,10 +97,11 @@ import inspect
 import json
 import os
 import pathlib
+import platform
 import secrets
 import shutil
 import signal
-import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -95,9 +111,10 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-SCHEMA = "isolrun/2"
+SCHEMA = "isolrun/3"
 PATHS = ("root", "coder")
 PRIMITIVES = ("bwrap", "unshare")
+DISABLEABLE = ("bwrap", "unshare", "seccomp")
 EXIT_NOT_ISOLATED = 97
 EXIT_USAGE = 2
 EXIT_TIMEOUT = 124
@@ -110,9 +127,11 @@ _KILL_GRACE_S = 3.0
 _DEPTH_RUNTIME = 8
 _DEPTH_HOME = 4
 _SCAN_MAX_ENTRIES = 500_000
+_HARDLINK_MAX_ENTRIES = 200_000
+_DENIAL_ERRORS = frozenset({"EROFS", "EACCES", "EPERM"})
 
 _BWRAP_BASE = ("--dev", "/dev", "--proc", "/proc", "--unshare-pid",
-               "--die-with-parent", "--new-session")
+               "--die-with-parent", "--new-session", "--unshare-net")
 _BWRAP_UNSET = ("DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "XDG_RUNTIME_DIR")
 _UNSHARE_VARIANTS = (("--map-current-user", "--net"), ("--map-root-user", "--net"))
 _RANK = {"proved": 0, "gap": 1, "violated": 2}
@@ -120,10 +139,81 @@ _RANK = {"proved": 0, "gap": 1, "violated": 2}
 _DETECT_CACHE: dict | None = None
 
 
+# ---------------------------------------------------------------- seccomp ----
+# (audit arch, __NR_socket, reject x32 bit). __NR_io_uring_setup is 425 on both.
+_SECCOMP_ABI = {"x86_64": (0xC000003E, 41, True), "aarch64": (0xC00000B7, 198, False)}
+_NR_IO_URING_SETUP = 425
+_AF_UNIX = 1
+_EAFNOSUPPORT = 97
+_ENOSYS = 38
+
+
+def _seccomp_program(machine: str | None = None) -> bytes | None:
+    """Classic-BPF seccomp program denying ``socket(AF_UNIX)`` (pure); None if no ABI.
+
+    Foreign-arch and x32 syscalls kill the process (a filter keyed on native syscall
+    numbers cannot judge them); ``io_uring_setup`` fails with ENOSYS because io_uring
+    can create sockets without ``socket(2)``.
+    """
+    abi = _SECCOMP_ABI.get(machine or platform.machine())
+    if abi is None:
+        return None
+    arch, nr_socket, x32 = abi
+    ld, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
+    allow, kill = 0x7FFF0000, 0x80000000
+    # (code, jt-label, jf-label, k); labels resolve to relative offsets below.
+    prog = [("ld", ld, None, None, 4),
+            ("", jeq, None, "KILL", arch),
+            ("", ld, None, None, 0)]
+    if x32:
+        prog.append(("", jge, "KILL", None, 0x40000000))
+    prog += [("", jeq, "DENY_IO", None, _NR_IO_URING_SETUP),
+             ("", jeq, None, "ALLOW", nr_socket),
+             ("", ld, None, None, 16),
+             ("", jeq, "DENY", "ALLOW", _AF_UNIX),
+             ("ALLOW", ret, None, None, allow),
+             ("DENY", ret, None, None, 0x00050000 | _EAFNOSUPPORT),
+             ("DENY_IO", ret, None, None, 0x00050000 | _ENOSYS),
+             ("KILL", ret, None, None, kill)]
+    where = {label: i for i, (label, *_rest) in enumerate(prog) if label}
+    out = b""
+    for i, (_label, code, jt, jf, k) in enumerate(prog):
+        jt_off = where[jt] - i - 1 if jt else 0
+        jf_off = where[jf] - i - 1 if jf else 0
+        out += struct.pack("=HBBI", code, jt_off, jf_off, k)
+    return out
+
+
+def _seccomp_fd() -> int | None:
+    """A memfd holding the seccomp program, positioned at 0; None if unavailable."""
+    prog = _seccomp_program()
+    if prog is None or not hasattr(os, "memfd_create"):
+        return None
+    fd = os.memfd_create("isolrun-seccomp", 0)
+    os.write(fd, prog)
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
+
 # ------------------------------------------------- shared with the probe -----
-# These three functions run on the host (mask discovery) AND inside the runner
-# (the probe), whose source is assembled from them by :func:`_probe_source`. They
+# These functions run on the host (mask discovery) AND inside the runner (the
+# probe), whose source is assembled from them by :func:`_probe_source`. They
 # therefore import locally and use nothing else from this module.
+def _parse_unix_table(text):
+    """Split ``/proc/net/unix`` text into (path sockets, abstract names), sorted."""
+    paths, abstract = set(), set()
+    for line in text.splitlines()[1:]:
+        parts = line.split(None, 7)
+        if len(parts) < 8:
+            continue
+        name = parts[7]
+        if name.startswith("@"):
+            abstract.add(name)
+        elif name.startswith("/"):
+            paths.add(name)
+    return sorted(paths), sorted(abstract)
+
+
 def _scan_sockets(roots, known, max_entries):
     """Find socket inodes: ``known`` paths plus a bounded walk of ``roots``.
 
@@ -175,7 +265,10 @@ def _try_connect(address):
     """Return the socket type name that connected to ``address``, or None."""
     import socket
     for name in ("SOCK_STREAM", "SOCK_DGRAM", "SOCK_SEQPACKET"):
-        s = socket.socket(socket.AF_UNIX, getattr(socket, name))
+        try:
+            s = socket.socket(socket.AF_UNIX, getattr(socket, name))
+        except OSError:
+            continue
         s.settimeout(1)
         try:
             s.connect(address)
@@ -189,17 +282,11 @@ def _try_connect(address):
 
 def _abstract_names():
     """Abstract UNIX socket names bound in the CURRENT network namespace."""
-    names = set()
     try:
         with open("/proc/net/unix", encoding="utf-8", errors="replace") as fh:
-            next(fh, None)
-            for line in fh:
-                parts = line.split()
-                if len(parts) > 7 and parts[7].startswith("@"):
-                    names.add(parts[7])
+            return _parse_unix_table(fh.read())[1]
     except OSError:
         return None
-    return sorted(names)
 
 
 _PROBE_MAIN = r"""
@@ -246,17 +333,19 @@ if cfg["inside"] or cfg["outside"]:
         except OSError:
             pass
         return {"path": d, "written": True}
-    outside = []
-    for d in cfg["outside"]:
-        r = attempt(d)
-        r["denied"] = not r["written"]
-        outside.append(r)
+    outside = [attempt(d) for d in cfg["outside"]]
     inside = []
     for d in cfg["inside"]:
         r = attempt(d)
         r["ok"] = r["written"]
         inside.append(r)
     out["writes"] = {"outside": outside, "inside": inside}
+try:
+    socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close()
+    unix_denied, unix_err = False, None
+except OSError as e:
+    unix_denied = e.errno == errno.EAFNOSUPPORT
+    unix_err = errno.errorcode.get(e.errno or 0, str(e))
 scan = _scan_sockets(cfg["scan_roots"], cfg["known"], cfg["max_entries"])
 reachable = []
 for p in scan["sockets"]:
@@ -271,6 +360,7 @@ for n in abstract or ():
         abstract_reachable.append({"path": n, "type": t})
 out["sockets"] = {"complete": scan["complete"] and abstract is not None,
                   "entries": scan["entries"], "found": len(scan["sockets"]),
+                  "unix_denied": unix_denied, "unix_error": unix_err,
                   "reachable": reachable, "abstract_reachable": abstract_reachable}
 sys.stdout.write(json.dumps(out))
 """
@@ -278,15 +368,16 @@ sys.stdout.write(json.dumps(out))
 
 def _probe_source() -> str:
     parts = [textwrap.dedent(inspect.getsource(f))
-             for f in (_scan_sockets, _try_connect, _abstract_names)]
+             for f in (_parse_unix_table, _scan_sockets, _try_connect, _abstract_names)]
     return "\n\n".join(parts) + "\n" + _PROBE_MAIN
 
 
 # ---------------------------------------------------------------- detection --
-def _try(argv: list) -> tuple[bool, str]:
+def _try(argv: list, pass_fds: tuple = ()) -> tuple[bool, str]:
     try:
         proc = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE, timeout=_DETECT_TIMEOUT_S)
+                              stderr=subprocess.PIPE, timeout=_DETECT_TIMEOUT_S,
+                              pass_fds=pass_fds)
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"{argv[0]} could not start: {exc}"
     if proc.returncode != 0:
@@ -299,11 +390,23 @@ def _detect_host() -> dict:
     result: dict = {}
     bwrap = shutil.which("bwrap")
     if bwrap is None:
-        result["bwrap"] = {"available": False, "reason": "bwrap not on PATH", "argv": None}
+        result["bwrap"] = {"available": False, "reason": "bwrap not on PATH", "argv": None,
+                           "seccomp": False, "seccomp_reason": "bwrap unavailable"}
     else:
-        ok, why = _try([bwrap, "--ro-bind", "/", "/", *_BWRAP_BASE, "--tmpfs", "/run",
-                        "--unshare-net", "--", "true"])
-        result["bwrap"] = {"available": ok, "reason": why, "argv": [bwrap] if ok else None}
+        base = [bwrap, "--ro-bind", "/", "/", *_BWRAP_BASE, "--tmpfs", "/run"]
+        ok, why = _try([*base, "--", "true"])
+        sec, sec_why = False, "bwrap unavailable"
+        if ok:
+            fd = _seccomp_fd()
+            if fd is None:
+                sec_why = f"no seccomp program for ABI {platform.machine()!r} or no memfd"
+            else:
+                try:
+                    sec, sec_why = _try([*base, "--seccomp", str(fd), "--", "true"], (fd,))
+                finally:
+                    os.close(fd)
+        result["bwrap"] = {"available": ok, "reason": why, "argv": [bwrap] if ok else None,
+                           "seccomp": sec, "seccomp_reason": sec_why}
     unshare = shutil.which("unshare")
     if unshare is None:
         result["unshare"] = {"available": False, "reason": "unshare not on PATH",
@@ -324,19 +427,23 @@ def _detect_host() -> dict:
 
 
 def detect_primitives(disabled: object = ()) -> dict:
-    """Return ``{primitive: {available, reason, argv}}`` for this host (probe cached).
+    """Return ``{primitive: {available, reason, argv, …}}`` for this host (cached).
 
-    ``disabled`` names primitives to report as unavailable — how a caller (or a
-    test) simulates a host that lacks them through the public seam.
+    ``disabled`` names primitives (or ``seccomp``) to report as unavailable — how a
+    caller (or a test) simulates a host that lacks them through the public seam.
     """
     global _DETECT_CACHE
     if _DETECT_CACHE is None:
         _DETECT_CACHE = _detect_host()
     out = {k: dict(v) for k, v in _DETECT_CACHE.items()}
-    for name in set(disabled or ()):
-        if name in out:
-            out[name] = {"available": False, "reason": f"{name} disabled by caller",
-                         "argv": None}
+    off = set(disabled or ())
+    for name in off & set(PRIMITIVES):
+        out[name] = {"available": False, "reason": f"{name} disabled by caller",
+                     "argv": None}
+    if "seccomp" in off or not out["bwrap"]["available"]:
+        out["bwrap"]["seccomp"] = False
+        out["bwrap"]["seccomp_reason"] = ("seccomp disabled by caller" if "seccomp" in off
+                                          else "bwrap unavailable")
     return out
 
 
@@ -377,34 +484,64 @@ def _scan_roots(allowed: list | None, cwd: str) -> list:
 
 def _discover_host_sockets(roots: list) -> dict:
     """Host-side socket discovery: host ``/proc/net/unix`` paths + bounded walk."""
-    known = []
     try:
         with open("/proc/net/unix", encoding="utf-8", errors="replace") as fh:
-            next(fh, None)
-            for line in fh:
-                parts = line.split()
-                if len(parts) > 7 and parts[7].startswith("/"):
-                    known.append(parts[7])
+            known = _parse_unix_table(fh.read())[0]
     except OSError:
-        pass
-    return _scan_sockets(roots, sorted(set(known)), _SCAN_MAX_ENTRIES)
+        known = []
+    return _scan_sockets(roots, known, _SCAN_MAX_ENTRIES)
 
 
-def _plan_bwrap(allowed: list | None, cwd: str, deny_network: bool,
-                host_sockets: list) -> dict:
-    """Decide the tmpfs layers, re-binds and socket masks for bwrap (pure-ish)."""
+def _hardlink_scan(allowed: list, max_entries: int = _HARDLINK_MAX_ENTRIES) -> dict:
+    """Regular files under ``allowed`` with ``st_nlink > 1`` (bounded, no symlinks)."""
+    files, count, entries, complete = [], 0, 0, True
+    stack = list(allowed)
+    while stack and complete:
+        d = stack.pop()
+        try:
+            it = os.scandir(d)
+        except OSError:
+            continue
+        with it:
+            for e in it:
+                entries += 1
+                if entries > max_entries:
+                    complete = False
+                    break
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+                elif e.is_file(follow_symlinks=False) and st.st_nlink > 1:
+                    count += 1
+                    if len(files) < 10:
+                        files.append(e.path)
+    return {"count": count, "files": sorted(files), "complete": complete,
+            "entries": entries}
+
+
+def _tmpfs_layers(restrict_writes: bool) -> list:
     tmpfs = ["/run"]
     if os.path.isdir("/var/run") and not os.path.islink("/var/run"):
         tmpfs.append("/var/run")
-    if allowed is not None:
+    if restrict_writes:
         tmpfs += [d for d in ("/tmp", "/var/tmp")
                   if os.path.isdir(d) and not os.path.islink(d)]
     xdg = os.environ.get("XDG_RUNTIME_DIR")
     if xdg and os.path.isdir(xdg) and not any(_within(os.path.realpath(xdg), t) for t in tmpfs):
         tmpfs.append(os.path.realpath(xdg))
+    return tmpfs
+
+
+def _plan_bwrap(allowed: list | None, cwd: str, host_sockets: list,
+                extra_ro: tuple = ()) -> dict:
+    """Decide the tmpfs layers, re-binds and socket masks for bwrap."""
+    tmpfs = _tmpfs_layers(allowed is not None)
     rebinds: list = []  # (flag, path)
-    if not deny_network and os.path.isdir("/run/systemd/resolve"):
-        rebinds.append(("--ro-bind", "/run/systemd/resolve"))  # DNS stub config
+    for d in extra_ro:
+        rebinds.append(("--ro-bind", d))
     if any(_within(cwd, t) for t in tmpfs) and not any(_within(cwd, a) for a in allowed or ()):
         rebinds.append(("--ro-bind" if allowed is not None else "--bind", cwd))
     for d in allowed or ():
@@ -421,14 +558,13 @@ def _plan_bwrap(allowed: list | None, cwd: str, deny_network: bool,
 
 
 def _wrap(backend: str, argv: list, *, prims: dict, deny_network: bool,
-          allow_writes: list | None, cwd: str, plan: dict | None = None) -> list:
+          allow_writes: list | None, cwd: str, plan: dict | None = None,
+          seccomp_fd: int | None = None) -> list:
     """Return ``argv`` prefixed with the selected primitive's wrapper (pure)."""
     if backend == "bwrap":
         plan = plan or {"tmpfs": [], "rebinds": [], "masks": []}
         root_bind = ["--ro-bind", "/", "/"] if allow_writes is not None else ["--bind", "/", "/"]
         out = [*prims["bwrap"]["argv"], *root_bind, *_BWRAP_BASE]
-        if deny_network:
-            out.append("--unshare-net")
         for t in plan["tmpfs"]:
             out += ["--tmpfs", t]
         for flag, path in plan["rebinds"]:
@@ -437,6 +573,8 @@ def _wrap(backend: str, argv: list, *, prims: dict, deny_network: bool,
             out += ["--ro-bind", "/dev/null", m]
         for var in _BWRAP_UNSET:
             out += ["--unsetenv", var]
+        if seccomp_fd is not None:
+            out += ["--seccomp", str(seccomp_fd)]
         return [*out, "--chdir", cwd, "--", *argv]
     if backend == "unshare":
         return [*prims["unshare"]["argv"], "--", *argv]
@@ -448,17 +586,20 @@ def _cap(data: bytes | None) -> str:
     return (data or b"").decode("utf-8", "replace")[:_OUTPUT_CAP]
 
 
-def _execute(argv: list, *, cwd: str, timeout_s: float, env: dict | None) -> dict:
+def _execute(argv: list, *, cwd: str, timeout_s: float, env: dict | None,
+             pass_fds: tuple = ()) -> dict:
     """Run ``argv`` in its own session, bounded by ``timeout_s`` + grace. Never raises.
 
     On timeout the whole process group is SIGKILLed. A descendant that left the group
     (``setsid``) may still hold the pipes; after :data:`_KILL_GRACE_S` the pipes are
     closed and the child reaped, so the call returns regardless.
     """
+    for fd in pass_fds:
+        os.lseek(fd, 0, os.SEEK_SET)  # bwrap reads the seccomp program from offset 0
     try:
         proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=True)
+                                start_new_session=True, pass_fds=pass_fds)
     except OSError as exc:
         return {"ran": False, "returncode": None, "stdout": "",
                 "stderr": f"could not start: {exc}", "timed_out": False}
@@ -492,7 +633,8 @@ def _execute(argv: list, *, cwd: str, timeout_s: float, env: dict | None) -> dic
 
 def _run_probe(prefix: list, *, network: bool, inside: list, outside: list,
                cwd: str, scan_roots: list | None = None, known: list | None = None,
-               timeout_s: float = _PROBE_TIMEOUT_S, env: dict | None = None) -> dict:
+               timeout_s: float | None = None, env: dict | None = None,
+               pass_fds: tuple = ()) -> dict:
     """Run the probe under ``prefix`` (the runner's wrapper). Never raises.
 
     Returns ``{"ok": bool, "error"?: str, "network"?, "writes"?, "sockets"?}``.
@@ -502,10 +644,13 @@ def _run_probe(prefix: list, *, network: bool, inside: list, outside: list,
            "scan_roots": list(scan_roots or []), "known": list(known or []),
            "max_entries": _SCAN_MAX_ENTRIES}
     argv = [*prefix, sys.executable, "-I", "-c", _probe_source(), json.dumps(cfg)]
-    res = _execute(argv, cwd=cwd, timeout_s=timeout_s, env=env)
-    if not res["ran"] or res["timed_out"] or res["returncode"] != 0:
-        why = "timed out" if res["timed_out"] else f"exit {res['returncode']}"
-        return {"ok": False, "error": f"probe {why}: {res['stderr'].strip()[-400:]}"}
+    res = _execute(argv, cwd=cwd, timeout_s=timeout_s or _PROBE_TIMEOUT_S, env=env,
+                   pass_fds=pass_fds)
+    if res["timed_out"]:
+        return {"ok": False, "error": "probe timed out"}
+    if not res["ran"] or res["returncode"] != 0:
+        return {"ok": False, "error": f"probe exit {res['returncode']}: "
+                                      f"{res['stderr'].strip()[-400:]}"}
     try:
         data = json.loads(res["stdout"])
     except ValueError:
@@ -540,13 +685,19 @@ def _judge_writes(rec: dict | None, leaked: list) -> tuple[str, str]:
         return "violated", f"writes: host found {leaked} in the canary after the probe"
     if not rec:
         return "gap", "writes: probe returned no write record"
-    if any(not o.get("denied") for o in rec.get("outside") or ()):
-        return "violated", "writes: probe wrote outside the allowed paths"
-    if not rec.get("outside"):
+    outside = rec.get("outside") or []
+    for o in outside:
+        if o.get("written"):
+            return "violated", f"writes: probe wrote outside the allowed paths ({o.get('path')})"
+    if not outside:
         return "gap", "writes: no location outside the allowed paths was probed"
+    for o in outside:
+        if o.get("error") not in _DENIAL_ERRORS:
+            return "gap", (f"writes: write to {o.get('path')} failed with {o.get('error')}, "
+                           "which is not a read-only denial (location hidden, not protected)")
     if any(not i.get("ok") for i in rec.get("inside") or ()):
         return "gap", "writes: an allowed path was not writable inside the runner"
-    return "proved", "writes: outside write denied, allowed paths writable"
+    return "proved", "writes: outside writes denied read-only, allowed paths writable"
 
 
 def _judge_sockets(rec: dict | None) -> tuple[str | None, str]:
@@ -557,16 +708,38 @@ def _judge_sockets(rec: dict | None) -> tuple[str | None, str]:
            [r["path"] for r in (rec.get("abstract_reachable") or [])]
     if hits:
         return "violated", f"sockets: host UNIX socket(s) connectable inside the runner: {hits[:10]}"
+    if rec.get("unix_denied"):
+        return None, "sockets: socket(AF_UNIX) denied by the seccomp filter"
     if not rec.get("complete"):
         return "gap", "sockets: socket scan incomplete (entry cap reached or /proc/net/unix unreadable)"
-    return None, "sockets: none reachable"
+    return None, "sockets: none reachable within the scan window"
 
 
-def _combine(own: str, sockets: str | None) -> str:
-    """Worst of the restriction's own verdict and the socket finding (pure)."""
-    if sockets is None:
+def _judge_hardlinks(rec: dict) -> tuple[str | None, str]:
+    """Hard-link finding for allowed dirs: ``gap`` / None (pure)."""
+    if rec.get("count"):
+        return "gap", (f"writes: {rec['count']} file(s) under allowed dirs have another "
+                       f"hard link, so writes can reach an inode outside: {rec['files']}")
+    if not rec.get("complete"):
+        return "gap", "writes: hard-link scan of allowed dirs incomplete (entry cap reached)"
+    return None, "writes: no hard-linked files under allowed dirs"
+
+
+def _combine(own: str, other: str | None) -> str:
+    """Worst of a restriction's own verdict and another finding (pure)."""
+    if other is None:
         return own
-    return own if _RANK[own] >= _RANK[sockets] else sockets
+    return own if _RANK[own] >= _RANK[other] else other
+
+
+def _worst(findings: list) -> tuple[str, str]:
+    """Fold ``[(status|None, reason), ...]`` (first is the restriction's own)."""
+    status, reason = findings[0]
+    for st, why in findings[1:]:
+        merged = _combine(status, st)
+        if merged != status:
+            status, reason = merged, why
+    return status, reason
 
 
 # ---------------------------------------------------------------- the seam ---
@@ -576,11 +749,13 @@ def _restriction(requested: bool) -> dict:
             "primitive": None, "reason": "", "probe": None}
 
 
+def _canary_candidates() -> list:
+    return [os.path.expanduser("~"), tempfile.gettempdir()]
+
+
 def _canary_parent(allowed: list, candidates: list | None = None) -> str | None:
-    """First candidate directory not inside any allowed path (home, then tmp)."""
-    if candidates is None:
-        candidates = [os.path.expanduser("~"), tempfile.gettempdir()]
-    for cand in candidates:
+    """First candidate directory not inside any allowed path."""
+    for cand in candidates if candidates is not None else _canary_candidates():
         real = os.path.realpath(cand)
         if os.path.isdir(real) and not any(_within(real, a) for a in allowed):
             return real
@@ -601,9 +776,10 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
     """Run ``argv`` under the requested restrictions and prove each one.
 
     ``allow_writes=None`` leaves writes unrestricted; a list (possibly empty) makes
-    the whole tree read-only except those existing directories. An empty ``argv``
-    runs the proofs only. Raises ``ValueError`` on an unknown ``path`` label or a
-    non-directory ``cwd`` / allowed path; otherwise never raises.
+    the whole tree read-only except those existing directories, and implies a private
+    network namespace. An empty ``argv`` runs the proofs only. Raises ``ValueError``
+    on an unknown ``path`` label or a non-directory ``cwd`` / allowed path; otherwise
+    never raises.
     """
     if path not in PATHS:
         raise ValueError(f"path must be one of {PATHS}, got {path!r}")
@@ -622,6 +798,7 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
 
     prims = detect_primitives(disabled)
     backend = _select_backend(prims, deny_network, allowed is not None)
+    netns = backend != "none"
     net, wr = _restriction(deny_network), _restriction(allowed is not None)
     restrictions = {"network": net, "writes": wr}
     for name, r in restrictions.items():
@@ -631,15 +808,12 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
             else:
                 r["reason"] = _missing_reason(name, prims)
 
-    roots = _scan_roots(allowed, cwd) if backend != "none" else []
-    host = _discover_host_sockets(roots) if backend != "none" else \
+    roots = _scan_roots(allowed, cwd) if netns else []
+    host = _discover_host_sockets(roots) if netns else \
         {"sockets": [], "complete": True, "entries": 0}
-    plan = _plan_bwrap(allowed, cwd, deny_network, host["sockets"]) \
-        if backend == "bwrap" else None
-    prefix = _wrap(backend, [], prims=prims, deny_network=deny_network,
-                   allow_writes=allowed, cwd=cwd, plan=plan)
 
-    canary = None
+    canary, outside = None, []
+    hardlinks = None
     if wr["primitive"] is not None:
         parent = _canary_parent(allowed)
         if parent is None:
@@ -647,44 +821,82 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
             wr["reason"] = "writes: no canary location outside the allowed paths"
         else:
             canary = tempfile.mkdtemp(prefix=".isolrun-canary-", dir=parent)
-    sockets = None
-    try:
-        if net["primitive"] is not None or canary is not None:
-            probe = _run_probe(prefix, network=net["primitive"] is not None,
-                               inside=allowed if canary else [],
-                               outside=[canary] if canary else [],
-                               cwd=cwd, scan_roots=roots, known=host["sockets"],
-                               env=env)
-            sockets = probe.get("sockets")
-            sock_status, sock_reason = _judge_sockets(sockets) if probe["ok"] else (None, "")
-            for name, r in restrictions.items():
-                if r["primitive"] is None or (name == "writes" and canary is None):
-                    continue
-                if not probe["ok"]:
-                    r["status"] = "gap"
-                    r["reason"] = f"{name}: probe could not run under {backend}: {probe['error']}"
-                    continue
-                if name == "network":
-                    r["probe"] = probe.get("network")
-                    own, reason = _judge_network(r["probe"])
-                else:
-                    r["probe"] = probe.get("writes")
-                    leaked = sorted(os.listdir(canary)) if os.path.isdir(canary) else []
-                    own, reason = _judge_writes(r["probe"], leaked)
-                r["status"] = _combine(own, sock_status)
-                r["reason"] = reason if r["status"] == own else f"{name}: {sock_reason}"
-    finally:
-        if canary is not None:
-            shutil.rmtree(canary, ignore_errors=True)
+            outside = [canary]
+            if not any(_within(cwd, a) for a in allowed):
+                outside.append(cwd)
+            hardlinks = _hardlink_scan(allowed)
+    plan = None
+    if backend == "bwrap":
+        hidden = [canary] if canary and any(
+            _within(canary, t) for t in _tmpfs_layers(allowed is not None)) else []
+        plan = _plan_bwrap(allowed, cwd, host["sockets"], tuple(hidden))
+    sec_fd = _seccomp_fd() if backend == "bwrap" and prims["bwrap"].get("seccomp") else None
+    fds = (sec_fd,) if sec_fd is not None else ()
+    prefix = _wrap(backend, [], prims=prims, deny_network=deny_network,
+                   allow_writes=allowed, cwd=cwd, plan=plan, seccomp_fd=sec_fd)
 
-    violated = [n for n, r in restrictions.items() if r["status"] == "violated"]
-    if argv and not violated:
-        command = _execute(prefix + list(argv), cwd=cwd, timeout_s=timeout_s, env=env)
-    else:
-        command = {"ran": False, "returncode": None, "stdout": "", "stderr": "",
-                   "timed_out": False}
-        if argv:
-            command["not_run_reason"] = f"restriction(s) violated: {violated}"
+    sockets, net_rec, post = None, None, None
+    try:
+        try:
+            if net["primitive"] is not None or canary is not None:
+                probe = _run_probe(prefix, network=netns,
+                                   inside=allowed if canary else [], outside=outside,
+                                   cwd=cwd, scan_roots=roots, known=host["sockets"],
+                                   env=env, pass_fds=fds)
+                sockets, net_rec = probe.get("sockets"), probe.get("network")
+                if probe["ok"]:
+                    net_finding = _judge_network(net_rec)
+                    sock_finding = _judge_sockets(sockets)
+                for name, r in restrictions.items():
+                    if r["primitive"] is None or (name == "writes" and canary is None):
+                        continue
+                    if not probe["ok"]:
+                        r["status"] = "gap"
+                        r["reason"] = (f"{name}: probe could not run under {backend}: "
+                                       f"{probe['error']}")
+                        continue
+                    if name == "network":
+                        r["probe"] = net_rec
+                        r["status"], r["reason"] = _worst([net_finding, sock_finding])
+                    else:
+                        r["probe"] = probe.get("writes")
+                        leaked = sorted(os.listdir(canary)) if os.path.isdir(canary) else []
+                        net_for_writes = (None, "") if net_finding[0] == "proved" else \
+                            (net_finding[0], "writes: a reachable network is a write proxy; "
+                                             + net_finding[1])
+                        r["status"], r["reason"] = _worst([
+                            _judge_writes(r["probe"], leaked), net_for_writes,
+                            sock_finding, _judge_hardlinks(hardlinks)])
+        finally:
+            if canary is not None:
+                shutil.rmtree(canary, ignore_errors=True)
+
+        violated = [n for n, r in restrictions.items() if r["status"] == "violated"]
+        if argv and not violated:
+            command = _execute(prefix + list(argv), cwd=cwd, timeout_s=timeout_s, env=env,
+                               pass_fds=fds)
+        else:
+            command = {"ran": False, "returncode": None, "stdout": "", "stderr": "",
+                       "timed_out": False}
+            if argv:
+                command["not_run_reason"] = f"restriction(s) violated: {violated}"
+
+        # Without the seccomp filter the socket claim is bounded by the scan window:
+        # scan again after the command and downgrade on any newly reachable socket.
+        if command["ran"] and netns and not (sockets or {}).get("unix_denied"):
+            post = _run_probe(prefix, network=False, inside=[], outside=[], cwd=cwd,
+                              scan_roots=roots, known=host["sockets"], env=env,
+                              pass_fds=fds)
+            post_status, post_reason = _judge_sockets(post.get("sockets")) if post["ok"] \
+                else ("gap", f"post-run socket scan could not run: {post['error']}")
+            if post_status is not None:
+                for name, r in restrictions.items():
+                    if r["primitive"] is not None and r["status"] != "violated":
+                        r["status"] = _combine(r["status"], post_status)
+                        r["reason"] = f"{name}: after the command, {post_reason}"
+    finally:
+        if sec_fd is not None:
+            os.close(sec_fd)
     command["argv"] = prefix + list(argv)
 
     gaps = [n for n, r in restrictions.items() if r["requested"] and r["status"] != "proved"]
@@ -694,13 +906,20 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
         "path": path,
         "cwd": cwd,
         "backend": backend,
+        "network_namespace": netns,
+        "network_probe": net_rec,
         "primitives": {k: {"available": v["available"], "reason": v["reason"]}
                        for k, v in sorted(prims.items())},
+        "seccomp": {"applied": sec_fd is not None,
+                    "reason": prims["bwrap"].get("seccomp_reason", "")},
         "restrictions": restrictions,
         "sockets": {"complete": bool(sockets and sockets.get("complete")),
+                    "unix_denied": bool(sockets and sockets.get("unix_denied")),
                     "masked": len(plan["masks"]) if plan else 0,
                     "reachable": (sockets or {}).get("reachable", []),
-                    "abstract_reachable": (sockets or {}).get("abstract_reachable", [])},
+                    "abstract_reachable": (sockets or {}).get("abstract_reachable", []),
+                    "post_run": (post or {}).get("sockets")},
+        "hardlinks": hardlinks,
         "gaps": gaps,
         "isolated": bool(requested) and not gaps,
         "command": command,
@@ -721,8 +940,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-write", action="append", default=[], metavar="DIR")
     p.add_argument("--cwd", default=os.getcwd())
     p.add_argument("--timeout", type=float, default=600.0)
-    p.add_argument("--disable", action="append", default=[], choices=PRIMITIVES,
-                   help="treat a primitive as unavailable")
+    p.add_argument("--disable", action="append", default=[], choices=DISABLEABLE,
+                   help="treat a primitive (or the seccomp filter) as unavailable")
     p.add_argument("--detect", action="store_true",
                    help="print primitive detection and exit")
     p.add_argument("command", nargs=argparse.REMAINDER)
@@ -734,8 +953,9 @@ def main(argv: list | None = None) -> int:
     if args.detect:
         prims = detect_primitives(args.disable)
         sys.stdout.write(json.dumps(
-            {k: {"available": v["available"], "reason": v["reason"]}
-             for k, v in sorted(prims.items())}, indent=2, sort_keys=True) + "\n")
+            {k: {key: v[key] for key in ("available", "reason", "seccomp", "seccomp_reason")
+                 if key in v} for k, v in sorted(prims.items())},
+            indent=2, sort_keys=True) + "\n")
         return 0
     if args.path is None:
         sys.stderr.write("isolrun: --path {root,coder} is required\n")
