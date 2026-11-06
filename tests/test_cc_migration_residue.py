@@ -276,9 +276,6 @@ class TestMainRealRepo(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue() + err.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
     """A generated host bundle (dist/<host>/, scripts/hostbundle.py) carries copies of
@@ -302,3 +299,16 @@ class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
         hits = residue.find_residue_in_text("dist/antigravity/scripts/contextgraph.py",
                                             "ReadMediaFile(x)\n")
         self.assertEqual(len(hits), 1)
+
+    def test_a_non_atlas_split_or_skill_in_the_bundle_is_still_caught(self) -> None:
+        """Pins _ATLAS_SPLIT_PREFIX: only the atlas skill's stage files map to its SKILL.md."""
+        for rel in ("dist/antigravity/skills/atlas-weave/SKILL.md",
+                    "dist/antigravity/skills/atlas-weave/references/01-state-machine.md",
+                    "dist/antigravity/skills/other/references/01-x.md",
+                    "dist/antigravity/skills/atlas-resume/references/01-x.md"):
+            with self.subTest(rel=rel):
+                self.assertEqual(len(residue.find_residue_in_text(rel, self.TOKEN)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
