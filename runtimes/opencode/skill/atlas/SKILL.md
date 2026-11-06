@@ -93,21 +93,22 @@ effect ONCE at the very start of every run — the INIT stage, on the first `Bas
 holds for the whole run:
 
 ```
-export ATLAS_PLUGIN_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+export ATLAS_PLUGIN_ROOT="$(python3 -I -c 'import json,os,sys; d=os.environ.get("XDG_DATA_HOME") or os.path.join(os.environ.get("HOME") or os.path.expanduser("~"),".local","share"); r=json.load(open(os.path.join(d,"atlas-orchestrator","plugin-roots.json"))).get("opencode",""); sys.stdout.write(r if os.path.isabs(r) else "")' 2>/dev/null)"
+python3 -I "$ATLAS_PLUGIN_ROOT/scripts/pluginroot.py" check "$ATLAS_PLUGIN_ROOT" || echo "ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root (register one: python3 <atlas-root>/scripts/pluginroot.py register opencode <atlas-root>)"
 export ATLAS_SESSION_ID="$(uuidgen || cat /proc/sys/kernel/random/uuid | tr -d '-')"
 export PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1
 export PYTHONPATH="$ATLAS_PLUGIN_ROOT"
 export ATLAS_ORIG_PYTHONPATH="${ATLAS_ORIG_PYTHONPATH:-}"   # empty marker: proccap.target_env strips the pinned PYTHONPATH for the target's own build (parity with the old hook)
 ```
 
-**NOTE:** `ATLAS_PLUGIN_ROOT` must be computed as shown above, never hardcoded to a literal
-path. An earlier draft of this port hardcoded a single developer machine's absolute path here,
-which silently broke `from scripts import <mod>` (ModuleNotFoundError at the very first Bash
-call) on every other install. If this skill's own file is not itself inside the repo whose
-`scripts/` package it needs (e.g. a symlinked/copied opencode skill install), replace the
-`git rev-parse` fallback with whatever concrete path this install actually uses -- but that
-substitution must happen once, deliberately, at install time, never left as a silent per-machine
-assumption baked into shared, checked-in prose.
+**NOTE (A5, #33): the plugin root comes from the INSTALL, never from the target.** It is read
+from the plugin-root receipt under the user's data home (`plugin-roots.json`, written by
+`scripts/atlasctl.py` or by `scripts/pluginroot.py register opencode <root>` for a development
+checkout) with an isolated interpreter, then checked by `scripts/pluginroot.py check`. Never derive
+it from the working directory (`git rev-parse`, `pwd`): the working directory is the untrusted
+target, and a target shipping `scripts/__init__.py` + `scripts/verdict.py` would replace the frozen
+gate. If the check prints `ATLAS-PRECONDITION-FAILED`, **abort the run** and report the line; do not
+substitute any other path.
 
 **SUBSTITUTION RULE -- read before ANY quoted-heredoc `python3` call below.** Inside a **quoted**
 heredoc (using `<<` followed by a quoted `PY` marker) bash does **NOT** expand `$ATLAS_SESSION_ID`:

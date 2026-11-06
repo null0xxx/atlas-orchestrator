@@ -87,9 +87,10 @@ reproducible without a network call.
 
 - No `SessionStart` hook: the INIT stage itself exports `ATLAS_PLUGIN_ROOT` / `ATLAS_SESSION_ID`
   / `PYTHONPATH` / `PYTHONSAFEPATH` / `PYTHONNOUSERSITE` once, relying on opencode's `Bash` tool
-  running a **persistent** shell session for the rest of the run. `ATLAS_PLUGIN_ROOT` is
-  computed (`git rev-parse --show-toplevel`), never a literal path — a hardcoded developer path
-  here previously broke every install but the one it was written on.
+  running a **persistent** shell session for the rest of the run. `ATLAS_PLUGIN_ROOT` is read
+  from the plugin-root receipt (`scripts/pluginroot.py`; A5, #33), never computed from the
+  target's working directory and never a literal developer path. A development checkout is
+  registered once with `python3 scripts/pluginroot.py register opencode "$PWD"`.
 - No backgrounded-Bash/poll pattern: `runcheck`'s long verify step runs as one synchronous
   `Bash` call with the tool's largest accepted timeout, since opencode's `Bash` has no
   background-and-poll equivalent to Claude Code's `BashOutput`.

@@ -27,6 +27,8 @@ class TestAtlasCtl(unittest.TestCase):
     p=catalogue/'package-000'/f'nested-{number:02d}'/'SKILL.md'; p.parent.mkdir(parents=True); p.write_text('fixture')
    (catalogue/'.atlas-catalogue.json').write_text(json.dumps({'package_count':116,'expanded_skill_count':153}))
   p=self.repo/'runtimes/opencode/agent/elite-coder.md'; p.parent.mkdir(parents=True); p.write_text('role')
+  for rel,text in (('scripts/__init__.py',''),('scripts/verdict.py','# fixture gate\n'),('.claude-plugin/plugin.json',json.dumps({'name':'atlas-orchestrator'}))):
+   p=self.repo/rel; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text)
   self.commit('initial')
   self.checkout=Path(atlasctl.paths(self.home)['checkout'])
   self.repo_patch=mock.patch.object(atlasctl,'REPO',str(self.repo)); self.repo_patch.start()
@@ -227,3 +229,17 @@ class TestAtlasCtl(unittest.TestCase):
    atlasctl.main(['plan', '--home', str(self.home), '--hosts', 'agy', '--workspace', str(workspace)])
   self.assertEqual(plan.call_args.args, (self.home, 'stable', str(self.repo), ('agy',)))
   self.assertEqual(plan.call_args.kwargs, {'workspace': workspace})
+ def test_opencode_apply_registers_the_trusted_plugin_root(self):
+  atlasctl.apply(self.home,'main',str(self.repo),('opencode',))
+  receipt=self.home/'.local/share/atlas-orchestrator/plugin-roots.json'
+  self.assertEqual(json.loads(receipt.read_text())['opencode'],str(self.checkout.resolve()))
+ def test_codex_only_apply_writes_no_opencode_receipt(self):
+  atlasctl.apply(self.home,'main',str(self.repo),('codex',))
+  self.assertFalse((self.home/'.local/share/atlas-orchestrator/plugin-roots.json').exists())
+ def test_a_failed_apply_restores_the_previous_receipt(self):
+  receipt=self.home/'.local/share/atlas-orchestrator/plugin-roots.json'
+  receipt.parent.mkdir(parents=True); receipt.write_text('{"antigravity": "/elsewhere"}')
+  with mock.patch.object(atlasctl,'_install_links',side_effect=RuntimeError('boom')):
+   with self.assertRaises(RuntimeError): atlasctl.apply(self.home,'main',str(self.repo),('opencode',))
+  self.assertEqual(receipt.read_text(),'{"antigravity": "/elsewhere"}')
+

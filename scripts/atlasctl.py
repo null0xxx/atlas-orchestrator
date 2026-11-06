@@ -18,6 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+if __package__ in (None, ""):  # `python3 scripts/atlasctl.py`: make `scripts` importable
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import pluginroot  # noqa: E402
+
 
 REPO = "https://github.com/null0xxx/atlas-orchestrator.git"
 PLUGIN = "atlas-orchestrator@atlas-orchestrator"
@@ -395,7 +399,9 @@ def apply(home: Path, ref: str, repository: str | None = None,
     if checkout.exists():
         _validate_links(specs, home, workspace)
     installed: list[str] = []
-    original_state = {state_path: state_path.read_bytes() if state_path.exists() else None}
+    receipt = pluginroot.receipt_path(home / ".local" / "share")
+    original_state = {path: path.read_bytes() if path.exists() else None
+                      for path in (state_path, receipt)}
     host_state = _host_snapshot(home)
     previous: str | None = None
     created_checkout = not checkout.exists()
@@ -409,6 +415,10 @@ def apply(home: Path, ref: str, repository: str | None = None,
         _validate_links(specs, home, workspace)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
+        if "opencode" in selected:
+            # A5 (#33): the OpenCode INIT reads its plugin root from this receipt,
+            # never from the target repository's working directory.
+            pluginroot.register("opencode", checkout, data_home=home / ".local" / "share")
         current = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
         commands = {host: commands for host, commands in _host_commands(
             checkout, update=original_state[state_path] is not None).items() if host in selected}
