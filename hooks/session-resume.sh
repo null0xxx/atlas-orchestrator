@@ -124,7 +124,7 @@ for state_path in sorted(glob.glob(os.path.join(atlas_dir, "*", "state.json"))):
     if not isinstance(state, dict):
         continue
     current = state.get("current_state")
-    if not isinstance(current, str) or not current or current == "OUTPUT":
+    if not isinstance(current, str) or not current or current in ("OUTPUT", "DONE"):
         continue
     run_id = state.get("run_id")
     if not isinstance(run_id, str) or not run_id:

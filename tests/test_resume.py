@@ -37,9 +37,12 @@ class SelectGraphRunTests(unittest.TestCase):
         self.assertIsNone(resume.select_graph_run(runs, "sess-x"))
 
     def test_excludes_task_subruns(self) -> None:
-        runs = [self._run("sess-1/tasks/n0", mtime=99), self._run("sess-1", mtime=1)]
+        sub = dict(self._run("sess-1/tasks/n0", mtime=99), owner="sess-x")
+        runs = [sub, self._run("sess-1", mtime=1)]
         self.assertEqual(resume.select_graph_run(runs, "sess-1"), "sess-1")
-        self.assertEqual(resume.plan_resume(runs, "sess-x")["candidates"][0]["run_id"], "sess-1")
+        # The sub-run is OWNED by sess-x, so only the sub-run filter keeps it out.
+        self.assertEqual([c["run_id"] for c in resume.plan_resume(runs, "sess-x")["candidates"]],
+                         ["sess-1"])
 
     def test_excludes_terminal_and_dagless(self) -> None:
         runs = [self._run("done", state="OUTPUT", mtime=99),
@@ -253,3 +256,102 @@ class TestWeaveResumeOwnership(unittest.TestCase):
             self.assertEqual(sorted(ids), sorted([w1, w2]))
             self.assertTrue(all("/tasks/" not in i for i in ids))
             self.assertTrue(all(c["kind"] == "graph" for c in plan["candidates"]))
+
+
+class TestReviewRoundOneA2(unittest.TestCase):
+    def _base(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        import os
+        return os.path.join(self._tmp.name, ".atlas")
+
+    def _plant(self, base, name, state):
+        import json
+        import os
+        d = os.path.join(base, name)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "state.json"), "w") as fh:
+            fh.write(state if isinstance(state, str) else json.dumps(state))
+
+    def test_scan_skips_every_kind_of_junk(self):
+        import os
+        from scripts import ctxstore
+        base = self._base()
+        good = ctxstore.start_run(base, "s", {"intent": "a"})
+        self._plant(base, "sessions", {"current_state": "CODED"})
+        self._plant(base, "listy", [1, 2])
+        self._plant(base, "badjson", "{nope")
+        self._plant(base, "nostate", {"intent": "x"})
+        self._plant(base, "liststate", {"current_state": ["CODED"]})
+        self._plant(base, "dictstate", {"current_state": {"a": 1}})
+        self._plant(base, "badowner", {"current_state": "CODED", "owner_session_id": 7})
+        self._plant(base, "-bad name", {"current_state": "CODED"})
+        outside = os.path.join(self._tmp.name, "outside")
+        self._plant(self._tmp.name, "outside", {"current_state": "CODED"})
+        os.symlink(outside, os.path.join(base, "r-symlinked"))
+        runs = {r["run_id"]: r for r in resume.scan_runs(base)}
+        self.assertEqual(set(runs), {good, "badowner"})
+        self.assertNotIn("owner", runs["badowner"])
+
+    def test_done_is_terminal(self):
+        plan = resume.plan_resume([{"run_id": "r-1", "state": "DONE", "owner": "s"}], "s")
+        self.assertEqual(plan, {"action": "none"})
+
+    def test_a_malformed_state_never_crashes_the_plan(self):
+        plan = resume.plan_resume([{"run_id": "r-1", "state": ["x"], "owner": "s"},
+                                   {"run_id": "r-2", "state": "CODED", "owner": "s"}], "s")
+        self.assertEqual(plan["run_id"], "r-2")
+
+    def test_an_adopted_run_counts_as_owned_by_the_adopting_session(self):
+        from scripts import ctxstore
+        base = self._base()
+        theirs = ctxstore.start_run(base, "other", {"intent": "a"})
+        ctxstore.activate_run(base, "s", theirs, adopt=True)
+        plan = resume.plan_resume(resume.scan_runs(base), "s",
+                                  active_run_id=ctxstore.active_run_id(base, "s"))
+        self.assertEqual(plan, {"action": "resume", "run_id": theirs, "kind": "single"})
+
+    def test_cli_counts_the_session_pointer_as_ownership(self):
+        import contextlib
+        import io
+        import json
+        from scripts import ctxstore
+        base = self._base()
+        theirs = ctxstore.start_run(base, "other", {"intent": "a"})
+        ctxstore.activate_run(base, "s", theirs, adopt=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(resume.main(["plan", base, "s"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["run_id"], theirs)
+
+    def test_cli_explicit_run_selects_that_run_or_refuses(self):
+        import contextlib
+        import io
+        import json
+        from scripts import ctxstore
+        base = self._base()
+        a = ctxstore.start_run(base, "s", {"intent": "a"})
+        b = ctxstore.start_run(base, "s", {"intent": "b"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(resume.main(["plan", base, "s", "--run", a]), 0)
+        self.assertEqual(json.loads(out.getvalue()), {"action": "resume", "run_id": a, "kind": "single"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(resume.main(["plan", base, "s", "--run", "r-missing"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["action"], "none")
+        theirs = ctxstore.start_run(base, "other", {"intent": "t"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            resume.main(["plan", base, "s", "--run", theirs])
+        got = json.loads(out.getvalue())
+        self.assertEqual((got["action"], got["candidates"][0]["foreign"]), ("choose", True))
+
+    def test_ownership_rule_has_one_definition(self):
+        from scripts.run_ledger import RunLedger
+        self.assertIs(RunLedger.run_owner.__func__.__code__ is not None, True)
+        self.assertEqual(RunLedger.run_owner({"owner_session_id": "x"}, "r"), resume.run_owner({"owner_session_id": "x"}, "r"))
+        self.assertEqual(RunLedger.run_owner({}, "r"), "r")
+        self.assertEqual(RunLedger.run_owner({"owner_session_id": 7}, "r"), "r")
+

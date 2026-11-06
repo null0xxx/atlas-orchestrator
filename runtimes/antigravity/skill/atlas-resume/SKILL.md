@@ -34,7 +34,7 @@ Inspect `.atlas/` in the current project workspace:
 ### 3. Graph Run Resumption (`atlas-weave`)
 
 If `plan.dag.json` exists in `.atlas/<run_id>/`:
-1. Use `scripts/resume.py` (`select_graph_run`) to identify the authoritative graph root.
+1. Identify the graph root with `python3 -m scripts.resume plan .atlas <session id>` (A2, #30): resume only on `action: resume`; on `action: choose` ask the user (headless: resume nothing). Never pick by modification time.
 2. Load the DAG and check node status:
    - Nodes marked `DONE` remain settled and are never re-executed.
    - Nodes marked `RUNNING` or `FAILED` are reset to `PENDING` if their worker process has terminated.
@@ -45,7 +45,7 @@ If `plan.dag.json` exists in `.atlas/<run_id>/`:
 ### 4. Single-Change Run Resumption (`atlas`)
 
 If no `plan.dag.json` is present:
-1. Identify the active run directory (the most recently modified `.atlas/<run_id>/` where `current_state != "OUTPUT"`).
+1. Identify the run with `python3 -m scripts.resume plan .atlas <session id>` (A2, #30): resume only on `action: resume`; on `action: choose` ask the user (headless: resume nothing). Never pick by modification time.
 2. Inspect `current_state` in `state.json`:
    - `INIT` / `INTENT_CAPTURED`: re-read intent from `packet.json` or user prompt, proceed to `TRIAGED`.
    - `TRIAGED`: verify scope and grounding context, proceed to `GROUNDED`.

@@ -580,8 +580,9 @@ esac
 # failure mode of its own: a rejected session_id silently leaves
 # ATLAS_SESSION_ID unset, and that unset variable has TWO known downstream
 # consequences, both accepted here rather than fixed here:
-#   1. `scripts/resume.py` falls through to `max(candidates, key=mtime)` and can
-#      resume a DIFFERENT run.
+#   1. `/atlas-resume` cannot attribute runs to this session (since A2, #30 it
+#      never guesses by mtime: every run then reads as foreign and is offered as
+#      a choice instead of being resumed).
 #   2. `skills/atlas/SKILL.md:250,266` interpolate the unset variable into
 #      `/tmp/atlas-$ATLAS_SESSION_ID-packet.json`, which collapses to the FIXED,
 #      world-writable path `/tmp/atlas--packet.json` and is then written and

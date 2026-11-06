@@ -65,8 +65,10 @@ relative path instead of reinforcing them.
      other sessions' runs, are unfinished. **Never pick one yourself.** Interactive: ask the user
      with `AskUserQuestion`, listing each candidate's `run_id`, `state`, `kind` and owning session, with
      "start fresh instead" as an option; a `foreign: true` candidate also needs the user's explicit
-     yes to adopting it (see `--adopt-confirmed` below). Headless: stop and print the candidate
-     list verbatim.
+     yes to adopting it (see `--adopt-confirmed` below). Headless: resume NOTHING — print the
+     candidates' `run_id`s and states, then continue with the session's own request (if any) as a
+     fresh run. A headless caller that already knows which run it wants names it explicitly by
+     appending `--run <run_id>` to the plan command; a foreign run still needs adoption consent.
 
 ### Graph run (atlas-weave) — re-derive the frontier by pure projection
 

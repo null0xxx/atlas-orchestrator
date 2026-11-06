@@ -361,9 +361,9 @@ class RunLedger:
 
     @classmethod
     def run_owner(cls, state: dict, run_id: str) -> str:
-        """The session that owns a run; a legacy run (no owner recorded) owns itself."""
-        owner = state.get("owner_session_id") if isinstance(state, dict) else None
-        return owner if isinstance(owner, str) and owner else str(run_id)
+        """The session that owns a run (single definition: ``resume.run_owner``)."""
+        from scripts import resume
+        return resume.run_owner(state, run_id)
 
     @classmethod
     def _read_state_or_empty(cls, base: str, run_id: str) -> dict:

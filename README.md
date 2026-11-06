@@ -140,7 +140,7 @@ Then hand it real work. **Inside a Claude Code session**, type a slash command:
 ```
 /atlas-orchestrator:atlas fix the off-by-one in pagination  verify_cmd: pytest -q  success: page 2 returns rows 11–20  scope: api/pagination.py
 /atlas-orchestrator:atlas-weave add a --json flag to the export, importer, and CLI  verify_cmd: make test  success: all three accept --json  scope: src/export.py src/import.py src/cli.py
-/atlas-orchestrator:atlas-resume                # pick up the newest interrupted run from its on-disk ledger
+/atlas-orchestrator:atlas-resume                # continue this session's interrupted run (asks when ambiguous)
 ```
 
 **Headless / CI** — one-shot, non-interactive:
