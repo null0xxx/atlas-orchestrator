@@ -230,7 +230,7 @@ class TestBothRuntimesDocumentTheClosedBehaviour(unittest.TestCase):
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
                 text = skill.read_text(encoding="utf-8")
-                self.assertIn('git worktree add -B "atlas/$(basename "$RUN_DIR")" "$RUN_DIR/worktree"', text)
+                self.assertIn('git worktree add -B "atlas/$(printf %s "${RUN_DIR#.atlas/}" | tr / -)" "$RUN_DIR/worktree"', text)
                 self.assertNotIn("atlas/$ATLAS_SESSION_ID", text)
 
 

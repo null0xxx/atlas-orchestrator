@@ -334,6 +334,76 @@ class TestLedgerLinesCarryTheRealRunId(_Base):
         self.assertEqual(ids, {r1: {r1}, r2: {r2}})
 
 
+class TestReviewRoundTwo(_Base):
+    """Findings from the 88f0e04 verification review."""
+
+    def test_a_pointer_to_a_symlinked_run_dir_with_state_is_ignored(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        target = pathlib.Path(self._tmp.name) / "outside"
+        target.mkdir()
+        (target / "state.json").write_text("{}")
+        (pathlib.Path(self.base) / "r-planted").symlink_to(target)
+        (pathlib.Path(self.base) / "sessions" / ("%s.json" % self.sid)).write_text(
+            json.dumps({"active_run_id": "r-planted"}))
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+
+    def test_a_pointer_naming_a_nested_path_is_ignored(self):
+        ctxstore.start_run(self.base, self.sid, _packet("r"))
+        nested = pathlib.Path(self.base) / "a" / "b"
+        nested.mkdir(parents=True)
+        (nested / "state.json").write_text("{}")
+        (pathlib.Path(self.base) / "sessions" / ("%s.json" % self.sid)).write_text(
+            json.dumps({"active_run_id": "a/b"}))
+        self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
+
+    def test_activate_refuses_a_symlinked_run_dir(self):
+        target = pathlib.Path(self._tmp.name) / "outside"
+        target.mkdir()
+        (target / "state.json").write_text(json.dumps({"current_state": "INIT",
+                                                        "owner_session_id": self.sid}))
+        pathlib.Path(self.base).mkdir(parents=True)
+        (pathlib.Path(self.base) / "r-planted").symlink_to(target)
+        with self.assertRaises(ValueError):
+            ctxstore.activate_run(self.base, self.sid, "r-planted")
+
+    def test_activate_refuses_a_symlinked_pointer_dir(self):
+        r1 = ctxstore.start_run(self.base, self.sid, _packet("a"))
+        sessions = pathlib.Path(self.base) / "sessions"
+        moved = pathlib.Path(self._tmp.name) / "s2"
+        sessions.rename(moved)
+        sessions.symlink_to(moved)
+        with self.assertRaises(ctxstore.SessionPointerError):
+            ctxstore.activate_run(self.base, self.sid, r1)
+
+    def test_activate_refuses_a_non_object_state(self):
+        pathlib.Path(self.base, "r-odd").mkdir(parents=True)
+        pathlib.Path(self.base, "r-odd", "state.json").write_text("[]")
+        with self.assertRaises(ValueError):
+            ctxstore.activate_run(self.base, self.sid, "r-odd")
+
+    def test_activate_refuses_an_unsafe_session(self):
+        r1 = ctxstore.start_run(self.base, self.sid, _packet("a"))
+        with self.assertRaises(ValueError):
+            ctxstore.activate_run(self.base, "../x", r1)
+
+    def test_a_node_key_needs_an_existing_root(self):
+        with self.assertRaises(ValueError):
+            ctxstore.start_run(self.base, "%s/tasks/n1" % self.sid, _packet("node"))
+        self.assertFalse((pathlib.Path(self.base) / self.sid).exists())
+
+    def test_a_node_key_refuses_a_symlinked_base(self):
+        elsewhere = pathlib.Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        pathlib.Path(self.base).symlink_to(elsewhere)
+        with self.assertRaises(ctxstore.SessionPointerError):
+            ctxstore.start_run(self.base, "%s/tasks/n1" % self.sid, _packet("node"))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_the_reserved_name_is_not_a_node_root(self):
+        with self.assertRaises(ValueError):
+            ctxstore.start_run(self.base, "sessions/tasks/n1", _packet("node"))
+
+
 class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
     """Pin the call site: every host's /atlas INIT uses start_run, and no INIT
     block tells the model to absorb a new request into a resumable run."""
@@ -369,6 +439,19 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
                     "runtimes/opencode/skill/atlas-resume/SKILL.md"):
             text = (_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("ctxstore.activate_run(", text, rel)
+
+    def test_resume_never_adopts_without_explicit_consent(self):
+        for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
+                    "runtimes/opencode/skill/atlas-resume/SKILL.md"):
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn('adopt = owner != "$ATLAS_SESSION_ID"', text, rel)
+            self.assertIn('adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"', text, rel)
+
+    def test_node_worktree_branch_includes_the_root_run(self):
+        for rel in self.HOSTS:
+            text = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn('-B "atlas/$(basename "$RUN_DIR")"', text, rel)
+            self.assertIn('-B "atlas/$(printf %s "${RUN_DIR#.atlas/}" | tr / -)"', text, rel)
 
     def test_codex_run_dir_sites_use_the_core_wrapper(self):
         text = (_ROOT / "runtimes/codex/skill/atlas/SKILL.md").read_text(encoding="utf-8")

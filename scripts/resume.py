@@ -53,13 +53,16 @@ def select_graph_run(runs: list[dict], session_id: str) -> str | None:
         return None
     # A1 (#29): new run ids never equal the session id; prefer the recorded owner,
     # then the legacy identity (run id == session id), then the newest.
-    for r in candidates:
-        if r.get("owner") == session_id:
-            return r["run_id"]
-    for r in candidates:
-        if r.get("run_id") == session_id and not r.get("owner"):
-            return r["run_id"]
-    return max(candidates, key=lambda r: (r.get("mtime", 0), r.get("run_id", "")))["run_id"]
+    def newest(rs):
+        return max(rs, key=lambda r: (r.get("mtime", 0), r.get("run_id", "")))["run_id"]
+
+    owned = [r for r in candidates if r.get("owner") == session_id]
+    if owned:
+        return newest(owned)
+    legacy = [r for r in candidates if r.get("run_id") == session_id and not r.get("owner")]
+    if legacy:
+        return newest(legacy)
+    return newest(candidates)
 
 
 def resume(dag: dict) -> dict:

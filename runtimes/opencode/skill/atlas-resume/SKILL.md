@@ -69,17 +69,23 @@ broken relative path instead of reinforcing them.
   run_id = sys.argv[1]
   try:
       st = ctxstore.get_state(".atlas", run_id)
-      owner = ctxstore.run_owner(st, run_id)
-      adopt = owner != "$ATLAS_SESSION_ID"
+      owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
+      adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"
       ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
-  except (OSError, ValueError, PermissionError) as exc:
+  except PermissionError as exc:
+      print("RESUME_NEEDS_ADOPTION: %s" % exc)
+      raise SystemExit(4)
+  except Exception as exc:
       print("RESUME_REFUSED: %s" % exc)
       raise SystemExit(3)
   print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
   PY
   ```
     On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
-    nothing else may be substituted. A run adopted from another session is reported as such.
+    nothing else may be substituted. On `RESUME_NEEDS_ADOPTION` the run belongs to ANOTHER session,
+    which may still be driving it: never adopt on your own. Interactive: ask the user, naming the
+    run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
+    as the second argument. Headless: stop and report the line.
 
 4g. **Reset the orphaned frontier.** Read `plan.dag.json`; `dag = resume.resume(dag)` — this resets
     every orphaned `RUNNING` job (its inner-atlas agent died with the turn) back to `PENDING` and
@@ -117,17 +123,23 @@ broken relative path instead of reinforcing them.
   run_id = sys.argv[1]
   try:
       st = ctxstore.get_state(".atlas", run_id)
-      owner = ctxstore.run_owner(st, run_id)
-      adopt = owner != "$ATLAS_SESSION_ID"
+      owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
+      adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"
       ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
-  except (OSError, ValueError, PermissionError) as exc:
+  except PermissionError as exc:
+      print("RESUME_NEEDS_ADOPTION: %s" % exc)
+      raise SystemExit(4)
+  except Exception as exc:
       print("RESUME_REFUSED: %s" % exc)
       raise SystemExit(3)
   print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
   PY
   ```
     On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
-    nothing else may be substituted. A run adopted from another session is reported as such.
+    nothing else may be substituted. On `RESUME_NEEDS_ADOPTION` the run belongs to ANOTHER session,
+    which may still be driving it: never adopt on your own. Interactive: ask the user, naming the
+    run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
+    as the second argument. Headless: stop and report the line.
 
 4s. **Read the ledger, do not restart.** Read the immutable `intent` + frozen `success_criteria`
     (never re-derive), the `stages` ledger + `current_state`, `refine_passes`, `verify_cmd`,

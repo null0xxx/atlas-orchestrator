@@ -122,3 +122,9 @@ class TestSelectGraphRunPrefersTheOwningSession(unittest.TestCase):
         runs = [{"run_id": "sess-1", "has_dag": True, "state": "SCHEDULE", "mtime": 1},
                 {"run_id": "r-2", "has_dag": True, "state": "SCHEDULE", "mtime": 9, "owner": "sess-2"}]
         self.assertEqual(resume.select_graph_run(runs, "sess-1"), "sess-1")
+
+    def test_the_owned_choice_does_not_depend_on_scan_order(self):
+        a = {"run_id": "r-old", "has_dag": True, "state": "SCHEDULE", "mtime": 1, "owner": "s"}
+        b = {"run_id": "r-new", "has_dag": True, "state": "SCHEDULE", "mtime": 9, "owner": "s"}
+        self.assertEqual(resume.select_graph_run([a, b], "s"), "r-new")
+        self.assertEqual(resume.select_graph_run([b, a], "s"), "r-new")

@@ -250,9 +250,10 @@ class RunLedger:
     def start_run(cls, base: str, session_id: str, task_packet: dict) -> str:
         """Start a NEW run for one request in ``session_id`` and return its ``run_id``.
 
-        Never touches an earlier run of the session: a new request beside an
-        interrupted run, or an identical retry after a finished one, gets its own
-        directory, packet and refine budget. validate -> write: every check on the
+        For a session id, never touches an earlier run of the session: a new request
+        beside an interrupted run, or an identical retry after a finished one, gets its
+        own directory, packet and refine budget. For a weave NODE key the child keeps
+        ``init_run``'s idempotence (see the node branch below). validate -> write: every check on the
         session id and the pointer location runs BEFORE anything is created, so a
         refusal leaves no orphan run behind. The session's active pointer is moved
         only after the new run's state exists, so a crash in between leaves the
@@ -266,8 +267,18 @@ class RunLedger:
             # A weave NODE key (`<session>/tasks/<node_id>`): the inner atlas INIT of a
             # node creates its child run under the root and never moves the pointer (B1).
             parts = [head] + rest.split("/")
-            if not all(cls.valid_run_id(x) for x in parts) or parts[1:2] != ["tasks"] or len(parts) != 3:
+            if (not all(cls.valid_run_id(x) for x in parts) or parts[1:2] != ["tasks"]
+                    or len(parts) != 3 or head == SESSION_POINTER_DIR):
                 raise ValueError("unsafe node run key: %r" % (session_id,))
+            base_dir = pathlib.Path(base)
+            if base_dir.is_symlink() or (base_dir / SESSION_POINTER_DIR).is_symlink():
+                raise SessionPointerError("symlinked run base or session pointer dir: %s" % base_dir)
+            root = cls.active_run_id(base, head) or head
+            root_dir = base_dir / root
+            if root_dir.is_symlink() or not (root_dir / "state.json").is_file():
+                raise ValueError("node %r has no root run to live in" % (session_id,))
+            # NOTE: a node key keeps init_run's idempotence -- re-dispatching a node with
+            # the same packet continues its existing child run (weave lease semantics).
             return cls.init_run(base, session_id, task_packet)["run_id"]
         if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
             raise ValueError("unsafe session_id: %r" % (session_id,))
@@ -326,7 +337,14 @@ class RunLedger:
                 "symlinked run base or session pointer dir: %s" % pointer.parent)
         if d.is_symlink() or not d.is_dir() or not (d / "state.json").is_file():
             raise ValueError("no such run: %r" % (run_id,))
-        st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        try:
+            st = json.loads((d / "state.json").read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError("unreadable state for run %r: %s" % (run_id, exc)) from exc
+        if not isinstance(st, dict):
+            raise ValueError("state for run %r is not an object" % (run_id,))
+        if pointer.exists() and not pointer.is_symlink() and not pointer.is_file():
+            raise SessionPointerError("session pointer is not a regular file: %s" % pointer)
         if st.get("current_state") in TERMINAL_RUN_STATES:
             raise ValueError("run %r is finished (%s); it cannot be resumed"
                              % (run_id, st.get("current_state")))
