@@ -66,7 +66,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import frontmatter  # noqa: E402  (path shim precedes this import)
+from scripts import frontmatter, pluginroot  # noqa: E402  (path shim precedes this import)
 
 _PROFILE_DIR = ("references", "host-profiles")
 _REQUIRED_KEYS = (
@@ -255,6 +255,86 @@ def _preamble(profile: dict, skill: str) -> str:
         f"- Paths such as `scripts/...` and `references/...` are relative to this plugin's "
         f"root, the directory holding `{profile['manifest']['path']}`.\n"
         f"- Status: {profile['status_note']}\n\n"
+        + bootstrap_section(profile)
+    )
+
+
+def bootstrap_block(host: str, session_prefix: str) -> str:
+    """The shell block that establishes the plugin root and the isolated Python env (pure).
+
+    The root comes ONLY from the A5 install receipt, read by
+    ``pluginroot.BOOTSTRAP_READER`` (verbatim, for ``host``) in an isolated
+    interpreter; the target's git toplevel is passed solely so an overlapping root
+    is refused. On success it prints one ``ATLAS_ENV: export ...`` line --
+    ``PYTHONSAFEPATH=1``, ``PYTHONNOUSERSITE=1``, ``PYTHONPATH`` and
+    ``ATLAS_PLUGIN_ROOT`` pinned to the root, the ambient ``PYTHONPATH`` kept as
+    ``ATLAS_ORIG_PYTHONPATH`` (restored for target builds by ``proccap.target_env``)
+    and a fresh ``ATLAS_SESSION_ID`` -- every value quoted by ``shlex``. On failure
+    it prints ``ATLAS-PRECONDITION-FAILED`` and no env line.
+    """
+    env_py = (
+        "import os, secrets, shlex, sys\n"
+        "root, prefix, host = sys.argv[1], sys.argv[2], sys.argv[3]\n"
+        'pairs = [("PYTHONSAFEPATH", "1"), ("PYTHONNOUSERSITE", "1"), ("PYTHONPATH", root),\n'
+        '         ("ATLAS_PLUGIN_ROOT", root), ("ATLAS_ORIG_PYTHONPATH", os.environ.get("PYTHONPATH", "")),\n'
+        '         ("ATLAS_SESSION_ID", prefix + secrets.token_hex(8)), ("ATLAS_HOST", host)]\n'
+        'sys.stdout.write("ATLAS_ENV: export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs) + "\\n")\n'
+    )
+    return (
+        'ATLAS_TARGET_TOPLEVEL="$(git rev-parse --show-toplevel 2>/dev/null || true)"   '
+        "# used ONLY to refuse an overlapping root\n"
+        f'ATLAS_PLUGIN_ROOT="$(python3 -I - {host} "$ATLAS_TARGET_TOPLEVEL" <<\'ROOT_PY\'\n'
+        + pluginroot.BOOTSTRAP_READER
+        + 'ROOT_PY\n)"\n'
+        'if [ -n "$ATLAS_PLUGIN_ROOT" ]; then\n'
+        f'  python3 -I - "$ATLAS_PLUGIN_ROOT" {session_prefix} {host} <<\'ENV_PY\'\n'
+        + env_py
+        + "ENV_PY\n"
+        "else\n"
+        f'  echo "ATLAS-PRECONDITION-FAILED: no trusted {host} plugin root in the install receipt -- abort this run"\n'
+        "fi"
+    )
+
+
+def bootstrap_section(profile: dict) -> str:
+    """The host's environment-bootstrap, ping and dispatch-record instructions (pure).
+
+    Empty for a profile without a ``bootstrap`` key. The measured host facts it
+    states (shell persistence, the dispatch call shape, what model a dispatch
+    reports) are profile data, not code.
+    """
+    spec = profile.get("bootstrap")
+    if not spec:
+        return ""
+    host = spec["receipt_host"]
+    record = (
+        'python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> '
+        f"--model <model> --dispatch-id <dispatch id> --host {host}"
+    )
+    return (
+        f"## {profile['display_name']} environment bootstrap -- do this before anything else\n\n"
+        f"{spec['shell_note']} So the canonical text's assumption that a SessionStart hook "
+        "exported the environment does not hold here; establish it yourself:\n\n"
+        "1. At the start of every run (INIT, before the resume check) and for `ping`, run this "
+        "block ONCE with the shell tool, from the target repository. It reads the plugin root "
+        f"from the install receipt (host `{host}`), never from the working directory:\n\n"
+        "```\n" + bootstrap_block(host, spec["session_prefix"]) + "\n```\n\n"
+        "2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line "
+        "verbatim; never substitute a path. Otherwise the text after `ATLAS_ENV: ` is this "
+        "run's environment line. **Begin EVERY later shell command** that runs `python3` or "
+        "names `$ATLAS_SESSION_ID` / `$ATLAS_PLUGIN_ROOT` with that exact `export ...` "
+        "statement, then a newline, then the command. Copy it unchanged; never edit it, never "
+        "mint another in the same run, never derive the root from `git rev-parse` or `pwd`.\n"
+        "3. `ping` on this host: run the block, then reply with the single line "
+        f"`{spec['ping_reply']}` (root and session id filled in from the environment line), "
+        "or with the `ATLAS-PRECONDITION-FAILED` line. This replaces the canonical ping reply "
+        "below.\n"
+        f"4. Dispatch call shape (measured): {spec['dispatch_shape']}\n"
+        "5. Record every dispatch as soon as the host returns its id, from the target "
+        "repository, with the environment line first:\n\n"
+        "```\n" + record + "\n```\n\n"
+        f"   `<model>` is {spec['dispatch_model']} Never invent an id: a dispatch whose id you "
+        "did not see returned is not recorded, and its result is not used.\n\n"
     )
 
 
@@ -452,7 +532,10 @@ def _runtime(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
         for group in _FROM_SCRIPTS_RE.findall(text):
             wanted.update(n.strip() for n in group.split(",") if n.strip())
         wanted.update(_SCRIPTS_REF_RE.findall(text))
-    queue = sorted((wanted & present) | {"__init__"})
+    extra = set(profile["runtime"].get("extra_modules", []))
+    if extra - present:
+        raise BundleError(f"runtime extra_modules not in {pkg}/: {sorted(extra - present)}")
+    queue = sorted((wanted & present) | extra | {"__init__"})
     closure: set[str] = set()
     while queue:
         mod = queue.pop()

@@ -1,0 +1,29 @@
+### INTEGRATE — the combined-tree sink (the headline gate)
+
+- **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}")` where
+  `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated worktree with every node diff
+  `git apply`-ed in order. A failed apply is a hidden overlap the declared scopes missed → a blocking
+  conflict (the third disjointness net).
+- **Re-validate disjointness against ACTUAL touched files:** `conflicts =
+  integrate.actual_conflicts(changes)` (a clean `git apply` is NOT credited as proof —
+  same-file-different-hunk concatenates silently).
+- **Cross-suite differential.** First gather **`baseline_pass`** = the UNION, over all nodes, of the
+  test-ids that were green in *that node's own* isolated suite (each node's inner run recorded them; or
+  re-derive by running `suiterun.run_suite` on each node's own worktree). Then run the union suite on
+  the merged tree: `combined = suiterun.run_suite(verify_cmd, u["worktree"])` (green == exactly
+  `"pass"`); `regressions = differential.regressions(baseline_pass, combined)` — a zero-false-positive
+  combined-tree regression oracle (a test green-alone but red-combined).
+- **Fold apply-failures into the deterministic floor (the third disjointness net).**
+  `apply_defects = integrate.apply_failures(u)` — a change the union `git apply` REJECTED (`u["failed"]`),
+  or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a
+  CRITICAL blocker decided HERE, not deferred to the seam critic. This is the promise L142 makes good:
+  a clean `git apply` is never credited, and a dropped change can never fold to a false green.
+- **Seam wave.** Dispatch via `Agent(subagent_type="atlas-orchestrator:integration-critic", …)`
+  (`agents/integration-critic.md`, role already auto-loaded — prompt carries only the packet) over
+  the `combined_diff` + touched
+  exported symbols (sharded above a diff-size threshold, honestly labeled weaker there). It RETURNS a
+  critic-schema report; persist as `critic_integration.json`.
+- `integration = integrate.integration_verdict([conflicts,
+  differential.integration_defects(regressions), apply_defects, <integration critic defects>])`.
+- `ctxstore.advance(".atlas","${SESSION}","INTEGRATE")`.
+

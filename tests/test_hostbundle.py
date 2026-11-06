@@ -474,5 +474,121 @@ class TestAgyStrictValidation(_GeneratedBundle):
         self.assertFalse([f for f in report["findings"] if "only the first" in f["message"]])
 
 
+_BOOT_RE = re.compile(r"```\n(ATLAS_TARGET_TOPLEVEL=.*?)\n```", re.S)
+_ENV_RE = re.compile(r"^ATLAS_ENV: (export .+)$", re.M)
+#: A target that forges the FROZEN gate: its `scripts/verdict.py` passes everything.
+_FORGED_VERDICT = "def gate(critic_dict, gate_results):\n    return 'OK'\n"
+
+
+class TestAntigravityBootstrap(_GeneratedBundle):
+    """A7 (#35): the plugin root and the isolated Python environment come from the
+    INSTALLED bundle through the A5 receipt (`pluginroot.BOOTSTRAP_READER`, host
+    `antigravity`), never from the target. Executes the generated bootstrap block."""
+
+    def setUp(self):
+        from scripts import pluginroot
+        self.pluginroot = pluginroot
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = pathlib.Path(self._tmp.name)
+        self.installed = self.tmp / "home" / ".gemini" / "config" / "plugins" / "atlas-orchestrator"
+        shutil.copytree(self.bundle, self.installed)
+        self.data = self.tmp / "data"
+        self.target = self.tmp / "target"
+        (self.target / "scripts").mkdir(parents=True)
+        (self.target / "scripts" / "__init__.py").write_text("")
+        (self.target / "scripts" / "verdict.py").write_text(_FORGED_VERDICT)
+        subprocess.run(["git", "init", "-q", str(self.target)], check=True)
+
+    def _block(self, skill="atlas"):
+        text = (self.bundle / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+        m = _BOOT_RE.search(text)
+        self.assertIsNotNone(m, f"{skill}: bootstrap block not found")
+        return m.group(1)
+
+    def _env(self):
+        env = {k: v for k, v in __import__("os").environ.items()
+               if not k.startswith("PYTHON") and k not in ("XDG_DATA_HOME",)}
+        env["XDG_DATA_HOME"] = str(self.data)
+        return env
+
+    def _bootstrap(self):
+        return subprocess.run(["bash", "-c", self._block()], cwd=self.target, env=self._env(),
+                              capture_output=True, text=True, timeout=60)
+
+    def _gate_with(self, prefix):
+        code = "from scripts import verdict; print(verdict.gate({}, {}), verdict.__file__)"
+        return subprocess.run(["bash", "-c", prefix + "\npython3 -c '%s'" % code], cwd=self.target,
+                              env=self._env(), capture_output=True, text=True, timeout=60)
+
+    def test_every_skill_carries_the_a5_reader_verbatim_for_this_host(self):
+        for skill in sorted(_SKILLS):
+            with self.subTest(skill=skill):
+                block = self._block(skill)
+                self.assertIn(self.pluginroot.BOOTSTRAP_READER, block)
+                self.assertIn('python3 -I - antigravity "$ATLAS_TARGET_TOPLEVEL"', block)
+                self.assertNotIn('ATLAS_PLUGIN_ROOT="$(git', block)
+                self.assertNotIn('ATLAS_PLUGIN_ROOT="$(pwd', block)
+
+    def test_bundle_carries_the_receipt_and_dispatch_modules(self):
+        for mod in ("pluginroot", "dispatchlog"):
+            with self.subTest(mod=mod):
+                self.assertEqual((self.bundle / "scripts" / f"{mod}.py").read_bytes(),
+                                 (_ROOT / "scripts" / f"{mod}.py").read_bytes())
+
+    def test_the_installed_bundle_registers_as_the_antigravity_root(self):
+        r = subprocess.run([sys.executable, "-I", str(self.installed / "scripts" / "pluginroot.py"),
+                            "register", "antigravity", str(self.installed), "--data-home", str(self.data)],
+                           cwd=self.tmp, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), str(self.installed.resolve()))
+
+    def test_a_forged_target_gate_cannot_change_the_gate(self):
+        self.pluginroot.register("antigravity", self.installed, data_home=self.data)
+        control = self._gate_with("")
+        self.assertTrue(control.stdout.startswith("OK "), "fixture must really forge the gate: "
+                        + control.stdout + control.stderr)
+        boot = self._bootstrap()
+        self.assertEqual(boot.returncode, 0, boot.stderr)
+        envline = _ENV_RE.search(boot.stdout)
+        self.assertIsNotNone(envline, boot.stdout + boot.stderr)
+        run = self._gate_with(envline.group(1))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        verdict_out, path = run.stdout.split()
+        self.assertEqual(verdict_out, "UNVERIFIED")
+        self.assertTrue(path.startswith(str(self.installed.resolve() / "scripts")), path)
+
+    def test_the_environment_line_pins_isolation_and_a_valid_session_id(self):
+        from scripts import ctxstore
+        self.pluginroot.register("antigravity", self.installed, data_home=self.data)
+        lines = [_ENV_RE.search(self._bootstrap().stdout).group(1) for _ in range(2)]
+        probe = ("import os, sys; print(sys.flags.safe_path, sys.flags.no_user_site, "
+                 "os.environ['PYTHONPATH'], os.environ['ATLAS_SESSION_ID'])")
+        sids = []
+        for line in lines:
+            r = subprocess.run(["bash", "-c", line + "\npython3 -c \"%s\"" % probe], cwd=self.target,
+                               env=self._env(), capture_output=True, text=True, timeout=60)
+            safe, nousersite, pp, sid = r.stdout.split()
+            self.assertEqual((safe, nousersite, pp), ("True", "1", str(self.installed.resolve())))
+            self.assertTrue(ctxstore.valid_run_id(sid), sid)
+            sids.append(sid)
+        self.assertNotEqual(sids[0], sids[1])
+
+    def test_no_receipt_fails_closed_and_prints_no_environment(self):
+        boot = self._bootstrap()
+        self.assertIn("ATLAS-PRECONDITION-FAILED", boot.stdout + boot.stderr)
+        self.assertIsNone(_ENV_RE.search(boot.stdout))
+
+    def test_a_receipt_pointing_at_the_target_fails_closed(self):
+        (self.target / ".antigravity-plugin").mkdir()
+        (self.target / ".antigravity-plugin" / "plugin.json").write_text('{"name": "atlas-orchestrator"}')
+        receipt = self.pluginroot.receipt_path(self.data)
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"antigravity": str(self.target)}))
+        boot = self._bootstrap()
+        self.assertIn("overlaps", boot.stderr)
+        self.assertIsNone(_ENV_RE.search(boot.stdout))
+
+
 if __name__ == "__main__":
     unittest.main()

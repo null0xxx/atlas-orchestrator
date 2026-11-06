@@ -323,6 +323,48 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
         self.assertNotIn("target", r.stdout.strip().splitlines()[-1:] or [""])
 
 
+def _antigravity_plugin(root: pathlib.Path, name: str = "atlas-orchestrator") -> pathlib.Path:
+    """The shape `agy plugin install` leaves: manifest under `.antigravity-plugin/` only."""
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "__init__.py").write_text("")
+    (root / "scripts" / "verdict.py").write_text("ORIGIN = 'plugin'\n")
+    (root / ".antigravity-plugin").mkdir()
+    (root / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"name": name}))
+    return root
+
+
+class TestAntigravityInstalledRoot(_Tmp):
+    """A7 (#35): the root `agy plugin install` writes is a valid plugin root, through
+    the SAME A5 interface (module and bootstrap reader alike) -- no second resolver."""
+
+    def _reader(self, cwd):
+        return subprocess.run([sys.executable, "-I", "-", "antigravity"],
+                              input=pluginroot.BOOTSTRAP_READER, cwd=cwd,
+                              env={"PATH": os.environ.get("PATH", ""),
+                                   "XDG_DATA_HOME": str(self.data)},
+                              capture_output=True, text=True)
+
+    def test_an_antigravity_manifest_is_a_plugin_manifest(self):
+        root = _antigravity_plugin(self.tmp / "agy")
+        self.assertEqual(pluginroot.validate_root(root), root.resolve())
+        self.assertEqual(pluginroot.register("antigravity", root, data_home=self.data), root.resolve())
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        r = self._reader(elsewhere)
+        self.assertEqual(r.stdout, str(root.resolve()), r.stderr)
+
+    def test_an_antigravity_manifest_naming_another_plugin_is_refused(self):
+        root = _antigravity_plugin(self.tmp / "agy", name="other")
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.validate_root(root)
+        receipt = pluginroot.receipt_path(self.data)
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"antigravity": str(root)}))
+        r = self._reader(self.tmp)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+
 class TestCodexCoreIgnoresTheTarget(_Tmp):
     """Codex's per-invocation wrapper pins the plugin root from its own location."""
 

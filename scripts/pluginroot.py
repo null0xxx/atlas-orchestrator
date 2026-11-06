@@ -16,7 +16,7 @@ Invariants:
   absolute plugin root: `{"opencode": "/abs/root", ...}`.
 - A root is trusted only after `validate_root`: an absolute, existing directory with
   `scripts/__init__.py`, `scripts/verdict.py` and a plugin manifest
-  (`.claude-plugin/plugin.json` or `plugin.json`) whose `name` is
+  (`.claude-plugin/plugin.json`, `.antigravity-plugin/plugin.json` or `plugin.json`) whose `name` is
   `atlas-orchestrator`. Paths are resolved, so a symlinked install link is accepted
   only for what it points to.
 - Every failure — missing or corrupt receipt, unknown host, invalid root — raises
@@ -45,6 +45,9 @@ PLUGIN_NAME = "atlas-orchestrator"
 RECEIPT_DIR = "atlas-orchestrator"
 RECEIPT_NAME = "plugin-roots.json"
 HOSTS = ("antigravity", "claude", "codex", "opencode")
+#: Plugin manifests, in the order they are consulted; the first one present decides.
+#: `.antigravity-plugin/plugin.json` is what `agy plugin install` leaves (A7, #35).
+MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json")
 
 
 class PluginRootError(ValueError):
@@ -89,7 +92,7 @@ def validate_root(root: str | os.PathLike) -> pathlib.Path:
     for rel in ("scripts/__init__.py", "scripts/verdict.py"):
         if not (resolved / rel).is_file():
             raise PluginRootError("plugin root lacks %s: %s" % (rel, resolved))
-    for manifest in (".claude-plugin/plugin.json", "plugin.json"):
+    for manifest in MANIFESTS:
         p = resolved / manifest
         if p.is_file():
             try:
@@ -213,7 +216,7 @@ root = os.path.realpath(root)
 for rel in ("scripts/__init__.py", "scripts/verdict.py"):
     if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
 name = None
-for m in (".claude-plugin/plugin.json", "plugin.json"):
+for m in (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json"):
     if os.path.isfile(os.path.join(root, m)):
         try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
         except Exception: name = None

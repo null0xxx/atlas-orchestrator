@@ -71,6 +71,14 @@
       "elite-coder"
     ]
   },
+  "bootstrap": {
+    "dispatch_model": "the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent).",
+    "dispatch_shape": "`invoke_subagent` with arguments `TypeName` (the role, e.g. `context-scout`), `Role` (a display name), `Prompt` (the task packet) and `Model` (the role's frontmatter model, e.g. `flash`). The call returns at once with `Created the following subagent:` and a `conversationId`: that id is the dispatch id. The role's answer arrives later as a message from that `conversationId`; wait for it, never re-dispatch to poll, and never treat a missing answer as a pass.",
+    "ping_reply": "atlas-orchestrator loaded OK -- host: Antigravity, plugin root: <root>, session: <session id> -- /atlas <rough coding request>",
+    "receipt_host": "antigravity",
+    "session_prefix": "ag-",
+    "shell_note": "Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it."
+  },
   "bundle_dir": "dist/antigravity",
   "copy": [
     "LICENSE",
@@ -80,7 +88,7 @@
     "references/skill-overrides.json",
     "references/skill-registry.json"
   ],
-  "dispatch": "Agent(subagent_type=\"atlas-orchestrator:<role>\", prompt=<packet>) means: invoke_subagent for the agent named <role> that this plugin ships under agents/, passing the same task packet",
+  "dispatch": "Agent(subagent_type=\"atlas-orchestrator:<role>\", prompt=<packet>) means: call invoke_subagent with TypeName set to <role> (an agent this plugin ships under agents/), Prompt set to the same task packet, Role set to a short display name and Model set to the model in that agent's frontmatter",
   "display_name": "Antigravity",
   "hooks_manifest": "hooks.json",
   "host": "antigravity",
@@ -91,6 +99,10 @@
   },
   "rules_path": "rules/AGENTS.md",
   "runtime": {
+    "extra_modules": [
+      "dispatchlog",
+      "pluginroot"
+    ],
     "package": "scripts",
     "seed_sources": [
       "agents",
