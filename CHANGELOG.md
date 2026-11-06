@@ -4,6 +4,18 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.10.0] — 2026-11-06
+
+### Added — WP-01, WP-02, and WP-03: FSM SSOT, Graphify Dual-Views, Coder Telemetry
+Integrated architectural SSOT consolidation, knowledge graph dual-view tooling, and fail-open elite-coder self-verification diagnostic telemetry:
+- **FSM RunLedger SSOT (WP-01)**: Decoupled canonical stage imports from circular `ctxstore` references to establish `RunLedger.STAGES` as the single source of truth across state transitions and lifecycle validation (#18, #19, PR #23).
+- **Graphify Dual-Views (WP-02)**: Implemented dual-view knowledge graph tooling (`scripts/graphify_views.py`) providing a lightweight **Core View** for routine orchestration and prompt context injection alongside a comprehensive **Full View** preserving complete AST syntax and cross-file dependency relationships, backed by structural invariant tests (#20, #21, PR #22).
+- **Elite Coder Telemetry Event (WP-03)**: Added observational diagnostic telemetry via `scripts/coder_telemetry.py` recording structured `coder_self_verify` events in `hooks.jsonl` upon transitioning from `CODED` to `VERIFIED`. Captures coder self-reported commands, cwd, exit code, and status with fail-open defensive parsing without giving subagents gating authority or ledger write permissions (#24, #25, PR #26).
+- **Verification Evidence**:
+  - Live smoke test on OpenCode v2.2.5 (`opencode-go/deepseek-v4.1-flash`, session `ses_e4f0c8808ffeGOomufo9tTKJqT`, run `dfaf20ec-2411-43ac-b9f3-60cf508b6d16`) confirmed Pass 0 execution and `hooks.jsonl` event recording.
+  - Multi-pass refinement scenarios (REFINE -> CODED) verified via 37 dedicated automated unit/behavioral tests in `tests/test_coder_telemetry.py`.
+  - Independent two-axis code review passed with 0 defects. Full CI test suite (`make ci`) passing with 2,511 tests.
+
 ## [4.9.0] — 2026-11-05
 
 ### Added — complete architecture hardening (VerificationHarness, SyntaxFloor, RunLedger)

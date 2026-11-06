@@ -1,6 +1,6 @@
 {
   "runtime": "antigravity",
-  "version": "4.9.0",
+  "version": "4.10.0",
   "displayName": "Antigravity Native Runtime Adapter",
   "description": "Production-grade Antigravity host adapter with native tool mapping, asynchronous subagent invocation, protojson lifecycle hooks, and deterministic 6-lens verification.",
   "tools": {
