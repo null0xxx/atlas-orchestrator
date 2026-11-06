@@ -278,3 +278,27 @@ class TestMainRealRepo(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
+    """A generated host bundle (dist/<host>/, scripts/hostbundle.py) carries copies of
+    exempt sources; the KIMI-token exemption follows the copy, and nothing else does."""
+
+    TOKEN = "Kimi CLI's `${KIMI_SKILL_DIR}` token\n"
+
+    def test_a_bundle_copy_of_an_exempt_source_is_exempt_for_kimi_tokens(self) -> None:
+        for rel in ("dist/antigravity/scripts/contextgraph.py",
+                    "dist/antigravity/hooks/init-env.sh",
+                    "dist/antigravity/skills/atlas-resume/SKILL.md",
+                    "dist/antigravity/skills/atlas/references/01-claude-code-platform-facts.md"):
+            with self.subTest(rel=rel):
+                self.assertEqual(residue.find_residue_in_text(rel, self.TOKEN), [])
+
+    def test_a_bundle_copy_of_a_non_exempt_source_is_still_caught(self) -> None:
+        hits = residue.find_residue_in_text("dist/antigravity/scripts/verdict.py", self.TOKEN)
+        self.assertEqual(len(hits), 1)
+
+    def test_other_patterns_are_still_caught_in_the_bundle(self) -> None:
+        hits = residue.find_residue_in_text("dist/antigravity/scripts/contextgraph.py",
+                                            "ReadMediaFile(x)\n")
+        self.assertEqual(len(hits), 1)
