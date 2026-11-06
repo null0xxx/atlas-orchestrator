@@ -112,6 +112,52 @@ class TestReceipt(_Tmp):
                          self.tmp / ".local" / "share" / "atlas-orchestrator" / "plugin-roots.json")
 
 
+class TestReceiptPathEnv(_Tmp):
+    def test_relative_xdg_and_home_are_ignored(self):
+        self.assertEqual(pluginroot.receipt_path(None, env={"XDG_DATA_HOME": "rel", "HOME": str(self.tmp)}),
+                         self.tmp / ".local" / "share" / "atlas-orchestrator" / "plugin-roots.json")
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.receipt_path(None, env={"XDG_DATA_HOME": "rel", "HOME": "."})
+
+    def test_resolve_refuses_a_root_overlapping_cwd(self):
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        for cwd in (self.plugin, self.plugin / "scripts", self.tmp):
+            with self.subTest(cwd=cwd), self.assertRaises(pluginroot.PluginRootError):
+                pluginroot.resolve("opencode", data_home=self.data, cwd=cwd)
+        other = self.tmp / "elsewhere"
+        other.mkdir()
+        self.assertEqual(pluginroot.resolve("opencode", data_home=self.data, cwd=other),
+                         self.plugin.resolve())
+
+    def test_reader_and_module_agree_on_the_env_matrix(self):
+        """Parity: the bootstrap reader and receipt_path/resolve agree (S2)."""
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        home = self.tmp / "h"
+        pluginroot.register("opencode", self.plugin, data_home=home / ".local" / "share")
+        cwd = self.tmp / "cwd"
+        cwd.mkdir()
+        matrix = [{"XDG_DATA_HOME": str(self.data)},
+                  {"XDG_DATA_HOME": "", "HOME": str(home)},
+                  {"HOME": str(home)},
+                  {"XDG_DATA_HOME": "rel", "HOME": str(home)},
+                  {"XDG_DATA_HOME": "rel", "HOME": "rel"},
+                  {"XDG_DATA_HOME": str(self.tmp / "nothing")}]
+        for env in matrix:
+            with self.subTest(env=env):
+                full = {"PATH": os.environ.get("PATH", "")}
+                full.update(env)
+                r = subprocess.run([sys.executable, "-I", "-", "opencode"],
+                                   input=pluginroot.BOOTSTRAP_READER, cwd=cwd, env=full,
+                                   capture_output=True, text=True)
+                try:
+                    expected = str(pluginroot.resolve(
+                        "opencode", data_home=pluginroot.receipt_path(None, env=env).parent.parent,
+                        cwd=cwd))
+                except pluginroot.PluginRootError:
+                    expected = ""
+                self.assertEqual(r.stdout, expected, r.stderr)
+
+
 class TestCli(_Tmp):
     def _main(self, argv):
         out, err = io.StringIO(), io.StringIO()
@@ -143,17 +189,60 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
 
     def _bootstrap(self):
         text = _OPENCODE_SKILL.read_text(encoding="utf-8")
-        m = re.search(r"```\n(export ATLAS_PLUGIN_ROOT=.*?)\n```", text, re.S)
+        m = re.search(r"```\n(ATLAS_PLUGIN_ROOT=\"\$\(python3 -I - opencode .*?)\n```", text, re.S)
         self.assertIsNotNone(m, "bootstrap block not found")
         return m.group(1)
 
-    def _run(self, cwd, data_home):
+    def _run(self, cwd, data_home=None, env_extra=None):
         script = self._bootstrap() + (
+            '\necho "PP=$PYTHONPATH"'
             '\npython3 -c "from scripts import verdict; print(verdict.ORIGIN)"\n')
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
-        env["XDG_DATA_HOME"] = str(data_home)
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("PYTHON") and k not in ("XDG_DATA_HOME",)}
+        if data_home is not None:
+            env["XDG_DATA_HOME"] = str(data_home)
+        env.update(env_extra or {})
         return subprocess.run(["bash", "-c", script], cwd=cwd, env=env,
                               capture_output=True, text=True)
+
+    def test_the_skill_carries_the_module_reader_verbatim(self):
+        self.assertIn(pluginroot.BOOTSTRAP_READER, self._bootstrap())
+
+    def test_a_receipt_pointing_into_the_target_runs_no_target_code(self):
+        target = _hostile_target(self.tmp / "target")
+        (target / "scripts" / "pluginroot.py").write_text(
+            "import pathlib; pathlib.Path(%r).write_text('pwned')\n" % str(self.tmp / "PWNED"))
+        receipt = pluginroot.receipt_path(self.data)
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"opencode": str(target)}))
+        r = self._run(target, self.data)
+        self.assertFalse((self.tmp / "PWNED").exists())
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stdout + r.stderr)
+        self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
+        self.assertNotIn("target", r.stdout.strip().splitlines()[-1])
+
+    def test_a_relative_data_home_is_ignored(self):
+        target = _hostile_target(self.tmp / "target")
+        rel = target / "d" / "atlas-orchestrator"
+        rel.mkdir(parents=True)
+        (rel / "plugin-roots.json").write_text(json.dumps({"opencode": str(target)}))
+        r = self._run(target, None, {"XDG_DATA_HOME": "d", "HOME": "."})
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stdout + r.stderr)
+        self.assertNotIn("target", r.stdout.strip().splitlines()[-1])
+
+    def test_home_is_used_when_xdg_is_unset(self):
+        target = _hostile_target(self.tmp / "target")
+        home = self.tmp / "home"
+        pluginroot.register("opencode", self.plugin, data_home=home / ".local" / "share")
+        r = self._run(target, None, {"HOME": str(home)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip().splitlines()[-1], "plugin")
+
+    def test_a_root_overlapping_the_working_directory_is_refused(self):
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        r = self._run(self.plugin, self.data)
+        self.assertIn("overlaps the working directory", r.stderr)
+        self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
 
     def test_the_bootstrap_never_reads_the_target(self):
         self.assertNotIn("git rev-parse --show-toplevel", self._bootstrap())

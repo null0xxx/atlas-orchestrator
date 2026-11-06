@@ -32,7 +32,12 @@ mkdir -p ~/.config/opencode/skills
 for d in atlas atlas-weave atlas-resume; do
   ln -sfn "$(pwd)/runtimes/opencode/skill/$d" ~/.config/opencode/skills/"$d"
 done
+python3 scripts/pluginroot.py register opencode "$(pwd)"   # trusted plugin root (A5, #33)
 ```
+
+The last line is required: the atlas INIT reads its plugin root from that receipt and fails
+closed without it. Do not run Atlas with this checkout as the target — a root that overlaps the
+working directory is refused.
 
 ## Model tiers on opencode
 

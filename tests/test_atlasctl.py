@@ -242,4 +242,10 @@ class TestAtlasCtl(unittest.TestCase):
   with mock.patch.object(atlasctl,'_install_links',side_effect=RuntimeError('boom')):
    with self.assertRaises(RuntimeError): atlasctl.apply(self.home,'main',str(self.repo),('opencode',))
   self.assertEqual(receipt.read_text(),'{"antigravity": "/elsewhere"}')
+ def test_real_home_receipt_follows_xdg_data_home(self):
+  xdg=self.base/'xdg'
+  with mock.patch.object(atlasctl.Path,'home',return_value=self.home), mock.patch.dict('os.environ',{'XDG_DATA_HOME':str(xdg),'HOME':str(self.home)}):
+   atlasctl.apply(self.home,'main',str(self.repo),('opencode',))
+  self.assertEqual(json.loads((xdg/'atlas-orchestrator/plugin-roots.json').read_text())['opencode'],str(self.checkout.resolve()))
+  self.assertFalse((self.home/'.local/share/atlas-orchestrator/plugin-roots.json').exists())
 

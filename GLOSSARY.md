@@ -54,3 +54,7 @@ The session recorded as `owner_session_id` in a run's `state.json`; a legacy run
 **Final Status**:
 `state.json` `final_status`, written at OUTPUT: `VERIFIED` when `verdict.final_status()` returned `OK`, otherwise `UNVERIFIED`. Distinct from the `VERIFIED` stage name.
 
+**Plugin-Root Receipt**:
+`$XDG_DATA_HOME/atlas-orchestrator/plugin-roots.json` (default `~/.local/share/...`), mapping a host to the absolute Atlas plugin root it installed. The ONLY trust anchor for which `scripts/` Atlas imports on hosts without a plugin-root variable: read and validated in-process by `pluginroot.BOOTSTRAP_READER` under `python3 -I`; a relative `HOME`/`XDG_DATA_HOME` is ignored and a root overlapping the working directory is refused. Written by `atlasctl apply` or `scripts/pluginroot.py register`.
+_Avoid_: Deriving the plugin root from the working directory (`git rev-parse`, `pwd`)
+

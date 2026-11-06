@@ -93,18 +93,57 @@ effect ONCE at the very start of every run — the INIT stage, on the first `Bas
 holds for the whole run:
 
 ```
-export ATLAS_PLUGIN_ROOT="$(python3 -I -c 'import json,os,sys; d=os.environ.get("XDG_DATA_HOME") or os.path.join(os.environ.get("HOME") or os.path.expanduser("~"),".local","share"); r=json.load(open(os.path.join(d,"atlas-orchestrator","plugin-roots.json"))).get("opencode",""); sys.stdout.write(r if os.path.isabs(r) else "")' 2>/dev/null)"
-python3 -I "$ATLAS_PLUGIN_ROOT/scripts/pluginroot.py" check "$ATLAS_PLUGIN_ROOT" || echo "ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root (register one: python3 <atlas-root>/scripts/pluginroot.py register opencode <atlas-root>)"
+ATLAS_PLUGIN_ROOT="$(python3 -I - opencode <<'ROOT_PY'
+import json, os, sys
+def fail(msg):
+    sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % msg); raise SystemExit(2)
+host = sys.argv[1]
+xdg, home = os.environ.get("XDG_DATA_HOME") or "", os.environ.get("HOME") or ""
+if os.path.isabs(xdg): base = xdg
+elif os.path.isabs(home): base = os.path.join(home, ".local", "share")
+else: fail("neither XDG_DATA_HOME nor HOME is an absolute path")
+path = os.path.join(base, "atlas-orchestrator", "plugin-roots.json")
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except Exception as exc:
+    fail("no readable plugin-root receipt at %s (%s)" % (path, exc))
+root = data.get(host) if isinstance(data, dict) else None
+if not isinstance(root, str) or not os.path.isabs(root): fail("no absolute %s root in %s" % (host, path))
+root = os.path.realpath(root)
+for rel in ("scripts/__init__.py", "scripts/verdict.py"):
+    if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
+name = None
+for m in (".claude-plugin/plugin.json", "plugin.json"):
+    if os.path.isfile(os.path.join(root, m)):
+        try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
+        except Exception: name = None
+        break
+if name != "atlas-orchestrator": fail("plugin root has no atlas-orchestrator manifest: %s" % root)
+cwd = os.path.realpath(os.getcwd())
+if cwd == root or cwd.startswith(root + os.sep) or root.startswith(cwd + os.sep):
+    fail("plugin root %s overlaps the working directory %s" % (root, cwd))
+sys.stdout.write(root)
+ROOT_PY
+)"
+if [ -n "$ATLAS_PLUGIN_ROOT" ]; then
+  export ATLAS_PLUGIN_ROOT PYTHONPATH="$ATLAS_PLUGIN_ROOT"
+else
+  unset ATLAS_PLUGIN_ROOT
+  export PYTHONPATH=/nonexistent/atlas-plugin-root-unavailable
+  echo "ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root -- abort this run"
+fi
 export ATLAS_SESSION_ID="$(uuidgen || cat /proc/sys/kernel/random/uuid | tr -d '-')"
 export PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1
-export PYTHONPATH="$ATLAS_PLUGIN_ROOT"
 export ATLAS_ORIG_PYTHONPATH="${ATLAS_ORIG_PYTHONPATH:-}"   # empty marker: proccap.target_env strips the pinned PYTHONPATH for the target's own build (parity with the old hook)
 ```
 
 **NOTE (A5, #33): the plugin root comes from the INSTALL, never from the target.** It is read
 from the plugin-root receipt under the user's data home (`plugin-roots.json`, written by
 `scripts/atlasctl.py` or by `scripts/pluginroot.py register opencode <root>` for a development
-checkout) with an isolated interpreter, then checked by `scripts/pluginroot.py check`. Never derive
+checkout) by an isolated interpreter that validates it in-process (`pluginroot.BOOTSTRAP_READER`,
+copied verbatim above): no file under the candidate root runs before it is trusted, a relative
+`HOME`/`XDG_DATA_HOME` is ignored, and a root overlapping the working directory is refused. On
+failure `PYTHONPATH` points nowhere, so no later block can import a target module. Never derive
 it from the working directory (`git rev-parse`, `pwd`): the working directory is the untrusted
 target, and a target shipping `scripts/__init__.py` + `scripts/verdict.py` would replace the frozen
 gate. If the check prints `ATLAS-PRECONDITION-FAILED`, **abort the run** and report the line; do not
