@@ -60,6 +60,9 @@ RECEIPT_NAME = "plugin-roots.json"
 HOSTS = ("antigravity", "claude", "codex", "opencode")
 #: Plugin manifests, in the order they are consulted; the first one present decides.
 #: `.antigravity-plugin/plugin.json` is what `agy plugin install` leaves (A7, #35).
+#: The variable a host sets in every shell it runs to name the current conversation
+#: (measured on agy 1.5.2: ``ANTIGRAVITY_CONVERSATION_ID`` in each ``run_command``).
+HOST_SESSION_ENV = {"antigravity": "ANTIGRAVITY_CONVERSATION_ID"}
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json", "plugin.json")
 
 
@@ -193,8 +196,20 @@ def env_line(root: str | os.PathLike, host: str, session_id: str, orig_pythonpat
     return "export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs)
 
 
+_SESSION_TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+
+
+def session_id(prefix: str, host_token: str | None) -> str:
+    """``prefix`` + the host's conversation token when it is a safe 1..64-char token
+    (stable for the whole conversation, so a resumed or compacted conversation keeps its
+    run handle); otherwise ``prefix`` + 16 fresh hex digits."""
+    if host_token and len(host_token) <= 64 and set(host_token) <= _SESSION_TOKEN_CHARS:
+        return prefix + host_token
+    return prefix + secrets.token_hex(8)
+
+
 def installed_env(host: str, data_home=None, cwd=None, target_root=None,
-                  session_prefix: str = "ag-", self_root=None) -> str:
+                  session_prefix: str = "ag-", self_root=None, session_env: str | None = None) -> str:
     """Resolve ``host`` via the receipt, require it to be this install, return its env line."""
     cwd = os.getcwd() if cwd is None else cwd
     if target_root is None:
@@ -204,7 +219,8 @@ def installed_env(host: str, data_home=None, cwd=None, target_root=None,
     if resolved != here:
         raise PluginRootError("the receipt names %s for host %r, not this install %s; "
                               "re-register this install" % (resolved, host, here))
-    return env_line(resolved, host, session_prefix + secrets.token_hex(8),
+    token = os.environ.get(session_env) if session_env else None
+    return env_line(resolved, host, session_id(session_prefix, token),
                     os.environ.get("PYTHONPATH", ""))
 
 
@@ -227,12 +243,15 @@ def main(argv=None) -> int:
     e.add_argument("--data-home")
     e.add_argument("--target-root", help="target repository root (default: nearest .git above cwd)")
     e.add_argument("--session-prefix", default="ag-")
+    e.add_argument("--session-env", help="env var holding the host's conversation id "
+                   "(default for antigravity: ANTIGRAVITY_CONVERSATION_ID)")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "env":
+            session_env = args.session_env or HOST_SESSION_ENV.get(args.host)
             sys.stdout.write("ATLAS_ENV: %s\n" % installed_env(
                 args.host, args.data_home, target_root=args.target_root,
-                session_prefix=args.session_prefix))
+                session_prefix=args.session_prefix, session_env=session_env))
         elif args.cmd == "resolve":
             sys.stdout.write("%s\n" % resolve(args.host, args.data_home, args.cwd, args.target_root))
         elif args.cmd == "register":

@@ -74,6 +74,7 @@
   "bootstrap": {
     "dispatch_model": "the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent).",
     "dispatch_shape": "`invoke_subagent` with arguments `TypeName` (the role, e.g. `context-scout`), `Role` (a display name), `Prompt` (the task packet) and `Model` (the role's frontmatter model, e.g. `flash`). The call returns at once with `Created the following subagent:` and a `conversationId`: that id is the dispatch id. The role's answer arrives later as a message from that `conversationId`; wait for it, never re-dispatch to poll, and never treat a missing answer as a pass.",
+    "invocation_form": "you cannot see whether you were started with `agy -p` (measured: print mode sets no variable and keeps `ask_question` in the tool list, and a question asked there is auto-dismissed). Record `\"headless\"` when the request says `invocation: headless` (strip that clause from the intent) or when `ask_question` is not among your tools; otherwise `\"interactive\"`. Never infer it from silence.",
     "ping_reply": "atlas-orchestrator loaded OK -- host: Antigravity, plugin root: <root>, session: <session id> -- /atlas <rough coding request>",
     "receipt_host": "antigravity",
     "session_prefix": "ag-",

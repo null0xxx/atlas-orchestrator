@@ -386,15 +386,29 @@ class TestEnvLine(_Tmp):
         (self.target / "scripts" / "verdict.py").write_text(_FORGED_VERDICT)
         (self.target / "pkg" / "sub").mkdir(parents=True)
 
-    def _env(self):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+    def _env(self, **extra):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("PYTHON") and k != "ANTIGRAVITY_CONVERSATION_ID"}
         env["XDG_DATA_HOME"] = str(self.data)
+        env.update(extra)
         return env
 
-    def _envcmd(self, cwd, *extra):
+    def _envcmd(self, cwd, *extra, **env_extra):
         return subprocess.run([sys.executable, "-I", str(self.installed / "scripts" / "pluginroot.py"),
-                               "env", "antigravity", *extra], cwd=cwd, env=self._env(),
+                               "env", "antigravity", *extra], cwd=cwd, env=self._env(**env_extra),
                               capture_output=True, text=True, timeout=60)
+
+    def test_the_host_conversation_id_is_the_stable_session_id(self):
+        pluginroot.register("antigravity", self.installed, data_home=self.data)
+        conv = "b89d7c46-b732-4793-b48a-ab04c23a43e7"
+        lines = {self._line(self._envcmd(self.target, ANTIGRAVITY_CONVERSATION_ID=conv)) for _ in range(2)}
+        self.assertEqual(len(lines), 1)
+        self.assertIn("ATLAS_SESSION_ID=ag-" + conv + " ", lines.pop())
+        for hostile in ("../x", "a b", "x" * 65, "$(id)"):
+            with self.subTest(hostile=hostile):
+                line = self._line(self._envcmd(self.target, ANTIGRAVITY_CONVERSATION_ID=hostile))
+                sid = re.search(r"ATLAS_SESSION_ID=(\S+)", line).group(1)
+                self.assertRegex(sid, r"\Aag-[0-9a-f]{16}\Z")
 
     def _line(self, r):
         self.assertEqual(r.returncode, 0, r.stderr)

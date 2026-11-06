@@ -509,7 +509,7 @@ class TestAntigravityBootstrap(_GeneratedBundle):
 
     def _env(self):
         env = {k: v for k, v in __import__("os").environ.items()
-               if not k.startswith("PYTHON") and k not in ("XDG_DATA_HOME",)}
+               if not k.startswith("PYTHON") and k not in ("XDG_DATA_HOME", "ANTIGRAVITY_CONVERSATION_ID")}
         env["XDG_DATA_HOME"] = str(self.data)
         return env
 
