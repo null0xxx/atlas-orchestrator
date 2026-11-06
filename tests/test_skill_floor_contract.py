@@ -552,7 +552,11 @@ class TestEveryHeredocParses(unittest.TestCase):
         # increment as a BLOCKER ("bumps the pinned 13"); it is not one. This
         # assertion forbids adding a heredoc SILENTLY, and the four increments
         # recorded here are what "deliberately" looks like.
-        self.assertEqual(len(bodies), 14)
+        # 15 with the #25 advisory coder-self-report recorder. It cannot ride an
+        # existing block: its input is the coder's returned text, which arrives
+        # as a PATH in argv (C1), and that write happens between the coder
+        # return and the CODED dispatch marker.
+        self.assertEqual(len(bodies), 15)
         for i, b in enumerate(bodies):
             with self.subTest(block=i):
                 ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")
