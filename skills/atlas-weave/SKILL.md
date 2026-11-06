@@ -139,7 +139,8 @@ Loop until `scheduler.is_terminated(dag)` is true:
    **Before EVERY subagent dispatch made for a node run** (its scout, coder and each critic — not
    only the first), declare it for telemetry attribution (A3, #31) so that node's events land in
    the node's own `hooks.jsonl`, never the root's or a sibling's:
-   `python3 -m scripts.telemetry_route expect .atlas "${SESSION}" "${SESSION}/tasks/<node_id>"`
+   `python3 -m scripts.telemetry_route expect .atlas "${SESSION}" "${SESSION}/tasks/<node_id>" <role>`
+   with `<role>` the subagent type you are about to dispatch (e.g. `elite-coder`)
    (with several nodes in flight at once, their events are recorded as unattributed rather than guessed;
    hosts without telemetry hooks -- Codex, OpenCode -- have nothing to attribute and skip this).
    (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`

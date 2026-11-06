@@ -104,9 +104,10 @@ class TestRoute(_Base):
     def test_a_weave_child_dispatch_binds_to_the_expected_child(self):
         root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
         child = ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "node"})
-        telemetry_route.expect(self.base, "s", "s/tasks/n1")
+        telemetry_route.expect(self.base, "s", "s/tasks/n1", "elite-coder")
         telemetry_route.ingest(self.base, {"hook_event_name": "SubagentStart",
-                                           "session_id": "s", "agent_id": "ag-c"}, {})
+                                           "session_id": "s", "agent_id": "ag-c",
+                                           "agent_type": "elite-coder"}, {})
         d, why = telemetry_route.route(self.base, {"hook_event_name": "SubagentStop",
                                                    "session_id": "s", "agent_id": "ag-c"})
         self.assertEqual(d, os.path.join(self.base, child))
@@ -116,10 +117,11 @@ class TestRoute(_Base):
         ctxstore.start_run(self.base, "s", {"intent": "weave"})
         ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "a"})
         ctxstore.start_run(self.base, "s/tasks/n2", {"intent": "b"})
-        telemetry_route.expect(self.base, "s", "s/tasks/n1")
-        telemetry_route.expect(self.base, "s", "s/tasks/n2")
+        telemetry_route.expect(self.base, "s", "s/tasks/n1", "elite-coder")
+        telemetry_route.expect(self.base, "s", "s/tasks/n2", "elite-coder")
         telemetry_route.ingest(self.base, {"hook_event_name": "SubagentStart",
-                                           "session_id": "s", "agent_id": "ag-x"}, {})
+                                           "session_id": "s", "agent_id": "ag-x",
+                                           "agent_type": "elite-coder"}, {})
         d, why = telemetry_route.route(self.base, {"hook_event_name": "SubagentStop",
                                                    "session_id": "s", "agent_id": "ag-x"})
         self.assertIsNone(d)
@@ -148,9 +150,10 @@ class TestIngest(_Base):
 
 
 class TestReviewRoundOneA3(_Base):
-    def _start(self, agent, sid="s"):
+    def _start(self, agent, sid="s", role="elite-coder"):
         telemetry_route.ingest(self.base, {"hook_event_name": "SubagentStart",
-                                           "session_id": sid, "agent_id": agent}, {})
+                                           "session_id": sid, "agent_id": agent,
+                                           "agent_type": role}, {})
 
     def _where(self, agent, sid="s"):
         return telemetry_route.route(self.base, {"hook_event_name": "SubagentStop",
@@ -160,7 +163,7 @@ class TestReviewRoundOneA3(_Base):
         ctxstore.start_run(self.base, "s", {"intent": "weave"})
         for n in ("n1", "n2", "n3"):
             ctxstore.start_run(self.base, "s/tasks/%s" % n, {"intent": n})
-            telemetry_route.expect(self.base, "s", "s/tasks/%s" % n)
+            telemetry_route.expect(self.base, "s", "s/tasks/%s" % n, "elite-coder")
         for a in ("a1", "a2", "a3"):
             self._start(a)
         self.assertEqual([self._where(a)[1] for a in ("a1", "a2", "a3")],
@@ -169,9 +172,10 @@ class TestReviewRoundOneA3(_Base):
     def test_sequential_node_dispatches_each_bind_to_the_node(self):
         ctxstore.start_run(self.base, "s", {"intent": "weave"})
         child = ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
-        for a in ("scout", "coder", "critic"):
-            telemetry_route.expect(self.base, "s", "s/tasks/n1")
-            self._start(a)
+        for a, role in (("scout", "context-scout"), ("coder", "elite-coder"),
+                        ("critic", "correctness-critic")):
+            telemetry_route.expect(self.base, "s", "s/tasks/n1", role)
+            self._start(a, role=role)
             self.assertEqual(self._where(a)[0], os.path.join(self.base, child))
 
     def test_main_thread_events_during_a_node_phase_are_not_credited_to_the_root(self):
@@ -183,7 +187,7 @@ class TestReviewRoundOneA3(_Base):
     def test_a_stale_expectation_from_an_earlier_root_is_dropped(self):
         ctxstore.start_run(self.base, "s", {"intent": "weave"})
         ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
-        telemetry_route.expect(self.base, "s", "s/tasks/n1")
+        telemetry_route.expect(self.base, "s", "s/tasks/n1", "elite-coder")
         ctxstore.advance(self.base, "s/tasks/n1", "OUTPUT", verdict="OK")
         ctxstore.advance(self.base, "s", "OUTPUT", verdict="OK")
         new = ctxstore.start_run(self.base, "s", {"intent": "next"})
@@ -199,6 +203,7 @@ class TestReviewRoundOneA3(_Base):
         ctxstore.advance(self.base, rb, "OUTPUT", verdict="OK")
         self.assertEqual(telemetry_route.route(self.base, {"session_id": "sb"})[0],
                          os.path.join(self.base, ra))
+        # sa owns RA but sb adopted it: sa no longer drives it while that adoption stands.
         self.assertEqual(telemetry_route.route(self.base, {"session_id": "sa"}),
                          (None, "no-unfinished-run"))
 
@@ -250,13 +255,15 @@ class TestReviewRoundOneA3(_Base):
         telemetry_route.ingest(self.base, {"session_id": "s"}, {"n": 1})
         self.assertEqual(list(elsewhere.iterdir()), [])
         with self.assertRaises(ValueError):
-            telemetry_route.expect(self.base, "s", "s")
+            telemetry_route.expect(self.base, "s", "s", "elite-coder")
 
     def test_unsafe_keys_and_ids(self):
         ctxstore.start_run(self.base, "s", {"intent": "a"})
         for bad in ("..", "s/../x", "s/x/n1", "sessions"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                telemetry_route.expect(self.base, "s", bad)
+                telemetry_route.expect(self.base, "s", bad, "elite-coder")
+        with self.assertRaises(ValueError):
+            telemetry_route.expect(self.base, "s", "s", "../role")
         self.assertEqual(telemetry_route.route(self.base, {"session_id": ".."})[1], "no-session")
 
     def test_timestamp_formats(self):
@@ -274,10 +281,110 @@ class TestReviewRoundOneA3(_Base):
         ctxstore.start_run(self.base, "s", {"intent": "a"})
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.assertEqual(telemetry_route.main(["expect", self.base, "s", "s"]), 0)
-            self.assertEqual(telemetry_route.main(["expect", self.base, "s", "../x"]), 1)
+            self.assertEqual(telemetry_route.main(["expect", self.base, "s", "s", "elite-coder"]), 0)
+            self.assertEqual(telemetry_route.main(["expect", self.base, "s", "../x", "elite-coder"]), 1)
             self.assertEqual(telemetry_route.main(["bogus"]), 2)
         self.assertIn("usage:", err.getvalue())
+
+
+class TestReviewRoundTwoA3(_Base):
+    def _start(self, agent, role, sid="s"):
+        telemetry_route.ingest(self.base, {"hook_event_name": "SubagentStart", "session_id": sid,
+                                           "agent_id": agent, "agent_type": role}, {})
+
+    def _where(self, agent, sid="s"):
+        return telemetry_route.route(self.base, {"hook_event_name": "SubagentStop",
+                                                 "session_id": sid, "agent_id": agent})
+
+    def test_a_declaration_that_never_started_cannot_capture_another_role(self):
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
+        telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
+        self._start("integ", "integration-critic")
+        self.assertEqual(self._where("integ"), (None, "ambiguous-dispatch"))
+        self.assertFalse((pathlib.Path(self.base) / ctxstore.active_run_id(self.base, "s")
+                          / "tasks" / "A" / "hooks.jsonl").exists())
+
+    def test_one_stale_declaration_never_blocks_later_starts_forever(self):
+        root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
+        ctxstore.start_run(self.base, "s/tasks/B", {"intent": "b"})
+        telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
+        telemetry_route.expect(self.base, "s", "s/tasks/B", "elite-coder")   # B never starts
+        ctxstore.advance(self.base, "s/tasks/B", "OUTPUT", verdict="UNVERIFIED")
+        self._start("a-coder", "elite-coder")
+        self.assertEqual(self._where("a-coder")[0], os.path.join(self.base, root, "tasks", "A"))
+
+    def test_expired_declarations_are_dropped(self):
+        from unittest import mock
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
+        telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
+        with mock.patch.object(telemetry_route.time, "time",
+                               return_value=time.time() + telemetry_route.EXPECT_TTL_S + 5):
+            self._start("late", "elite-coder")
+        self.assertEqual(self._where("late"), (None, "ambiguous-dispatch"))
+
+    def test_an_undeclared_start_during_a_node_phase_is_never_the_roots(self):
+        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
+        self._start("u1", "elite-coder")
+        self.assertEqual(self._where("u1"), (None, "ambiguous-dispatch"))
+
+    def test_a_stranger_session_leaves_no_state(self):
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        self._start("g0", "elite-coder", sid="stranger")
+        self.assertFalse((pathlib.Path(self.base) / "sessions" / "stranger.telemetry").exists())
+
+    def test_symlinked_tasks_and_base_are_never_written_through(self):
+        root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        outside = self.cwd / "outside"
+        (outside / "A").mkdir(parents=True)
+        (outside / "A" / "state.json").write_text(json.dumps({"current_state": "CODED"}))
+        (pathlib.Path(self.base) / root / "tasks").symlink_to(outside)
+        d = pathlib.Path(self.base) / "sessions" / "s.telemetry"
+        d.mkdir(parents=True)
+        (d / "agents.json").write_text(json.dumps({"ag": root + "/tasks/A"}))
+        telemetry_route.ingest(self.base, {"session_id": "s", "agent_id": "ag"}, {"n": 1})
+        self.assertFalse((outside / "A" / "hooks.jsonl").exists())
+        other = self.cwd / "other"
+        other.mkdir()
+        link = self.cwd / "linked-atlas"
+        link.symlink_to(pathlib.Path(self.base))
+        self.assertEqual(telemetry_route.ingest(str(link), {"session_id": "s"}, {"n": 2}), "no-base")
+
+    def test_concurrent_binds_lose_nothing_even_when_slow(self):
+        import threading
+        from unittest import mock
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        real = telemetry_route._read_json
+
+        def slow(path):
+            data = real(path)
+            time.sleep(0.02)
+            return data
+
+        with mock.patch.object(telemetry_route, "_read_json", side_effect=slow):
+            threads = [threading.Thread(target=self._start, args=("ag%d" % i, "elite-coder"))
+                       for i in range(8)]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+        agents = json.loads((pathlib.Path(self.base) / "sessions" / "s.telemetry"
+                             / "agents.json").read_text())
+        self.assertEqual(len(agents), 8)
+
+    def test_the_unattributed_sink_is_capped(self):
+        from unittest import mock
+        ctxstore.start_run(self.base, "s", {"intent": "a"})
+        ctxstore.start_run(self.base, "s", {"intent": "b"})
+        with mock.patch.object(telemetry_route, "UNATTRIBUTED_CAP_BYTES", 200):
+            for i in range(20):
+                telemetry_route.ingest(self.base, {"session_id": "s"},
+                                       {"event": "PostToolUse", "tool_name": "x" * 1000})
+        p = pathlib.Path(self.base) / "sessions" / "s.telemetry" / "unattributed.jsonl"
+        self.assertLess(p.stat().st_size, 600)
 
 
 class TestHookUsesTheRouter(_Base):

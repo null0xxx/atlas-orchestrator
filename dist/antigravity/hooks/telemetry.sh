@@ -35,7 +35,8 @@
 #   * ALWAYS exits 0. An EXIT trap forces exit 0 on any error, signal, or
 #     `set`-trip, so this hook can NEVER break Bash / tool use for another
 #     session.  It is observe-only and never blocks.
-#   * No-op when the session cwd has no active `.atlas/<run_id>/` run dir.
+#   * No-op when the session cwd has no `.atlas/`, or when this session drives no
+#     run there (nothing is logged for sessions unrelated to Atlas).
 #   * Lightweight: one short interpreter read of stdin + one append. No network.
 #   * ISOLATED (v1.5.1, HARDENING, carried forward unchanged): that read carries
 #     `PYTHONSAFEPATH=1`, because CPython otherwise ranks the interpreter's OWN
@@ -170,10 +171,12 @@ fi
 [ -n "$LINE" ] || exit 0
 [ -d "$CWD/.atlas" ] || exit 0
 
-# Attribute the event (A3, #31): by dispatch (the subagent's agent id, bound to the
-# run that dispatched it), else by session only when exactly one unfinished run is
-# owned by it and the event is within that run's lifetime; otherwise it is recorded
-# as unattributed. Never by modification time. The router is run by path from the
+# Attribute the event (A3, #31): by dispatch (the subagent's agent id, bound at its
+# start to the run that dispatched it -- a role-matched weave node declaration, else
+# the session's single driven run outside a node phase), else by session only when
+# exactly one unfinished run is driven by it (owned, or adopted with consent), it has
+# no unfinished weave child, and the event is not older than the run; otherwise it is
+# recorded as unattributed (reason only). Never by modification time. The router is run by path from the
 # plugin root with an isolated interpreter, so the target cannot replace it.
 ROOT="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
 [ -f "$ROOT/scripts/telemetry_route.py" ] || exit 0

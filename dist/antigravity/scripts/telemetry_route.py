@@ -10,12 +10,13 @@ Rule: ATTACH ONLY WHEN UNAMBIGUOUS; otherwise record the event as unattributed w
 the reason. ``route`` decides, in order:
 
 1. **Dispatch.** A subagent's ``agent_id`` is bound at its ``SubagentStart`` to the
-   run that dispatched it: the single outstanding ``expect`` declaration (a weave node
-   run declares every dispatch it makes), else — when nothing is outstanding — the
-   session's driven run. Several outstanding declarations make the whole batch of
-   starts that consumes them unattributable (``?``): no binding is ever inferred from
-   start order. Declarations are tied to the root run that was active when they were
-   made and expire with it (or after ``EXPECT_TTL_S``). A bound run must still be
+   run that dispatched it: the single live ``expect`` declaration for its role
+   (``agent_type``; a weave node run declares every dispatch it makes), else — with no
+   declaration for that role — the session's single driven run when it has no
+   unfinished weave child. Several live declarations for one role, or an undeclared
+   start during a node phase, are unattributable (``?``): no binding is ever inferred
+   from start order, and a start never consumes another role's declaration.
+   Declarations expire with their root, their node run, or ``EXPECT_TTL_S``. A bound run must still be
    driven by the session (owned, or adopted with consent — ``RunLedger.adoption``),
    so a planted binding cannot redirect events into another session's run.
 2. **Session.** Otherwise, only when EXACTLY ONE unfinished run is driven by the
@@ -40,7 +41,7 @@ carries no ``agent_id`` is attributed by the session rule.
 
 CLI (``hooks/telemetry.sh``, the skills):
 ``ingest <base>`` reads ``{"event": {...}, "record": {...}}`` JSON on stdin;
-``expect <base> <session_id> <run_key>`` declares the next dispatch's run.
+``expect <base> <session_id> <run_key> <role>`` declares the next ``role`` dispatch's run.
 """
 from __future__ import annotations
 
@@ -60,7 +61,6 @@ if str(_ROOT) not in sys.path:  # run by path under `python3 -I`: trusted plugin
 from scripts import resume  # noqa: E402
 from scripts.run_ledger import RunLedger  # noqa: E402
 
-EXPECT_TTL_S = 3600
 UNATTRIBUTED_CAP_BYTES = 1 << 20
 _POINTER_DIR = "sessions"
 _SUFFIX = ".telemetry"
@@ -139,21 +139,27 @@ def _unfinished(st) -> bool:
     return isinstance(s, str) and bool(s) and s not in resume.TERMINAL_RUN_STATES
 
 
-def _drives(base: str, sid: str, run_id: str, st) -> bool:
-    """The session drives a root run it owns or adopted with consent (one rule, A2)."""
+def _drives(base: str, sid: str, run_id: str, st, adopted: dict) -> bool:
+    """The session drives a root run it owns or adopted with consent (one rule, A2).
+
+    ``adopted`` is ``resume.adoptions(base)`` ({session: run}), computed once per
+    event. An owner whose run another session adopted no longer drives it while that
+    adoption stands (known limit: an owner that later re-activates the run gets its
+    events back only once the adopter's pointer moves on).
+    """
     owner = resume.run_owner(st, run_id)
     if owner == sid:
-        return RunLedger.adoption_owner(base, run_id, exclude=sid) is None
-    return RunLedger.adoption(base, sid) == (run_id, owner)
+        return not any(r == run_id and s != sid for s, r in adopted.items())
+    return adopted.get(sid) == run_id
 
 
-def _driven_unfinished(base: str, sid: str) -> list[str]:
+def _driven_unfinished(base: str, sid: str, adopted: dict) -> list[str]:
     out = []
     for r in resume.scan_runs(base):
         if r["state"] in resume.TERMINAL_RUN_STATES:
             continue
         d, st = _state(base, r["run_id"])
-        if d and _unfinished(st) and _drives(base, sid, r["run_id"], st):
+        if d and _unfinished(st) and _drives(base, sid, r["run_id"], st, adopted):
             out.append(r["run_id"])
     return out
 
@@ -219,10 +225,10 @@ def route(base: str, event: dict) -> tuple[str | None, str]:
             root = bound.split("/")[0]
             d, st = _state(base, bound)
             _rd, rst = _state(base, root)
-            if d and rst is not None and _drives(base, sid, root, rst):
+            if d and rst is not None and _drives(base, sid, root, rst, resume.adoptions(base)):
                 return d, "dispatch"
             return None, "dispatch-not-driven"
-    runs = _driven_unfinished(base, sid)
+    runs = _driven_unfinished(base, sid, resume.adoptions(base))
     if not runs:
         return None, "no-unfinished-run"
     if len(runs) > 1:
@@ -237,10 +243,21 @@ def route(base: str, event: dict) -> tuple[str | None, str]:
     return d, "session"
 
 
-def expect(base: str, session_id: str, run_key: str) -> None:
-    """Declare that the next subagent dispatch of ``session_id`` works for ``run_key``."""
-    if not resume.valid_id(session_id) or not _valid_key(run_key):
-        raise ValueError("unsafe session or run key")
+EXPECT_TTL_S = 900
+
+
+def expect(base: str, session_id: str, run_key: str, role: str) -> None:
+    """Declare that the next ``role`` subagent of ``session_id`` works for ``run_key``.
+
+    A start binds to a declaration only when its ``agent_type`` equals ``role`` and
+    exactly one live declaration has that role: a start of another role, or with no
+    declaration, never consumes one, so a declaration whose dispatch never started
+    cannot capture someone else's subagent. Declarations expire after
+    ``EXPECT_TTL_S``, when the root they were made under is no longer active, or when
+    their node run is finished.
+    """
+    if not resume.valid_id(session_id) or not _valid_key(run_key) or not resume.valid_id(role):
+        raise ValueError("unsafe session, run key or role")
     sdir = _session_dir(base, session_id)
     if sdir is None:
         raise ValueError("symlinked run base or session dir")
@@ -250,46 +267,57 @@ def expect(base: str, session_id: str, run_key: str) -> None:
         run_key = active + ("/" + rest if rest else "")
     with _locked(sdir):
         path = os.path.join(sdir, "expect.json")
-        pending = _read_json(path)
-        pending = pending if isinstance(pending, dict) else {}
-        items = [e for e in pending.get("items", []) if isinstance(e, dict)]
-        items.append({"key": run_key, "root": active, "ts": time.time()})
-        pending["items"] = items
-        _write_json(path, pending)
+        items = _live_items(base, _read_json(path), active)
+        items.append({"key": run_key, "role": role, "root": active, "ts": time.time()})
+        _write_json(path, {"items": items})
 
 
-def _bind_agent(base: str, sid: str, agent: str) -> None:
+def _live_items(base: str, data, active) -> list[dict]:
+    items = data.get("items", []) if isinstance(data, dict) else []
+    now, out = time.time(), []
+    for e in items:
+        if not (isinstance(e, dict) and _valid_key(e.get("key")) and resume.valid_id(e.get("role"))):
+            continue
+        try:
+            fresh = now - float(e.get("ts") or 0) < EXPECT_TTL_S
+        except (TypeError, ValueError):
+            fresh = False
+        if not fresh or e.get("root") != active:
+            continue
+        d, st = _state(base, e["key"])
+        if d is None or not _unfinished(st):
+            continue
+        out.append(e)
+    return out
+
+
+def _bind_agent(base: str, sid: str, agent: str, agent_type) -> None:
     sdir = _session_dir(base, sid)
     if sdir is None:
         return
     with _locked(sdir):
         exp_path = os.path.join(sdir, "expect.json")
-        pending = _read_json(exp_path)
-        pending = pending if isinstance(pending, dict) else {}
         active = RunLedger.active_run_id(base, sid)
-        now = time.time()
-        items = [e for e in pending.get("items", [])
-                 if isinstance(e, dict) and _valid_key(e.get("key"))
-                 and e.get("root") == active and now - float(e.get("ts") or 0) < EXPECT_TTL_S]
-        ambiguous_left = int(pending.get("ambiguous_left") or 0)
-        if ambiguous_left > 0 and pending.get("ambiguous_root") == active:
-            target, ambiguous_left = "?", ambiguous_left - 1
-        elif len(items) > 1:
-            target, ambiguous_left, items = "?", len(items) - 1, []
-        elif items:
-            target, items, ambiguous_left = items[0]["key"], [], 0
+        items = _live_items(base, _read_json(exp_path), active)
+        matching = [e for e in items if e["role"] == agent_type]
+        if len(matching) == 1:
+            target = matching[0]["key"]
+            items.remove(matching[0])
+        elif matching:
+            target = "?"   # several live declarations for this role: never guess
         else:
-            runs = _driven_unfinished(base, sid)
-            target = runs[0] if len(runs) == 1 else "?"
-            ambiguous_left = 0
+            runs = _driven_unfinished(base, sid, resume.adoptions(base))
+            if len(runs) == 1 and not _has_unfinished_child(os.path.join(base, runs[0])):
+                target = runs[0]
+            else:
+                target = "?"   # ambiguous, or an undeclared start during a node phase
         agents_path = os.path.join(sdir, "agents.json")
         agents = _read_json(agents_path)
         agents = agents if isinstance(agents, dict) else {}
         agents[agent] = target
         _write_json(agents_path, agents)
-        if items or ambiguous_left:
-            _write_json(exp_path, {"items": items, "ambiguous_left": ambiguous_left,
-                                   "ambiguous_root": active})
+        if items:
+            _write_json(exp_path, {"items": items})
         elif os.path.exists(exp_path):
             os.unlink(exp_path)
 
@@ -319,8 +347,8 @@ def ingest(base: str, event: dict, record: dict) -> str:
     sid = event.get("session_id") or event.get("conversationId")
     agent = event.get("agent_id") or event.get("subagent_id")
     if (event.get("hook_event_name") == "SubagentStart" and resume.valid_id(sid)
-            and resume.valid_id(agent)):
-        _bind_agent(base, sid, agent)
+            and resume.valid_id(agent) and _session_known(base, sid)):
+        _bind_agent(base, sid, agent, event.get("agent_type"))
     run_dir, why = route(base, event)
     try:
         if run_dir:
@@ -333,8 +361,9 @@ def ingest(base: str, event: dict, record: dict) -> str:
             return why
         os.makedirs(sdir, exist_ok=True)
         _append(os.path.join(sdir, "unattributed.jsonl"),
-                json.dumps({"reason": why, "event": record.get("event"),
-                            "tool": record.get("tool_name"), "kind": record.get("kind")},
+                json.dumps({"reason": why, "event": str(record.get("event") or "")[:64],
+                            "tool": str(record.get("tool_name") or "")[:128],
+                            "kind": str(record.get("kind") or "")[:32]},
                            ensure_ascii=False), UNATTRIBUTED_CAP_BYTES)
     except OSError:
         pass
@@ -350,13 +379,13 @@ def main(argv=None) -> int:
                 raise ValueError("payload must be an object")
             ingest(args[1], payload.get("event") or {}, payload.get("record") or {})
             return 0
-        if len(args) == 4 and args[0] == "expect":
-            expect(args[1], args[2], args[3])
+        if len(args) == 5 and args[0] == "expect":
+            expect(args[1], args[2], args[3], args[4])
             return 0
     except (OSError, ValueError, AttributeError) as exc:
         sys.stderr.write("telemetry_route: %s\n" % exc)
         return 1
-    sys.stderr.write("usage: telemetry_route.py ingest <base> | expect <base> <session> <run_key>\n")
+    sys.stderr.write("usage: telemetry_route.py ingest <base> | expect <base> <session> <run_key> <role>\n")
     return 2
 
 

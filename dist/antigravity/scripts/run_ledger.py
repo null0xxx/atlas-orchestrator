@@ -263,21 +263,6 @@ class RunLedger:
         return (run_id, source) if cls.run_owner(st, run_id) == source else None
 
     @classmethod
-    def adoption_owner(cls, base: str, run_id: str, exclude: str | None = None) -> str | None:
-        """The session that adopted ``run_id`` with consent, other than ``exclude`` (or None)."""
-        sessions = pathlib.Path(base) / SESSION_POINTER_DIR
-        if sessions.is_symlink() or not sessions.is_dir():
-            return None
-        for p in sorted(sessions.glob("*.json")):
-            sid = p.name[:-5]
-            if sid == exclude or not cls.valid_run_id(sid):
-                continue
-            found = cls.adoption(base, sid)
-            if found and found[0] == run_id:
-                return sid
-        return None
-
-    @classmethod
     def new_run_id(cls) -> str:
         """A fresh run id: ``r-<UTC stamp>-<random hex>``, valid under ``_RUN_ID_RE``."""
         return "r-%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
