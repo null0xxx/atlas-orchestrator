@@ -25,7 +25,7 @@
       "write_to_file"
     ],
     "role_notes": {
-      "context-scout": "Computing a file's sha needs a shell you do not hold. For every `relevant_files` entry set `\"sha\": \"unavailable\"`; never invent, estimate or copy a sha from file content. The orchestrator pins exact bytes itself if it needs them."
+      "context-scout": "Computing a file's sha needs a shell you do not hold. For every `relevant_files` entry set `\"sha\": \"unavailable\"`; never invent, estimate or copy a sha from file content."
     },
     "source_dir": "agents",
     "tool_map": {
@@ -112,6 +112,7 @@
   "unavailable_tools": {
     "BashOutput": "run the command in the foreground with `run_command` and wait for it to finish (there is no verified background-poll tool). A result you did not see finish is not available, and is never a pass",
     "Skill": "to use a skill, read its `SKILL.md` with `view_file`",
-    "TodoWrite": "do not track TODOs; the on-disk run ledger is the progress record"
+    "TodoWrite": "do not track TODOs; the on-disk run ledger is the progress record",
+    "SendMessage": "there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead"
   }
 }

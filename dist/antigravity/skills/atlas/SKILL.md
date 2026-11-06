@@ -13,6 +13,7 @@ argument-hint: "<rough coding request> [verify_cmd: <cmd>] [success: <criteria>]
 - `Glob` → `find_by_name` / `list_dir`
 - `Grep` → `grep_search`
 - `Read` → `view_file`
+- `SendMessage` → no equivalent on this host: there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead
 - `Skill` → no equivalent on this host: to use a skill, read its `SKILL.md` with `view_file`
 - `TodoWrite` → no equivalent on this host: do not track TODOs; the on-disk run ledger is the progress record
 - `WebFetch` → `read_url_content`

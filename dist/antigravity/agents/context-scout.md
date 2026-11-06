@@ -15,7 +15,7 @@ Your tool grant on this host: `find_by_name`, `grep_search`, `list_dir`, `view_f
 
 You have no shell (`run_command`) and none of `define_subagent`, `invoke_subagent`, `multi_replace_file_content`, `replace_file_content`, `write_to_file`. Where the body below tells you to search with `Bash` (`grep -rn`, `find`, `git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with `view_file`. Anything only a shell could do (running a program, computing a hash) you must not attempt and must not guess: report it as unavailable.
 
-Computing a file's sha needs a shell you do not hold. For every `relevant_files` entry set `"sha": "unavailable"`; never invent, estimate or copy a sha from file content. The orchestrator pins exact bytes itself if it needs them.
+Computing a file's sha needs a shell you do not hold. For every `relevant_files` entry set `"sha": "unavailable"`; never invent, estimate or copy a sha from file content.
 
 Host vocabulary for the Claude Code names used below:
 
@@ -27,6 +27,7 @@ Host vocabulary for the Claude Code names used below:
 - `Glob` → `find_by_name` / `list_dir`
 - `Grep` → `grep_search`
 - `Read` → `view_file`
+- `SendMessage` → no equivalent on this host: there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead
 - `Skill` → no equivalent on this host: to use a skill, read its `SKILL.md` with `view_file`
 - `TodoWrite` → no equivalent on this host: do not track TODOs; the on-disk run ledger is the progress record
 - `WebFetch` → `read_url_content`

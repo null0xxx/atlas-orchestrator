@@ -46,8 +46,8 @@ _LIMIT = 24000
 #: ("Task packet").
 _CLAUDE_TOOLS = (
     "Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep",
-    "KillShell", "LS", "MultiEdit", "NotebookEdit", "Read", "SlashCommand", "Skill",
-    "TodoWrite", "WebFetch", "WebSearch", "Write",
+    "KillShell", "LS", "MultiEdit", "NotebookEdit", "Read", "SendMessage", "SlashCommand",
+    "Skill", "TaskOutput", "KillBash", "TodoWrite", "WebFetch", "WebSearch", "Write",
 )
 _VOCAB_LINE = re.compile(r"^- `([A-Za-z]+)` → (.+)$", re.M)
 _NON_HOST_TOOLS = ("read_file", "write_file", "edit_file")
