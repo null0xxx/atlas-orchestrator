@@ -121,7 +121,7 @@
     "atlas-resume",
     "atlas-weave"
   ],
-  "status_note": "This bundle passes agy's static loader check (`agy plugin validate --strict`). The native dispatch call shape, the environment bootstrap from the installed plugin root and a full native run are NOT yet evidenced on this host; until they are, treat any Antigravity-specific instruction here as unproven.",
+  "status_note": "This bundle passes agy's static loader check (`agy plugin validate --strict`). Measured live on agy 1.5.2: native install, `/atlas ping`, the environment bootstrap from the installed plugin root, the `invoke_subagent` call shape and per-dispatch records. A full native run through VERIFIED is NOT yet evidenced on this host; until it is, Antigravity support is unproven.",
   "unavailable_tools": {
     "BashOutput": "run the command in the foreground with `run_command` and wait for it to finish (there is no verified background-poll tool). A result you did not see finish is not available, and is never a pass",
     "Skill": "to use a skill, read its `SKILL.md` with `view_file`",
