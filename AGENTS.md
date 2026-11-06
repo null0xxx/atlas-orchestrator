@@ -178,6 +178,15 @@ not sufficient — everything must stay green on all three lanes.
   finished run cannot be moved, `StaleRunCollisionError` refuses rather than continuing on top of
   it. H5's own 2026-07 acceptance gate is un-skipped and passes
   (`tests/test_v1521_regressions.py::TestH5SecondRequestGetsItsOwnRun`).
+  **SUPERSEDED by A1 (#29, 2026-11-06).** Archiving moved only a *finished* run, so a new
+  request beside an *interrupted* run was still absorbed into it (INIT resumed it instead of
+  starting), and an identical retry after a finished run reused its packet and refine budget.
+  `/atlas` and `/atlas-weave` now call `ctxstore.start_run`, which mints a fresh run id
+  (`r-<UTC>-<hex>`), records `owner_session_id`, and moves the session's active pointer
+  `.atlas/sessions/<session>.json`; the ledger resolves the `$ATLAS_SESSION_ID` handle through
+  that pointer, so the 150 sites keep their text while addressing the new run, and earlier runs
+  stay where they are. `init_run`'s archive path is kept only for legacy keys (run id == session
+  id). Pins: `tests/test_run_identity.py`.
 
 > **For the Kimi Code → Claude Code CLI migration:** all 5 stages have landed and both of the
 > blueprint's own READY conditions were live-verified — but that is not the same claim as "100%

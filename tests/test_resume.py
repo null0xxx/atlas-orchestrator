@@ -107,3 +107,24 @@ class ResumeTests(unittest.TestCase):
         resume.resume(dag)
         self.assertEqual(dag["jobs"][0]["state"], "RUNNING")
         self.assertIn("lease", dag["jobs"][0])
+
+
+class TestSelectGraphRunPrefersTheOwningSession(unittest.TestCase):
+    """M4 (A1, #29): new run ids never equal the session id, so the same-session
+    preference must read the recorded owner, not the run id."""
+
+    def test_the_owning_sessions_run_beats_a_newer_foreign_one(self):
+        runs = [{"run_id": "r-1", "has_dag": True, "state": "SCHEDULE", "mtime": 1, "owner": "sess-1"},
+                {"run_id": "r-2", "has_dag": True, "state": "SCHEDULE", "mtime": 9, "owner": "sess-2"}]
+        self.assertEqual(resume.select_graph_run(runs, "sess-1"), "r-1")
+
+    def test_a_descriptor_without_owner_falls_back_to_legacy_identity(self):
+        runs = [{"run_id": "sess-1", "has_dag": True, "state": "SCHEDULE", "mtime": 1},
+                {"run_id": "r-2", "has_dag": True, "state": "SCHEDULE", "mtime": 9, "owner": "sess-2"}]
+        self.assertEqual(resume.select_graph_run(runs, "sess-1"), "sess-1")
+
+    def test_the_owned_choice_does_not_depend_on_scan_order(self):
+        a = {"run_id": "r-old", "has_dag": True, "state": "SCHEDULE", "mtime": 1, "owner": "s"}
+        b = {"run_id": "r-new", "has_dag": True, "state": "SCHEDULE", "mtime": 9, "owner": "s"}
+        self.assertEqual(resume.select_graph_run([a, b], "s"), "r-new")
+        self.assertEqual(resume.select_graph_run([b, a], "s"), "r-new")

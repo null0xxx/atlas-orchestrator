@@ -203,7 +203,7 @@ class TestNoForeignTextReachesPythonSource(unittest.TestCase):
         Pins that the four rewritten blocks really are inside the scanned region.
         """
         found = "\n".join(ln for _, ln in python_regions(self.text))
-        self.assertIn("ctxstore.init_run", found)
+        self.assertIn("ctxstore.start_run", found)
         self.assertIn("quality.enforce_critic_schema", found)
         self.assertIn('"context.json"', found)
         self.assertIn('"plan.md"', found)
@@ -294,7 +294,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         self._assert_reads_from_argv('write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json"')
 
     def test_the_init_packet_block_reads_its_text_from_argv(self):
-        self._assert_reads_from_argv("ctxstore.init_run")
+        self._assert_reads_from_argv("ctxstore.start_run")
 
     def test_the_plan_preview_block_reads_its_text_from_argv(self):
         self._assert_reads_from_argv('"plan.md"')
@@ -308,7 +308,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         """
         for needle in ("quality.enforce_critic_schema",
                        'write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json"',
-                       "ctxstore.init_run", '"plan.md"'):
+                       "ctxstore.start_run", '"plan.md"'):
             with self.subTest(block=needle):
                 tree, _src = self._tree(needle)
 
@@ -322,7 +322,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
                 #      call-arguments-only scan cannot see -- measured: it did not).
                 bad = [ast.dump(n) for n in ast.walk(tree)
                        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                           and n.func.attr in ("loads", "write_artifact", "init_run")
+                           and n.func.attr in ("loads", "write_artifact", "init_run", "start_run")
                            and any(_is_placeholder(a) for a in n.args))
                        or (isinstance(n, ast.Assign) and _is_placeholder(n.value))
                        or (isinstance(n, ast.Dict)
