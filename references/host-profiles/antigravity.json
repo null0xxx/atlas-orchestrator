@@ -78,7 +78,7 @@
     "ping_reply": "atlas-orchestrator loaded OK -- host: Antigravity, plugin root: <root>, session: <session id> -- /atlas <rough coding request>",
     "receipt_host": "antigravity",
     "session_prefix": "ag-",
-    "shell_note": "Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it."
+    "shell_note": "Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it. A headless run approves a shell command only through allow rules naming its programs (`command(<program>)`), and a statement that begins with a bare assignment (`RUN_DIR=\"$(...)\"`) names no program and is denied: on this host write every such assignment as `export NAME=...` (for example `export RUN_DIR=\"$(python3 -m scripts.ctxstore run-dir .atlas \"$ATLAS_SESSION_ID\")\"`), and prefer `view_file`, `grep_search` and `list_dir` to shell reads."
   },
   "bundle_dir": "dist/antigravity",
   "copy": [

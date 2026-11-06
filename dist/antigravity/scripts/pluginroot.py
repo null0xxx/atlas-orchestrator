@@ -40,8 +40,11 @@ walking up to a ``.git`` without running git) and additionally requires the rece
 root to BE the install it runs from, so a stale or redirected receipt is refused
 rather than followed. It prints one ``ATLAS_ENV: export ...`` line (``env_line``):
 on that host every shell command is a fresh shell, so each later command starts
-with it. A one-line command replaced an inline heredoc of the reader because the
-live model abbreviated the heredoc (measured, agy 1.5.2, 2026-11-07).
+with it. A one-line command replaced an inline heredoc of the reader because agy
+1.5.2's headless permission check denied the heredoc block, which opens with a bare
+shell assignment that no `command(<program>)` allow rule can name (measured
+2026-11-07; the stream display truncates long commands, which first looked like the
+model abbreviating it -- the host transcript shows the full block was sent).
 """
 from __future__ import annotations
 

@@ -27,7 +27,7 @@ Where the canonical text says only the Claude Code names are real tools and call
 
 ## Antigravity environment bootstrap -- do this before anything else
 
-Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it. So the canonical text's assumption that a SessionStart hook exported the environment does not hold here; establish it yourself:
+Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it. A headless run approves a shell command only through allow rules naming its programs (`command(<program>)`), and a statement that begins with a bare assignment (`RUN_DIR="$(...)"`) names no program and is denied: on this host write every such assignment as `export NAME=...` (for example `export RUN_DIR="$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")"`), and prefer `view_file`, `grep_search` and `list_dir` to shell reads. So the canonical text's assumption that a SessionStart hook exported the environment does not hold here; establish it yourself:
 
 1. At the start of every run (INIT, before the resume check) and for `ping`, run this command ONCE with the shell tool, from the target repository, replacing `<plugin root>` with the absolute path of the directory that holds `.antigravity-plugin/plugin.json`: the directory two levels above the `SKILL.md` you loaded (`<plugin root>/skills/<skill>/SKILL.md`), never the target repository. It takes the plugin root from the install receipt (host `antigravity`), never from the working directory, and refuses a receipt that does not name this install:
 
