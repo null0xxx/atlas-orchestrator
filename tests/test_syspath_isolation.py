@@ -900,7 +900,7 @@ class TestSkillPinsSafePath(unittest.TestCase):
         status write."""
         bodies = _heredoc_bodies(self.text)
         self.assertGreaterEqual(len(bodies), 10, "the heredoc scan lost blocks")
-        self.assertTrue(any(".atlas/*/state.json" in b for b in bodies))
+        self.assertTrue(any("resume.scan_runs(" in b for b in bodies))
         self.assertTrue(any("verdict.final_status(" in b for b in bodies))
 
     def test_every_executed_invocation_line_is_pure_ascii(self):
@@ -950,7 +950,7 @@ class TestSkillPinsSafePath(unittest.TestCase):
         every other import can be, which makes builtin-ness the exact dividing line.
         """
         bodies = [b for b in _heredoc_bodies(self.text)
-                  if '.atlas/*/state.json' in b]
+                  if "resume.scan_runs(" in b]
         self.assertEqual(len(bodies), 1, "expected exactly one INIT resume-check block")
         tree = ast.parse(bodies[0].replace("${KIMI_SESSION_ID}", "SID")
                                   .replace("${KIMI_SKILL_DIR}", "SDIR"))
@@ -1023,7 +1023,7 @@ def _init_resume_command(text: str) -> str:
     :meth:`TestSkillPinsSafePath.test_the_floor_guard_precedes_every_hijackable_import`
     already follows.
     """
-    blocks = [b for b in _fenced_blocks(text) if ".atlas/*/state.json" in b]
+    blocks = [b for b in _fenced_blocks(text) if "resume.scan_runs(" in b]
     assert len(blocks) == 1, "expected exactly one INIT resume-check fence"
     return blocks[0]
 
@@ -1173,9 +1173,11 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         self.assertFalse(self.marker.exists(),
                          "the target's json.py executed despite the isolation")
         got = json.loads(proc.stdout.strip())
-        self.assertEqual(got[1:], ["sess-1", "CODED"],
+        # A2 (#30): the scan lists every unfinished root run (no mtime field).
+        self.assertEqual([(r["run_id"], r["state"]) for r in got], [("sess-1", "CODED")],
                          "the resume check no longer finds the interrupted run: %r"
                          % proc.stdout)
+        self.assertNotIn("mtime", got[0])
 
     def test_the_guard_halts_before_the_target_executes_with_isolation_off(self):
         """The hazard path: the SessionStart hook never ran (or never reached

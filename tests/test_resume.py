@@ -30,19 +30,23 @@ class SelectGraphRunTests(unittest.TestCase):
         runs = [self._run("other", mtime=99), self._run("sess-1", mtime=1)]
         self.assertEqual(resume.select_graph_run(runs, "sess-1"), "sess-1")
 
-    def test_newest_when_no_session_match(self) -> None:
+    def test_no_guess_when_no_session_match(self) -> None:
+        # A2 (#30): pre-A2 this returned the newest by mtime ("b"); a foreign or
+        # ambiguous choice is now the user's, so the helper returns None.
         runs = [self._run("a", mtime=1), self._run("b", mtime=9), self._run("c", mtime=5)]
-        self.assertEqual(resume.select_graph_run(runs, "sess-x"), "b")
+        self.assertIsNone(resume.select_graph_run(runs, "sess-x"))
 
     def test_excludes_task_subruns(self) -> None:
         runs = [self._run("sess-1/tasks/n0", mtime=99), self._run("sess-1", mtime=1)]
-        self.assertEqual(resume.select_graph_run(runs, "sess-x"), "sess-1")
+        self.assertEqual(resume.select_graph_run(runs, "sess-1"), "sess-1")
+        self.assertEqual(resume.plan_resume(runs, "sess-x")["candidates"][0]["run_id"], "sess-1")
 
     def test_excludes_terminal_and_dagless(self) -> None:
         runs = [self._run("done", state="OUTPUT", mtime=99),
                 self._run("no-dag", has_dag=False, mtime=98),
                 self._run("live", mtime=1)]
-        self.assertEqual(resume.select_graph_run(runs, "sess-x"), "live")
+        self.assertEqual(resume.select_graph_run(runs, "live"), "live")
+        self.assertIsNone(resume.select_graph_run(runs, "sess-x"))
 
     def test_none_when_no_candidate(self) -> None:
         self.assertIsNone(resume.select_graph_run([], "sess-x"))
@@ -58,7 +62,14 @@ class SelectGraphRunTests(unittest.TestCase):
                          self._run("sess-1/tasks/n0", mtime=99)):
             runs = [excluded, self._run("live", mtime=1)]
             sid = excluded["run_id"]
-            self.assertEqual(resume.select_graph_run(runs, sid), "live")
+            # A2 (#30): the excluded run is never chosen; the remaining live run belongs
+            # to no session here, so it is offered as a choice, not auto-selected.
+            self.assertIsNone(resume.select_graph_run(runs, sid))
+            plan = resume.plan_resume(runs, sid)
+            if excluded.get("state") == "OUTPUT" or "/tasks/" in sid:
+                self.assertEqual([c["run_id"] for c in plan["candidates"]], ["live"])
+            else:  # a DAG-less owned run is a resumable SINGLE-change run, not a graph root
+                self.assertEqual(plan, {"action": "resume", "run_id": sid, "kind": "single"})
 
 
 def _job(job_id, state, attempts=0, lease=None):
@@ -126,5 +137,119 @@ class TestSelectGraphRunPrefersTheOwningSession(unittest.TestCase):
     def test_the_owned_choice_does_not_depend_on_scan_order(self):
         a = {"run_id": "r-old", "has_dag": True, "state": "SCHEDULE", "mtime": 1, "owner": "s"}
         b = {"run_id": "r-new", "has_dag": True, "state": "SCHEDULE", "mtime": 9, "owner": "s"}
-        self.assertEqual(resume.select_graph_run([a, b], "s"), "r-new")
-        self.assertEqual(resume.select_graph_run([b, a], "s"), "r-new")
+        for order in ([a, b], [b, a]):
+            self.assertIsNone(resume.select_graph_run(order, "s"))
+            self.assertEqual([c["run_id"] for c in resume.plan_resume(order, "s")["candidates"]],
+                             ["r-new", "r-old"])
+
+
+class TestPlanResume(unittest.TestCase):
+    """A2 (#30): resume chooses by ownership and asks when the choice is ambiguous.
+    Modification time is never a selection input."""
+
+    def _r(self, run_id, owner=None, state="CODED", has_dag=False, mtime=0):
+        d = {"run_id": run_id, "state": state, "has_dag": has_dag, "mtime": mtime}
+        if owner is not None:
+            d["owner"] = owner
+        return d
+
+    def test_one_owned_interrupted_run_resumes(self):
+        plan = resume.plan_resume([self._r("r-1", "s"), self._r("r-2", "other")], "s")
+        self.assertEqual(plan, {"action": "resume", "run_id": "r-1", "kind": "single"})
+
+    def test_two_owned_interrupted_runs_require_a_choice(self):
+        plan = resume.plan_resume([self._r("r-1", "s", mtime=1), self._r("r-2", "s", mtime=9)], "s")
+        self.assertEqual(plan["action"], "choose")
+        self.assertEqual([c["run_id"] for c in plan["candidates"]], ["r-1", "r-2"])
+
+    def test_none_owned_but_others_exist_requires_a_choice_with_adoption(self):
+        plan = resume.plan_resume([self._r("r-9", "other")], "s")
+        self.assertEqual(plan["action"], "choose")
+        self.assertTrue(plan["candidates"][0]["foreign"])
+
+    def test_nothing_resumable(self):
+        plan = resume.plan_resume([self._r("r-1", "s", state="OUTPUT"),
+                                   self._r("s/tasks/n1", "s")], "s")
+        self.assertEqual(plan, {"action": "none"})
+
+    def test_a_legacy_run_named_after_the_session_counts_as_owned(self):
+        plan = resume.plan_resume([self._r("s"), self._r("r-2", "other")], "s")
+        self.assertEqual(plan, {"action": "resume", "run_id": "s", "kind": "single"})
+
+    def test_a_graph_root_is_reported_as_a_graph_run(self):
+        plan = resume.plan_resume([self._r("r-1", "s", has_dag=True)], "s")
+        self.assertEqual(plan["kind"], "graph")
+
+    def test_mtime_never_decides(self):
+        a = self._r("r-a", "s", mtime=1)
+        b = self._r("r-b", "s", mtime=10 ** 12)
+        for order in ([a, b], [b, a]):
+            plan = resume.plan_resume(order, "s")
+            self.assertEqual(plan["action"], "choose")
+            self.assertEqual([c["run_id"] for c in plan["candidates"]], ["r-a", "r-b"])
+
+    def test_select_graph_run_no_longer_guesses(self):
+        runs = [self._r("r-a", "x", has_dag=True, mtime=1), self._r("r-b", "y", has_dag=True, mtime=9)]
+        self.assertIsNone(resume.select_graph_run(runs, "s"))
+
+
+class TestScanRuns(unittest.TestCase):
+    def test_scan_reads_owner_state_and_dag_and_skips_pointers(self):
+        import json
+        import os
+        import tempfile
+        from scripts import ctxstore
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, ".atlas")
+            r1 = ctxstore.start_run(base, "s", {"intent": "a"})
+            ctxstore.write_artifact(base, "s", "plan.dag.json", {"jobs": []})
+            ctxstore.init_run(base, "legacy", {"intent": "b"})
+            runs = {r["run_id"]: r for r in resume.scan_runs(base)}
+            self.assertEqual(set(runs), {r1, "legacy"})
+            self.assertEqual(runs[r1]["owner"], "s")
+            self.assertTrue(runs[r1]["has_dag"])
+            self.assertNotIn("owner", runs["legacy"])
+            self.assertNotIn("mtime", runs[r1])
+
+    def test_cli_plan_prints_the_decision(self):
+        import contextlib
+        import io
+        import json
+        import os
+        import tempfile
+        from scripts import ctxstore
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, ".atlas")
+            r1 = ctxstore.start_run(base, "s", {"intent": "a"})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = resume.main(["plan", base, "s"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["run_id"], r1)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(resume.main(["plan", base]), 2)
+
+
+class TestWeaveResumeOwnership(unittest.TestCase):
+    """A2 (#30) weave coverage: roots chosen by ownership, children never candidates."""
+
+    def test_two_interrupted_weaves_force_a_choice_and_children_are_never_listed(self):
+        import os
+        import tempfile
+        from scripts import ctxstore
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, ".atlas")
+            w1 = ctxstore.start_run(base, "s", {"intent": "weave 1"})
+            ctxstore.write_artifact(base, "s", "plan.dag.json", {"jobs": []})
+            ctxstore.start_run(base, "s/tasks/n1", {"intent": "node"})
+            w2 = ctxstore.start_run(base, "s", {"intent": "weave 2"})
+            ctxstore.write_artifact(base, "s", "plan.dag.json", {"jobs": []})
+            ctxstore.start_run(base, "other", {"intent": "theirs"})
+            ctxstore.write_artifact(base, "other", "plan.dag.json", {"jobs": []})
+            plan = resume.plan_resume(resume.scan_runs(base), "s")
+            self.assertEqual(plan["action"], "choose")
+            ids = [c["run_id"] for c in plan["candidates"]]
+            self.assertEqual(sorted(ids), sorted([w1, w2]))
+            self.assertTrue(all("/tasks/" not in i for i in ids))
+            self.assertTrue(all(c["kind"] == "graph" for c in plan["candidates"]))

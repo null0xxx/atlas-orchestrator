@@ -66,16 +66,26 @@ Persistence base is always .atlas in the target, including non-git targets.
 
 2. **Decide graph-run vs single-change.** A **graph run** is one whose `.atlas/<run_id>/` holds a
    `plan.dag.json` (the `atlas-weave` outer machine). A **single-change run** has only the
-   `atlas` ledger (`state.json`, no DAG). Discover the runs on disk (each `.atlas/*/` with its
-   `state.json` `current_state` + mtime + whether a `plan.dag.json` exists), then:
+   `atlas` ledger (`state.json`, no DAG). **Plan the resume** (A2, #30) — never by modification
+   time, never "the newest" run:
+   ```
+   python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.resume plan .atlas "<run-id>"
+   ```
+   It prints one JSON decision:
+   - `{"action": "none"}` — nothing resumable: **do nothing** and proceed normally.
+   - `{"action": "resume", "run_id": R, "kind": K}` — exactly one unfinished run is owned by
+     this session: continue R (path 3g for `kind: "graph"`, path 3s for `"single"`).
+   - `{"action": "choose", "candidates": [...]}` — two or more of this session's runs, or only
+     other sessions' runs, are unfinished. **Never pick one yourself.** Interactive: ask the user
+     with the host's user-question tool, listing each candidate's `run_id`, `state`, `kind` and owning session, with
+     "start fresh instead" as an option; a `foreign: true` candidate also needs the user's explicit
+     yes to adopting it (see `--adopt-confirmed` below). Headless: stop and print the candidate
+     list verbatim.
 
 ### Graph run (atlas-weave) — re-derive the frontier by pure projection
 
-3g. **Select the graph ROOT run.** Call `resume.select_graph_run(runs, session_id)` with the on-disk
-    run descriptors (`{run_id, has_dag, state, mtime, owner}`, `owner` = the run's `owner_session_id`). It returns the non-terminal run that carries a
-    DAG and is **not** a task sub-run (`resume.is_task_subrun` skips any `${SESSION}/tasks/<id>`
-    sub-run), preferring the current session, else the newest by `(mtime, run_id)`. If it returns
-    `None`, there is no resumable graph run — fall through to the single-change path or stop.
+3g. **The graph ROOT run** is the `run_id` the plan resumed or the user chose (never a task sub-run:
+    `resume.is_task_subrun` excludes `${SESSION}/tasks/<id>`).
 
 3g+. **Activate the selected run (A1, #29) before touching it.** Every `$ATLAS_SESSION_ID` call
     site resolves through the session's active-run pointer, which names the session's NEWEST run.
@@ -128,8 +138,7 @@ Persistence base is always .atlas in the target, including non-git targets.
 
 ### Single-change run (atlas) — the original path
 
-3s. **Find the newest unfinished run** among `.atlas/*/state.json` with `current_state != "OUTPUT"`.
-    If every run is at `OUTPUT` (or none exists), **do nothing** and proceed normally.
+3s. **The single-change run** is the `run_id` the plan resumed or the user chose.
 
 3s+. **Activate the selected run (A1, #29) before touching it.** Every `$ATLAS_SESSION_ID` call
     site resolves through the session's active-run pointer, which names the session's NEWEST run.
