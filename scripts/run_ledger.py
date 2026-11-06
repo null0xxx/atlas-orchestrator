@@ -54,7 +54,7 @@ _ROLLBACK_STAGE = "ROLLBACK"
 _ROLLBACK_INTENT = "rollback_intent"
 _ROLLBACK_COMPLETE = "rollback_complete"
 
-_RUN_ID_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]{1,128}\Z")
+from scripts.resume import RUN_ID_RE as _RUN_ID_RE  # one definition (A2)
 
 #: Directory under the run base that holds one ACTIVE-run pointer per session (A1).
 SESSION_POINTER_DIR = "sessions"
@@ -241,6 +241,28 @@ class RunLedger:
         return run_id
 
     @classmethod
+    def adoption(cls, base: str, session_id: str) -> tuple[str, str] | None:
+        """``(run_id, from_session)`` when the session's pointer records an adoption.
+
+        Only a validated pointer (``active_run_id``) whose ``adopted_from_session`` equals
+        the run's CURRENT recorded owner counts: a planted or stale pointer naming a
+        foreign run without that record is not an adoption. One rule for both the resume
+        plan and ``activate_run`` (A2, #30).
+        """
+        run_id = cls.active_run_id(base, session_id)
+        if not run_id:
+            return None
+        try:
+            data = json.loads(cls._pointer_path(base, session_id).read_text(encoding="utf-8"))
+            st = json.loads((pathlib.Path(base) / run_id / "state.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        source = data.get("adopted_from_session") if isinstance(data, dict) else None
+        if not isinstance(source, str) or source == session_id:
+            return None
+        return (run_id, source) if cls.run_owner(st, run_id) == source else None
+
+    @classmethod
     def new_run_id(cls) -> str:
         """A fresh run id: ``r-<UTC stamp>-<random hex>``, valid under ``_RUN_ID_RE``."""
         return "r-%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
@@ -349,7 +371,7 @@ class RunLedger:
             raise ValueError("run %r is finished (%s); it cannot be resumed"
                              % (run_id, st.get("current_state")))
         owner = cls.run_owner(st, run_id)
-        if owner != session_id and not adopt:
+        if owner != session_id and not adopt and cls.adoption(base, session_id) != (run_id, owner):
             raise PermissionError("run %r is owned by session %r, not %r"
                                   % (run_id, owner, session_id))
         pointer.parent.mkdir(parents=True, exist_ok=True)
@@ -361,9 +383,9 @@ class RunLedger:
 
     @classmethod
     def run_owner(cls, state: dict, run_id: str) -> str:
-        """The session that owns a run; a legacy run (no owner recorded) owns itself."""
-        owner = state.get("owner_session_id") if isinstance(state, dict) else None
-        return owner if isinstance(owner, str) and owner else str(run_id)
+        """The session that owns a run (single definition: ``resume.run_owner``)."""
+        from scripts import resume
+        return resume.run_owner(state, run_id)
 
     @classmethod
     def _read_state_or_empty(cls, base: str, run_id: str) -> dict:

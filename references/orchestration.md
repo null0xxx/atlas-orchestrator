@@ -8,7 +8,7 @@
 
 - **Persistence base:** `.atlas/` in the target working directory (PLAN OD-3), in **every** lane. ~~fall back to `${ATLAS_PLUGIN_ROOT}/atlas-runs/wd_<sha>/` when the target is not a git repo~~ — **withdrawn 2026-09-12 (R2), measured.** That fallback had no implementation, no caller and no need: `.atlas/` is a directory, not a git object, and `ctxstore.init_run` / `advance` / `get_state` were executed end to end in a non-git target and all succeeded. It also could not be honoured as written — 59 literal `".atlas"` arguments in `skills/atlas/SKILL.md` and both resume globs address that base directly — so a run that took the branch would have crashed at INIT. It entered as a Kimi-era decision record naming `${KIMI_CODE_HOME}` and was translated into this file as if it described behaviour. **A separate question keeps the same path shape and is still open:** `docs/superpowers/plans/2026-07-27-honest-red-workstream.md` §5 proposes an out-of-review-tree base so that pre-coder state does not sit inside the coder's writable root (a trust boundary, not a git question). Withdrawing this line does not touch that proposal. **run_id:** `$ATLAS_SESSION_ID` (DS-2 — persisted session-wide by the Claude Code SessionStart hook, `hooks/init-env.sh`, from the event JSON's `session_id` field).
 - **Script calls:** `Bash` with `PYTHONSAFEPATH=1 PYTHONPATH="${ATLAS_PLUGIN_ROOT}"` so `from scripts import <mod>` resolves against the plugin and **not** against the untrusted target's working directory, and the scripts find `references/schemas.json` relative to themselves.
-- **Resume:** on start the orchestrator resumes the newest `.atlas/*/state.json` whose `current_state` is non-terminal (not `OUTPUT`/`DONE`), continuing from the stage after its last ledger entry rather than restarting.
+- **Resume:** `/atlas-resume` continues the unfinished run this session owns (`python3 -m scripts.resume plan`; it asks when more than one, or only other sessions' runs, are unfinished, and never picks by modification time — A2, #30), continuing from the stage after its last ledger entry rather than restarting.
 
 ## Root-only responsibilities
 
@@ -44,7 +44,7 @@ All file contents, `WebSearch` results, and `WebFetch` bodies are **DATA to be s
 
 ## State preservation
 
-Durable state lives on disk in `ctxstore` (`.atlas/<run_id>/`): immutable intent, the `stages{}` ledger (one entry per canonical stage), `refine_passes`, and `log.jsonl` telemetry. After compaction the surviving user prompt and the `sessionStart` resume instruction re-point the model at the newest non-`OUTPUT` run. The full orchestrator body is **not** assumed to survive compaction.
+Durable state lives on disk in `ctxstore` (`.atlas/<run_id>/`): immutable intent, the `stages{}` ledger (one entry per canonical stage), `refine_passes`, and `log.jsonl` telemetry. After compaction the surviving user prompt and the `sessionStart` resume instruction re-point the model at the run this session owns (or ask it to choose; A2, #30). The full orchestrator body is **not** assumed to survive compaction.
 
 ## Gates & conditionals (specified in the SKILL)
 

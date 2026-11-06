@@ -436,13 +436,15 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
 
     def test_resume_activates_the_selected_run_on_every_host(self):
         for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
-                    "runtimes/opencode/skill/atlas-resume/SKILL.md"):
+                    "runtimes/opencode/skill/atlas-resume/SKILL.md",
+                    "runtimes/antigravity/skill/atlas-resume/SKILL.md"):
             text = (_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("ctxstore.activate_run(", text, rel)
 
     def test_resume_never_adopts_without_explicit_consent(self):
         for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
-                    "runtimes/opencode/skill/atlas-resume/SKILL.md"):
+                    "runtimes/opencode/skill/atlas-resume/SKILL.md",
+                    "runtimes/antigravity/skill/atlas-resume/SKILL.md"):
             text = (_ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn('adopt = owner != "$ATLAS_SESSION_ID"', text, rel)
             self.assertIn('adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"', text, rel)
