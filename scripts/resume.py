@@ -40,7 +40,14 @@ def is_task_subrun(run_id: str) -> bool:
     return "/tasks/" in (run_id or "")
 
 
-_RUN_ID_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]{1,128}\Z")
+#: The single run-id / session-id pattern (also used by ``RunLedger.valid_run_id``).
+RUN_ID_RE = re.compile(r"\A(?!-)[A-Za-z0-9._-]{1,128}\Z")
+_RUN_ID_RE = RUN_ID_RE
+
+
+def valid_id(value) -> bool:
+    """A safe single path component: matches RUN_ID_RE and is not ``.``/``..``."""
+    return isinstance(value, str) and value not in (".", "..") and bool(RUN_ID_RE.match(value))
 
 
 def run_owner(state, run_id: str) -> str:
@@ -65,11 +72,13 @@ def _resumable(runs: list[dict]) -> list[dict]:
                   key=lambda r: r.get("run_id", ""))
 
 
-def plan_resume(runs: list[dict], session_id: str, active_run_id: str | None = None) -> dict:
+def plan_resume(runs: list[dict], session_id: str, adopted_run_id: str | None = None,
+                adopted_elsewhere: tuple = ()) -> dict:
     """Decide what ``/atlas-resume`` should do (pure; A2, #30).
 
-    ``runs`` = ``[{run_id, state, has_dag, owner?}]``; ``active_run_id`` is the run the
-    session's pointer names (validated by the ledger), which also counts as owned. Exactly one resumable run owned by
+    ``runs`` = ``[{run_id, state, has_dag, owner?}]``. ``adopted_run_id`` is the run this
+    session adopted with consent (``RunLedger.adoption``); ``adopted_elsewhere`` holds runs
+    other sessions adopted, which their original owner may no longer resume silently. Exactly one resumable run owned by
     ``session_id`` -> ``{"action": "resume", "run_id", "kind"}`` (``kind`` is ``"graph"``
     for a run with a plan-DAG, else ``"single"``). Two or more owned, or none owned while
     other sessions' runs are resumable -> ``{"action": "choose", "candidates": [...]}``
@@ -81,18 +90,22 @@ def plan_resume(runs: list[dict], session_id: str, active_run_id: str | None = N
     candidates = _resumable(runs)
 
     def _owned_by(run: dict) -> bool:
-        # The run the session's pointer names (e.g. one it adopted with explicit
-        # consent) is the session's; otherwise the recorded owner decides.
-        if active_run_id and run.get("run_id") == active_run_id:
+        # A run this session adopted with explicit consent is its to drive; a run
+        # another session adopted is no longer the original owner's to drive alone;
+        # otherwise the recorded owner decides (the same rule as activate_run).
+        rid = run.get("run_id", "")
+        if adopted_run_id and rid == adopted_run_id:
             return True
-        return run_owner({"owner_session_id": run.get("owner")}, run.get("run_id", "")) == session_id
+        if rid in adopted_elsewhere:
+            return False
+        return run_owner({"owner_session_id": run.get("owner")}, rid) == session_id
 
     owned = [r for r in candidates if _owned_by(r)]
 
     def describe(r):
         return {"run_id": r["run_id"], "state": r.get("state"),
                 "kind": "graph" if r.get("has_dag") else "single",
-                "owner": r.get("owner") or r["run_id"],
+                "owner": run_owner({"owner_session_id": r.get("owner")}, r["run_id"]),
                 "foreign": not _owned_by(r)}
 
     if len(owned) == 1:
@@ -132,7 +145,7 @@ def scan_runs(base: str) -> list[dict]:
         return out
     for name in names:
         d = os.path.join(base, name)
-        if (name == "sessions" or not _RUN_ID_RE.match(name)
+        if (name == "sessions" or not valid_id(name)
                 or os.path.islink(d) or not os.path.isdir(d)):
             continue
         try:
@@ -145,15 +158,27 @@ def scan_runs(base: str) -> list[dict]:
         run = {"run_id": name, "state": st["current_state"],
                "has_dag": os.path.isfile(os.path.join(d, "plan.dag.json"))}
         owner = st.get("owner_session_id")
-        if isinstance(owner, str) and _RUN_ID_RE.match(owner):
+        if valid_id(owner):
             run["owner"] = owner
         out.append(run)
     return out
 
 
-def _active_run_id(base: str, session_id: str) -> str | None:
+def adoptions(base: str) -> dict[str, str]:
+    """``{session_id: run_id}`` for every validated adoption recorded under ``base``."""
     from scripts.run_ledger import RunLedger  # lazy: run_ledger imports this module
-    return RunLedger.active_run_id(base, session_id)
+    out = {}
+    try:
+        names = sorted(os.listdir(os.path.join(base, "sessions")))
+    except OSError:
+        return out
+    for fname in names:
+        sid = fname[:-5] if fname.endswith(".json") else ""
+        if valid_id(sid):
+            found = RunLedger.adoption(base, sid)
+            if found:
+                out[sid] = found[0]
+    return out
 
 
 def main(argv=None) -> int:
@@ -176,7 +201,9 @@ def main(argv=None) -> int:
     runs = scan_runs(base)
     if explicit is not None:
         runs = [r for r in runs if r["run_id"] == explicit]
-    plan = plan_resume(runs, session_id, _active_run_id(base, session_id))
+    adopted = adoptions(base)
+    plan = plan_resume(runs, session_id, adopted.get(session_id),
+                       tuple(r for s, r in adopted.items() if s != session_id))
     sys.stdout.write(json.dumps(plan, sort_keys=True) + "\n")
     return 0
 

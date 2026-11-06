@@ -28,8 +28,39 @@ Ensure `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1` are set for Python executions
 Inspect `.atlas/` in the current project workspace:
 
 1. If `.atlas/` does not exist or contains no run directories, stop silently. There is nothing to resume.
-2. Read each `.atlas/<run_id>/state.json`. A run is unfinished if its `current_state != "OUTPUT"`.
+2. Read each `.atlas/<run_id>/state.json`. A run is unfinished unless its `current_state` is `OUTPUT` or `DONE`; which one to continue is decided by `python3 -m scripts.resume plan`, never by modification time.
 3. Check whether the run is a single-change run or an `atlas-weave` graph run (indicated by the presence of `plan.dag.json`).
+
+### 2b. Activate the selected run before touching it (A1/A2)
+
+Every `$ATLAS_SESSION_ID` call site resolves through the session's active-run pointer, so point it
+at the run the plan resumed or the user chose (via `run_command`; the session id comes from the
+host bootstrap, ticket A7):
+
+```
+python3 - "<selected run_id>" <<'PY'
+import sys
+from scripts import ctxstore
+run_id = sys.argv[1]
+try:
+    st = ctxstore.get_state(".atlas", run_id)
+    owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
+    adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"
+    ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
+except PermissionError as exc:
+    print("RESUME_NEEDS_ADOPTION: %s" % exc)
+    raise SystemExit(4)
+except Exception as exc:
+    print("RESUME_REFUSED: %s" % exc)
+    raise SystemExit(3)
+print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
+PY
+```
+
+On `RESUME_REFUSED`, stop and report the line. On `RESUME_NEEDS_ADOPTION` the run belongs to
+another session that may still be driving it: never adopt on your own. Interactive: ask the user
+with `ask_question`; only on an explicit yes re-run with `--adopt-confirmed` as the second argument.
+Headless: resume nothing.
 
 ### 3. Graph Run Resumption (`atlas-weave`)
 

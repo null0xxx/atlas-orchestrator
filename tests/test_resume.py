@@ -308,9 +308,38 @@ class TestReviewRoundOneA2(unittest.TestCase):
         base = self._base()
         theirs = ctxstore.start_run(base, "other", {"intent": "a"})
         ctxstore.activate_run(base, "s", theirs, adopt=True)
-        plan = resume.plan_resume(resume.scan_runs(base), "s",
-                                  active_run_id=ctxstore.active_run_id(base, "s"))
+        adopted = resume.adoptions(base)
+        plan = resume.plan_resume(resume.scan_runs(base), "s", adopted.get("s"))
         self.assertEqual(plan, {"action": "resume", "run_id": theirs, "kind": "single"})
+        # ...and the activation step agrees without asking again (one rule, N2).
+        self.assertEqual(ctxstore.activate_run(base, "s", theirs), theirs)
+
+    def test_a_pointer_without_an_adoption_record_is_not_ownership(self):
+        import json
+        import os
+        from scripts import ctxstore
+        base = self._base()
+        theirs = ctxstore.start_run(base, "other", {"intent": "a"})
+        ctxstore.start_run(base, "s", {"intent": "mine"})
+        with open(os.path.join(base, "sessions", "s.json"), "w") as fh:
+            json.dump({"session_id": "s", "active_run_id": theirs}, fh)
+        self.assertEqual(resume.adoptions(base), {})
+        with self.assertRaises(PermissionError):
+            ctxstore.activate_run(base, "s", theirs)
+
+    def test_the_original_owner_is_asked_after_another_session_adopted(self):
+        import contextlib
+        import io
+        import json
+        from scripts import ctxstore
+        base = self._base()
+        theirs = ctxstore.start_run(base, "other", {"intent": "a"})
+        ctxstore.activate_run(base, "s", theirs, adopt=True)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            resume.main(["plan", base, "other"])
+        got = json.loads(out.getvalue())
+        self.assertEqual(got["action"], "choose")
 
     def test_cli_counts_the_session_pointer_as_ownership(self):
         import contextlib
@@ -349,8 +378,10 @@ class TestReviewRoundOneA2(unittest.TestCase):
         self.assertEqual((got["action"], got["candidates"][0]["foreign"]), ("choose", True))
 
     def test_ownership_rule_has_one_definition(self):
+        from unittest import mock
         from scripts.run_ledger import RunLedger
-        self.assertIs(RunLedger.run_owner.__func__.__code__ is not None, True)
+        with mock.patch.object(resume, "run_owner", return_value="patched"):
+            self.assertEqual(RunLedger.run_owner({}, "r"), "patched")
         self.assertEqual(RunLedger.run_owner({"owner_session_id": "x"}, "r"), resume.run_owner({"owner_session_id": "x"}, "r"))
         self.assertEqual(RunLedger.run_owner({}, "r"), "r")
         self.assertEqual(RunLedger.run_owner({"owner_session_id": 7}, "r"), "r")
