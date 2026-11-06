@@ -146,8 +146,12 @@ if kind:
     rec["payload"] = payload
 
 is_agy = "1" if bool(d.get("conversationId") or d.get("workspacePaths") or "toolCall" in d) else "0"
+# Only the routing keys reach the router (A3, #31): session, agent, event, time.
+ev = {k: d.get(k) for k in ("hook_event_name", "session_id", "conversationId", "agent_id",
+                            "subagent_id", "timestamp", "ts", "time", "hook_ts") if d.get(k) not in (None, "")}
+ev.setdefault("hook_event_name", rec["event"])
 print(cwd if isinstance(cwd, str) else "")
-print(json.dumps(rec, ensure_ascii=False))
+print(json.dumps({"event": ev, "record": rec}, ensure_ascii=False))
 print(is_agy)
 ' 2>/dev/null)" || exit 0
 
@@ -164,22 +168,13 @@ fi
 [ -n "$LINE" ] || exit 0
 [ -d "$CWD/.atlas" ] || exit 0
 
-# Find the ACTIVE run = the .atlas/<run_id>/ whose state.json is most recently
-# modified. Absent any state.json, the glob stays literal and nothing matches
-# (no-op). This targets the run the orchestrator is currently driving.
-NEWEST=""
-RUN_DIR=""
-for sj in "$CWD"/.atlas/*/state.json; do
-    [ -f "$sj" ] || continue
-    if [ -z "$NEWEST" ] || [ "$sj" -nt "$NEWEST" ]; then
-        NEWEST="$sj"
-        RUN_DIR="$(dirname "$sj")"
-    fi
-done
-
-[ -n "$RUN_DIR" ] || exit 0
-
-# Append one telemetry line; best-effort, never fatal.
-printf '%s\n' "$LINE" >> "$RUN_DIR/hooks.jsonl" 2>/dev/null || true
+# Attribute the event (A3, #31): by dispatch (the subagent's agent id, bound to the
+# run that dispatched it), else by session only when exactly one unfinished run is
+# owned by it and the event is within that run's lifetime; otherwise it is recorded
+# as unattributed. Never by modification time. The router is run by path from the
+# plugin root with an isolated interpreter, so the target cannot replace it.
+ROOT="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
+[ -f "$ROOT/scripts/telemetry_route.py" ] || exit 0
+printf '%s' "$LINE" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -I "$ROOT/scripts/telemetry_route.py" ingest "$CWD/.atlas" >/dev/null 2>&1 || true
 
 exit 0

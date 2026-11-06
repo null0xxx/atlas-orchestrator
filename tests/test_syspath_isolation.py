@@ -1314,7 +1314,7 @@ class TestConventionIsSweptEverywhere(unittest.TestCase):
         "agents/context-scout.md": 1,
         "hooks/guard-destructive.sh": 2,
         "hooks/init-env.sh": 1,
-        "hooks/telemetry.sh": 1,
+        "hooks/telemetry.sh": 2,   # A3 (#31): + the isolated telemetry_route call
         "probe/probe_loopcontrol.sh": 1,
         "probe/probe_runid_stability.sh": 1,
     }
@@ -1694,8 +1694,9 @@ class TestHooksSurviveAHostileCwd(unittest.TestCase):
         run_dir.mkdir(parents=True)
         (run_dir / "state.json").write_text('{"current_state": "CODED"}',
                                             encoding="utf-8")
+        # A3 (#31): attribution is by session; the legacy run is named after it.
         payload = ('{"hook_event_name":"PostToolUse","tool_name":"Bash","cwd":"%s",'
-                   '"tool_response":{"stdout":"hello"}}' % self.target)
+                   '"session_id":"sess-1","tool_response":{"stdout":"hello"}}' % self.target)
         proc = self._run(self.TELEMETRY, payload)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         line = (run_dir / "hooks.jsonl").read_text(encoding="utf-8").strip()
