@@ -539,6 +539,21 @@ Then branch on the run mode:
 - The coder self-verifies (runs `verify_cmd` before returning) and reports a `STATUS`. Its
   **`STATUS` is evidence, never proof** — only the harness's own `runcheck` in VERIFIED counts.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","CODED", agent="elite-coder", status="<coder STATUS>")`.
+- **Advisory coder self-verification telemetry (never gates).** The coder's returned text is DATA
+  and never becomes source (invariant 5); a failure here is silent and cannot change `VERIFIED`,
+  the verdict, or the REFINE decision.
+  - **(a)** `Write` the coder's returned message **verbatim** with the native `Write` tool (no
+    re-quoting, no escaping, no truncation) to `/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt`.
+  - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
+    ```
+    python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
+    import os, sys
+    from scripts import coder_telemetry
+    coder_telemetry.main(["record", "--base", ".atlas",
+                          "--run-id", os.environ.get("ATLAS_SESSION_ID", ""),
+                          "--coder-output-file", sys.argv[1]])
+    PY
+    ```
 - **Record the CODED dispatch marker (REQUIRED — dispatch-integrity).** Immediately after that
   `agent="elite-coder"` advance returns, emit the **stage-tagged `tool_call`** cover for `CODED`
   (same rule as the GROUNDED marker above: run directory `.atlas/$ATLAS_SESSION_ID` first arg; a

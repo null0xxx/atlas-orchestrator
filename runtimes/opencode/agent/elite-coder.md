@@ -83,8 +83,17 @@ you on the same ground under CORRECTNESS or TEST-ADEQUACY, where severity is its
    claim success. Your `STATUS` is **evidence the harness re-checks with its own `runcheck`, never
    proof**; a false "done" is worse than an honest `INCOMPLETE`.
 
-Return a final line: `STATUS: COMPLETE` (verify_cmd passed) or `STATUS: INCOMPLETE` (with the
-blocking reason). Include the list of files you changed.
+Before your final line, add the **advisory** `self-check` fence below — the orchestrator records it
+as telemetry and no gate reads it, so it can never change your `STATUS` or the verdict, but it is
+how the root sees where your verification ran:
+```self-check
+command: <executed verify_cmd>
+cwd: <directory from which verify_cmd ran>
+exit_code: <integer exit code>
+```
+
+Include the list of files you changed, then end your response with **one final line**:
+`STATUS: COMPLETE` (verify_cmd passed) or `STATUS: INCOMPLETE` (with the blocking reason).
 
 ## 🎯 ASPIRATIONAL / JUDGMENT — reviewed by a fallible critic, NOT auto-verified
 
