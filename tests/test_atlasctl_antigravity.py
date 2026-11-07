@@ -24,7 +24,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from scripts import atlasctl
+from scripts import atlasctl, pluginroot
+
+_ROOT = Path(__file__).resolve().parents[1]
 
 _FAKE_AGY = r'''#!/usr/bin/env python3
 import json, os, shutil, sys
@@ -53,12 +55,19 @@ if args[1] == "list":
         if entry.is_symlink() or not meta.is_file():
             continue
         value = json.loads(meta.read_text())
+        path = "/elsewhere/" + entry.name if fail == "list-elsewhere" else str(entry)
         out.append({"name": value["name"], "enabled": True, "version": value.get("version"),
-                    "source": "antigravity", "path": str(entry)})
+                    "source": "antigravity", "path": path})
     print(json.dumps(out, indent=2))
 elif args[1] == "install":
     if fail == "install":
         print("Error: simulated install failure", file=sys.stderr); sys.exit(1)
+    if fail == "install-partial":
+        partial = plugins / "atlas-orchestrator"
+        if not partial.is_symlink():
+            (partial / "skills").mkdir(parents=True, exist_ok=True)
+            (partial / "skills" / "half-copied.md").write_text("partial")
+        print("Error: simulated failure after a partial copy", file=sys.stderr); sys.exit(1)
     source = Path(args[2])
     if not source.is_dir():
         print("Error: install target must be a directory", file=sys.stderr); sys.exit(1)
@@ -73,6 +82,8 @@ elif args[1] == "install":
     save([e for e in imports() if e.get("name") != name] + [{"name": name, "source": "antigravity"}])
     print("Installed to %s" % dest)
 elif args[1] == "uninstall":
+    if os.environ.get("FAKE_AGY_UNINSTALL_FAIL"):
+        print("Error: simulated uninstall failure", file=sys.stderr); sys.exit(1)
     dest = plugins / args[2]
     if dest.is_dir() and not dest.is_symlink():
         shutil.rmtree(dest)
@@ -178,15 +189,38 @@ class _AgyFixture(unittest.TestCase):
     def agy_calls(self):
         return [json.loads(line)["argv"] for line in self.log.read_text().splitlines()]
 
-    def v490_install(self):
-        """Reproduce a v4.9.0 managed install: checkout, receipt, bare symlink."""
-        atlasctl.apply(self.home, "main", hosts=("codex",))
-        self.dest.parent.mkdir(parents=True, exist_ok=True)
-        self.dest.symlink_to(self.checkout, target_is_directory=True)
+    def v490_install(self, applies=2):
+        """Produce the v4.9.0 managed install by RUNNING the v4.9.0 atlasctl.
+
+        The released code is read from the `v4.9.0` tag and executed in a child
+        `python3 -I` against the temporary home. ``applies=2`` is the common real
+        state (an install that was updated once): v4.9.0 recorded in ``links`` only
+        the links one apply CREATED, so its second apply drops the Antigravity link.
+        """
+        shown = subprocess.run(["git", "-C", str(_ROOT), "show", "v4.9.0:scripts/atlasctl.py"],
+                               capture_output=True, text=True)
+        if shown.returncode != 0:
+            message = "v4.9.0 tag unavailable (shallow clone?): %s" % shown.stderr.strip()
+            if os.environ.get("CI"):
+                self.fail(message)
+            self.skipTest("NOT RUN: " + message)
+        old = self.base / "v490" / "atlasctl.py"
+        old.parent.mkdir()
+        old.write_text(shown.stdout)
+        for number in range(applies):
+            if number:
+                self.write("CHANGES.txt", "v4.9.0-era update %d\n" % number)
+                self.commit("v4.9.0-era update %d" % number)
+            subprocess.run([sys.executable, "-I", str(old), "apply", "--home", str(self.home),
+                            "--repo", str(self.repo), "--ref", "main", "--hosts", "antigravity"],
+                           check=True, capture_output=True, text=True, cwd=str(self.base))
+        self.v490_head = self.git("rev-parse", "HEAD")
+        # Pin the population (rule 2.5): this IS the v4.9.0 state under test.
+        self.assertTrue(self.dest.is_symlink())
+        self.assertEqual(self.dest.resolve(), self.checkout.resolve())
         state = json.loads(self.state.read_text())
-        state["links"] = state["links"] + [str(self.dest)]
-        self.state.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
-        self.other_commands.clear()
+        self.assertNotIn("receipt_format", state)
+        self.assertEqual(str(self.dest) in state["links"], applies == 1)
 
     def seed_user_state(self):
         """Another plugin, a user-linked plugin, and Antigravity settings Atlas does not own."""
@@ -281,7 +315,7 @@ class TestRollbackAndIdempotence(_AgyFixture):
         atlasctl.apply(self.home, "main", hosts=("antigravity",))
         self.assertIn("antigravity", json.loads(self.receipt.read_text()))
         state = atlasctl.rollback(self.home)
-        self.assertEqual(state["current"], self.v490)
+        self.assertEqual(state["current"], self.v490_head)
         self.assertTrue(self.dest.is_symlink())
         self.assertEqual(self.dest.resolve(), self.checkout.resolve())
         self.assertIn(["plugin", "uninstall", "atlas-orchestrator"], self.agy_calls())
@@ -304,7 +338,8 @@ class TestRollbackAndIdempotence(_AgyFixture):
         backups = sorted(Path(atlasctl.paths(self.home)["backups"]).iterdir())
         calls = len(self.agy_calls())
         result = atlasctl.apply(self.home, "main", hosts=("antigravity",))
-        self.assertEqual(result["antigravity"]["action"], "unchanged")
+        # Nothing to do; the earlier migration record is carried forward (m2).
+        self.assertTrue(result["antigravity"]["carried_forward"])
         self.assertEqual(gemini, _tree_digest(self.home / ".gemini"))
         self.assertEqual(roots, self.receipt.read_bytes())
         self.assertNotIn(["plugin", "install"], [c[:2] for c in self.agy_calls()[calls:]])
@@ -387,12 +422,14 @@ class TestUnownedPaths(_AgyFixture):
         result = self.assert_refused()
         self.assertIn("outside host roots", result["antigravity"]["reasons"][str(self.dest)])
 
-    def test_unlisted_symlink(self):
+    def test_a_post_a10_receipt_without_the_link_gets_no_legacy_anchor(self):
+        # A receipt this version wrote (codex-only apply) no longer lists the link
+        # and is not a v4.9.0 receipt, so the fixed-destination anchor is not offered.
         self.v490_install()
-        state = json.loads(self.state.read_text())
-        state["links"] = [link for link in state["links"] if link != str(self.dest)]
-        self.state.write_text(json.dumps(state))
-        self.assert_refused()
+        atlasctl.apply(self.home, "main", hosts=("codex",))
+        self.assertIn("receipt_format", json.loads(self.state.read_text()))
+        result = self.assert_refused()
+        self.assertIn("not listed", result["antigravity"]["reasons"][str(self.dest)])
 
     def test_user_owned_file_at_the_destination_is_refused(self):
         atlasctl.apply(self.home, "main", hosts=("codex",))
@@ -415,6 +452,235 @@ class TestUnownedPaths(_AgyFixture):
                                    "--repo", str(self.repo), "--hosts", "antigravity")
         self.assertEqual(code, 3)
         self.assertTrue(self.dest.is_symlink())
+
+
+class TestLegacyReceipts(_AgyFixture):
+    """B1: both real v4.9.0 receipt shapes migrate, and the anchor used is recorded."""
+
+    def migrate(self):
+        self.add_bundle()
+        result = atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertFalse(self.dest.is_symlink())
+        self.assertTrue(Path(result["antigravity"]["previous"]["backup"]).is_symlink())
+        return result["antigravity"]["reasons"][str(self.dest)]
+
+    def test_an_install_updated_once_migrates_by_the_legacy_anchor(self):
+        self.v490_install(applies=2)
+        self.assertIn("legacy fixed destination", self.migrate())
+
+    def test_a_single_apply_receipt_migrates_by_its_links(self):
+        self.v490_install(applies=1)
+        self.assertIn("receipt links", self.migrate())
+
+
+class TestJournalAndRestore(_AgyFixture):
+    def test_m3_the_backup_is_journalled_before_the_symlink_moves(self):
+        self.v490_install()
+        self.add_bundle()
+        with mock.patch.object(atlasctl.os, "rename", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):  # a kill between journal and move
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        journal = json.loads(self.state.read_text())
+        self.assertEqual(journal["status"], "installing")
+        backup = journal["antigravity"]["previous"]["backup"]
+        self.assertTrue(backup.startswith(atlasctl.paths(self.home)["backups"]))
+        self.assertTrue(self.dest.is_symlink())
+
+    def test_m1_partial_copy_and_failed_uninstall_still_restore_the_symlink(self):
+        self.v490_install()
+        self.add_bundle()
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install-partial",
+                                          "FAKE_AGY_UNINSTALL_FAIL": "1"}):
+            code, out, err = self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                                           "--repo", str(self.repo), "--hosts", "antigravity")
+        self.assertEqual(code, 2)
+        self.assertIn("restore incomplete", err)
+        self.assertNotIn("Traceback", err)
+        # The symlink is back, the partial copy was moved aside -- not deleted.
+        self.assertTrue(self.dest.is_symlink())
+        self.assertEqual(self.dest.resolve(), self.checkout.resolve())
+        journal = json.loads(self.state.read_text())
+        self.assertEqual(journal["status"], "antigravity-restore-incomplete")
+        aside = [Path(p) for p in journal["antigravity"]["set_aside"]]
+        self.assertEqual(len(aside), 1)
+        self.assertEqual((aside[0] / "skills" / "half-copied.md").read_text(), "partial")
+        self.assertTrue(str(aside[0]).startswith(atlasctl.paths(self.home)["backups"]))
+        self.assertTrue(journal["antigravity"]["previous"]["backup"])
+
+    def test_a_missing_agy_exits_2_without_a_traceback_and_moves_nothing_for_good(self):
+        self.v490_install()
+        self.add_bundle()
+        empty = self.base / "empty-bin"
+        empty.mkdir()
+        os.symlink(shutil.which("git"), empty / "git")  # git only; no agy anywhere on PATH
+        with mock.patch.dict(os.environ, {"PATH": str(empty)}):
+            self.assertIsNone(shutil.which("agy"))
+            code, out, err = self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                                           "--repo", str(self.repo), "--hosts", "antigravity")
+        self.assertEqual(code, 2)
+        self.assertIn("required program not found: agy", err)
+        self.assertNotIn("Traceback", err)
+        self.assertTrue(self.dest.is_symlink())
+
+    def test_a_cross_device_move_is_refused_with_a_clear_message(self):
+        self.v490_install()
+        self.add_bundle()
+        import errno
+        with mock.patch.object(atlasctl.os, "rename", side_effect=OSError(errno.EXDEV, "EXDEV")):
+            with self.assertRaises(ValueError) as caught:
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertIn("different filesystems", str(caught.exception))
+        self.assertTrue(self.dest.is_symlink())
+
+    def test_post_install_report_must_name_the_destination(self):
+        # S2(b): agy claiming success but listing the plugin elsewhere is a failure.
+        self.v490_install()
+        self.add_bundle()
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "list-elsewhere"}):
+            with self.assertRaises(ValueError) as caught:
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertIn("did not report", str(caught.exception))
+        self.assertTrue(self.dest.is_symlink())
+        self.assertFalse(self.receipt.exists() and "antigravity" in json.loads(self.receipt.read_text()))
+
+
+class TestToctou(_AgyFixture):
+    """M2: the link moved must be the link proven, however long the apply took."""
+
+    def swap(self):
+        os.rename(self.dest, self.base / "aside")
+        (self.dest / "notes").mkdir(parents=True)
+        (self.dest / "notes" / "mine.md").write_text("user data")
+
+    def assert_user_dir_untouched(self):
+        self.assertEqual((self.dest / "notes" / "mine.md").read_text(), "user data")
+        self.assertEqual(list(Path(atlasctl.paths(self.home)["backups"]).rglob("mine.md")), [])
+        self.assertNotIn(["plugin", "install"], [c[:2] for c in self.agy_calls()])
+
+    def test_a_swap_before_the_move_is_never_moved(self):
+        self.v490_install()
+        self.add_bundle()
+        real_backup, renamed = atlasctl._backup_state, []
+        real_rename = os.rename
+
+        def backup_then_swap(*args, **kwargs):
+            result = real_backup(*args, **kwargs)
+            self.swap()
+            return result
+
+        def record(src, dst, *a, **k):
+            renamed.append((os.fspath(src), os.fspath(dst)))
+            return real_rename(src, dst, *a, **k)
+        with mock.patch.object(atlasctl, "_backup_state", backup_then_swap), \
+                mock.patch.object(atlasctl.os, "rename", record):
+            with self.assertRaises(ValueError) as caught:
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertIn("changed after its ownership was proven", str(caught.exception))
+        backups = atlasctl.paths(self.home)["backups"]
+        # The pre-move recheck refused it: nothing ever went into the backups.
+        self.assertEqual([pair for pair in renamed if pair[1].startswith(backups)], [])
+        self.assert_user_dir_untouched()
+
+    def test_a_swap_after_the_recheck_is_put_back(self):
+        self.v490_install()
+        self.add_bundle()
+        real_recheck = atlasctl._antigravity_recheck
+
+        def recheck_then_swap(*args, **kwargs):
+            real_recheck(*args, **kwargs)
+            self.swap()
+        with mock.patch.object(atlasctl, "_antigravity_recheck", recheck_then_swap):
+            with self.assertRaises(ValueError) as caught:
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertIn("put back", str(caught.exception))
+        self.assert_user_dir_untouched()
+
+
+class TestGuards(_AgyFixture):
+    def test_s2a_symlinked_parent_with_a_real_destination_is_refused(self):
+        real = self.base / "real-plugins"
+        (real / "atlas-orchestrator" / ".antigravity-plugin").mkdir(parents=True)
+        (real / "atlas-orchestrator" / ".antigravity-plugin" / "plugin.json").write_text(
+            json.dumps({"name": "atlas-orchestrator"}))
+        (self.home / ".gemini" / "config").mkdir(parents=True)
+        (self.home / ".gemini" / "config" / "plugins").symlink_to(real, target_is_directory=True)
+        native = atlasctl._antigravity_preflight(self.home)
+        self.assertEqual(native["conflicts"], [str(self.dest)])
+        self.assertEqual(native["reasons"][str(self.dest)], "unowned parent path")
+
+    def test_s2c_an_unchanged_apply_re_registers_a_dropped_root(self):
+        self.v490_install()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        pluginroot.unregister("antigravity", data_home=self.receipt.parent.parent)
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(json.loads(self.receipt.read_text())["antigravity"], str(self.dest.resolve()))
+
+    def prior_root(self):
+        prior = self.base / "prior-root"
+        (prior / "scripts").mkdir(parents=True)
+        (prior / "scripts" / "__init__.py").write_text("")
+        (prior / "scripts" / "verdict.py").write_text("")
+        (prior / "plugin.json").write_text(json.dumps({"name": "atlas-orchestrator"}))
+        self.receipt.parent.mkdir(parents=True, exist_ok=True)
+        self.receipt.write_text(json.dumps({"antigravity": str(prior)}))
+        return prior
+
+    def test_s2d_rollback_restores_a_different_prior_root(self):
+        self.v490_install()
+        prior = self.prior_root()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(json.loads(self.receipt.read_text())["antigravity"], str(self.dest.resolve()))
+        atlasctl.rollback(self.home)
+        self.assertEqual(json.loads(self.receipt.read_text())["antigravity"], str(prior.resolve()))
+
+    def test_s2e_a_prior_root_that_no_longer_validates_is_unregistered(self):
+        self.v490_install()
+        prior = self.prior_root()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        (prior / "scripts" / "verdict.py").rename(prior / "verdict.moved")
+        atlasctl.rollback(self.home)
+        self.assertNotIn("antigravity", json.loads(self.receipt.read_text()))
+
+    def test_m1_a_recorded_foreign_workspace_link_does_not_poison_the_receipt(self):
+        self.v490_install()
+        state = json.loads(self.state.read_text())
+        state["links"].append(str(self.base / "old-workspace" / ".agents" / "plugins" / "atlas-orchestrator"))
+        self.state.write_text(json.dumps(state))
+        self.assertEqual(atlasctl._antigravity_preflight(self.home)["action"], "migrate-symlink")
+        state["links"].append(str(self.base / "elsewhere" / "stray-link"))
+        self.state.write_text(json.dumps(state))
+        self.assertIn("outside host roots",
+                      atlasctl._antigravity_preflight(self.home)["reasons"][str(self.dest)])
+
+    def test_m2_apply_apply_rollback_still_restores_the_symlink(self):
+        self.v490_install()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        atlasctl.rollback(self.home)
+        self.assertTrue(self.dest.is_symlink())
+        self.assertEqual(self.dest.resolve(), self.checkout.resolve())
+
+
+class TestWorkspace(_AgyFixture):
+    def test_s3_workspace_link_is_created_and_kept_across_apply_and_rollback(self):
+        workspace = self.base / "workspace"
+        workspace.mkdir()
+        ws_link = workspace / ".agents" / "plugins" / "atlas-orchestrator"
+        self.add_bundle()
+        result = atlasctl.apply(self.home, "main", hosts=("antigravity",), workspace=workspace)
+        self.assertTrue(ws_link.is_symlink())
+        self.assertEqual(ws_link.resolve(), self.checkout.resolve())
+        self.assertIn(str(ws_link), result["links"])
+        self.assertTrue(self.dest.is_dir() and not self.dest.is_symlink())
+        self.add_bundle(version="4.11.0", marker="two")
+        atlasctl.apply(self.home, "main", hosts=("antigravity",), workspace=workspace)
+        atlasctl.rollback(self.home, workspace=workspace)
+        self.assertTrue(ws_link.is_symlink())
+        self.assertEqual(ws_link.resolve(), self.checkout.resolve())
 
 
 class TestNoRm(_AgyFixture):

@@ -115,7 +115,7 @@ root = os.path.realpath(root)
 for rel in ("scripts/__init__.py", "scripts/verdict.py"):
     if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
 name = None
-for m in (".claude-plugin/plugin.json", "plugin.json"):
+for m in (".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json"):
     if os.path.isfile(os.path.join(root, m)):
         try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
         except Exception: name = None

@@ -23,7 +23,13 @@ A path is OWNED only when every clause holds:
    lies inside one of ``host_roots`` ("outside host roots"). One stray entry makes
    the whole receipt suspicious: a receipt that claims paths elsewhere is not
    trusted for any path.
-4. ``path`` itself lies inside a host root and is listed in ``links``.
+4. ``path`` itself lies inside a host root and is ANCHORED: listed in ``links``, or
+   one of the caller's ``legacy_paths``. The LEGACY ANCHOR exists because releases
+   up to v4.9.0 recorded in ``links`` only the links that one apply CREATED, so any
+   later apply rewrote ``links`` without them; the Antigravity destination
+   ``~/.gemini/config/plugins/atlas-orchestrator`` is the one fixed spelling atlasctl
+   passes. It replaces only this clause — the receipt must still be fully valid
+   (1-3) and the path must still pass 5 and 6. ``Proof.reason`` names the anchor.
 5. ``path`` is a symlink, and no ancestor from its parent up to and including the
    host root containing it is a symlink. (Ancestors ABOVE the host root — the home
    directory and its parents — are the caller's trust boundary: atlasctl already
@@ -117,11 +123,18 @@ def _receipt_problem(receipt: Path, managed_root: Path,
 
 def prove(path: str | os.PathLike, receipt: str | os.PathLike, *,
           managed_root: str | os.PathLike,
-          host_roots: Iterable[str | os.PathLike]) -> Proof:
-    """Decide whether ``path`` is provably an Atlas-made link. Never mutates anything."""
+          host_roots: Iterable[str | os.PathLike],
+          legacy_paths: Iterable[str | os.PathLike] = ()) -> Proof:
+    """Decide whether ``path`` is provably an Atlas-made link. Never mutates anything.
+
+    ``legacy_paths`` are fixed destinations an older release created at a known
+    spelling but did not keep in ``links`` (clause 4 is replaced by the LEGACY
+    ANCHOR for them; every other clause still applies in full).
+    """
     candidate = Path(os.path.normpath(os.path.abspath(path)))
     managed = Path(os.path.normpath(os.path.abspath(managed_root)))
     roots = tuple(Path(os.path.normpath(os.path.abspath(root))) for root in host_roots)
+    legacy = {Path(os.path.normpath(os.path.abspath(item))) for item in legacy_paths}
 
     def unowned(reason: str) -> Proof:
         return Proof(str(candidate), False, reason)
@@ -132,7 +145,11 @@ def prove(path: str | os.PathLike, receipt: str | os.PathLike, *,
     root = _containing_root(candidate, roots)
     if root is None:
         return unowned("path is outside host roots")
-    if str(candidate) not in {os.path.normpath(item) for item in value["links"]}:
+    if str(candidate) in {os.path.normpath(item) for item in value["links"]}:
+        anchor_name = "receipt links"
+    elif candidate in legacy:
+        anchor_name = "legacy fixed destination"
+    else:
         return unowned("not listed in the receipt's links")
     if not candidate.is_symlink():
         return unowned("not a symlink")
@@ -150,4 +167,5 @@ def prove(path: str | os.PathLike, receipt: str | os.PathLike, *,
         return unowned("symlink resolves outside the managed root (dangling)")
     if not _inside(target, anchor):
         return unowned("symlink resolves outside the managed root: %s" % target)
-    return Proof(str(candidate), True, "listed in a valid receipt and resolves inside %s" % managed)
+    return Proof(str(candidate), True, "anchor: %s; valid receipt; resolves inside %s"
+                 % (anchor_name, managed))

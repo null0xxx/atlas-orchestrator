@@ -58,6 +58,58 @@ class TestOwned(_Fixture):
         self.assertTrue(self.prove().owned)
 
 
+class TestLegacyAnchor(_Fixture):
+    """B1: v4.9.0 rewrote `links` on every apply, dropping links it did not create."""
+
+    def prove_legacy(self, path=None):
+        return ownership.prove(path or self.link, self.receipt, managed_root=self.checkout,
+                               host_roots=(self.root,), legacy_paths=(self.link,))
+
+    def test_an_unlisted_legacy_destination_is_owned_and_the_anchor_is_named(self):
+        self.write_receipt(links=[])
+        proof = self.prove_legacy()
+        self.assertTrue(proof.owned, proof.reason)
+        self.assertIn("legacy fixed destination", proof.reason)
+        self.assertFalse(self.prove().owned)  # without the anchor: "not listed"
+
+    def test_a_listed_link_names_the_receipt_anchor(self):
+        self.assertIn("anchor: receipt links", self.prove_legacy().reason)
+
+    def test_the_legacy_anchor_does_not_excuse_any_other_clause(self):
+        cases = {
+            "hash mismatch": lambda: self.write_receipt(links=[], current="b" * 40),
+            "invalid schema": lambda: self.write_receipt(links=[], status="installing"),
+            "managed root": lambda: self.write_receipt(links=[], checkout=str(self.home / "x")),
+        }
+        for fragment, setup in cases.items():
+            with self.subTest(fragment):
+                setup()
+                proof = self.prove_legacy()
+                self.assertFalse(proof.owned)
+                self.assertIn(fragment, proof.reason)
+        self.write_receipt(links=[])
+        self.link.unlink()
+        self.link.mkdir()
+        self.assertIn("not a symlink", self.prove_legacy().reason)
+        self.link.rmdir()
+        other = self.home / "other"
+        other.mkdir()
+        self.link.symlink_to(other, target_is_directory=True)
+        self.assertIn("outside the managed root", self.prove_legacy().reason)
+
+    def test_a_missing_receipt_still_proves_nothing(self):
+        self.receipt.unlink()
+        self.assertFalse(self.prove_legacy().owned)
+
+    def test_only_the_named_legacy_path_is_anchored(self):
+        self.write_receipt(links=[])
+        sibling = self.link.parent / "other-plugin"
+        sibling.symlink_to(self.checkout, target_is_directory=True)
+        proof = self.prove_legacy(sibling)
+        self.assertFalse(proof.owned)
+        self.assertIn("not listed", proof.reason)
+
+
 class TestUnowned(_Fixture):
     def assertUnowned(self, fragment):
         proof = self.prove()

@@ -29,8 +29,10 @@ Invariants:
 Consumers: the OpenCode atlas INIT bootstrap runs ``BOOTSTRAP_READER`` (below) with
 an isolated interpreter (`python3 -I`) — it validates in-process and never executes a
 file under the candidate root, because the receipt is the ONLY trust anchor and the
-candidate's own code cannot vouch for itself; `scripts/atlasctl.py` registers the managed checkout for OpenCode and the agy-installed copy for Antigravity (A10, #38); the
-Antigravity bootstrap (A7, #35) uses the same interface. Codex needs no receipt:
+candidate's own code cannot vouch for itself. `scripts/atlasctl.py` registers the
+managed checkout for OpenCode and the copy `agy plugin install` reports for
+Antigravity (A10, #38); the Antigravity bootstrap (A7, #35) reads the receipt with the
+same reader. Codex needs no receipt:
 `scripts/codex_roles.py core` pins the root from its own file location.
 """
 from __future__ import annotations
@@ -48,10 +50,9 @@ RECEIPT_NAME = "plugin-roots.json"
 HOSTS = ("antigravity", "claude", "codex", "opencode")
 #: Plugin manifests, first match wins. ``.antigravity-plugin/plugin.json`` is the only
 #: manifest in the generated Antigravity bundle and therefore in the copy
-#: ``agy plugin install`` makes (A10, #38). ``BOOTSTRAP_READER`` below is embedded
-#: verbatim in the OpenCode skill, whose roots always carry ``.claude-plugin``, so it
-#: keeps the two-manifest list; an Antigravity bootstrap reading this receipt must
-#: accept the third.
+#: ``agy plugin install`` makes (A10, #38). ``BOOTSTRAP_READER`` below spells the
+#: same tuple in the same order (it cannot import this module); every verbatim copy
+#: of the reader moves with it, and tests/test_pluginroot.py pins the parity.
 _MANIFESTS = (".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json")
 
 
@@ -241,7 +242,7 @@ root = os.path.realpath(root)
 for rel in ("scripts/__init__.py", "scripts/verdict.py"):
     if not os.path.isfile(os.path.join(root, rel)): fail("plugin root lacks %s: %s" % (rel, root))
 name = None
-for m in (".claude-plugin/plugin.json", "plugin.json"):
+for m in (".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json"):
     if os.path.isfile(os.path.join(root, m)):
         try: name = json.load(open(os.path.join(root, m), encoding="utf-8")).get("name")
         except Exception: name = None
