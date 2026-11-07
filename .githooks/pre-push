@@ -30,19 +30,45 @@ fi
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
+
 # Git feeds "<local ref> <local sha> <remote ref> <remote sha>" on stdin, one
 # line per ref. Consume it so the push never blocks on a full pipe buffer, and
 # note whether anything is actually being published: a pure deletion (local sha
 # all zeros) removes a ref rather than shipping a tree, so there is nothing for
 # `make ci` to judge.
+#
+# Release gate (ticket A11, #39). On this channel a version bump IS the delivery,
+# so `make check-release` (tagged-predecessor rule + host evidence) runs before
+# publishing (a) a vX.Y.Z tag that points at the checked-out HEAD and (b) a
+# main/master commit that is a release candidate (its version differs from the
+# newest reachable vX.Y.Z tag). A release tag elsewhere -- `git push --tags`
+# carrying an older tag -- is skipped with a note: the gate judges HEAD. This hook
+# is OPT-IN (`make install-hooks`); the remote CI lane runs after publication.
 zero=0000000000000000000000000000000000000000
 publishing=0
-release_tags=""
+need_release=0
+main_pushes=""
+head=$(git rev-parse HEAD)
 while read -r _local_ref local_sha remote_ref _remote_sha; do
-    [ "$local_sha" = "$zero" ] && continue
+    if [ "$local_sha" = "$zero" ]; then
+        continue
+    fi
     publishing=1
     case "$remote_ref" in
-        refs/tags/v*) release_tags="$release_tags $local_sha" ;;
+        refs/tags/*)
+            name=${remote_ref#refs/tags/}
+            if printf '%s\n' "$name" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                tagged=$(git rev-parse "$local_sha^{commit}")
+                if [ "$tagged" = "$head" ]; then
+                    need_release=1
+                else
+                    echo "pre-push: note — release tag $name is not at the checked-out HEAD; skipped (only a tag at HEAD is judged)" >&2
+                fi
+            fi
+            ;;
+        refs/heads/main|refs/heads/master)
+            main_pushes="$main_pushes $local_sha"
+            ;;
     esac
 done
 
@@ -59,21 +85,24 @@ if ! make ci; then
     exit 1
 fi
 
-# A release tag must also pass the release gate (ticket A11, #39): the tagged
-# predecessor rule AND host evidence for every host references/host-support.json
-# marks supported. That gate reads the checkout, so it may only speak for a tag
-# that points at the commit checked out here.
-if [ -n "$release_tags" ]; then
-    head=$(git rev-parse HEAD)
-    for sha in $release_tags; do
-        tagged=$(git rev-parse "$sha^{commit}")
-        if [ "$tagged" != "$head" ]; then
-            echo "pre-push: REFUSED — a release tag points at $tagged, not the checked-out" >&2
-            echo "          HEAD $head; check out the tag so 'make check-release' judges it." >&2
-            exit 1
-        fi
-    done
-    echo "pre-push: release tag — running 'make check-release'…" >&2
+for sha in $main_pushes; do
+    ans=$(make --no-print-directory release-candidate RELEASE_REV="$sha" 2>/dev/null) || ans="candidate: could not decide"
+    case "$ans" in
+        not-candidate*) ;;
+        *)
+            if [ "$sha" = "$head" ]; then
+                need_release=1
+            else
+                echo "pre-push: REFUSED — the pushed release candidate $sha is not the checked-out" >&2
+                echo "          HEAD $head; check it out so 'make check-release' judges it." >&2
+                exit 1
+            fi
+            ;;
+    esac
+done
+
+if [ "$need_release" = "1" ]; then
+    echo "pre-push: release — running 'make check-release'…" >&2
     if ! make check-release; then
         echo "" >&2
         echo "pre-push: REFUSED — 'make check-release' is red: a host this release claims" >&2

@@ -10,6 +10,7 @@
       "bundle": "dist/antigravity",
       "required_scenarios": [
         "failing",
+        "happy",
         "hostile",
         "inject",
         "resume",
@@ -34,6 +35,9 @@
     "dist/*/.antigravity-plugin/*.json",
     "plugin.json",
     "runtimes/*/runtime.json"
+  ],
+  "prose_files": [
+    "GLOSSARY.md"
   ],
   "schema": 1
 }

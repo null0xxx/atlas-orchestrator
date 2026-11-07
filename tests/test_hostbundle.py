@@ -459,10 +459,15 @@ class TestAgyStrictValidation(_GeneratedBundle):
         if agy is None:
             sys.stderr.write("\nNOT RUN: agy not installed -- Antigravity strict validation was NOT run\n")
             self.skipTest("NOT RUN: agy not installed")
-        proc = subprocess.run(
-            [agy, "plugin", "validate", str(self.bundle), "--strict", "--json"],
-            capture_output=True, text=True, timeout=120,
-        )
+        # An isolated HOME and a minimal PATH: the operator's own agy configuration is
+        # never read or written by the test suite (A11 review m4).
+        with tempfile.TemporaryDirectory(prefix="atlas-agy-home-") as home:
+            proc = subprocess.run(
+                [agy, "plugin", "validate", str(self.bundle), "--strict", "--json"],
+                capture_output=True, text=True, timeout=120,
+                env={"HOME": home, "PATH": "%s:/usr/bin:/bin" % pathlib.Path(agy).parent,
+                     "TERM": "dumb", "LANG": "C.UTF-8"},
+            )
         report = json.loads(proc.stdout)
         errors = [f for f in report["findings"] if f["severity"] == "error"]
         warnings = [f for f in report["findings"] if f["severity"] == "warning"]

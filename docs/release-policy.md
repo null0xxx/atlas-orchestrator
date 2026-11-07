@@ -54,6 +54,14 @@ and should have been three releases.
    ```
    Stage before anything else: the residue gates read `git ls-files`, so an unstaged
    file is invisible to them and the run goes green having judged nothing.
+
+   **If the release claims a host that needs live evidence** (Antigravity marked
+   `supported`), the claim flip and the regenerated README table go into this commit
+   (commit A) with the version bump and the CHANGELOG. Then, *before* tagging: run the
+   live kit on A, commit the evidence record **alone** as commit B (it may touch
+   nothing outside `references/host-evidence/`), and tag B. Any other order fails the
+   gate, because evidence binds the exact commit it ran on. Full procedure:
+   [release host evidence](../references/release-host-evidence.md).
 5. **Now run `make ci`** — after the tag, not before. `test_release_tag_exists`
    checks that the tag the README names resolves, so a verification run that
    precedes the tag necessarily fails. *(Found the honest way: this document's
@@ -106,12 +114,17 @@ and should have been three releases.
    `--strict` fails on fields the runtime would merely ignore.
 
 10. **`make check-release`.** It contains `check-release-discipline` and adds the host
-    evidence gate: every host `references/host-support.json` marks supported that needs
-    live proof (Antigravity) must have `references/host-evidence/<host>.json` bound to
-    this commit — strict validation and a full native run on the same release
-    candidate. `make ci` run after the tag (step 5) already judges it, because the tag is
-    at `HEAD`; `.githooks/pre-push` runs it again for every `v*` tag it publishes. How
-    to produce a record: [release host evidence](../references/release-host-evidence.md).
+    evidence gate, reading every input from the commit: every host
+    `references/host-support.json` marks supported that needs live proof (Antigravity)
+    must have its evidence record committed and bound to the release candidate —
+    strict validation, preflight, the live installer test and a full native run on the
+    same commit. `make ci` judges the same evidence on every release candidate (a
+    `vX.Y.Z` tag, or a version that differs from the newest reachable tag), so step 5
+    already ran it. `.githooks/pre-push` runs it before publishing a release tag at
+    `HEAD` or a version-bumping `main`, but the hook is **opt-in** and the remote CI
+    lane runs **after** publication: the guarantee is the local hook plus this policy,
+    not a server-side block. The remote lane sees a tag-only release candidate only if
+    the tag reaches the remote no later than `main`; push them together, as step 5 does.
 
 ## What the gates do and do not prove
 

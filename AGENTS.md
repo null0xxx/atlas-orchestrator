@@ -65,8 +65,11 @@ Five layers, all first-party:
 ## Commands (the daily five)
 
 ```bash
-make ci               # THE gate, 7 real gates: check-strict + test + inventory-drift + check-shell
-                       #   + check-plugin-manifest + check-cc-migration + predcov
+make ci               # THE gate, 12 blocking gates: check-plugin-manifest + check-cc-migration
+                       #   + check-rename + check-open-defects + check-release-discipline
+                       #   + check-host-evidence + check-host-claims + agy-validate-local (NOT RUN
+                       #   without agy) + check-strict + test + inventory-drift + check-shell;
+                       #   plus predcov, report-only (never blocks)
 make test             # the full unit-test suite (python3 -m unittest discover -s tests -v)
 make skill-registry   # rebuild references/skill-registry.json from the extracted skills/ tree
 make skills-extract   # re-extract vendored packages + --verify against the sha256 manifest
@@ -224,10 +227,12 @@ not sufficient — everything must stay green on all three lanes.
   Measured 2026-09-12: seventeen bumps, two tags, because no release process existed. Full policy:
   [`docs/release-policy.md`](docs/release-policy.md).
 - **Host support claims (A11, #39):** stated only in `references/host-support.json`; the README
-  table is generated from it. `make check-release` (= `check-release-discipline` + host evidence)
-  refuses a host marked supported that needs live proof (Antigravity) without
-  `references/host-evidence/<host>.json` bound to HEAD; `make ci` judges that half only on a
-  `v*`-tagged HEAD. See [`references/release-host-evidence.md`](references/release-host-evidence.md).
+  table is generated from it. `make check-release` (= `check-release-discipline` + host evidence,
+  every input read from the COMMIT) refuses a host marked supported that needs live proof
+  (Antigravity) without a committed evidence record bound to that commit; `make ci` judges that
+  half on release candidates (a `vX.Y.Z` tag, or a version differing from the newest reachable
+  tag). Release order: commit A (claim flip + version bump), kit on A, commit B = the record
+  alone, tag B. See [`references/release-host-evidence.md`](references/release-host-evidence.md).
 - **`make ci` runs ALONE, in its own command, and you read its exit status.** Never pipe it into a
   filter and never put anything after it on the same line: a pipeline exits with the *last*
   command's status, so `make ci | grep …` reports `grep`'s verdict and throws CI's away — `&&`
