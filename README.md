@@ -50,7 +50,7 @@ What this release claims for each host. The table is generated from [`references
 
 | Host | Support | Live evidence |
 | --- | --- | --- |
-| Antigravity CLI | experimental | required when supported (references/host-evidence/antigravity.json) |
+| Antigravity CLI | supported | required when supported (references/host-evidence/antigravity.json) |
 | Claude Code | supported | not required |
 | Codex | supported | not required |
 | OpenCode | supported | not required |

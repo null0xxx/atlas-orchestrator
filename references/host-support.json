@@ -22,7 +22,7 @@
     }
   },
   "hosts": {
-    "antigravity": "experimental",
+    "antigravity": "supported",
     "claude-code": "supported",
     "codex": "supported",
     "opencode": "supported"
