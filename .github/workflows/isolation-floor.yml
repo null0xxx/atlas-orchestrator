@@ -1,0 +1,52 @@
+name: isolation-floor
+
+# The named primitive lane for the restricted runner (scripts/isolrun.py, A9 #37).
+# Neither `make ci` nor the `check.yml` runner installs bubblewrap, and the live
+# proofs in tests/test_isolrun.py skip (skipTest / skipUnless-style guards in
+# setUp) wherever bwrap, user namespaces, the seccomp filter or Landlock is
+# missing — so off this lane they skip and prove nothing. This lane installs
+# bubblewrap, lifts the AppArmor restriction on unprivileged user namespaces,
+# HARD-ASSERTS that bwrap works (so a missing primitive fails the job instead of
+# vacuously skipping), runs the suite, and then fails if any test skipped for a
+# missing primitive.
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  isolation-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+
+      - name: Allow unprivileged user namespaces (tolerate a kernel without the knob)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Assert bwrap works (fail, never skip)
+        run: |
+          bwrap --unshare-all --ro-bind / / true
+
+      - name: Run the restricted-runner suite against the real primitives
+        run: |
+          set -o pipefail
+          python3 -m unittest tests.test_isolrun -v 2>&1 | tee isolrun-tests.log
+
+      - name: Fail if any test skipped for a missing primitive
+        run: |
+          if grep -E "skipped .*(primitive|seccomp|landlock|bwrap|unshare)" isolrun-tests.log; then
+            echo "isolation-floor: a test skipped for a missing primitive -- that is a failure on this lane" >&2
+            exit 1
+          fi

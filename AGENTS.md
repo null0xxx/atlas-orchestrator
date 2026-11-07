@@ -76,17 +76,20 @@ make skills-extract   # re-extract vendored packages + --verify against the sha2
 make negative-gate    # red-team fixtures: good→OK, each bad_*→UNVERIFIED
 ```
 
-`make ci` mirrors **one** of the three CI lanes — `.github/workflows/check.yml` (Python 3.12), which
-runs `make ci` and nothing else. The other two install toolchains `make ci` does not require and
+`make ci` mirrors **one** of the four CI lanes — `.github/workflows/check.yml` (Python 3.12), which
+runs `make ci` and nothing else. The other three install toolchains `make ci` does not require and
 **hard-assert each resolved, so a missing binary fails the job instead of skipping**:
-`.github/workflows/sast-floor.yml` (semgrep → `tests.test_sast`) and
+`.github/workflows/sast-floor.yml` (semgrep → `tests.test_sast`),
 `.github/workflows/native-floor.yml` (node/ruby/php/go → `tests.test_nativefloor`,
-`tests.test_syntaxlens`, `tests.test_syntaxlens_redteam`). Only **parts** of those suites are
-binary-gated: `tests.test_nativefloor` and `tests.test_syntaxlens_redteam` (`skipUnless` per binary)
+`tests.test_syntaxlens`, `tests.test_syntaxlens_redteam`) and
+`.github/workflows/isolation-floor.yml` (bubblewrap + unprivileged user namespaces →
+`tests.test_isolrun`, failing the job if any test skipped for a missing primitive). Only **parts** of those suites are
+binary-gated: `tests.test_nativefloor` and `tests.test_syntaxlens_redteam` (`skipUnless` per binary),
+`tests.test_isolrun` (a skipTest per missing primitive; its judge and seam tests always run)
 and `tests.test_sast.TestScanRealSemgrep` (a skipTest in setUp) skip silently wherever the binary is
 absent, so off-lane they can pass **vacuously**; `tests.test_syntaxlens` is host-independent by
 design (in-process, no subprocess) and always runs. A green `make ci` is therefore necessary,
-not sufficient — everything must stay green on all three lanes.
+not sufficient — everything must stay green on all four lanes.
 
 ## Non-negotiable conventions (any edit must match)
 

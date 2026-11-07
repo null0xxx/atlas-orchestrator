@@ -1,9 +1,10 @@
 # atlas-orchestrator quality gate.
-# `make ci` is the full local pipeline for ONE of the three CI lanes: it mirrors
-# .github/workflows/check.yml (which just runs `make ci`). The sast-floor and
-# native-floor lanes install semgrep / node,ruby,php,go and hard-assert each
-# resolved; their suites skipUnless the binary, so `make ci` can pass vacuously
-# where those are missing. Green `make ci` is necessary, not sufficient.
+# `make ci` is the full local pipeline for ONE of the four CI lanes: it mirrors
+# .github/workflows/check.yml (which just runs `make ci`). The sast-floor,
+# native-floor and isolation-floor lanes install semgrep / node,ruby,php,go /
+# bubblewrap and hard-assert each resolved; their suites skip without the
+# binary, so `make ci` can pass vacuously where those are missing. Green
+# `make ci` is necessary, not sufficient.
 # Script-backed targets (check-*, test, inventory-drift, negative-gate) become
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
