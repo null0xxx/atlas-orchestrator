@@ -122,8 +122,11 @@ closed; a FIFO or unreadable file is `CANNOT VERIFY`.
 
 A commit is a **release candidate** when it carries a `vX.Y.Z` tag (strictly three
 numbers) or when its plugin version (`.claude-plugin/plugin.json`) differs from the newest
-`vX.Y.Z` tag reachable from it -- on this channel the version bump is the delivery. Doubt
-(no readable version, git cannot list tags) answers "candidate".
+`vX.Y.Z` tag reachable from it -- on this channel the version bump is the delivery -- or
+when its committed claim file marks an evidence-requiring host `supported` that the newest
+reachable tag's committed claim file did not: flipping support is a release, bump or no
+bump. Doubt (no readable version or claim file, git cannot list tags) answers
+"candidate".
 
 The order that passes:
 

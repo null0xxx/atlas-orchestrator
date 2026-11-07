@@ -83,7 +83,7 @@ _Avoid_: "works on", "production-grade" or a badge without a Claim File entry
 _Avoid_: Support stated in a manifest field, a README sentence or a keyword
 
 **Release Candidate**:
-A commit whose plugin version differs from the newest `vX.Y.Z` tag reachable from it, or that carries such a tag. On this channel the version bump is the delivery, so the release gate judges host evidence on every release candidate; a development commit keeps the version and is skipped with a note.
+A commit whose plugin version differs from the newest `vX.Y.Z` tag reachable from it, or that carries such a tag, or whose Claim File marks an evidence-requiring host supported that the tag's did not. On this channel the version bump is the delivery, so the release gate judges host evidence on every release candidate; a development commit keeps the version and is skipped with a note.
 _Avoid_: "the tagged commit" alone, "whatever main is"
 
 **Evidence Record**:

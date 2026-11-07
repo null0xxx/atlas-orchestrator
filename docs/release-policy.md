@@ -119,7 +119,8 @@ and should have been three releases.
     must have its evidence record committed and bound to the release candidate —
     strict validation, preflight, the live installer test and a full native run on the
     same commit. `make ci` judges the same evidence on every release candidate (a
-    `vX.Y.Z` tag, or a version that differs from the newest reachable tag), so step 5
+    `vX.Y.Z` tag, a version that differs from the newest reachable tag, or a host newly
+    marked supported since that tag), so step 5
     already ran it. `.githooks/pre-push` runs it before publishing a release tag at
     `HEAD` or a version-bumping `main`, but the hook is **opt-in** and the remote CI
     lane runs **after** publication: the guarantee is the local hook plus this policy,

@@ -1031,6 +1031,43 @@ class TestReleaseCandidate(_GitRepo):
         self.commit("drop table")
         self.assertGateFails("markers are missing", mode="release")
 
+    def flip_without_bump(self):
+        """The final review's reproduction: support flipped, an empty record, no version bump."""
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence({})
+
+    def test_a_support_flip_without_a_bump_is_a_candidate(self):
+        self.flip_without_bump()
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertIn("antigravity marked supported since v1.0.0 without a version bump", why)
+
+    def test_a_support_flip_without_a_bump_fails_ci_mode(self):
+        self.flip_without_bump()
+        self.assertGateFails("antigravity evidence: missing key", mode="release")
+
+    def test_a_host_already_supported_at_the_tag_stays_development(self):
+        self.set_claims("supported")
+        self.add_evidence()
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        self.commit("dev")
+        self.assertFalse(he.release_candidate(he.GitReader(self.repo, "HEAD"))[0])
+
+    def test_an_unreadable_claim_file_at_the_commit_fails_closed(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        _write(self.repo, he.CLAIM_FILE, "{broken")
+        self.commit("break claims")
+        self.assertTrue(he.release_candidate(he.GitReader(self.repo, "HEAD"))[0])
+
+    def test_a_tag_without_a_claim_file_claimed_nothing(self):
+        _git(self.repo, "rm", "-q", he.CLAIM_FILE)
+        self.commit("no claim file yet")
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.assertTrue(he.release_candidate(he.GitReader(self.repo, "HEAD"))[0])
+
     def test_the_candidate_cli_prints_one_word_first(self):
         _git(self.repo, "tag", "v1.0.0")
         _write(self.repo, "scripts/core.py", "X = 5\n")
@@ -1548,15 +1585,23 @@ class TestPrePushHook(_GitRepo):
         self.bindir = pathlib.Path(self._tmp.name) / "makebin"
         self.log = pathlib.Path(self._tmp.name) / "make.log"
 
-    def push(self, lines, failing=(), candidate=False):
+    def push(self, lines, failing=(), candidate=False, real=False):
+        """`real`: release-candidate and check-release run the REAL gate on this repository."""
         self.bindir.mkdir(exist_ok=True)
         fails = "".join('    %s) exit 1 ;;\n' % t for t in failing)
         answer = "candidate: stub" if candidate else "not-candidate: stub"
+        gate = "%s %s --repo \"$PWD\"" % (sys.executable, _ROOT / "scripts" / "hostevidence.py")
+        if real:
+            cases = ("    release-candidate) exec %s candidate --rev \"$rev\" ;;\n"
+                     "    check-release) exec %s check ;;\n" % (gate, gate))
+        else:
+            cases = "    release-candidate) echo '%s' ;;\n" % answer
         (self.bindir / "make").write_text(
-            "#!/bin/sh\nt=''\nfor a in \"$@\"; do case \"$a\" in -*|*=*) ;; *) t=$a; break ;; esac; done\n"
+            "#!/bin/sh\nt=''\nrev=HEAD\nfor a in \"$@\"; do case \"$a\" in RELEASE_REV=*) rev=${a#RELEASE_REV=} ;; "
+            "-*|*=*) ;; *) [ -z \"$t\" ] && t=$a ;; esac; done\n"
             "printf '%%s\\n' \"$t\" >> '%s'\n"
-            "case \"$t\" in\n%s    release-candidate) echo '%s' ;;\nesac\nexit 0\n"
-            % (self.log, fails, answer))
+            "case \"$t\" in\n%s%sesac\nexit 0\n"
+            % (self.log, fails, cases))
         os.chmod(self.bindir / "make", 0o755)
         env = dict(os.environ, **_GIT_ENV)
         env["PATH"] = str(self.bindir) + os.pathsep + os.environ.get("PATH", "")
@@ -1592,6 +1637,24 @@ class TestPrePushHook(_GitRepo):
                                   failing=("check-release",))
         self.assertNotEqual(rc, 0)
         self.assertIn("'make check-release' is red", err)
+
+    def test_a_support_flip_without_a_bump_on_main_is_refused_by_the_real_gate(self):
+        """The final review's reproduction, through the hook and the real gate."""
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        _write(self.repo, "references/host-evidence/antigravity.json", "{}")
+        self.commit("empty record")
+        rc, made, err = self.push([self.line("refs/heads/main", self.head())], real=True)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(made, ["ci", "release-candidate", "check-release"])
+        self.assertIn("'make check-release' is red", err)
+
+    def test_a_development_commit_on_main_passes_the_real_gate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        self.commit("dev")
+        rc, made, _ = self.push([self.line("refs/heads/main", self.head())], real=True)
+        self.assertEqual((rc, made), (0, ["ci", "release-candidate"]))
 
     def test_a_release_candidate_on_main_not_at_head_is_refused(self):
         old = self.head()

@@ -40,7 +40,8 @@ check-release-discipline: ## Fail if the version was bumped while the previous v
 #
 # `ci` runs check-host-evidence: host claims always, host evidence on RELEASE
 # CANDIDATES -- a commit carrying a vX.Y.Z tag, or whose plugin version differs from
-# the newest vX.Y.Z tag reachable from it (on this channel the bump IS the delivery).
+# the newest vX.Y.Z tag reachable from it (on this channel the bump IS the delivery),
+# or that newly marks an evidence-requiring host supported relative to that tag.
 # A development commit keeps the version and is skipped with a note, so `ci` is not
 # permanently red between releases (rule 2.2). .githooks/pre-push (opt-in) runs
 # check-release before publishing a release tag at HEAD or a release-candidate

@@ -65,8 +65,11 @@ THE DESIGN.
    ``check --mode release`` (``make ci``) when the revision is a RELEASE
    CANDIDATE (:func:`release_candidate`): it carries a ``vX.Y.Z`` tag, or the
    plugin version differs from the newest ``vX.Y.Z`` tag reachable from it -- on
-   this channel the version bump IS the delivery. A development commit that keeps
-   the version is skipped with an explicit note. The release order that passes is
+   this channel the version bump IS the delivery -- or its committed claim file
+   marks an evidence-requiring host supported that the tag's committed claim file
+   did not (a support claim is a release even without a bump; both files are read
+   from git, and an unreadable one fails closed). A development commit that keeps
+   the version and the claims is skipped with an explicit note. The release order that passes is
    therefore: commit A (claim flip + README + version bump + CHANGELOG) -> run the
    kit on A -> commit B adding only the evidence record -> tag B.
 7. **The digest is canonical here.** :func:`digest_entries` is THE algorithm; the
@@ -920,7 +923,35 @@ def release_candidate(reader: GitReader) -> tuple[bool, str]:
     newest = "%d.%d.%d" % reachable[-1]
     if version != newest:
         return True, "version %s differs from the newest reachable release tag v%s" % (version, newest)
+    flipped = _newly_supported(reader, "v" + newest)
+    if flipped:
+        return True, ("%s marked supported since v%s without a version bump -- a support claim is "
+                      "a release" % (", ".join(flipped), newest))
     return False, "version %s equals the newest reachable release tag v%s" % (version, newest)
+
+
+def _evidence_hosts_supported(reader: GitReader) -> set[str] | None:
+    """Supported hosts needing evidence per the claim file COMMITTED in `reader`; None = unreadable."""
+    try:
+        return set(hosts_needing_evidence(load_claims(reader.read(CLAIM_FILE))))
+    except GateInputError:
+        return None
+
+
+def _newly_supported(reader: GitReader, tag: str) -> list[str]:
+    """Evidence-requiring hosts supported at the commit but not at `tag` (both read from git).
+
+    A claim file that cannot be read at the commit counts as claiming every floor host; one
+    that cannot be read at the tag counts as claiming none -- both fail closed.
+    """
+    now = _evidence_hosts_supported(reader)
+    if now is None:
+        return sorted(EVIDENCE_FLOOR)
+    try:
+        then = _evidence_hosts_supported(GitReader(reader.repo, tag))
+    except GateInputError:
+        then = None
+    return sorted(now - (then or set()))
 
 
 # --------------------------------------------------------------------- the gate

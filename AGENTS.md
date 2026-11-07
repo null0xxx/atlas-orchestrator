@@ -230,7 +230,7 @@ not sufficient — everything must stay green on all three lanes.
   table is generated from it. `make check-release` (= `check-release-discipline` + host evidence,
   every input read from the COMMIT) refuses a host marked supported that needs live proof
   (Antigravity) without a committed evidence record bound to that commit; `make ci` judges that
-  half on release candidates (a `vX.Y.Z` tag, or a version differing from the newest reachable
+  half on release candidates (a `vX.Y.Z` tag, a newly supported evidence-requiring host, or a version differing from the newest reachable
   tag). Release order: commit A (claim flip + version bump), kit on A, commit B = the record
   alone, tag B. See [`references/release-host-evidence.md`](references/release-host-evidence.md).
 - **`make ci` runs ALONE, in its own command, and you read its exit status.** Never pipe it into a
