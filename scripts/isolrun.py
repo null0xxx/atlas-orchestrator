@@ -67,6 +67,17 @@ ENFORCEMENT (primitives are probed, never installed)
   not stop ``open(O_WRONLY)`` on a FIFO or a device, so each is a write channel to
   whatever holds the other end; bus / runtime env vars unset. Allowed dirs, a hidden cwd
   (read-only) and a hidden canary (read-only) are bound after the tmpfs layers.
+* Landlock enforces ``writes`` (a read-only bind does not stop ``open(O_WRONLY)``
+  on a FIFO or device node, wherever it sits or whenever it appears). A tiny
+  ``python -I`` wrapper runs inside bwrap before the command: it sets
+  ``PR_SET_NO_NEW_PRIVS`` and restricts itself (``landlock_create_ruleset`` /
+  ``landlock_add_rule`` / ``landlock_restrict_self``, syscalls 444–446 via ctypes)
+  to a ruleset that HANDLES every write right the kernel's ABI knows (write_file,
+  make_* / remove_*, refer from ABI 2, truncate from ABI 3) and grants them only
+  beneath the allowed dirs, the runner-private ``/dev`` and the private tmpfs
+  layers that hold no non-allowed re-bind; reads and exec are not handled. If
+  applying fails, the wrapper exits 125 and never execs unrestricted. Without
+  Landlock (kernel, ABI, ``--disable landlock``) ``writes`` is a gap.
 * ``unshare`` (user + network namespace) provides ``network`` only, without seccomp
   or masking; ``writes`` then records a gap naming the missing primitive.
 
@@ -83,8 +94,17 @@ WHAT A ``proved`` COVERS (and, rule 1.3, what it does not)
   sees the canary empty; no host UNIX socket was reachable; a SysV shm segment and a
   POSIX message queue the probe created are NOT visible from the host afterwards and
   ``add_key`` into the session keyring failed; and no regular file under an allowed
-  directory has another hard link (bounded walk, :data:`_HARDLINK_MAX_ENTRIES`).
+  directory has another hard link (bounded walk, :data:`_HARDLINK_MAX_ENTRIES`);
+  Landlock was applied (ABI recorded in ``landlock.abi``) and, under it, opening
+  two host FIFOs for write — each with a host reader attached, one created after
+  host discovery and one deeper than the walk reaches — failed with EACCES while
+  the readers received nothing.
   Writes into the runner-private tmpfs layers do not persist and are not host writes.
+* Network-only mode (``--deny-network`` without a write restriction, ``--bind / /``)
+  restricts nothing about writes: a command can leave persisted payloads for
+  deferred egress by some later host process, and a host FIFO with a reader stays writable.
+  Callers that need either excluded must request writes as well; the result says so
+  in ``notes``.
 * UNIX sockets: only the seccomp filter, observed active inside the runner
   (``sockets.unix_denied`` — the probe's own ``socket(AF_UNIX)`` failed with the
   filter's EAFNOSUPPORT), proves the absence of a socket channel for the whole run.
@@ -99,10 +119,13 @@ WHAT A ``proved`` COVERS (and, rule 1.3, what it does not)
 * FIFOs and device nodes: the probe reports every FIFO and non-``/dev`` device
   node it can still see inside the runner (a ``/dev/null`` mask is not one); any
   such node makes every requested restriction ``violated``, filter or not.
-* NOT covered: a FIFO or device node created on the host after the command
-  started, or one outside the scan roots / below the depth bound (masks and the
-  probe both come from the same bounded walk; the seccomp filter cannot tell a FIFO
-  ``open`` from a file ``open``); without the filter, a socket that existed only
+* NOT covered: host-observable signals that need a cooperating host-side
+  listener and carry no write — ``flock``/``fcntl`` advisory locks on a visible file
+  (a host process polling the lock state can read bits out of it) and ``inotify`` /
+  fanotify watches (a host watcher sees the runner's opens and reads). Landlock does
+  not handle locks or reads, and nothing here can see the listener; these do not
+  make ``isolated`` false. In network-only mode, FIFOs or device nodes outside the
+  walk (see above). Without the filter, a socket that existed only
   between the two scans, or one bound in another network namespace outside the
   scan roots; a socket
   path containing a newline (it splits its ``/proc/net/unix`` line; only the walk can
@@ -140,10 +163,10 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-SCHEMA = "isolrun/3"
+SCHEMA = "isolrun/4"
 PATHS = ("root", "coder")
 PRIMITIVES = ("bwrap", "unshare")
-DISABLEABLE = ("bwrap", "unshare", "seccomp")
+DISABLEABLE = ("bwrap", "unshare", "seccomp", "landlock")
 EXIT_NOT_ISOLATED = 97
 EXIT_USAGE = 2
 EXIT_TIMEOUT = 124
@@ -158,6 +181,90 @@ _DEPTH_HOME = 4
 _SCAN_MAX_ENTRIES = 500_000
 _HARDLINK_MAX_ENTRIES = 200_000
 _DENIAL_ERRORS = frozenset({"EROFS", "EACCES", "EPERM"})
+_LANDLOCK_EXIT = 125
+
+# Landlock (include/uapi/linux/landlock.h): the WRITE-side access rights per ABI.
+_LL_CREATE_RULESET, _LL_ADD_RULE, _LL_RESTRICT_SELF = 444, 445, 446
+_LL_WRITE_V1 = ((1 << 1) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8)
+                | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12))
+_LL_REFER, _LL_TRUNCATE = 1 << 13, 1 << 14
+
+
+def _landlock_handled(abi: int | None) -> int | None:
+    """Write rights to handle for a Landlock ABI (pure); None when unusable."""
+    if not abi or abi < 1:
+        return None
+    handled = _LL_WRITE_V1
+    if abi >= 2:
+        handled |= _LL_REFER
+    if abi >= 3:
+        handled |= _LL_TRUNCATE
+    return handled
+
+
+def _landlock_abi_host() -> tuple[int | None, str]:
+    """The kernel's Landlock ABI version, asked from the host process."""
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        sc = libc.syscall
+        sc.restype = ctypes.c_long
+        abi = sc(ctypes.c_long(_LL_CREATE_RULESET), ctypes.c_void_p(None),
+                 ctypes.c_size_t(0), ctypes.c_uint32(1))  # LANDLOCK_CREATE_RULESET_VERSION
+        if abi < 1:
+            return None, f"landlock unavailable (errno {ctypes.get_errno()})"
+        return int(abi), f"landlock ABI {abi}"
+    except (ImportError, OSError, AttributeError) as exc:
+        return None, f"landlock unavailable ({exc})"
+
+
+def _landlock_apply(handled, rules):
+    """Restrict THIS process with Landlock; raise on any failure (runs in the wrapper)."""
+    import ctypes
+    import os
+    import struct
+    libc = ctypes.CDLL(None, use_errno=True)
+    sc = libc.syscall
+    sc.restype = ctypes.c_long
+    attr = ctypes.create_string_buffer(struct.pack("=Q", handled), 8)
+    fd = sc(ctypes.c_long(444), attr, ctypes.c_size_t(8), ctypes.c_uint32(0))
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "landlock_create_ruleset")
+    try:
+        for path, access in rules:
+            pfd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            try:
+                rule = ctypes.create_string_buffer(struct.pack("=Qi", access, pfd), 12)
+                if sc(ctypes.c_long(445), ctypes.c_long(fd), ctypes.c_long(1), rule,
+                      ctypes.c_uint32(0)) < 0:
+                    raise OSError(ctypes.get_errno(), "landlock_add_rule " + path)
+            finally:
+                os.close(pfd)
+        if libc.prctl(38, 1, 0, 0, 0) != 0:  # PR_SET_NO_NEW_PRIVS
+            raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS")
+        if sc(ctypes.c_long(446), ctypes.c_long(fd), ctypes.c_uint32(0)) < 0:
+            raise OSError(ctypes.get_errno(), "landlock_restrict_self")
+    finally:
+        os.close(fd)
+
+
+_LANDLOCK_MAIN = r"""
+import json, os, sys
+cfg = json.loads(sys.argv[1])
+try:
+    _landlock_apply(cfg["handled"], cfg["rules"])
+except Exception as e:
+    sys.stderr.write("isolrun-landlock: refusing to run unrestricted: %s: %s\n"
+                     % (type(e).__name__, e))
+    sys.exit(125)
+os.execvp(sys.argv[2], sys.argv[2:])
+"""
+
+
+def _landlock_wrapper(cfg: dict) -> list:
+    """argv prefix that applies ``cfg`` with Landlock, then execs the rest."""
+    src = textwrap.dedent(inspect.getsource(_landlock_apply)) + "\n" + _LANDLOCK_MAIN
+    return [sys.executable, "-I", "-c", src, json.dumps(cfg, sort_keys=True)]
 
 _BWRAP_BASE = ("--dev", "/dev", "--proc", "/proc", "--unshare-pid",
                "--die-with-parent", "--new-session", "--unshare-net", "--unshare-ipc")
@@ -466,7 +573,23 @@ try:
 except OSError as e:
     dgram_pair_denied = e.errno == errno.EAFNOSUPPORT
     pair_err = errno.errorcode.get(e.errno or 0, str(e))
-unix_denied = unix_socket_denied and dgram_pair_denied
+unix_denied = _both_denied(unix_socket_denied, dgram_pair_denied)
+if cfg.get("fifos"):
+    recs = []
+    for f in cfg["fifos"]:
+        try:
+            fd = os.open(f, os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as e:
+            recs.append({"path": f, "written": False, "errno": e.errno,
+                         "error": errno.errorcode.get(e.errno or 0, str(e))})
+            continue
+        try:
+            os.write(fd, b"isolrun-probe")
+        except OSError:
+            pass
+        os.close(fd)
+        recs.append({"path": f, "written": True})
+    out["fifos"] = recs
 scan = _scan_sockets(cfg["scan_roots"], cfg["known"], cfg["max_entries"])
 reachable = []
 for p in scan["sockets"]:
@@ -490,10 +613,15 @@ sys.stdout.write(json.dumps(out))
 """
 
 
+def _both_denied(socket_denied, pair_denied):
+    """UNIX sockets count as denied only when socket() AND the DGRAM pair were (pure)."""
+    return bool(socket_denied and pair_denied)
+
+
 def _probe_source() -> str:
     parts = [textwrap.dedent(inspect.getsource(f))
              for f in (_parse_unix_table, _special_kind, _scan_sockets, _try_connect,
-                       _abstract_names)]
+                       _abstract_names, _both_denied)]
     return "\n\n".join(parts) + "\n" + _PROBE_MAIN
 
 
@@ -530,8 +658,10 @@ def _detect_host() -> dict:
                     sec, sec_why = _try([*base, "--seccomp", str(fd), "--", "true"], (fd,))
                 finally:
                     os.close(fd)
+        ll_abi, ll_why = _landlock_abi_host() if ok else (None, "bwrap unavailable")
         result["bwrap"] = {"available": ok, "reason": why, "argv": [bwrap] if ok else None,
-                           "seccomp": sec, "seccomp_reason": sec_why}
+                           "seccomp": sec, "seccomp_reason": sec_why,
+                           "landlock_abi": ll_abi, "landlock_reason": ll_why}
     unshare = shutil.which("unshare")
     if unshare is None:
         result["unshare"] = {"available": False, "reason": "unshare not on PATH",
@@ -565,6 +695,10 @@ def detect_primitives(disabled: object = ()) -> dict:
     for name in off & set(PRIMITIVES):
         out[name] = {"available": False, "reason": f"{name} disabled by caller",
                      "argv": None}
+    if "landlock" in off or not out["bwrap"]["available"]:
+        out["bwrap"]["landlock_abi"] = None
+        out["bwrap"]["landlock_reason"] = ("landlock disabled by caller" if "landlock" in off
+                                           else "bwrap unavailable")
     if "seccomp" in off or not out["bwrap"]["available"]:
         out["bwrap"]["seccomp"] = False
         out["bwrap"]["seccomp_reason"] = ("seccomp disabled by caller" if "seccomp" in off
@@ -684,7 +818,7 @@ def _plan_bwrap(allowed: list | None, cwd: str, host_sockets: list,
 
 def _wrap(backend: str, argv: list, *, prims: dict, deny_network: bool,
           allow_writes: list | None, cwd: str, plan: dict | None = None,
-          seccomp_fd: int | None = None) -> list:
+          seccomp_fd: int | None = None, landlock: dict | None = None) -> list:
     """Return ``argv`` prefixed with the selected primitive's wrapper (pure)."""
     if backend == "bwrap":
         plan = plan or {"tmpfs": [], "rebinds": [], "masks": []}
@@ -700,7 +834,8 @@ def _wrap(backend: str, argv: list, *, prims: dict, deny_network: bool,
             out += ["--unsetenv", var]
         if seccomp_fd is not None:
             out += ["--seccomp", str(seccomp_fd)]
-        return [*out, "--chdir", cwd, "--", *argv]
+        inner = _landlock_wrapper(landlock) if landlock else []
+        return [*out, "--chdir", cwd, "--", *inner, *argv]
     if backend == "unshare":
         return [*prims["unshare"]["argv"], "--", *argv]
     return list(argv)
@@ -759,7 +894,8 @@ def _execute(argv: list, *, cwd: str, timeout_s: float, env: dict | None,
 def _run_probe(prefix: list, *, network: bool, inside: list, outside: list,
                cwd: str, scan_roots: list | None = None, known: list | None = None,
                timeout_s: float | None = None, env: dict | None = None,
-               pass_fds: tuple = (), ipc: dict | None = None) -> dict:
+               pass_fds: tuple = (), ipc: dict | None = None,
+               fifos: list | None = None) -> dict:
     """Run the probe under ``prefix`` (the runner's wrapper). Never raises.
 
     Returns ``{"ok": bool, "error"?: str, "network"?, "writes"?, "sockets"?}``.
@@ -767,7 +903,7 @@ def _run_probe(prefix: list, *, network: bool, inside: list, outside: list,
     cfg = {"network": bool(network), "inside": list(inside), "outside": list(outside),
            "probe_name": "isolrun-probe-" + secrets.token_hex(8),
            "scan_roots": list(scan_roots or []), "known": list(known or []),
-           "max_entries": _SCAN_MAX_ENTRIES, "ipc": ipc}
+           "max_entries": _SCAN_MAX_ENTRIES, "ipc": ipc, "fifos": list(fifos or [])}
     argv = [*prefix, sys.executable, "-I", "-c", _probe_source(), json.dumps(cfg)]
     res = _execute(argv, cwd=cwd, timeout_s=timeout_s or _PROBE_TIMEOUT_S, env=env,
                    pass_fds=pass_fds)
@@ -923,12 +1059,33 @@ def _judge_ipc(rec: dict | None, host: dict) -> tuple[str | None, str]:
     if host.get("shm") or host.get("mq"):
         return "violated", f"writes: ipc object created in the runner is visible on the host: {host}"
     for chan in ("shm", "mq"):
-        if not (rec.get(chan) or {}).get("created"):
-            return "gap", (f"writes: the probe could not create its {chan} object "
-                           f"({rec.get(chan)}), so the leak check proves nothing")
+        got = rec.get(chan) or {}
+        if got.get("created"):
+            continue
+        if got.get("errno") in (1, 13):  # EPERM / EACCES: the channel itself is denied
+            continue
+        return "gap", (f"writes: the probe could not create its {chan} object "
+                       f"({got}), so the leak check proves nothing")
     if host.get("shm") is None or host.get("mq") is None:
         return "gap", f"writes: host cannot tell whether ipc objects leaked: {host}"
     return None, "writes: ipc objects stayed private, keyring denied"
+
+
+def _judge_fifos(recs: list | None, received: dict) -> tuple[str | None, str]:
+    """Landlock FIFO proof: ``violated`` / ``gap`` / None (pure).
+
+    Each probed FIFO had a host reader, so only EACCES (Landlock) counts as denial.
+    """
+    if not recs:
+        return "gap", "writes: no host FIFO was probed, so Landlock enforcement is unproved"
+    for r in recs:
+        if r.get("written") or received.get(r.get("path")):
+            return "violated", f"writes: the probe wrote to host FIFO {r.get('path')}"
+    for r in recs:
+        if r.get("error") != "EACCES":
+            return "gap", (f"writes: opening host FIFO {r.get('path')} failed with "
+                           f"{r.get('error')}, not Landlock's EACCES")
+    return None, "writes: host FIFOs (late and deep) unwritable under Landlock"
 
 
 def _judge_hardlinks(rec: dict) -> tuple[str | None, str]:
@@ -1056,6 +1213,15 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
         {"sockets": [], "complete": True, "entries": 0}
 
     canary, outside, hardlinks, sec_fd = None, [], None, None
+    fifo_dir, fifo_fds, fifo_recs, received = None, {}, None, {}
+    ll_abi = prims["bwrap"].get("landlock_abi") if backend == "bwrap" else None
+    ll_handled = _landlock_handled(ll_abi) if allowed is not None else None
+    ll_cfg = None
+    notes = []
+    if deny_network and allowed is None:
+        notes.append("network-only: writes are not restricted, so a command can leave "
+                     "persisted payloads for deferred egress and write to host FIFOs; "
+                     "request writes as well to exclude both")
     sockets, net_rec, post = None, None, None
     ipc_plan, ipc_host, ipc_rec = None, {}, None
     # Everything from canary creation on is inside one try, so no exception can
@@ -1074,25 +1240,58 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                 if not any(_within(cwd, a) for a in allowed):
                     outside.append(cwd)
                 hardlinks = _hardlink_scan(allowed)
+                if ll_handled is not None:
+                    # Host FIFOs with readers, made AFTER discovery (so never masked):
+                    # one late, one deeper than the walk. Only Landlock can stop them.
+                    fifo_dir = tempfile.mkdtemp(prefix=f"{_CANARY_PREFIX}{os.getpid()}-",
+                                                dir=parent)
+                    for rel in ("late.fifo", os.path.join(*"abcdef", "deep.fifo")):
+                        fpath = os.path.join(fifo_dir, rel)
+                        os.makedirs(os.path.dirname(fpath), exist_ok=True)
+                        os.mkfifo(fpath, 0o600)
+                        fifo_fds[fpath] = os.open(fpath, os.O_RDONLY | os.O_NONBLOCK)
         plan = None
         if backend == "bwrap":
-            hidden = [canary] if canary and any(
-                _within(canary, t) for t in _tmpfs_layers(allowed is not None)) else []
+            layers = _tmpfs_layers(allowed is not None)
+            hidden = [d for d in (canary, fifo_dir)
+                      if d and any(_within(d, t) for t in layers)]
             plan = _plan_bwrap(allowed, cwd,
                                host["sockets"] + [x["path"] for x in host.get("specials", [])],
                                tuple(hidden))
+            if ll_handled is not None:
+                foreign = [r for _, r in plan["rebinds"]
+                           if not any(_within(r, a) for a in allowed)]
+                grants = [*allowed, "/dev"] + [t for t in plan["tmpfs"]
+                                               if not any(_within(r, t) for r in foreign)]
+                ll_cfg = {"abi": ll_abi, "handled": ll_handled,
+                          "rules": [[g, ll_handled] for g in sorted(set(grants))]}
         sec_fd = _seccomp_fd() if backend == "bwrap" and prims["bwrap"].get("seccomp") else None
         fds = (sec_fd,) if sec_fd is not None else ()
         prefix = _wrap(backend, [], prims=prims, deny_network=deny_network,
-                       allow_writes=allowed, cwd=cwd, plan=plan, seccomp_fd=sec_fd)
+                       allow_writes=allowed, cwd=cwd, plan=plan, seccomp_fd=sec_fd,
+                       landlock=ll_cfg)
         ipc_plan = _ipc_plan() if canary is not None else None
         try:
             if net["primitive"] is not None or canary is not None:
                 probe = _run_probe(prefix, network=netns,
                                    inside=allowed if canary else [], outside=outside,
                                    cwd=cwd, scan_roots=roots, known=host["sockets"],
-                                   env=env, pass_fds=fds, ipc=ipc_plan)
+                                   env=env, pass_fds=fds, ipc=ipc_plan,
+                                   fifos=sorted(fifo_fds))
                 sockets, net_rec = probe.get("sockets"), probe.get("network")
+                if sockets and fifo_fds:
+                    # The planted proof FIFOs are judged by _judge_fifos, not here.
+                    sockets["special_reachable"] = [
+                        x for x in sockets.get("special_reachable") or ()
+                        if x.get("path") not in fifo_fds]
+                fifo_recs = probe.get("fifos")
+                for fpath, rfd in fifo_fds.items():
+                    try:
+                        data = os.read(rfd, 4096)
+                    except BlockingIOError:
+                        data = b""
+                    if data:
+                        received[fpath] = data
                 if ipc_plan is not None:
                     ipc_rec = probe.get("ipc")
                     ipc_host = _host_ipc_check(ipc_plan)
@@ -1119,9 +1318,15 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                         ipc_finding = _judge_ipc(ipc_rec, ipc_host) \
                             if ipc_plan is not None else \
                             ("gap", f"writes: no ipc probe for ABI {platform.machine()!r}")
+                        r["fifos"] = fifo_recs
+                        ll_finding = _judge_fifos(fifo_recs, received) if ll_cfg else \
+                            ("gap", "writes: Landlock not applied "
+                                    f"({prims['bwrap'].get('landlock_reason')}), so host "
+                                    "FIFOs and device nodes outside the walk stay writable")
                         r["status"], r["reason"] = _worst([
                             _judge_writes(r["probe"], leaked), net_for_writes,
-                            sock_finding, ipc_finding, _judge_hardlinks(hardlinks)])
+                            sock_finding, ipc_finding, ll_finding,
+                            _judge_hardlinks(hardlinks)])
         finally:
             if canary is not None:
                 shutil.rmtree(canary, ignore_errors=True)
@@ -1154,8 +1359,11 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                         r["status"] = _combine(r["status"], post_status)
                         r["reason"] = f"{name}: after the command, {post_reason}"
     finally:
-        if canary is not None:
-            shutil.rmtree(canary, ignore_errors=True)
+        for rfd in fifo_fds.values():
+            os.close(rfd)
+        for d in (canary, fifo_dir):
+            if d is not None:
+                shutil.rmtree(d, ignore_errors=True)
         if sec_fd is not None:
             os.close(sec_fd)
     command["argv"] = prefix + list(argv)
@@ -1185,6 +1393,10 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                     "post_run": (post or {}).get("sockets")},
         "hardlinks": hardlinks,
         "ipc": {"probe": ipc_rec, "host": ipc_host or None},
+        "landlock": {"abi": ll_abi if backend == "bwrap" else None,
+                     "applied": ll_cfg is not None,
+                     "reason": prims["bwrap"].get("landlock_reason", "")},
+        "notes": notes,
         "gaps": gaps,
         "isolated": bool(requested) and not gaps,
         "command": command,

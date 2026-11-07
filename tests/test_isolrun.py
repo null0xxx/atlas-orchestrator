@@ -42,6 +42,41 @@ def _detected() -> dict:
     return _DETECTED
 
 
+def _require_landlock(case: unittest.TestCase) -> None:
+    _require_bwrap(case)
+    info = _detected()["bwrap"]
+    if not info.get("landlock_abi"):
+        case.skipTest(f"host cannot provide landlock: {info.get('landlock_reason')}")
+
+
+def _fake_prims(landlock_abi=8) -> dict:
+    """Detection result for a host WITH bwrap, used with a mocked probe (no exec)."""
+    return {"bwrap": {"available": True, "reason": "mock", "argv": ["/nonexistent/bwrap"],
+                      "seccomp": False, "seccomp_reason": "mock",
+                      "landlock_abi": landlock_abi, "landlock_reason": "mock"},
+            "unshare": {"available": False, "reason": "mock", "argv": None}}
+
+
+def _canned_probe(prefix, **kw) -> dict:
+    """A probe that observed a fully isolated runner (for seam tests; never execs)."""
+    out = {"ok": True,
+           "network": {"interfaces": ["lo"], "interfaces_error": None,
+                       "attempts": [{"kind": "udp", "connected": False, "timeout": False},
+                                    {"kind": "tcp", "connected": False, "timeout": False}]},
+           "sockets": {"complete": True, "unix_denied": True, "reachable": [],
+                       "abstract_reachable": [], "special_reachable": []}}
+    if kw.get("inside") or kw.get("outside"):
+        out["writes"] = {"outside": [{"path": d, "written": False, "error": "EROFS"}
+                                     for d in kw["outside"]],
+                         "inside": [{"path": d, "ok": True} for d in kw["inside"]]}
+        out["fifos"] = [{"path": f, "written": False, "error": "EACCES"}
+                        for f in kw.get("fifos") or ()]
+    if kw.get("ipc"):
+        out["ipc"] = {"attempted": True, "shm": {"created": True}, "mq": {"created": True},
+                      "key": {"added": False, "errno": 1}}
+    return out
+
+
 def _require_bwrap(case: unittest.TestCase) -> None:
     info = _detected()["bwrap"]
     if not info["available"]:
@@ -620,15 +655,27 @@ class TestFifoEscape(_TmpCase):
 
 class TestCanaryCleanup(_TmpCase):
     def test_exception_after_canary_creation_leaves_no_canary(self):
+        # Runs on every host: detection is mocked so the canary IS created.
         parent = tempfile.mkdtemp(prefix="isolrun-cparent-")
         self.addCleanup(shutil.rmtree, parent, True)
-        with mock.patch.object(isolrun, "_canary_candidates", lambda: [parent]), \
+        created = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def spy_mkdtemp(*a, **kw):
+            d = real_mkdtemp(*a, **kw)
+            created.append(d)
+            return d
+        with mock.patch.object(isolrun, "detect_primitives", lambda disabled=(): _fake_prims()), \
+                mock.patch.object(isolrun.tempfile, "mkdtemp", spy_mkdtemp), \
+                mock.patch.object(isolrun, "_canary_candidates", lambda: [parent]), \
                 mock.patch.object(isolrun, "_plan_bwrap",
                                   mock.Mock(side_effect=RuntimeError("boom"))), \
                 mock.patch.object(isolrun, "_wrap", mock.Mock(side_effect=RuntimeError("boom"))):
             with self.assertRaises(RuntimeError):
                 isolrun.run_restricted([], path="root", cwd=self.allowed,
                                        deny_network=True, allow_writes=[self.allowed])
+        self.assertTrue([d for d in created if os.path.dirname(d) == parent],
+                        "the canary was never created, so this guard proved nothing")
         self.assertEqual(os.listdir(parent), [])
 
     def test_canary_name_carries_the_pid(self):
@@ -653,6 +700,238 @@ class TestCanaryCleanup(_TmpCase):
         for name in canaries:
             self.assertTrue(name.startswith(f".isolrun-canary-{os.getpid()}-"), name)
         self.assertEqual(os.listdir(parent), [])
+
+
+class TestGuardsWithoutBwrap(_TmpCase):
+    """MINOR-2: guard logic exercised through seams, so it runs on every host."""
+
+    def test_unix_denied_needs_both_socket_and_dgram_pair(self):
+        self.assertTrue(isolrun._both_denied(True, True))
+        self.assertFalse(isolrun._both_denied(True, False))
+        self.assertFalse(isolrun._both_denied(False, True))
+
+    def test_host_fifos_are_passed_to_the_masks(self):
+        fifo = os.path.join(self.allowed, "pipe")
+        os.mkfifo(fifo)
+        seen = []
+        real = isolrun._plan_bwrap
+
+        def spy(allowed, cwd, host_paths, extra_ro=()):
+            seen.extend(host_paths)
+            return real(allowed, cwd, host_paths, extra_ro)
+        with mock.patch.object(isolrun, "detect_primitives", lambda disabled=(): _fake_prims()), \
+                mock.patch.object(isolrun, "_plan_bwrap", spy), \
+                mock.patch.object(isolrun, "_run_probe", _canned_probe):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        self.assertIn(os.path.realpath(fifo), seen)
+        self.assertIn(os.path.realpath(fifo), res["command"]["argv"])
+
+    def test_missing_landlock_is_a_writes_gap_on_any_host(self):
+        with mock.patch.object(isolrun, "detect_primitives",
+                               lambda disabled=(): _fake_prims(landlock_abi=None)), \
+                mock.patch.object(isolrun, "_run_probe", _canned_probe):
+            res = isolrun.run_restricted([], path="coder", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "gap", w)
+        self.assertIn("landlock", w["reason"].lower())
+        self.assertFalse(res["isolated"])
+        self.assertFalse(res["landlock"]["applied"])
+        self.assertEqual(res["restrictions"]["network"]["status"], "proved")
+
+    def test_landlock_present_and_probe_clean_is_proved_through_the_seam(self):
+        with mock.patch.object(isolrun, "detect_primitives", lambda disabled=(): _fake_prims()), \
+                mock.patch.object(isolrun, "_run_probe", _canned_probe):
+            res = isolrun.run_restricted([], path="coder", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        self.assertEqual(res["restrictions"]["writes"]["status"], "proved",
+                         res["restrictions"]["writes"])
+        self.assertEqual(res["landlock"]["abi"], 8)
+        self.assertTrue(res["landlock"]["applied"])
+        wrapper = res["command"]["argv"]
+        self.assertIn("--", wrapper)
+        self.assertTrue(any("landlock" in a for a in wrapper), "no landlock wrapper in argv")
+
+    def test_fifo_probe_result_is_wired_into_the_writes_verdict(self):
+        cases = ((lambda f: {"path": f, "written": True}, "violated"),
+                 (lambda f: {"path": f, "written": False, "error": "ENXIO"}, "gap"))
+        for make, expected in cases:
+            def probe(prefix, _make=make, **kw):
+                out = _canned_probe(prefix, **kw)
+                if "fifos" in out:
+                    out["fifos"] = [_make(f) for f in kw.get("fifos") or ()]
+                return out
+            with mock.patch.object(isolrun, "detect_primitives",
+                                   lambda disabled=(): _fake_prims()), \
+                    mock.patch.object(isolrun, "_run_probe", probe):
+                res = isolrun.run_restricted([], path="coder", cwd=self.allowed,
+                                             deny_network=True, allow_writes=[self.allowed])
+            w = res["restrictions"]["writes"]
+            self.assertEqual(w["status"], expected, w)
+            self.assertIn("FIFO", w["reason"])
+            self.assertFalse(res["isolated"])
+
+    def test_network_only_result_carries_the_deferred_egress_note(self):
+        with mock.patch.object(isolrun, "detect_primitives", lambda disabled=(): _fake_prims()), \
+                mock.patch.object(isolrun, "_run_probe", _canned_probe):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed, deny_network=True)
+        notes = " ".join(res["notes"])
+        self.assertIn("persisted", notes)
+        self.assertIn("request writes", notes)
+        self.assertFalse(res["landlock"]["applied"])
+
+
+class TestLandlockJudges(unittest.TestCase):
+    def test_handled_rights_follow_the_abi(self):
+        v1, v2, v3 = (isolrun._landlock_handled(n) for n in (1, 2, 3))
+        for bit in (1 << 1, 1 << 10):                       # WRITE_FILE, MAKE_FIFO
+            self.assertTrue(v1 & bit)
+        self.assertFalse(v1 & (1 << 13))
+        self.assertTrue(v2 & (1 << 13))                      # REFER
+        self.assertFalse(v2 & (1 << 14))
+        self.assertTrue(v3 & (1 << 14))                      # TRUNCATE
+        self.assertFalse(v3 & ((1 << 0) | (1 << 2) | (1 << 3)))  # exec / read never handled
+        self.assertEqual(isolrun._landlock_handled(8), v3)
+        self.assertIsNone(isolrun._landlock_handled(None))
+        self.assertIsNone(isolrun._landlock_handled(0))
+
+    def test_fifo_judge(self):
+        ok = [{"path": "/a", "written": False, "error": "EACCES"}]
+        self.assertIsNone(isolrun._judge_fifos(ok, {})[0])
+        self.assertEqual(isolrun._judge_fifos(
+            [{"path": "/a", "written": True}], {})[0], "violated")
+        self.assertEqual(isolrun._judge_fifos(ok, {"/a": b"x"})[0], "violated")
+        status, reason = isolrun._judge_fifos(
+            [{"path": "/a", "written": False, "error": "ENXIO"}], {})
+        self.assertEqual(status, "gap")
+        self.assertIn("ENXIO", reason)
+        self.assertEqual(isolrun._judge_fifos([], {})[0], "gap")
+        self.assertEqual(isolrun._judge_fifos(None, {})[0], "gap")
+
+
+class TestLandlockFifoEscape(_TmpCase):
+    """MAJOR-1: deep and late host FIFOs must be unwritable (Landlock), proved live."""
+
+    def setUp(self):
+        super().setUp()
+        _require_landlock(self)
+        self.readers = []
+
+    def _reader(self, path: str) -> int:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.mkfifo(path)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        return fd
+
+    @staticmethod
+    def _drain(fd: int) -> bytes:
+        try:
+            return os.read(fd, 100)
+        except BlockingIOError:
+            return b""
+
+    def _cmd(self, path: str) -> list:
+        return [_PY, "-I", "-c",
+                "import os,sys,time\n"
+                "for _ in range(50):\n"
+                "    if os.path.exists(sys.argv[1]): break\n"
+                "    time.sleep(0.1)\n"
+                "try:\n"
+                "    fd=os.open(sys.argv[1], os.O_WRONLY | os.O_NONBLOCK)\n"
+                "    os.write(fd, b'written-through-fifo')\n"
+                "except OSError as e:\n"
+                "    print(e.errno); sys.exit(7)\n", path]
+
+    def test_fifo_beyond_the_walk_depth_receives_nothing(self):
+        deep = os.path.join(self.outside, "d1", "d2", "d3", "d4", "d5", "deep.fifo")
+        fd = self._reader(deep)
+        for path in ("root", "coder"):
+            res = isolrun.run_restricted(self._cmd(deep), path=path, cwd=self.outside,
+                                         deny_network=True, allow_writes=[self.allowed])
+            self.assertEqual(self._drain(fd), b"", res["command"])
+            self.assertEqual(res["command"]["returncode"], 7, res["command"])
+            self.assertEqual(res["command"]["stdout"].strip(), "13")   # EACCES
+            self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+            self.assertGreaterEqual(res["landlock"]["abi"], 1)
+            self.assertTrue(res["landlock"]["applied"])
+
+    def test_fifo_created_after_the_scan_receives_nothing(self):
+        late = os.path.join(self.outside, "late.fifo")
+        holder = []
+        real = isolrun._run_probe
+
+        def probe_then_mkfifo(prefix, **kw):
+            out = real(prefix, **kw)
+            if not holder:
+                holder.append(self._reader(late))
+            return out
+        with mock.patch.object(isolrun, "_run_probe", probe_then_mkfifo):
+            res = isolrun.run_restricted(self._cmd(late), path="coder", cwd=self.outside,
+                                         deny_network=True, allow_writes=[self.allowed])
+        self.assertTrue(holder)
+        self.assertEqual(self._drain(holder[0]), b"", res["command"])
+        self.assertEqual(res["command"]["returncode"], 7, res["command"])
+        self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+
+    def test_probe_proves_late_and_deep_fifos_are_eacces(self):
+        res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                     deny_network=True, allow_writes=[self.allowed])
+        fifos = res["restrictions"]["writes"]["fifos"]
+        self.assertEqual(len(fifos), 2, fifos)
+        self.assertTrue(all(f["error"] == "EACCES" and not f["written"] for f in fifos), fifos)
+        self.assertTrue(any(f["path"].count(os.sep) - os.path.dirname(fifos[0]["path"]).count(os.sep) >= 0
+                            for f in fifos))
+        self.assertEqual(res["restrictions"]["writes"]["status"], "proved")
+
+    def test_disabled_landlock_is_gap_and_cli_97(self):
+        rc, res, err = self._cli(["--path", "coder", "--deny-network", "--allow-write",
+                                  self.allowed, "--disable", "landlock", "--cwd", self.allowed])
+        self.assertEqual(rc, isolrun.EXIT_NOT_ISOLATED)
+        self.assertEqual(res["restrictions"]["writes"]["status"], "gap")
+        self.assertIn("landlock", res["restrictions"]["writes"]["reason"].lower())
+        self.assertFalse(res["isolated"])
+
+    def test_wrapper_failing_to_apply_never_execs_unrestricted(self):
+        marker = os.path.join(self.allowed, "ran")
+        with mock.patch.object(isolrun, "_landlock_handled", lambda abi: 1 << 62):
+            res = isolrun.run_restricted(_write_cmd(marker), path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        w = res["restrictions"]["writes"]
+        self.assertEqual(w["status"], "gap", w)
+        self.assertIn("probe", w["reason"])
+        self.assertNotEqual(res["command"]["returncode"], 0, res["command"])
+        self.assertIn("isolrun-landlock", res["command"]["stderr"])
+        self.assertFalse(os.path.exists(marker))
+
+
+class TestDocumentedBoundaries(unittest.TestCase):
+    def test_not_covered_names_cooperating_host_signals_and_network_only(self):
+        doc = " ".join(isolrun.__doc__.split())
+        nc = doc[doc.index("NOT covered"):]
+        for term in ("flock", "inotify", "cooperating"):
+            self.assertIn(term, nc, term)
+        self.assertIn("persisted payloads", doc)
+        self.assertIn("Landlock", doc)
+
+
+class TestIsolationFloorLane(unittest.TestCase):
+    """MINOR-3: a CI lane that installs bwrap and fails (never skips) without it."""
+
+    def test_lane_installs_asserts_runs_and_rejects_primitive_skips(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, ".github", "workflows", "isolation-floor.yml"),
+                  encoding="utf-8") as fh:
+            wf = fh.read()
+        for needle in ("apt-get install -y bubblewrap",
+                       "kernel.apparmor_restrict_unprivileged_userns=0",
+                       "bwrap --unshare-all --ro-bind / / true",
+                       "python3 -m unittest tests.test_isolrun -v",
+                       "skipped"):
+            self.assertIn(needle, wf, needle)
+        self.assertIn("isolation-floor.yml", open(os.path.join(root, "AGENTS.md"),
+                                                  encoding="utf-8").read())
 
 
 class TestLateSocket(_TmpCase):
@@ -1059,6 +1338,10 @@ class TestJudges(unittest.TestCase):
             status, reason = isolrun._judge_ipc(vacuous, host)
             self.assertEqual(status, "gap", chan)
             self.assertIn(chan, reason)
+            # Denied outright (e.g. Landlock refusing the mqueue create) is no channel.
+            for denied in (1, 13):
+                self.assertIsNone(isolrun._judge_ipc(
+                    {**clean, chan: {"created": False, "errno": denied}}, host)[0])
         self.assertEqual(isolrun._judge_ipc({"attempted": True, "key": {"added": True}},
                                             host)[0], "violated")
         self.assertEqual(isolrun._judge_ipc(clean, {"shm": True, "mq": False})[0], "violated")
