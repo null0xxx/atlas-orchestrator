@@ -1,6 +1,6 @@
 # Atlas Orchestrator
 
-The autonomous multi-agent software engineering framework providing deterministic verification, multi-lens consensus, and multi-host runtime support across Antigravity, Claude Code, Codex, and OpenCode.
+The autonomous multi-agent software engineering framework providing deterministic verification and multi-lens consensus. Which hosts it serves, and at what Support Level, is stated only in `references/host-support.json`.
 
 ## Language
 
@@ -74,3 +74,18 @@ _Avoid_: Newest-mtime run selection, start-order guessing
 **Dispatch Expectation**:
 A declaration (`telemetry_route expect`) that the next subagent dispatch of a session works for a given run key (a weave node). Tied to the root run active when made and expired with it; several outstanding expectations make that batch of starts unattributable.
 
+**Support Level**:
+What a release claims for one host: `supported`, `experimental` or `unsupported`. Stated only in the Claim File; every other mention (README table, prose, manifests) is generated from it or scanned against it.
+_Avoid_: "works on", "production-grade" or a badge without a Claim File entry
+
+**Host Claim** (Claim File):
+`references/host-support.json`: the single machine-readable Support Level per host, which hosts need live evidence when supported (over a hard-coded floor the file may extend but never shrink), the manifests and prose files scanned for claims.
+_Avoid_: Support stated in a manifest field, a README sentence or a keyword
+
+**Release Candidate**:
+A commit whose plugin version differs from the newest `vX.Y.Z` tag reachable from it, or that carries such a tag, or whose Claim File marks an evidence-requiring host supported that the tag's did not. On this channel the version bump is the delivery, so the release gate judges host evidence on every release candidate; a development commit keeps the version and is skipped with a note.
+_Avoid_: "the tagged commit" alone, "whatever main is"
+
+**Evidence Record**:
+`references/host-evidence/<host>.json`, committed on top of the Release Candidate it describes: strict validation, preflight, the live installer test and every required native scenario, all PASS and all bound to one `atlas_commit` and bundle digest. The commit that adds it may touch nothing else. Proves existence and binding, not honesty.
+_Avoid_: Evidence for "about this version", a record outside the commit, a symlinked record

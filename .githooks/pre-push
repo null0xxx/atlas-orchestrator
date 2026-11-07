@@ -30,15 +30,46 @@ fi
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
+
 # Git feeds "<local ref> <local sha> <remote ref> <remote sha>" on stdin, one
 # line per ref. Consume it so the push never blocks on a full pipe buffer, and
 # note whether anything is actually being published: a pure deletion (local sha
 # all zeros) removes a ref rather than shipping a tree, so there is nothing for
 # `make ci` to judge.
+#
+# Release gate (ticket A11, #39). On this channel a version bump IS the delivery,
+# so `make check-release` (tagged-predecessor rule + host evidence) runs before
+# publishing (a) a vX.Y.Z tag that points at the checked-out HEAD and (b) a
+# main/master commit that is a release candidate (its version differs from the
+# newest reachable vX.Y.Z tag). A release tag elsewhere -- `git push --tags`
+# carrying an older tag -- is skipped with a note: the gate judges HEAD. This hook
+# is OPT-IN (`make install-hooks`); the remote CI lane runs after publication.
 zero=0000000000000000000000000000000000000000
 publishing=0
-while read -r _local_ref local_sha _remote_ref _remote_sha; do
-    [ "$local_sha" = "$zero" ] || publishing=1
+need_release=0
+main_pushes=""
+head=$(git rev-parse HEAD)
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+    if [ "$local_sha" = "$zero" ]; then
+        continue
+    fi
+    publishing=1
+    case "$remote_ref" in
+        refs/tags/*)
+            name=${remote_ref#refs/tags/}
+            if printf '%s\n' "$name" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                tagged=$(git rev-parse "$local_sha^{commit}")
+                if [ "$tagged" = "$head" ]; then
+                    need_release=1
+                else
+                    echo "pre-push: note — release tag $name is not at the checked-out HEAD; skipped (only a tag at HEAD is judged)" >&2
+                fi
+            fi
+            ;;
+        refs/heads/main|refs/heads/master)
+            main_pushes="$main_pushes $local_sha"
+            ;;
+    esac
 done
 
 if [ "$publishing" = "0" ]; then
@@ -52,4 +83,31 @@ if ! make ci; then
     echo "          tree the project's own gates reject. Fix it, or push with" >&2
     echo "          --no-verify and say in the commit why that was right." >&2
     exit 1
+fi
+
+for sha in $main_pushes; do
+    ans=$(make --no-print-directory release-candidate RELEASE_REV="$sha" 2>/dev/null) || ans="candidate: could not decide"
+    case "$ans" in
+        not-candidate*) ;;
+        *)
+            if [ "$sha" = "$head" ]; then
+                need_release=1
+            else
+                echo "pre-push: REFUSED — the pushed release candidate $sha is not the checked-out" >&2
+                echo "          HEAD $head; check it out so 'make check-release' judges it." >&2
+                exit 1
+            fi
+            ;;
+    esac
+done
+
+if [ "$need_release" = "1" ]; then
+    echo "pre-push: release — running 'make check-release'…" >&2
+    if ! make check-release; then
+        echo "" >&2
+        echo "pre-push: REFUSED — 'make check-release' is red: a host this release claims" >&2
+        echo "          has no evidence bound to this commit (see" >&2
+        echo "          references/release-host-evidence.md)." >&2
+        exit 1
+    fi
 fi
