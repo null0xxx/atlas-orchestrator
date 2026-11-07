@@ -8,7 +8,7 @@
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
 .DEFAULT_GOAL := help
-.PHONY: help check check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify
+.PHONY: help check check-release check-host-evidence check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify
 
 check: check-artifacts ## Run the artifact naming checker (alias)
 check-artifacts:
@@ -31,6 +31,32 @@ check-open-defects: ## RATCHET: the declared open-defect population may shrink, 
 
 check-release-discipline: ## Fail if the version was bumped while the previous version is untagged
 	python3 scripts/check_release_discipline.py
+
+# The release gate (ticket A11, #39). It CONTAINS check-release-discipline and adds
+# host evidence: every host references/host-support.json marks supported that needs
+# live proof must have references/host-evidence/<host>.json bound to HEAD.
+#
+# `ci` runs check-host-evidence instead: host claims always, host evidence only when
+# HEAD carries a v* tag. Release-policy runs `make ci` AFTER tagging, so every
+# release commit is judged in full -- locally and on the remote lane -- while a
+# development commit after a supported release does not turn `ci` permanently red
+# (rule 2.2): once a host needing evidence is supported, every commit after the
+# evidenced one fails the evidence half by design. .githooks/pre-push also runs
+# check-release for every release tag it publishes.
+# See references/release-host-evidence.md.
+check-release: check-release-discipline ## Release gate: tagged predecessor AND host evidence bound to HEAD for every host claimed supported
+	python3 scripts/hostevidence.py check
+
+check-host-evidence: ## ci mode: host claims always; host evidence when HEAD carries a v* tag
+	python3 scripts/hostevidence.py check --when-tagged
+
+check-host-claims: ## Fail if README's host table, README prose or a manifest disagrees with references/host-support.json
+	python3 scripts/hostevidence.py drift
+
+# Optional live step. Without `agy` it prints `NOT RUN: agy not installed` and
+# passes -- a skip said out loud, never a pass. Runs agy with a throwaway HOME.
+agy-validate-local: ## Optional: agy strict validation of dist/antigravity (NOT RUN when agy is absent)
+	python3 scripts/hostevidence.py agy-validate
 
 test: ## Run the unit tests
 	python3 -m unittest discover -s tests -v
@@ -113,7 +139,7 @@ predcov-controls-write: ## Re-derive each control's branch_line from its (unique
 floorsynth-edit: predcov-controls-write predcov-write ## After ANY scripts/floorsynth.py edit: re-anchor both pins
 	@echo "floorsynth pins re-anchored. Run 'make ci' (stage first) before committing."
 
-ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
+ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-host-evidence agy-validate-local check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 
 # NOT in `ci`: it needs the `claude` binary, and `make ci` must stay runnable with
 # nothing but python3 + git. Run it before a release — it is the only check that

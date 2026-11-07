@@ -105,10 +105,19 @@ and should have been three releases.
    it — `check-plugin-manifest` never did, so an unrecognised field would have shipped silently.
    `--strict` fails on fields the runtime would merely ignore.
 
+10. **`make check-release`.** It contains `check-release-discipline` and adds the host
+    evidence gate: every host `references/host-support.json` marks supported that needs
+    live proof (Antigravity) must have `references/host-evidence/<host>.json` bound to
+    this commit — strict validation and a full native run on the same release
+    candidate. `make ci` run after the tag (step 5) already judges it, because the tag is
+    at `HEAD`; `.githooks/pre-push` runs it again for every `v*` tag it publishes. How
+    to produce a record: [release host evidence](../references/release-host-evidence.md).
+
 ## What the gates do and do not prove
 
 | Gate | Proves | Does **not** prove |
 | --- | --- | --- |
+| `check-release` (host evidence half) | every supported host that needs live proof has a well-formed, all-PASS record bound to `HEAD` and its bundle digest | that the record is honest — it is written by the operator from the kit's summary |
 | `check-release-discipline` | the **preceding** version is tagged locally | the tag was pushed; that it points at the right commit |
 | `test_release_tag_exists` | the **current** version's tag resolves and its manifest agrees | the tag was pushed; that a Release was published |
 | `test_version_consistency` | the six version sites agree with each other | that the version they name exists anywhere |

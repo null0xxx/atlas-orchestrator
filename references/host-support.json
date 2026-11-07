@@ -1,0 +1,39 @@
+{
+  "display_names": {
+    "antigravity": "Antigravity CLI",
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "opencode": "OpenCode"
+  },
+  "evidence_required": {
+    "antigravity": {
+      "bundle": "dist/antigravity",
+      "required_scenarios": [
+        "failing",
+        "hostile",
+        "inject",
+        "resume",
+        "stop-acceptance",
+        "stop-permission",
+        "stop-scope",
+        "tworuns"
+      ]
+    }
+  },
+  "hosts": {
+    "antigravity": "experimental",
+    "claude-code": "supported",
+    "codex": "supported",
+    "opencode": "supported"
+  },
+  "manifests": [
+    ".agents/plugins/*.json",
+    ".antigravity-plugin/*.json",
+    ".claude-plugin/*.json",
+    ".codex-plugin/*.json",
+    "dist/*/.antigravity-plugin/*.json",
+    "plugin.json",
+    "runtimes/*/runtime.json"
+  ],
+  "schema": 1
+}

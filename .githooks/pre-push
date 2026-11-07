@@ -37,8 +37,13 @@ cd "$repo_root"
 # `make ci` to judge.
 zero=0000000000000000000000000000000000000000
 publishing=0
-while read -r _local_ref local_sha _remote_ref _remote_sha; do
-    [ "$local_sha" = "$zero" ] || publishing=1
+release_tags=""
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue
+    publishing=1
+    case "$remote_ref" in
+        refs/tags/v*) release_tags="$release_tags $local_sha" ;;
+    esac
 done
 
 if [ "$publishing" = "0" ]; then
@@ -52,4 +57,28 @@ if ! make ci; then
     echo "          tree the project's own gates reject. Fix it, or push with" >&2
     echo "          --no-verify and say in the commit why that was right." >&2
     exit 1
+fi
+
+# A release tag must also pass the release gate (ticket A11, #39): the tagged
+# predecessor rule AND host evidence for every host references/host-support.json
+# marks supported. That gate reads the checkout, so it may only speak for a tag
+# that points at the commit checked out here.
+if [ -n "$release_tags" ]; then
+    head=$(git rev-parse HEAD)
+    for sha in $release_tags; do
+        tagged=$(git rev-parse "$sha^{commit}")
+        if [ "$tagged" != "$head" ]; then
+            echo "pre-push: REFUSED — a release tag points at $tagged, not the checked-out" >&2
+            echo "          HEAD $head; check out the tag so 'make check-release' judges it." >&2
+            exit 1
+        fi
+    done
+    echo "pre-push: release tag — running 'make check-release'…" >&2
+    if ! make check-release; then
+        echo "" >&2
+        echo "pre-push: REFUSED — 'make check-release' is red: a host this release claims" >&2
+        echo "          has no evidence bound to this commit (see" >&2
+        echo "          references/release-host-evidence.md)." >&2
+        exit 1
+    fi
 fi
