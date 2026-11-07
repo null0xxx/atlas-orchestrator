@@ -67,6 +67,18 @@ _Avoid_: Host config code, per-host generator, adapter logic
 `$XDG_DATA_HOME/atlas-orchestrator/plugin-roots.json` (default `~/.local/share/...`), mapping a host to the absolute Atlas plugin root it installed. The ONLY trust anchor for which `scripts/` Atlas imports on hosts without a plugin-root variable: read and validated in-process by `pluginroot.BOOTSTRAP_READER` under `python3 -I`; a relative `HOME`/`XDG_DATA_HOME` is ignored and a root overlapping the working directory or the target repository is refused. Written by `atlasctl apply` or `scripts/pluginroot.py register`.
 _Avoid_: Deriving the plugin root from the working directory (`git rev-parse`, `pwd`)
 
+**Install Receipt**:
+`~/.local/share/atlas-orchestrator/install.json`, written by `atlasctl apply`: the managed checkout, the recorded revision (`current`), the links that apply created (`links`), and, for Antigravity, the journal of what was moved where (`antigravity`, plus `antigravity_recovery` when a failed apply's restore set something aside or did not finish — finished by the next `apply` or `rollback`). Its `current` always names the checked-out HEAD. Distinct from the Plugin-Root Receipt. Receipts written since A10 carry `receipt_format` (data only); those written by v4.9.0 or earlier do not.
+_Avoid_: "the receipt" without saying which one
+
+**Ownership Proof**:
+The verdict `scripts/ownership.py` (`prove`) gives on a host path before an installer moves it: OWNED only if the Install Receipt is valid, the path is anchored, it is a symlink with no symlinked parent up to its host root, and it resolves inside the recorded managed checkout; otherwise UNOWNED with a reason, and nothing is moved. The anchor is the receipt's `links` or the fixed Antigravity destination `~/.gemini/config/plugins/atlas-orchestrator` — the legacy anchor. v4.9.0 and earlier dropped the link from `links` on their next apply, and every later apply of any host writes `links` without it, so the legacy anchor is offered with ANY fully valid receipt, whatever wrote it; it admits nothing but a symlink at Atlas's own fixed destination pointing into Atlas's own checkout, which is moved into a recorded, restorable backup. A refusal is recorded in the receipt (`antigravity.action: blocked`) and withholds the legacy anchor until `apply --adopt-antigravity-link` (recorded as `adopted_by_flag`). The reason names the anchor used. Read-only; shared by later host migrations (B7 #46).
+_Avoid_: Owned-by-name, adopting a link because it looks like Atlas's
+
+**Suspicious Receipt**:
+An Install Receipt that proves nothing for any path: invalid schema (not a completed install, non-absolute paths, a revision that is not a Git object id), a hash mismatch (recorded revision differs from the managed checkout's `HEAD`), a checkout other than the managed root, or a recorded path outside the host roots. A missing receipt is reported the same way. The installer leaves every path it would have moved in place and reports it as unowned.
+_Avoid_: Repairing or rewriting the receipt to make a proof pass
+
 **Telemetry Attribution**:
 Deciding which run's `hooks.jsonl` a host hook event belongs to (`scripts/telemetry_route.py`, A3 #31): by dispatch (a subagent's id bound at start to the run that dispatched it, via a Dispatch Expectation or the session's single driven run), else by an unambiguous session (exactly one unfinished driven run, no unfinished weave child). Anything else is unattributed, recorded without payload. Advisory only; never feeds the gate.
 _Avoid_: Newest-mtime run selection, start-order guessing

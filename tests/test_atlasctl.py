@@ -34,8 +34,10 @@ class TestAtlasCtl(unittest.TestCase):
   self.repo_patch=mock.patch.object(atlasctl,'REPO',str(self.repo)); self.repo_patch.start()
   self.commands=[]
   self.host_patch=mock.patch.object(atlasctl,'_host_run',side_effect=lambda args,home:self.commands.append(args)); self.host_patch.start()
+  # Never reach a real host CLI for queries either (A10: `agy plugin list --json`).
+  self.output_patch=mock.patch.object(atlasctl,'_host_output',side_effect=AssertionError('real host query')); self.output_patch.start()
  def tearDown(self):
-  self.host_patch.stop(); self.repo_patch.stop(); self.tmp.cleanup()
+  self.output_patch.stop(); self.host_patch.stop(); self.repo_patch.stop(); self.tmp.cleanup()
  def git(self,*args):
   return subprocess.check_output(['git','-C',str(self.repo),*args],text=True,stderr=subprocess.DEVNULL).strip()
  def commit(self,message):
@@ -204,25 +206,22 @@ class TestAtlasCtl(unittest.TestCase):
   workspace = self.base / 'workspace'; workspace.mkdir()
   plan = atlasctl.plan(self.home, 'main', hosts=('antigravity',), workspace=workspace)
   links = plan['hosts']['antigravity']['links']
-  self.assertEqual(len(links), 2)
-  destinations = {item['destination'] for item in links}
-  self.assertIn(str(self.home / '.gemini' / 'config' / 'plugins' / 'atlas-orchestrator'), destinations)
-  self.assertIn(str(workspace / '.agents' / 'plugins' / 'atlas-orchestrator'), destinations)
- def test_antigravity_apply_and_rollback(self):
+  # A10 (#38): the global plugin is a native `agy plugin install`, not a link.
+  self.assertEqual([item['destination'] for item in links],
+                   [str(workspace / '.agents' / 'plugins' / 'atlas-orchestrator')])
+  native = plan['hosts']['antigravity']['native']
+  self.assertEqual(native['destination'], str(self.home / '.gemini' / 'config' / 'plugins' / 'atlas-orchestrator'))
+  self.assertEqual(native['action'], 'install')
+  self.assertEqual(native['command'], ['agy', 'plugin', 'install', str(self.checkout / 'dist' / 'antigravity')])
+ def test_antigravity_apply_without_a_bundle_creates_nothing(self):
   workspace = self.base / 'workspace'; workspace.mkdir()
-  result = atlasctl.apply(self.home, 'main', hosts=('antigravity',), workspace=workspace)
-  global_link = self.home / '.gemini' / 'config' / 'plugins' / 'atlas-orchestrator'
+  with self.assertRaises(ValueError):
+   atlasctl.apply(self.home, 'main', hosts=('antigravity',), workspace=workspace)
+  global_dest = self.home / '.gemini' / 'config' / 'plugins' / 'atlas-orchestrator'
   ws_link = workspace / '.agents' / 'plugins' / 'atlas-orchestrator'
-  self.assertTrue(global_link.is_symlink())
-  self.assertTrue(ws_link.is_symlink())
-  self.assertEqual(global_link.resolve(), self.checkout.resolve())
-  self.assertEqual(ws_link.resolve(), self.checkout.resolve())
-  # Make an update so rollback has a previous commit
-  (self.repo / 'new.txt').write_text('update'); self.commit('next')
-  atlasctl.apply(self.home, 'main', hosts=('antigravity',), workspace=workspace)
-  atlasctl.rollback(self.home, workspace=workspace)
-  self.assertTrue(global_link.is_symlink())
-  self.assertTrue(ws_link.is_symlink())
+  self.assertFalse(global_dest.exists() or global_dest.is_symlink())
+  self.assertFalse(ws_link.exists() or ws_link.is_symlink())
+  self.assertEqual(self.commands, [])
  def test_cli_forwards_antigravity_and_workspace(self):
   workspace = self.base / 'workspace'; workspace.mkdir()
   with mock.patch.object(atlasctl, 'plan', return_value={}) as plan, mock.patch.object(atlasctl.sys.stdout, 'write'):

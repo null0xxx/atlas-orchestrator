@@ -65,6 +65,36 @@ class TestReceipt(_Tmp):
         self.assertEqual(pluginroot.resolve("opencode", data_home=self.data), self.plugin.resolve())
         self.assertEqual(pluginroot.resolve("antigravity", data_home=self.data), other.resolve())
 
+    def test_an_agy_installed_bundle_root_is_accepted(self):
+        # A10 (#38): `agy plugin install dist/antigravity` copies only
+        # `.antigravity-plugin/plugin.json` as the manifest.
+        root = self.tmp / "agy"
+        (root / "scripts").mkdir(parents=True)
+        (root / "scripts" / "__init__.py").write_text("")
+        (root / "scripts" / "verdict.py").write_text("")
+        (root / ".antigravity-plugin").mkdir()
+        (root / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"name": "atlas-orchestrator"}))
+        self.assertEqual(pluginroot.register("antigravity", root, data_home=self.data), root.resolve())
+        (root / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"name": "other"}))
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.validate_root(root)
+
+    def test_unregister_drops_only_that_host(self):
+        other = _fake_plugin(self.tmp / "other")
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        pluginroot.register("antigravity", other, data_home=self.data)
+        pluginroot.unregister("antigravity", data_home=self.data)
+        receipt = json.loads(pluginroot.receipt_path(self.data).read_text())
+        self.assertEqual(receipt, {"opencode": str(self.plugin.resolve())})
+        pluginroot.unregister("antigravity", data_home=self.data)  # already absent: no-op
+        self.assertEqual(json.loads(pluginroot.receipt_path(self.data).read_text()), receipt)
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.unregister("nonsense", data_home=self.data)
+
+    def test_unregister_without_a_receipt_creates_nothing(self):
+        pluginroot.unregister("antigravity", data_home=self.data)
+        self.assertFalse(pluginroot.receipt_path(self.data).exists())
+
     def test_missing_receipt_fails_closed(self):
         with self.assertRaises(pluginroot.PluginRootError):
             pluginroot.resolve("opencode", data_home=self.data)
@@ -184,6 +214,39 @@ class TestReceiptPathEnv(_Tmp):
                 except pluginroot.PluginRootError:
                     expected = ""
                 self.assertEqual(r.stdout, expected, r.stderr)
+
+    def test_reader_and_module_agree_on_every_manifest_kind(self):
+        """Parity over manifests: a Claude root, a bare plugin.json root, an agy copy of
+        dist/antigravity (only .antigravity-plugin/plugin.json), and a wrong name."""
+        cwd = self.tmp / "cwd"
+        cwd.mkdir()
+        kinds = {".claude-plugin/plugin.json": "atlas-orchestrator",
+                 "plugin.json": "atlas-orchestrator",
+                 ".antigravity-plugin/plugin.json": "atlas-orchestrator",
+                 ".antigravity-plugin/plugin.json#other": "other"}
+        for key, name in kinds.items():
+            manifest = key.split("#")[0]
+            with self.subTest(manifest=key):
+                root = self.tmp / ("root-%d" % len(list(self.tmp.iterdir())))
+                (root / "scripts").mkdir(parents=True)
+                (root / "scripts" / "__init__.py").write_text("")
+                (root / "scripts" / "verdict.py").write_text("")
+                (root / manifest).parent.mkdir(parents=True, exist_ok=True)
+                (root / manifest).write_text(json.dumps({"name": name}))
+                data = self.tmp / ("data-%s" % root.name)
+                receipt = pluginroot.receipt_path(data)
+                receipt.parent.mkdir(parents=True)
+                receipt.write_text(json.dumps({"antigravity": str(root)}))
+                r = subprocess.run([sys.executable, "-I", "-", "antigravity"],
+                                   input=pluginroot.BOOTSTRAP_READER, cwd=cwd,
+                                   env={"PATH": os.environ.get("PATH", ""), "XDG_DATA_HOME": str(data)},
+                                   capture_output=True, text=True)
+                try:
+                    expected = str(pluginroot.resolve("antigravity", data_home=data, cwd=cwd))
+                except pluginroot.PluginRootError:
+                    expected = ""
+                self.assertEqual(r.stdout, expected, r.stderr)
+                self.assertEqual(bool(expected), name == "atlas-orchestrator")
 
 
 class TestCli(_Tmp):
