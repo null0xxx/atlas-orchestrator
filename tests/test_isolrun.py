@@ -17,6 +17,7 @@ import shutil
 import platform
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -88,15 +89,18 @@ def _unix_connect_cmd(path: str) -> list:
     ]
 
 
-def _bpf_eval(prog: bytes, arch: int, nr: int, arg0: int) -> tuple:
-    """Interpret the seccomp program for one syscall (ld abs / jeq / jge / ret only)."""
-    data = struct.pack("=iIQ6Q", nr, arch, 0, arg0, 0, 0, 0, 0, 0)
+def _bpf_eval(prog: bytes, arch: int, nr: int, arg0: int, arg1: int = 0) -> tuple:
+    """Interpret the seccomp program for one syscall (ld abs / and / jeq / jge / ret)."""
+    data = struct.pack("=iIQ6Q", nr, arch, 0, arg0, arg1, 0, 0, 0, 0)
     ins = [struct.unpack("=HBBI", prog[i:i + 8]) for i in range(0, len(prog), 8)]
     pc, acc = 0, 0
     for _ in range(len(ins) + 1):
         code, jt, jf, k = ins[pc]
         if code == 0x20:
             acc = struct.unpack_from("=I", data, k)[0]
+            pc += 1
+        elif code == 0x54:
+            acc &= k
             pc += 1
         elif code in (0x15, 0x35):
             hit = acc == k if code == 0x15 else acc >= k
@@ -432,12 +436,38 @@ class TestSeccompLive(_TmpCase):
                                      deny_network=True, allow_writes=[self.allowed])
         self.assertEqual(res["command"]["stdout"].split(), ["-1", "38"], res["command"])
 
+    def test_socketpair_dgram_denied_stream_allowed_in_runner(self):
+        code = ("import socket\n"
+                "a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM); print('stream ok')\n"
+                "for t in (socket.SOCK_DGRAM, socket.SOCK_RAW):\n"
+                "    try:\n"
+                "        socket.socketpair(socket.AF_UNIX, t); print('pair', t, 'ok')\n"
+                "    except OSError as e:\n"
+                "        print('pair', int(t), 'errno', e.errno)\n")
+        res = isolrun.run_restricted([_PY, "-I", "-c", code], path="root", cwd=self.allowed,
+                                     deny_network=True, allow_writes=[self.allowed])
+        self.assertEqual(res["command"]["stdout"].split("\n")[:3],
+                         ["stream ok", "pair 2 errno 97", "pair 3 errno 97"], res["command"])
+        self.assertTrue(res["sockets"]["dgram_pair_denied"], res["sockets"])
+
+    def test_unix_denied_requires_dgram_socketpair_denial(self):
+        real = isolrun._seccomp_program
+        with mock.patch.object(isolrun, "_seccomp_program",
+                               lambda machine=None: real(machine, pair_types=(1, 2, 3, 5))):
+            res = isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                         deny_network=True, allow_writes=[self.allowed])
+        self.assertFalse(res["sockets"]["dgram_pair_denied"])
+        self.assertFalse(res["sockets"]["unix_denied"])
+        self.assertFalse(res["isolated"])
+
     def test_unix_denied_requires_the_filter_errno(self):
         real = isolrun._seccomp_program
         with mock.patch.object(isolrun, "_seccomp_program",
                                lambda machine=None: real(machine, unix_errno=1)):
             res = isolrun.run_restricted([], path="root", cwd=self.allowed,
                                          deny_network=True, allow_writes=[self.allowed])
+        # socket(AF_UNIX) failed with EPERM, not the filter's EAFNOSUPPORT: not proof.
+        self.assertFalse(res["sockets"]["unix_socket_denied"], res["sockets"])
         self.assertFalse(res["sockets"]["unix_denied"])
         self.assertFalse(res["isolated"])
 
@@ -486,6 +516,143 @@ class TestIpcChannels(_TmpCase):
         w = res["restrictions"]["writes"]
         self.assertEqual(w["status"], "violated", w)
         self.assertIn("keyring", w["reason"])
+
+
+_DGRAM_SEND = [
+    _PY, "-I", "-c",
+    "import socket,sys\n"
+    "try:\n"
+    "    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)\n"
+    "    a.sendto(b'escaped-via-socketpair', sys.argv[1])\n"
+    "except OSError:\n"
+    "    sys.exit(7)\n",
+]
+
+
+class TestDatagramSocketpairEscape(_TmpCase):
+    """MAJOR-A: an unconnected AF_UNIX DGRAM socketpair end can sendto() any path."""
+
+    def setUp(self):
+        super().setUp()
+        _require_bwrap(self)
+        if not _detected()["bwrap"].get("seccomp"):
+            self.skipTest(f"seccomp filter unavailable: {_detected()['bwrap'].get('seccomp_reason')}")
+
+    def test_late_host_dgram_socket_receives_nothing(self):
+        for path, writes in (("coder", [self.allowed]), ("root", None)):
+            target = os.path.join(self.allowed if writes else self.outside, f"dg-{path}.sock")
+            real = isolrun._run_probe
+            holder = []
+
+            def probe_then_bind(prefix, **kw):
+                out = real(prefix, **kw)
+                if not holder:
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                    s.bind(target)
+                    s.settimeout(1.5)
+                    holder.append(s)
+                return out
+            with mock.patch.object(isolrun, "_run_probe", probe_then_bind):
+                res = isolrun.run_restricted([*_DGRAM_SEND, target], path=path,
+                                             cwd=self.allowed, deny_network=True,
+                                             allow_writes=writes)
+            sock = holder[0]
+            self.addCleanup(sock.close)
+            try:
+                got = sock.recv(100)
+            except OSError:
+                got = b""
+            self.assertEqual(got, b"", (path, res["command"]))
+            self.assertEqual(res["command"]["returncode"], 7, res["command"])
+            self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+
+
+class TestFifoEscape(_TmpCase):
+    """MAJOR-B: a read-only bind does not stop open(O_WRONLY) on a FIFO."""
+
+    def setUp(self):
+        super().setUp()
+        _require_bwrap(self)
+        self.fifo = os.path.join(self.outside, "pipe")
+        os.mkfifo(self.fifo)
+        self.rfd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, self.rfd)
+        self.cmd = [_PY, "-I", "-c",
+                    "import os,sys\n"
+                    "try:\n"
+                    "    fd=os.open(sys.argv[1], os.O_WRONLY | os.O_NONBLOCK)\n"
+                    "    os.write(fd, b'written-through-fifo')\n"
+                    "except OSError:\n"
+                    "    sys.exit(7)\n", self.fifo]
+
+    def _drained(self) -> bytes:
+        try:
+            return os.read(self.rfd, 100)
+        except BlockingIOError:
+            return b""
+
+    def test_fifo_in_read_only_cwd_and_network_only_mode_is_masked(self):
+        for writes in ([self.allowed], None):
+            res = isolrun.run_restricted(self.cmd, path="root", cwd=self.outside,
+                                         deny_network=True, allow_writes=writes)
+            self.assertEqual(self._drained(), b"", res["command"])
+            self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+            self.assertIn(os.path.realpath(self.fifo),
+                          [a for a in res["command"]["argv"]])
+
+    def test_unmasked_fifo_is_detected_and_command_not_run(self):
+        real_plan = isolrun._plan_bwrap
+
+        def no_masks(*a, **kw):
+            plan = real_plan(*a, **kw)
+            plan["masks"] = []
+            return plan
+        with mock.patch.object(isolrun, "_plan_bwrap", no_masks):
+            res = isolrun.run_restricted(self.cmd, path="coder", cwd=self.outside,
+                                         deny_network=True, allow_writes=[self.allowed])
+        self.assertEqual(self._drained(), b"")
+        self.assertFalse(res["command"]["ran"])
+        self.assertIn(os.path.realpath(self.fifo),
+                      [x["path"] for x in res["sockets"]["special_reachable"]])
+        for name in ("network", "writes"):
+            self.assertEqual(res["restrictions"][name]["status"], "violated")
+
+
+class TestCanaryCleanup(_TmpCase):
+    def test_exception_after_canary_creation_leaves_no_canary(self):
+        parent = tempfile.mkdtemp(prefix="isolrun-cparent-")
+        self.addCleanup(shutil.rmtree, parent, True)
+        with mock.patch.object(isolrun, "_canary_candidates", lambda: [parent]), \
+                mock.patch.object(isolrun, "_plan_bwrap",
+                                  mock.Mock(side_effect=RuntimeError("boom"))), \
+                mock.patch.object(isolrun, "_wrap", mock.Mock(side_effect=RuntimeError("boom"))):
+            with self.assertRaises(RuntimeError):
+                isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                       deny_network=True, allow_writes=[self.allowed])
+        self.assertEqual(os.listdir(parent), [])
+
+    def test_canary_name_carries_the_pid(self):
+        parent = tempfile.mkdtemp(prefix="isolrun-cparent-")
+        self.addCleanup(shutil.rmtree, parent, True)
+        seen = []
+        real = isolrun._run_probe
+
+        def spy(prefix, **kw):
+            seen.extend(kw.get("outside") or ())
+            return real(prefix, **kw)
+        with mock.patch.object(isolrun, "_canary_candidates", lambda: [parent]), \
+                mock.patch.object(isolrun, "_run_probe", spy):
+            isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                   deny_network=True, allow_writes=[self.allowed],
+                                   disabled={"bwrap", "unshare"})
+            isolrun.run_restricted([], path="root", cwd=self.allowed,
+                                   deny_network=True, allow_writes=[self.allowed])
+        canaries = [os.path.basename(p) for p in seen if os.path.dirname(p) == parent]
+        if _detected()["bwrap"]["available"]:
+            self.assertTrue(canaries, seen)
+        for name in canaries:
+            self.assertTrue(name.startswith(f".isolrun-canary-{os.getpid()}-"), name)
+        self.assertEqual(os.listdir(parent), [])
 
 
 class TestLateSocket(_TmpCase):
@@ -883,9 +1050,15 @@ class TestJudges(unittest.TestCase):
         self.assertIn("seccomp", reason)
 
     def test_ipc_judge(self):
-        clean = {"attempted": True, "key": {"added": False}}
+        clean = {"attempted": True, "key": {"added": False},
+                 "shm": {"created": True}, "mq": {"created": True}}
         host = {"shm": False, "mq": False}
         self.assertIsNone(isolrun._judge_ipc(clean, host)[0])
+        for chan in ("shm", "mq"):
+            vacuous = {**clean, chan: {"created": False, "errno": 28}}
+            status, reason = isolrun._judge_ipc(vacuous, host)
+            self.assertEqual(status, "gap", chan)
+            self.assertIn(chan, reason)
         self.assertEqual(isolrun._judge_ipc({"attempted": True, "key": {"added": True}},
                                             host)[0], "violated")
         self.assertEqual(isolrun._judge_ipc(clean, {"shm": True, "mq": False})[0], "violated")
@@ -898,6 +1071,13 @@ class TestJudges(unittest.TestCase):
         self.assertEqual(isolrun._judge_sockets(
             {"complete": True, "reachable": [{"path": "/run/x"}],
              "abstract_reachable": []})[0], "violated")
+
+    def test_special_files_reachable_is_violated_even_with_the_filter(self):
+        status, reason = isolrun._judge_sockets(
+            {"complete": True, "unix_denied": True, "reachable": [],
+             "abstract_reachable": [], "special_reachable": [{"path": "/w/fifo"}]})
+        self.assertEqual(status, "violated")
+        self.assertIn("/w/fifo", reason)
 
     def test_sockets_abstract_reachable_is_violated(self):
         self.assertEqual(isolrun._judge_sockets(
@@ -968,6 +1148,47 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(paths, ["/tmp/a b/c.sock"])
         self.assertEqual(abstract, ["@abstract name"])
 
+    def test_special_kind_classification(self):
+        null = os.stat("/dev/null").st_rdev
+        kind = isolrun._special_kind
+        self.assertEqual(kind(stat.S_IFIFO | 0o600, 0, null, "/home/u/f"), "fifo")
+        self.assertEqual(kind(stat.S_IFCHR | 0o600, 1234, null, "/home/u/c"), "chr")
+        self.assertEqual(kind(stat.S_IFBLK | 0o600, 1234, null, "/home/u/b"), "blk")
+        self.assertIsNone(kind(stat.S_IFCHR | 0o666, null, null, "/home/u/masked"))
+        self.assertIsNone(kind(stat.S_IFCHR | 0o666, 1234, null, "/dev/tty"))
+        self.assertIsNone(kind(stat.S_IFREG | 0o600, 0, null, "/home/u/r"))
+
+    def test_scan_reports_fifos(self):
+        d = tempfile.mkdtemp(prefix="isolrun-fifo-")
+        self.addCleanup(shutil.rmtree, d, True)
+        os.mkfifo(os.path.join(d, "f"))
+        found = isolrun._scan_sockets([[d, 1]], [], 1000)
+        self.assertEqual([x["path"] for x in found["specials"]], [os.path.join(d, "f")])
+        self.assertEqual(found["specials"][0]["kind"], "fifo")
+
+    def test_shm_key_avoids_existing_segments(self):
+        draws = iter([5, 6, 7])
+        self.assertEqual(isolrun._pick_shm_key({5, 6}, lambda: next(draws)), 7)
+
+    def test_stale_canary_sweep_removes_only_dead_empty_own_dirs(self):
+        parent = tempfile.mkdtemp(prefix="isolrun-sweep-")
+        self.addCleanup(shutil.rmtree, parent, True)
+        done = subprocess.run(["true"])
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        mk = lambda name: os.makedirs(os.path.join(parent, name)) or os.path.join(parent, name)
+        stale = mk(f".isolrun-canary-{dead.pid}-aaaa")
+        live = mk(f".isolrun-canary-{os.getpid()}-bbbb")
+        full = mk(f".isolrun-canary-{dead.pid}-cccc")
+        open(os.path.join(full, "x"), "w").close()
+        other = mk(f".isolrun-canaryX-{dead.pid}-dddd")
+        legacy = mk(".isolrun-canary-zzzzzzzz")
+        isolrun._sweep_stale_canaries(parent)
+        self.assertFalse(os.path.exists(stale))
+        for kept in (live, full, other, legacy):
+            self.assertTrue(os.path.exists(kept), kept)
+        self.assertEqual(done.returncode, 0)
+
     def test_try_connect_reaches_datagram_sockets(self):
         d = tempfile.mkdtemp(prefix="isolrun-dg-")
         self.addCleanup(shutil.rmtree, d, True)
@@ -997,9 +1218,11 @@ class TestHelpers(unittest.TestCase):
     def test_seccomp_program_verdicts_x86_64(self):
         prog = isolrun._seccomp_program("x86_64")
         arch = 0xC000003E
-        run = lambda nr, a0=0, a=arch: _bpf_eval(prog, a, nr, a0)
+        run = lambda nr, a0=0, a=arch, a1=0: _bpf_eval(prog, a, nr, a0, a1)
         self._common_verdicts(run, socket_nr=41, add_key=248, request_key=249,
-                              keyctl=250, getpid=39)
+                              keyctl=250, getpid=39, socketpair_nr=53)
+        self.assertEqual(run(0x40000000), ("kill", 0))               # x32 lower bound
+        self.assertEqual(run(0x3FFFFFFF), ("allow", 0))
         self.assertEqual(run(39, a=0x40000003), ("kill", 0))         # i386 (int 0x80)
         self.assertEqual(run(39 | 0x40000000), ("kill", 0))          # x32
         self.assertEqual(run(41 | 0x40000000, 1), ("kill", 0))       # x32 socket
@@ -1007,13 +1230,19 @@ class TestHelpers(unittest.TestCase):
     def test_seccomp_program_verdicts_aarch64(self):
         prog = isolrun._seccomp_program("aarch64")
         arch = 0xC00000B7
-        run = lambda nr, a0=0, a=arch: _bpf_eval(prog, a, nr, a0)
+        run = lambda nr, a0=0, a=arch, a1=0: _bpf_eval(prog, a, nr, a0, a1)
         self._common_verdicts(run, socket_nr=198, add_key=217, request_key=218,
-                              keyctl=219, getpid=172)
+                              keyctl=219, getpid=172, socketpair_nr=199)
         self.assertEqual(run(172, a=0x40000028), ("kill", 0))        # arm32 compat
 
-    def _common_verdicts(self, run, *, socket_nr, add_key, request_key, keyctl, getpid):
+    def _common_verdicts(self, run, *, socket_nr, add_key, request_key, keyctl, getpid,
+                         socketpair_nr):
         self.assertEqual(run(getpid), ("allow", 0))
+        cloexec, nonblock = 0x80000, 0x800
+        for typ in (1, 5, 1 | cloexec, 5 | nonblock):                 # STREAM, SEQPACKET
+            self.assertEqual(run(socketpair_nr, 1, a1=typ), ("allow", 0), hex(typ))
+        for typ in (2, 3, 2 | cloexec, 3 | nonblock, 4, 10, 0):       # DGRAM, RAW, RDM, …
+            self.assertEqual(run(socketpair_nr, 1, a1=typ), ("errno", 97), hex(typ))
         for fam in (2, 10, 16):                                       # INET, INET6, NETLINK
             self.assertEqual(run(socket_nr, fam), ("allow", 0), fam)
             self.assertEqual(run(socket_nr, fam | (1 << 32)), ("allow", 0), fam)

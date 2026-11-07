@@ -50,17 +50,22 @@ ENFORCEMENT (primitives are probed, never installed)
   host). The primary control is a seccomp filter (classic BPF, built here with the
   stdlib, x86_64 and aarch64) passed with ``bwrap --seccomp``: ``socket()`` is an
   ALLOWLIST — AF_INET, AF_INET6 and AF_NETLINK only; every other family (AF_UNIX,
-  AF_VSOCK, AF_PACKET, AF_ALG, …) fails with EAFNOSUPPORT — so no path or abstract
-  UNIX socket can be connected, including one created after the probe;
+  AF_VSOCK, AF_PACKET, AF_ALG, …) fails with EAFNOSUPPORT; ``socketpair()`` is
+  allowed only for SOCK_STREAM and SOCK_SEQPACKET (``args[1] & 0xf``), because an
+  AF_UNIX SOCK_DGRAM (or SOCK_RAW, treated as DGRAM) pair end is unconnected and can
+  ``sendto()`` any filesystem path — so no path or abstract UNIX socket can be
+  reached, including one created after the probe;
   ``io_uring_setup`` fails with ENOSYS (io_uring can create sockets without
   ``socket(2)``); ``add_key`` / ``request_key`` / ``keyctl`` fail with EPERM (kernel
   keyrings outlive the runner); foreign-ABI (i386 ``int 0x80``, arm32) and x32
-  syscalls kill the process. ``socketpair`` stays allowed. Defence in depth, and the
+  syscalls kill the process. Defence in depth, and the
   only control when the filter is unavailable: empty tmpfs over ``/run``, a
   real-directory ``/var/run`` and
   ``$XDG_RUNTIME_DIR`` (and ``/tmp``, ``/var/tmp`` when writes are restricted);
-  ``/dev/null`` binds over every other host socket found (host ``/proc/net/unix`` +
-  a bounded walk); bus / runtime env vars unset. Allowed dirs, a hidden cwd
+  ``/dev/null`` binds over every other host socket, FIFO and device node outside
+  ``/dev`` found (host ``/proc/net/unix`` + a bounded walk) — a read-only bind does
+  not stop ``open(O_WRONLY)`` on a FIFO or a device, so each is a write channel to
+  whatever holds the other end; bus / runtime env vars unset. Allowed dirs, a hidden cwd
   (read-only) and a hidden canary (read-only) are bound after the tmpfs layers.
 * ``unshare`` (user + network namespace) provides ``network`` only, without seccomp
   or masking; ``writes`` then records a gap naming the missing primitive.
@@ -91,8 +96,15 @@ WHAT A ``proved`` COVERS (and, rule 1.3, what it does not)
   allowed dirs (depth :data:`_DEPTH_HOME`), every path the host ``/proc/net/unix``
   lists, and every abstract socket in the runner's netns; anything reachable
   downgrades the result to ``violated``, after the fact when found post-run.
-* NOT covered: without the filter, a socket that existed only between the two
-  scans, or one bound in another network namespace outside the scan roots; a socket
+* FIFOs and device nodes: the probe reports every FIFO and non-``/dev`` device
+  node it can still see inside the runner (a ``/dev/null`` mask is not one); any
+  such node makes every requested restriction ``violated``, filter or not.
+* NOT covered: a FIFO or device node created on the host after the command
+  started, or one outside the scan roots / below the depth bound (masks and the
+  probe both come from the same bounded walk; the seccomp filter cannot tell a FIFO
+  ``open`` from a file ``open``); without the filter, a socket that existed only
+  between the two scans, or one bound in another network namespace outside the
+  scan roots; a socket
   path containing a newline (it splits its ``/proc/net/unix`` line; only the walk can
   find it); a symlink swapped between host-side ``realpath`` and the bwrap bind (the
   bind follows the new target; masks are defence in depth, the filter is the
@@ -102,12 +114,15 @@ WHAT A ``proved`` COVERS (and, rule 1.3, what it does not)
   an allowed directory (e.g. a synced folder); 32-bit/x32 binaries (the filter kills
   foreign-ABI syscalls) and hosts whose ABI the filter does not cover. The write
   probe samples a few locations — the read-only root bind is the construction, the
-  probe shows it held. Proof is per invocation and per host.
+  probe shows it held. Proof is per invocation and per host. A run killed with
+  SIGKILL can leave its empty canary directory (``.isolrun-canary-<pid>-*``); the
+  next run in the same parent removes empty canaries whose pid is gone.
 """
 from __future__ import annotations
 
 import argparse
 import inspect
+import re
 import json
 import os
 import pathlib
@@ -156,32 +171,37 @@ _DETECT_CACHE: dict | None = None
 # ---------------------------------------------------------------- seccomp ----
 # Per-ABI audit arch, x32 handling and the syscall numbers this module uses.
 _SYSCALLS = {
-    "x86_64": {"arch": 0xC000003E, "x32": True, "socket": 41, "io_uring_setup": 425,
+    "x86_64": {"arch": 0xC000003E, "x32": True, "socket": 41, "socketpair": 53,
+               "io_uring_setup": 425,
                "add_key": 248, "request_key": 249, "keyctl": 250, "shmget": 29,
                "shmctl": 31, "mq_open": 240, "mq_unlink": 241},
-    "aarch64": {"arch": 0xC00000B7, "x32": False, "socket": 198, "io_uring_setup": 425,
+    "aarch64": {"arch": 0xC00000B7, "x32": False, "socket": 198, "socketpair": 199,
+                "io_uring_setup": 425,
                 "add_key": 217, "request_key": 218, "keyctl": 219, "shmget": 194,
                 "shmctl": 195, "mq_open": 180, "mq_unlink": 181},
 }
 _SOCKET_FAMILIES_ALLOWED = (2, 10, 16)  # AF_INET, AF_INET6, AF_NETLINK
+_SOCKETPAIR_TYPES_ALLOWED = (1, 5)      # SOCK_STREAM, SOCK_SEQPACKET (connected pairs)
 _EAFNOSUPPORT = 97
 _ENOSYS = 38
 _EPERM = 1
 
 
 def _seccomp_program(machine: str | None = None, *, unix_errno: int = _EAFNOSUPPORT,
-                     deny_keys: bool = True) -> bytes | None:
+                     deny_keys: bool = True,
+                     pair_types: tuple = _SOCKETPAIR_TYPES_ALLOWED) -> bytes | None:
     """Classic-BPF seccomp program (pure); None when the ABI is not covered.
 
     ``socket()`` is allowed only for :data:`_SOCKET_FAMILIES_ALLOWED` (compared on the
     low 32 bits, which is what the kernel's ``int domain`` sees); any other family
-    fails with ``unix_errno``. ``io_uring_setup`` → ENOSYS, keyring syscalls → EPERM
+    fails with ``unix_errno``. ``socketpair()`` is allowed only when ``type & 0xf``
+    is in ``pair_types`` (flags such as SOCK_CLOEXEC live above bit 3). ``io_uring_setup`` → ENOSYS, keyring syscalls → EPERM
     (unless ``deny_keys`` is False — a test seam), foreign-arch and x32 → kill.
     """
     abi = _SYSCALLS.get(machine or platform.machine())
     if abi is None:
         return None
-    ld, jeq, jge, ret = 0x20, 0x15, 0x35, 0x06
+    ld, jeq, jge, ret, and_k = 0x20, 0x15, 0x35, 0x06, 0x54
     allow, kill = 0x7FFF0000, 0x80000000
     # (label, code, jt-label, jf-label, k); labels resolve to relative offsets below.
     prog = [("", ld, None, None, 4),
@@ -193,11 +213,17 @@ def _seccomp_program(machine: str | None = None, *, unix_errno: int = _EAFNOSUPP
     if deny_keys:
         prog += [("", jeq, "DENY_KEY", None, abi[n])
                  for n in ("add_key", "request_key", "keyctl")]
-    prog += [("", jeq, None, "ALLOW", abi["socket"]),
-             ("", ld, None, None, 16)]
+    prog += [("", jeq, "PAIR", None, abi["socketpair"]),
+             ("", jeq, None, "ALLOW", abi["socket"]),
+             ("", ld, None, None, 16)]                       # args[0]: domain
     *head, last = _SOCKET_FAMILIES_ALLOWED
     prog += [("", jeq, "ALLOW", None, fam) for fam in head]
     prog += [("", jeq, "ALLOW", "DENY_AF", last),
+             ("PAIR", ld, None, None, 24),                   # args[1]: type
+             ("", and_k, None, None, 0xF)]
+    *phead, plast = pair_types
+    prog += [("", jeq, "ALLOW", None, t) for t in phead]
+    prog += [("", jeq, "ALLOW", "DENY_AF", plast),
              ("ALLOW", ret, None, None, allow),
              ("DENY_AF", ret, None, None, 0x00050000 | unix_errno),
              ("DENY_IO", ret, None, None, 0x00050000 | _ENOSYS),
@@ -242,16 +268,38 @@ def _parse_unix_table(text):
     return sorted(paths), sorted(abstract)
 
 
+def _special_kind(mode, rdev, null_rdev, path):
+    """``fifo`` / ``chr`` / ``blk`` for a write-channel node, else None (pure).
+
+    Device nodes under ``/dev`` are the runner's own (bwrap ``--dev``); a char device
+    with ``/dev/null``'s rdev is a mask, not a channel.
+    """
+    import stat
+    if stat.S_ISFIFO(mode):
+        return "fifo"
+    if stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        if path == "/dev" or path.startswith("/dev/"):
+            return None
+        if stat.S_ISCHR(mode) and rdev == null_rdev:
+            return None
+        return "chr" if stat.S_ISCHR(mode) else "blk"
+    return None
+
+
 def _scan_sockets(roots, known, max_entries):
-    """Find socket inodes: ``known`` paths plus a bounded walk of ``roots``.
+    """Find sockets, FIFOs and device nodes: ``known`` socket paths + a bounded walk.
 
     ``roots`` is ``[[dir, max_depth], ...]``. Symlinks are never followed.
-    Returns ``{"sockets": sorted paths, "complete": bool, "entries": int}``;
-    ``complete`` is False when the entry cap stopped the walk.
+    Returns ``{"sockets": sorted paths, "specials": [{"path", "kind"}], "complete":
+    bool, "entries": int}``; ``complete`` is False when the entry cap stopped the walk.
     """
     import os
     import stat
-    found = set()
+    try:
+        null_rdev = os.stat("/dev/null").st_rdev
+    except OSError:
+        null_rdev = None
+    found, specials = set(), {}
     for p in known:
         try:
             if stat.S_ISSOCK(os.stat(p).st_mode):
@@ -284,9 +332,16 @@ def _scan_sockets(roots, known, max_entries):
                         continue
                     if stat.S_ISSOCK(st.st_mode):
                         found.add(e.path)
-                    elif stat.S_ISDIR(st.st_mode) and level < depth:
-                        stack.append((e.path, level + 1))
-    return {"sockets": sorted(found), "complete": complete, "entries": entries}
+                    elif stat.S_ISDIR(st.st_mode):
+                        if level < depth:
+                            stack.append((e.path, level + 1))
+                    else:
+                        kind = _special_kind(st.st_mode, st.st_rdev, null_rdev, e.path)
+                        if kind:
+                            specials[e.path] = kind
+    return {"sockets": sorted(found),
+            "specials": [{"path": k, "kind": specials[k]} for k in sorted(specials)],
+            "complete": complete, "entries": entries}
 
 
 def _try_connect(address):
@@ -400,10 +455,18 @@ if cfg.get("ipc"):
     out["ipc"] = ipc
 try:
     socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close()
-    unix_denied, unix_err = False, None
+    unix_socket_denied, unix_err = False, None
 except OSError as e:
-    unix_denied = e.errno == errno.EAFNOSUPPORT  # the filter's errno, nothing else
+    unix_socket_denied = e.errno == errno.EAFNOSUPPORT  # the filter's errno only
     unix_err = errno.errorcode.get(e.errno or 0, str(e))
+try:
+    for _s in socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM):
+        _s.close()
+    dgram_pair_denied, pair_err = False, None
+except OSError as e:
+    dgram_pair_denied = e.errno == errno.EAFNOSUPPORT
+    pair_err = errno.errorcode.get(e.errno or 0, str(e))
+unix_denied = unix_socket_denied and dgram_pair_denied
 scan = _scan_sockets(cfg["scan_roots"], cfg["known"], cfg["max_entries"])
 reachable = []
 for p in scan["sockets"]:
@@ -419,6 +482,9 @@ for n in abstract or ():
 out["sockets"] = {"complete": scan["complete"] and abstract is not None,
                   "entries": scan["entries"], "found": len(scan["sockets"]),
                   "unix_denied": unix_denied, "unix_error": unix_err,
+                  "unix_socket_denied": unix_socket_denied,
+                  "dgram_pair_denied": dgram_pair_denied, "dgram_pair_error": pair_err,
+                  "special_reachable": scan["specials"],
                   "reachable": reachable, "abstract_reachable": abstract_reachable}
 sys.stdout.write(json.dumps(out))
 """
@@ -426,7 +492,8 @@ sys.stdout.write(json.dumps(out))
 
 def _probe_source() -> str:
     parts = [textwrap.dedent(inspect.getsource(f))
-             for f in (_parse_unix_table, _scan_sockets, _try_connect, _abstract_names)]
+             for f in (_parse_unix_table, _special_kind, _scan_sockets, _try_connect,
+                       _abstract_names)]
     return "\n\n".join(parts) + "\n" + _PROBE_MAIN
 
 
@@ -724,9 +791,27 @@ def _ipc_plan() -> dict | None:
     if abi is None:
         return None
     tag = secrets.token_hex(6)
+    key = _pick_shm_key(_host_shm_keys(), lambda: secrets.randbelow(0x7FFFFFFF - 1) + 1)
     return {**{k: abi[k] for k in ("shmget", "mq_open", "add_key", "keyctl")},
-            "shm_key": secrets.randbelow(0x7FFFFFFF - 1) + 1,
-            "mq_name": f"isolrun-{tag}", "key_desc": f"isolrun-{tag}"}
+            "shm_key": key, "mq_name": f"isolrun-{tag}", "key_desc": f"isolrun-{tag}"}
+
+
+def _host_shm_keys() -> set:
+    """Keys of SysV shm segments that exist on the host right now."""
+    try:
+        with open("/proc/sysvipc/shm", encoding="utf-8") as fh:
+            next(fh, None)
+            return {int(line.split()[0]) for line in fh if line.split()}
+    except (OSError, ValueError):
+        return set()
+
+
+def _pick_shm_key(existing: set, rand) -> int:
+    """A key no host segment uses, so the post-probe IPC_RMID can only hit ours."""
+    while True:
+        key = rand()
+        if key not in existing:
+            return key
 
 
 def _host_ipc_check(plan: dict) -> dict:
@@ -817,6 +902,9 @@ def _judge_sockets(rec: dict | None) -> tuple[str | None, str]:
            [r["path"] for r in (rec.get("abstract_reachable") or [])]
     if hits:
         return "violated", f"sockets: host UNIX socket(s) connectable inside the runner: {hits[:10]}"
+    nodes = [r["path"] for r in (rec.get("special_reachable") or [])]
+    if nodes:
+        return "violated", f"sockets: host FIFO / device node(s) visible inside the runner: {nodes[:10]}"
     if rec.get("unix_denied"):
         return None, "sockets: socket(AF_UNIX) denied by the seccomp filter"
     if not rec.get("complete"):
@@ -834,6 +922,10 @@ def _judge_ipc(rec: dict | None, host: dict) -> tuple[str | None, str]:
         return "violated", "writes: add_key into the session keyring succeeded (host keyring)"
     if host.get("shm") or host.get("mq"):
         return "violated", f"writes: ipc object created in the runner is visible on the host: {host}"
+    for chan in ("shm", "mq"):
+        if not (rec.get(chan) or {}).get("created"):
+            return "gap", (f"writes: the probe could not create its {chan} object "
+                           f"({rec.get(chan)}), so the leak check proves nothing")
     if host.get("shm") is None or host.get("mq") is None:
         return "gap", f"writes: host cannot tell whether ipc objects leaked: {host}"
     return None, "writes: ipc objects stayed private, keyring denied"
@@ -875,6 +967,33 @@ def _restriction(requested: bool) -> dict:
 
 def _canary_candidates() -> list:
     return [os.path.expanduser("~"), tempfile.gettempdir()]
+
+
+_CANARY_PREFIX = ".isolrun-canary-"
+
+
+def _sweep_stale_canaries(parent: str) -> None:
+    """Remove EMPTY ``.isolrun-canary-<pid>-*`` dirs in ``parent`` whose pid is gone."""
+    pattern = re.compile(re.escape(_CANARY_PREFIX) + r"(\d+)-")
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return
+    for name in names:
+        m = pattern.match(name)
+        if not m:
+            continue
+        try:
+            os.kill(int(m.group(1)), 0)
+            continue  # the owning run is still alive
+        except ProcessLookupError:
+            pass
+        except (PermissionError, OverflowError, ValueError):
+            continue
+        try:
+            os.rmdir(os.path.join(parent, name))  # fails unless empty
+        except OSError:
+            pass
 
 
 def _canary_parent(allowed: list, candidates: list | None = None) -> str | None:
@@ -936,34 +1055,37 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
     host = _discover_host_sockets(roots) if netns else \
         {"sockets": [], "complete": True, "entries": 0}
 
-    canary, outside = None, []
-    hardlinks = None
-    if wr["primitive"] is not None:
-        parent = _canary_parent(allowed)
-        if parent is None:
-            wr["primitive"] = None
-            wr["reason"] = "writes: no canary location outside the allowed paths"
-        else:
-            canary = tempfile.mkdtemp(prefix=".isolrun-canary-", dir=parent)
-            outside = [canary]
-            if not any(_within(cwd, a) for a in allowed):
-                outside.append(cwd)
-            hardlinks = _hardlink_scan(allowed)
-    plan = None
-    if backend == "bwrap":
-        hidden = [canary] if canary and any(
-            _within(canary, t) for t in _tmpfs_layers(allowed is not None)) else []
-        plan = _plan_bwrap(allowed, cwd, host["sockets"], tuple(hidden))
-    sec_fd = _seccomp_fd() if backend == "bwrap" and prims["bwrap"].get("seccomp") else None
-    fds = (sec_fd,) if sec_fd is not None else ()
-    prefix = _wrap(backend, [], prims=prims, deny_network=deny_network,
-                   allow_writes=allowed, cwd=cwd, plan=plan, seccomp_fd=sec_fd)
-
+    canary, outside, hardlinks, sec_fd = None, [], None, None
     sockets, net_rec, post = None, None, None
-    ipc_plan = _ipc_plan() if canary is not None else None
-    ipc_host: dict = {}
-    ipc_rec = None
+    ipc_plan, ipc_host, ipc_rec = None, {}, None
+    # Everything from canary creation on is inside one try, so no exception can
+    # leave the canary (or the seccomp memfd) behind.
     try:
+        if wr["primitive"] is not None:
+            parent = _canary_parent(allowed)
+            if parent is None:
+                wr["primitive"] = None
+                wr["reason"] = "writes: no canary location outside the allowed paths"
+            else:
+                _sweep_stale_canaries(parent)
+                canary = tempfile.mkdtemp(prefix=f"{_CANARY_PREFIX}{os.getpid()}-",
+                                          dir=parent)
+                outside = [canary]
+                if not any(_within(cwd, a) for a in allowed):
+                    outside.append(cwd)
+                hardlinks = _hardlink_scan(allowed)
+        plan = None
+        if backend == "bwrap":
+            hidden = [canary] if canary and any(
+                _within(canary, t) for t in _tmpfs_layers(allowed is not None)) else []
+            plan = _plan_bwrap(allowed, cwd,
+                               host["sockets"] + [x["path"] for x in host.get("specials", [])],
+                               tuple(hidden))
+        sec_fd = _seccomp_fd() if backend == "bwrap" and prims["bwrap"].get("seccomp") else None
+        fds = (sec_fd,) if sec_fd is not None else ()
+        prefix = _wrap(backend, [], prims=prims, deny_network=deny_network,
+                       allow_writes=allowed, cwd=cwd, plan=plan, seccomp_fd=sec_fd)
+        ipc_plan = _ipc_plan() if canary is not None else None
         try:
             if net["primitive"] is not None or canary is not None:
                 probe = _run_probe(prefix, network=netns,
@@ -1032,6 +1154,8 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                         r["status"] = _combine(r["status"], post_status)
                         r["reason"] = f"{name}: after the command, {post_reason}"
     finally:
+        if canary is not None:
+            shutil.rmtree(canary, ignore_errors=True)
         if sec_fd is not None:
             os.close(sec_fd)
     command["argv"] = prefix + list(argv)
@@ -1052,6 +1176,9 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
         "restrictions": restrictions,
         "sockets": {"complete": bool(sockets and sockets.get("complete")),
                     "unix_denied": bool(sockets and sockets.get("unix_denied")),
+                    "unix_socket_denied": bool(sockets and sockets.get("unix_socket_denied")),
+                    "dgram_pair_denied": bool(sockets and sockets.get("dgram_pair_denied")),
+                    "special_reachable": (sockets or {}).get("special_reachable", []),
                     "masked": len(plan["masks"]) if plan else 0,
                     "reachable": (sockets or {}).get("reachable", []),
                     "abstract_reachable": (sockets or {}).get("abstract_reachable", []),
