@@ -128,7 +128,8 @@ not sufficient — everything must stay green on all three lanes.
 
 - A change = one uninterrupted atlas run by the root orchestrator (this assistant) following
   `skills/atlas/SKILL.md` exactly; durable state lives in `.atlas/<run_id>/` (gitignored) —
-  resume reads the newest non-terminal ledger, never memory.
+  resume reads the ledger of the run this session owns (or asks the user to choose; A2, #30), never memory
+  and never "the newest" by modification time.
 - Subagent dispatch is **by name**: `Agent(subagent_type="atlas-orchestrator:<role>", prompt=<task packet
   ONLY>)` — e.g. `atlas-orchestrator:context-scout`, `atlas-orchestrator:elite-coder`, `atlas-orchestrator:<lens>-critic`.
   Claude Code auto-loads each `agents/<role>.md` body as that subagent's own system prompt

@@ -67,3 +67,10 @@ _Avoid_: Host config code, per-host generator, adapter logic
 `$XDG_DATA_HOME/atlas-orchestrator/plugin-roots.json` (default `~/.local/share/...`), mapping a host to the absolute Atlas plugin root it installed. The ONLY trust anchor for which `scripts/` Atlas imports on hosts without a plugin-root variable: read and validated in-process by `pluginroot.BOOTSTRAP_READER` under `python3 -I`; a relative `HOME`/`XDG_DATA_HOME` is ignored and a root overlapping the working directory or the target repository is refused. Written by `atlasctl apply` or `scripts/pluginroot.py register`.
 _Avoid_: Deriving the plugin root from the working directory (`git rev-parse`, `pwd`)
 
+**Telemetry Attribution**:
+Deciding which run's `hooks.jsonl` a host hook event belongs to (`scripts/telemetry_route.py`, A3 #31): by dispatch (a subagent's id bound at start to the run that dispatched it, via a Dispatch Expectation or the session's single driven run), else by an unambiguous session (exactly one unfinished driven run, no unfinished weave child). Anything else is unattributed, recorded without payload. Advisory only; never feeds the gate.
+_Avoid_: Newest-mtime run selection, start-order guessing
+
+**Dispatch Expectation**:
+A declaration (`telemetry_route expect`) that the next subagent dispatch of a session works for a given run key (a weave node). Tied to the root run active when made and expired with it; several outstanding expectations make that batch of starts unattributable.
+

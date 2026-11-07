@@ -97,6 +97,17 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
   assume the run dir + `state.json` already exist).
+- **Mark the root as a weave** (A4, #32) right after it starts, so a resume before the DAG exists
+  still returns here: `ctxstore.write_artifact(".atlas","${SESSION}","machine.json",{"machine": "weave"})`.
+- **Headless stop rule (A4, #32), before the planner or any child run.** A headless weave (no
+  human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
+  as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
+  CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
+  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
+  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "/tmp/atlas-${SESSION}-ambiguities.json"`.
+  Exit 3: print the questions and the root run id and END here — no planner, no child run, no
+  worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
+  continue. Any other exit: stop and report the line.
 - Dispatch the **planner** via `Agent(subagent_type="atlas-orchestrator:planner", …)` (`agents/planner.md`,
   read-only) with the packet — the runtime already auto-loaded its role, so the prompt carries
   only the packet; it RETURNS one
@@ -136,6 +147,13 @@ Loop until `scheduler.is_terminated(dag)` is true:
    `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
 4. **Spawn the node runs (≤3, in parallel).** For each wave job, dispatch its node as an inner atlas
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
+   **Before EVERY subagent dispatch made for a node run** (its scout, coder and each critic — not
+   only the first), declare it for telemetry attribution (A3, #31) so that node's events land in
+   the node's own `hooks.jsonl`, never the root's or a sibling's:
+   `python3 -m scripts.telemetry_route expect .atlas "${SESSION}" "${SESSION}/tasks/<node_id>" <role>`
+   with `<role>` the subagent type you are about to dispatch (e.g. `elite-coder`)
+   (with several nodes in flight at once, their events are recorded as unattributed rather than guessed;
+   hosts without telemetry hooks -- Codex, OpenCode -- have nothing to attribute and skip this).
    (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`
    and collapse N→1 **before** that node's VERIFIED — the merge machinery is never touched intra-node.)
    A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill selection

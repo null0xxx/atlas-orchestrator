@@ -104,6 +104,17 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
   assume the run dir + `state.json` already exist).
+- **Mark the root as a weave** (A4, #32) right after it starts, so a resume before the DAG exists
+  still returns here: `ctxstore.write_artifact(".atlas","${SESSION}","machine.json",{"machine": "weave"})`.
+- **Headless stop rule (A4, #32), before the planner or any child run.** A headless weave (no
+  human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
+  as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
+  CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
+  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
+  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "/tmp/atlas-${SESSION}-ambiguities.json"`.
+  Exit 3: print the questions and the root run id and END here — no planner, no child run, no
+  worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
+  continue. Any other exit: stop and report the line.
 - Dispatch the **planner** via `task(subagent_type="planner",
   description="decompose the change into a file-disjoint plan-DAG", prompt=<packet ONLY>)`
   (read-only role; opencode already auto-loaded its body) with the packet — the prompt carries

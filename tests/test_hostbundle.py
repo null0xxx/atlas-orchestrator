@@ -573,6 +573,34 @@ class TestAntigravityBootstrap(_GeneratedBundle):
             sids.append(sid)
         self.assertNotEqual(sids[0], sids[1])
 
+    def test_every_skill_runs_the_headless_gate_before_triaged(self):
+        """A4 (#32) on Antigravity: the CLARIFY stage file is read only on entering
+        CLARIFY, so a clear headless task could skip it. The bootstrap states the gate."""
+        for skill in sorted(_SKILLS):
+            with self.subTest(skill=skill):
+                text = (self.bundle / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(hostbundle.HEADLESS_GATE_CMD, text)
+                self.assertIn("before TRIAGED on EVERY run", text)
+
+    def test_the_stated_headless_gate_command_stops_a_scope_ambiguity(self):
+        from scripts import ctxstore
+        self.pluginroot.register("antigravity", self.installed, data_home=self.data)
+        envline = _ENV_RE.search(self._bootstrap().stdout).group(1)
+        sid = re.search(r"ATLAS_SESSION_ID=(\S+)", envline).group(1)
+        base = str(self.target / ".atlas")
+        ctxstore.start_run(base, sid, {"intent": "x", "success_criteria": ["y"], "scope_paths": ["a.py"],
+                                       "verify_cmd": "true", "baseline_sha": "",
+                                       "invocation_form": "headless"})
+        for st in ("INIT", "INTENT_CAPTURED"):
+            ctxstore.advance(base, sid, st)
+        (self.target / ".atlas" / f"ambiguities-{sid}.json").write_text(json.dumps(
+            [{"id": "q1", "category": "scope", "question": "which file?", "recommendation": "a.py"}]))
+        r = subprocess.run(["bash", "-c", envline + "\n" + hostbundle.HEADLESS_GATE_CMD], cwd=self.target,
+                           env=self._env(), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        st = ctxstore.get_state(base, sid)
+        self.assertEqual((st["current_state"], st["clarify_status"]), ("CLARIFY", "awaiting_input"))
+
     def test_no_receipt_fails_closed_and_prints_no_environment(self):
         boot = self._bootstrap()
         self.assertIn("ATLAS-PRECONDITION-FAILED", boot.stdout + boot.stderr)

@@ -276,6 +276,12 @@ def bootstrap_block(host: str, session_prefix: str) -> str:
     return f'python3 -I "<plugin root>/scripts/pluginroot.py" env {host}{prefix}'
 
 
+HEADLESS_GATE_CMD = (
+    'python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" '
+    '".atlas/ambiguities-$ATLAS_SESSION_ID.json"'
+)
+
+
 def bootstrap_section(profile: dict) -> str:
     """The host's environment-bootstrap, ping and dispatch-record instructions (pure).
 
@@ -320,6 +326,17 @@ def bootstrap_section(profile: dict) -> str:
         "or with the `ATLAS-PRECONDITION-FAILED` line. This replaces the canonical ping reply "
         "below.\n"
         f"4. `invocation_form` on this host: {spec['invocation_form']}\n"
+        "   When it is `\"headless\"`, run the canonical **headless stop rule** (A4) before "
+        "TRIAGED on EVERY run, also when the task looks clear and CLARIFY would be skipped: "
+        "read the CLARIFY stage file's **Headless** bullet now, write every open question "
+        "(or `[]`) as that bullet specifies with the file-writing tool to "
+        "`.atlas/ambiguities-<session id>.json` in the target repository (in place of the "
+        "canonical `/tmp` path), then run, environment line first:\n\n"
+        "```\n" + HEADLESS_GATE_CMD + "\n```\n\n"
+        "   Exit 3: the run stops at CLARIFY awaiting input; print the questions and the run id "
+        "and END the run, changing nothing. Exit 0: continue to TRIAGED. Any other exit: stop "
+        "and report the line verbatim. The ledger refuses to freeze a headless run that did "
+        "not pass this gate.\n"
         f"5. Dispatch call shape (measured): {spec['dispatch_shape']}\n"
         "6. Record every dispatch as soon as the host returns its id, from the target "
         "repository, with the environment line first:\n\n"

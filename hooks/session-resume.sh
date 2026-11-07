@@ -79,7 +79,7 @@ INPUT="$(cat 2>/dev/null || printf '%s' '{}')"
 # no-op path (no cwd, no .atlas/, every run at OUTPUT, or an unreadable ledger) —
 # ordinary sessions stay silent, exactly as required.
 printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
-import sys, json, glob, os
+import sys, json, glob, os, re
 
 try:
     d = json.load(sys.stdin)
@@ -124,11 +124,16 @@ for state_path in sorted(glob.glob(os.path.join(atlas_dir, "*", "state.json"))):
     if not isinstance(state, dict):
         continue
     current = state.get("current_state")
-    if not isinstance(current, str) or not current or current == "OUTPUT":
+    if not isinstance(current, str) or not current or current in ("OUTPUT", "DONE"):
         continue
-    run_id = state.get("run_id")
-    if not isinstance(run_id, str) or not run_id:
-        run_id = os.path.basename(os.path.dirname(state_path))
+    # The target .atlas/ dir is untrusted: report the DIRECTORY name only when it is a
+    # valid run id, and only a well-formed stage token -- never the state.json own
+    # free-text run_id, which could carry instructions into the model context.
+    run_id = os.path.basename(os.path.dirname(state_path))
+    if not re.match(r"\A(?!-)[A-Za-z0-9._-]{1,128}\Z", run_id) or run_id in (".", "..", "sessions"):
+        continue
+    if not re.match(r"\A[A-Z_]{1,32}\Z", current):
+        continue
     unfinished.append((run_id, current))
 
 if not unfinished:
