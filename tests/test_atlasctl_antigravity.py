@@ -62,6 +62,10 @@ if args[1] == "list":
 elif args[1] == "install":
     if fail == "install":
         print("Error: simulated install failure", file=sys.stderr); sys.exit(1)
+    once = home / ".fake-agy-failed-once"
+    if fail == "install-partial-once" and not once.exists():
+        once.write_text("x")
+        fail = "install-partial"
     if fail == "install-partial":
         partial = plugins / "atlas-orchestrator"
         if not partial.is_symlink():
@@ -79,6 +83,8 @@ elif args[1] == "install":
         shutil.rmtree(dest)
     plugins.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, dest, symlinks=True)
+    if fail == "install-garbled":
+        (dest / "garbled.txt").write_text("not what the source held")
     save([e for e in imports() if e.get("name") != name] + [{"name": name, "source": "antigravity"}])
     print("Installed to %s" % dest)
 elif args[1] == "uninstall":
@@ -205,11 +211,11 @@ class _AgyFixture(unittest.TestCase):
                 self.fail(message)
             self.skipTest("NOT RUN: " + message)
         old = self.base / "v490" / "atlasctl.py"
-        old.parent.mkdir()
+        old.parent.mkdir(exist_ok=True)
         old.write_text(shown.stdout)
         for number in range(applies):
             if number:
-                self.write("CHANGES.txt", "v4.9.0-era update %d\n" % number)
+                self.write("CHANGES.txt", "v4.9.0-era update %d for %s\n" % (number, self.home.name))
                 self.commit("v4.9.0-era update %d" % number)
             subprocess.run([sys.executable, "-I", str(old), "apply", "--home", str(self.home),
                             "--repo", str(self.repo), "--ref", "main", "--hosts", "antigravity"],
@@ -337,16 +343,14 @@ class TestRollbackAndIdempotence(_AgyFixture):
         roots = self.receipt.read_bytes()
         backups = sorted(Path(atlasctl.paths(self.home)["backups"]).iterdir())
         calls = len(self.agy_calls())
-        result = atlasctl.apply(self.home, "main", hosts=("antigravity",))
-        # Nothing to do; the earlier migration record is carried forward (m2).
-        self.assertTrue(result["antigravity"]["carried_forward"])
+        receipt = self.state.read_bytes()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        # Nothing to do, so nothing is written: no receipt, no backup, no agy install.
         self.assertEqual(gemini, _tree_digest(self.home / ".gemini"))
         self.assertEqual(roots, self.receipt.read_bytes())
+        self.assertEqual(receipt, self.state.read_bytes())
         self.assertNotIn(["plugin", "install"], [c[:2] for c in self.agy_calls()[calls:]])
-        # No new Antigravity backup (the install.json backup is the pre-existing behaviour).
-        new = [p for p in sorted(Path(atlasctl.paths(self.home)["backups"]).iterdir())
-               if p not in backups]
-        self.assertFalse([p for p in new if "antigravity" in p.name])
+        self.assertEqual(backups, sorted(Path(atlasctl.paths(self.home)["backups"]).iterdir()))
 
     def test_native_upgrade_rollback_reinstalls_the_previous_native_copy(self):
         self.v490_install()
@@ -561,7 +565,12 @@ class TestJournalAndRestore(_AgyFixture):
                                        "--repo", str(self.repo), "--hosts", "antigravity")
         self.assertEqual(code, 0, err)
         self.assertFalse(self.dest.is_symlink())
-        self.assertTrue(json.loads(self.state.read_text())["antigravity_recovery"]["set_aside"])
+        # A resolved record is pruned once a later apply succeeds; the copy of the
+        # receipt in the backups keeps it.
+        state = json.loads(self.state.read_text())
+        self.assertNotIn("antigravity_recovery", state)
+        kept = json.loads(Path(state["backup"]).read_text())
+        self.assertTrue(kept["antigravity_recovery"]["set_aside"])
 
     def incomplete_restore(self):
         """The put-back move itself fails: the symlink stays in the backup."""
@@ -594,7 +603,9 @@ class TestJournalAndRestore(_AgyFixture):
         self.assertEqual(code, 0, err)
         self.assertFalse(self.dest.is_symlink())
         self.assertTrue(self.dest.is_dir())
-        self.assertTrue(json.loads(self.state.read_text())["antigravity_recovery"]["resolved"])
+        state = json.loads(self.state.read_text())
+        self.assertNotIn("antigravity_recovery", state)  # pruned after success
+        self.assertTrue(json.loads(Path(state["backup"]).read_text())["antigravity_recovery"]["resolved"])
 
     def test_new2_rollback_twice_after_an_incomplete_restore(self):
         journal = self.incomplete_restore()
@@ -638,7 +649,8 @@ class TestJournalAndRestore(_AgyFixture):
         state = atlasctl.rollback(self.home)
         self.assertTrue(self.dest.is_symlink())
         self.assertEqual(self.dest.resolve(), self.checkout.resolve())
-        aside = [Path(p) for p in state["antigravity"]["set_aside"]]
+        self.assertEqual(self.head(), self.v490_head)  # the pre-migration revision
+        aside = [Path(p) for p in state["antigravity_recovery"]["set_aside"]]
         self.assertTrue((aside[0] / ".antigravity-plugin" / "plugin.json").is_file())
 
     def test_new4_a_missing_backup_refuses_without_uninstalling(self):
@@ -827,7 +839,10 @@ class TestGuards(_AgyFixture):
         self.v490_install()
         self.add_bundle()
         atlasctl.apply(self.home, "main", hosts=("antigravity",))
-        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        # Not a no-op (codex links are new), so the unchanged Antigravity record is
+        # CARRIED FORWARD with the pre-migration revision.
+        second = atlasctl.apply(self.home, "main", hosts=("antigravity", "codex"))
+        self.assertTrue(second["antigravity"]["carried_forward"])
         state = atlasctl.rollback(self.home)
         self.assertTrue(self.dest.is_symlink())
         self.assertEqual(self.dest.resolve(), self.checkout.resolve())
@@ -854,6 +869,489 @@ class TestWorkspace(_AgyFixture):
         atlasctl.rollback(self.home, workspace=workspace)
         self.assertTrue(ws_link.is_symlink())
         self.assertEqual(ws_link.resolve(), self.checkout.resolve())
+
+
+class TestStandingRefusal(_AgyFixture):
+    """NEW-A: a refusal lasts until the user consents with --adopt-antigravity-link."""
+
+    def cli(self, *extra, hosts=("antigravity", "codex")):
+        return self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                             "--repo", str(self.repo), "--hosts", *hosts, *extra)
+
+    def head(self):
+        return subprocess.check_output(["git", "-C", str(self.checkout), "rev-parse", "HEAD"],
+                                       text=True).strip()
+
+    def refuse_twice_then_adopt(self, spoil):
+        self.v490_install()
+        spoil()
+        self.add_bundle()
+        for attempt in range(2):
+            code, out, err = self.cli()
+            self.assertEqual(code, 3, (attempt, err))
+            self.assertTrue(self.dest.is_symlink())
+            self.assertEqual(json.loads(self.state.read_text())["antigravity"]["action"], "blocked")
+        self.assertIn("--adopt-antigravity-link", err)
+        # Another host's apply that REWRITES the receipt (a new revision, so not a
+        # no-op) does not wash the refusal out.
+        self.write("CHANGES-refusal.txt", "advance %s\n" % self.home.name)
+        self.commit("advance past the refusal")
+        receipt_before = self.state.read_bytes()
+        self.assertEqual(self.cli(hosts=("codex",))[0], 0)
+        self.assertNotEqual(receipt_before, self.state.read_bytes())
+        self.assertEqual(json.loads(self.state.read_text())["antigravity"]["action"], "blocked")
+        self.assertEqual(self.cli()[0], 3)
+        pre = self.head()
+        code, out, err = self.cli("--adopt-antigravity-link")
+        self.assertEqual(code, 0, err)
+        record = json.loads(out)["antigravity"]
+        self.assertTrue(record["adopted_by_flag"])
+        self.assertFalse(self.dest.is_symlink())
+        atlasctl.rollback(self.home)
+        self.assertTrue(self.dest.is_symlink())
+        self.assertEqual(self.dest.resolve(), self.checkout.resolve())
+        self.assertEqual(self.head(), pre)
+
+    def test_missing_receipt(self):
+        self.refuse_twice_then_adopt(lambda: self.state.rename(self.base / "lost.json"))
+
+    def edit(self, change):
+        def spoil():
+            state = json.loads(self.state.read_text())
+            change(state)
+            self.state.write_text(json.dumps(state))
+        return spoil
+
+    def test_hash_mismatch(self):
+        self.refuse_twice_then_adopt(self.edit(lambda s: s.update(current="0" * 40)))
+
+    def test_bad_schema(self):
+        self.refuse_twice_then_adopt(self.edit(lambda s: s.update(links={"not": "a list"})))
+
+    def test_path_outside_host_roots(self):
+        self.refuse_twice_then_adopt(
+            self.edit(lambda s: s["links"].append(str(self.base / "elsewhere" / "x"))))
+
+    def test_plan_previews_the_adoption(self):
+        self.v490_install()
+        self.state.rename(self.base / "lost.json")
+        self.add_bundle()
+        self.cli()
+        self.assertEqual(atlasctl.plan(self.home, "main", hosts=("antigravity",))
+                         ["hosts"]["antigravity"]["native"]["action"], "blocked")
+        self.assertEqual(atlasctl.plan(self.home, "main", hosts=("antigravity",), adopt=True)
+                         ["hosts"]["antigravity"]["native"]["action"], "migrate-symlink")
+
+
+class TestRecoveryEscape(_AgyFixture):
+    def test_newb_abandon_an_unfinishable_restore(self):
+        self.v490_install()
+        self.add_bundle()
+        real_move = atlasctl._move
+
+        def failing_put_back(source, destination):
+            if Path(destination) == self.dest:
+                raise OSError("simulated: cannot put the link back")
+            return real_move(source, destination)
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install-partial"}), \
+                mock.patch.object(atlasctl, "_move", failing_put_back):
+            self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                          "--repo", str(self.repo), "--hosts", "antigravity")
+        backup = Path(json.loads(self.state.read_text())["antigravity_recovery"]["previous"]["backup"])
+        backup.rename(self.base / "really-gone")  # the backup is genuinely lost
+        code, out, err = self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                                       "--repo", str(self.repo), "--hosts", "antigravity")
+        self.assertEqual(code, 2)
+        self.assertIn("rollback --abandon-antigravity-recovery", err)
+        code, out, err = self.run_main("rollback", "--home", str(self.home),
+                                       "--abandon-antigravity-recovery")
+        self.assertEqual(code, 0, err)
+        record = json.loads(self.state.read_text())["antigravity_recovery"]
+        self.assertTrue(record["abandoned"])
+        self.assertTrue((self.base / "really-gone").is_symlink())  # nothing deleted
+        code, out, err = self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                                       "--repo", str(self.repo), "--hosts", "antigravity")
+        self.assertEqual(code, 0, err)
+
+    def test_abandon_with_nothing_pending_is_refused(self):
+        self.v490_install()
+        code, out, err = self.run_main("rollback", "--home", str(self.home),
+                                       "--abandon-antigravity-recovery")
+        self.assertEqual(code, 2)
+        self.assertIn("nothing to abandon", err)
+
+
+class TestRestoreKinds(_AgyFixture):
+    """Standards round 4: the native and absent restore branches, each pinned."""
+
+    def native_upgrade(self):
+        self.v490_install()
+        self.add_bundle(version="4.10.0", marker="one")
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        first = _tree_digest(self.dest)
+        self.add_bundle(version="4.11.0", marker="two")
+        return first
+
+    def test_native_failed_upgrade_already_equal_needs_no_reinstall(self):
+        first = self.native_upgrade()
+        calls = len(self.agy_calls())
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install"}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(first, _tree_digest(self.dest))
+        installs = [c for c in self.agy_calls()[calls:] if c[:2] == ["plugin", "install"]]
+        self.assertEqual(len(installs), 1)  # the failed one; no reinstall of the backup
+
+    def test_native_partial_upgrade_is_reinstalled_from_the_backup(self):
+        first = self.native_upgrade()
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install-partial-once"}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(first, _tree_digest(self.dest))
+
+    def upgraded(self):
+        first = self.native_upgrade()
+        result = atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        return first, Path(result["antigravity"]["previous"]["backup"])
+
+    def test_a_tampered_native_backup_is_refused_without_change(self):
+        _, backup = self.upgraded()
+        (backup / "tampered.txt").write_text("x")
+        now, calls = _tree_digest(self.dest), len(self.agy_calls())
+        with self.assertRaises(atlasctl.AntigravityRestoreError):
+            atlasctl.rollback(self.home)
+        self.assertEqual(now, _tree_digest(self.dest))
+        self.assertEqual(self.agy_calls()[calls:], [])
+
+    def test_a_reinstall_with_a_different_digest_is_an_error(self):
+        self.upgraded()
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install-garbled"}):
+            with self.assertRaises(atlasctl.AntigravityRestoreError):
+                atlasctl.rollback(self.home)
+
+    def fresh(self):
+        atlasctl.apply(self.home, "main", hosts=("codex",))
+        self.add_bundle()
+
+    def test_absent_a_failed_fresh_install_leaves_the_destination_absent(self):
+        self.fresh()
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install-partial"}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertFalse(self.dest.exists() or self.dest.is_symlink())
+        aside = json.loads(self.state.read_text())["antigravity_recovery"]["set_aside"]
+        self.assertTrue((Path(aside[0]) / "skills" / "half-copied.md").is_file())
+
+    def test_absent_a_rolled_back_fresh_install_is_set_aside(self):
+        self.fresh()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        state = atlasctl.rollback(self.home)
+        self.assertFalse(self.dest.exists() or self.dest.is_symlink())
+        aside = Path(state["antigravity"]["set_aside"][0])
+        self.assertTrue((aside / ".antigravity-plugin" / "plugin.json").is_file())
+
+    def test_a_resolved_absent_record_never_sets_aside_a_later_install(self):
+        self.fresh()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        native = _tree_digest(self.dest)
+        state = json.loads(self.state.read_text())
+        state["antigravity_recovery"] = {"destination": str(self.dest), "resolved": True,
+                                         "previous": {"kind": "absent", "backup": None}}
+        self.state.write_text(json.dumps(state))
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(native, _tree_digest(self.dest))
+
+    def test_an_unknown_record_kind_raises(self):
+        with self.assertRaises(ValueError):
+            atlasctl._antigravity_restore(self.home, {"destination": str(self.dest),
+                                                      "previous": {"kind": "weird"}})
+
+    def test_load_state_rejects_a_non_object(self):
+        self.state.parent.mkdir(parents=True, exist_ok=True)
+        self.state.write_text("[1, 2]")
+        self.assertIsNone(atlasctl._load_state(self.state))
+        self.state.write_text("{")
+        self.assertIsNone(atlasctl._load_state(self.state))
+
+    def test_recovery_rolls_back_the_root_receipt(self):
+        self.v490_install()
+        self.add_bundle()
+        real, calls = atlasctl._write_json, []
+
+        def third_write_dies(path, value):
+            calls.append(path)
+            if len(calls) == 3:  # intent, journal, FINAL: killed just before the final one
+                raise KeyboardInterrupt
+            return real(path, value)
+        with mock.patch.object(atlasctl, "_write_json", third_write_dies):
+            with self.assertRaises(KeyboardInterrupt):
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertIn("antigravity", json.loads(self.receipt.read_text()))
+        atlasctl.rollback(self.home)
+        self.assertNotIn("antigravity", json.loads(self.receipt.read_text()))
+        self.assertTrue(self.dest.is_symlink())
+
+    def test_a_failed_first_install_parks_the_fresh_clone(self):
+        self.add_bundle()
+        with mock.patch.dict(os.environ, {"FAKE_AGY_FAIL": "install-partial"}):
+            with self.assertRaises(subprocess.CalledProcessError):
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertFalse(self.checkout.exists())
+        journal = json.loads(self.state.read_text())
+        self.assertTrue((Path(journal["failed_clone"]) / ".git").is_dir())
+        self.assertTrue(journal["failed_clone"].startswith(atlasctl.paths(self.home)["backups"]))
+        code, out, err = self.run_main("apply", "--home", str(self.home), "--ref", "main",
+                                       "--repo", str(self.repo), "--hosts", "antigravity")
+        self.assertEqual(code, 0, err)
+
+
+_DRIVER = r'''
+import os, signal, sys
+root, kind, n, when = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+args = sys.argv[sys.argv.index("--") + 1:]
+sys.path.insert(0, root)
+from scripts import atlasctl
+count = {"rename": 0, "agy": 0, "write": 0}
+def hit(k):
+    count[k] += 1
+    return k == kind and count[k] == n
+def die():
+    os.kill(os.getpid(), signal.SIGKILL)
+real_rename = os.rename
+def rename(a, b, *x, **y):
+    h = hit("rename")
+    if h and when == "before": die()
+    r = real_rename(a, b, *x, **y)
+    if h: die()
+    return r
+os.rename = rename
+real_host = atlasctl._host_run
+def host_run(a, home):
+    if a[0] != "agy":
+        return None  # other host CLIs are not under test
+    h = hit("agy")
+    if h and when == "before": die()
+    r = real_host(a, home)
+    if h: die()
+    return r
+atlasctl._host_run = host_run
+real_w = atlasctl._write_json
+def write(p, v):
+    h = hit("write")
+    if h and when == "before": die()
+    r = real_w(p, v)
+    if h: die()
+    return r
+atlasctl._write_json = write
+sys.exit(atlasctl.main(args))
+'''
+
+
+class TestCrashMatrix(_AgyFixture):
+    """NEW-C/NEW-D: SIGKILL at every journal write, rename and agy call of a migration
+    and of its rollback; then (a) apply + rollback or (b) rollback must both end
+    with the original symlink and the pre-migration HEAD."""
+
+    APPLY_POINTS = [(k, n, w) for k, n in (("write", 1), ("write", 2), ("write", 3),
+                                           ("rename", 1), ("agy", 1))
+                    for w in ("before", "after")]
+    ROLLBACK_POINTS = [(k, n, w) for k, n in (("write", 1), ("write", 2), ("rename", 1),
+                                              ("rename", 2), ("agy", 1))
+                       for w in ("before", "after")]
+
+    def setUp(self):
+        super().setUp()
+        self.driver = self.base / "driver.py"
+        self.driver.write_text(_DRIVER)
+        self.case = 0
+
+    def drive(self, kind, n, when, *args):
+        return subprocess.run([sys.executable, str(self.driver), str(_ROOT), kind, str(n), when,
+                               "--", *args, "--home", str(self.home)],
+                              capture_output=True, text=True, cwd=str(self.base))
+
+    def fresh_case(self):
+        self.case += 1
+        self.home = self.base / ("home-%d" % self.case)
+        self.home.mkdir()
+        self.checkout = Path(atlasctl.paths(self.home)["checkout"])
+        self.dest = self.home / ".gemini" / "config" / "plugins" / "atlas-orchestrator"
+        self.state = Path(atlasctl.paths(self.home)["state"])
+        self.v490_install()
+        self.add_bundle(marker="case-%d" % self.case)
+
+    def head(self):
+        return subprocess.check_output(["git", "-C", str(self.checkout), "rev-parse", "HEAD"],
+                                       text=True).strip()
+
+    def apply_args(self):
+        return ("apply", "--ref", "main", "--repo", str(self.repo), "--hosts", "antigravity")
+
+    def assert_original(self, label):
+        self.assertTrue(self.dest.is_symlink(), label)
+        self.assertEqual(self.dest.resolve(), self.checkout.resolve(), label)
+        self.assertEqual(self.head(), self.v490_head, label)
+
+    def recover(self, mode, label, untouched, completed=False):
+        if mode == "a":
+            done = self.drive("none", 0, "", *self.apply_args())
+            self.assertEqual(done.returncode, 0, (label, done.stderr[-800:]))
+            self.assertFalse(self.dest.is_symlink(), label)
+        done = self.drive("none", 0, "", "rollback")
+        self.assertEqual(done.returncode, 0, (label, done.stderr[-800:]))
+        if (untouched or completed) and mode == "b":
+            # Killed before any journal (or after the run completed): this
+            # rollback undoes the last COMPLETED operation, as documented, so
+            # only the link is asserted.
+            self.assertTrue(self.dest.is_symlink(), label)
+            return
+        self.assert_original(label)
+
+    def test_newc_apply_crash_points(self):
+        for kind, n, when in self.APPLY_POINTS:
+            for mode in ("a", "b"):
+                label = "apply %s#%d %s, then %s" % (kind, n, when, mode)
+                with self.subTest(label):
+                    self.fresh_case()
+                    receipt = self.state.read_bytes()
+                    crashed = self.drive(kind, n, when, *self.apply_args())
+                    self.assertEqual(crashed.returncode, -9, (label, crashed.stderr[-800:]))
+                    self.recover(mode, label, untouched=self.state.read_bytes() == receipt)
+
+    def test_newd_rollback_crash_points(self):
+        for kind, n, when in self.ROLLBACK_POINTS:
+            for mode in ("a", "b"):
+                label = "rollback %s#%d %s, then %s" % (kind, n, when, mode)
+                with self.subTest(label):
+                    self.fresh_case()
+                    done = self.drive("none", 0, "", *self.apply_args())
+                    self.assertEqual(done.returncode, 0, done.stderr[-800:])
+                    crashed = self.drive(kind, n, when, "rollback")
+                    self.assertEqual(crashed.returncode, -9, (label, crashed.stderr[-800:]))
+                    self.recover(mode, label, untouched=False,
+                                 completed=(kind, n, when) == ("write", 2, "after"))
+
+
+class TestHealthyReRun(_AgyFixture):
+    """Owner requirement: re-running never moves a healthy installation.
+
+    After a successful native install, repeated applies (and rollback + apply,
+    apply) leave the installed tree's digest, every inode and mtime in it, the
+    backups directory, the install receipt and the plugin-root receipt unchanged.
+    Run with and without a carried, resolved recovery record.
+    """
+
+    ALL = ("claude", "codex", "opencode", "antigravity")
+
+    def install(self):
+        self.v490_install()
+        self.add_bundle(marker=self.home.name)
+        atlasctl.apply(self.home, "main", hosts=self.ALL)
+        self.assertFalse(self.dest.is_symlink())
+
+    def add_resolved_record(self):
+        state = json.loads(self.state.read_text())
+        state["antigravity_recovery"] = {"destination": str(self.dest), "resolved": True,
+                                         "previous": {"kind": "absent", "backup": None},
+                                         "set_aside": [str(self.base / "earlier-aside")]}
+        self.state.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+
+    def snapshot(self):
+        backups = Path(atlasctl.paths(self.home)["backups"])
+        tree = [self.dest] + sorted(self.dest.rglob("*"))
+        return {
+            "digest": _tree_digest(self.dest),
+            "stat": [(str(p), os.lstat(p).st_ino, os.lstat(p).st_mtime_ns) for p in tree],
+            "backups": _tree_digest(backups) if backups.exists() else "absent",
+            "receipt": self.state.read_bytes(),
+            "roots": self.receipt.read_bytes(),
+        }
+
+    def assert_unchanged(self, before, label):
+        after = self.snapshot()
+        for key in before:
+            self.assertEqual(before[key], after[key], "%s: %s changed" % (label, key))
+
+    def scenarios(self, with_record):
+        for name in ("antigravity x3", "default hosts", "rollback then apply twice"):
+            with self.subTest(name=name, with_record=with_record):
+                self.home = self.base / ("home-%s-%s" % (name.replace(" ", "-"), with_record))
+                self.home.mkdir()
+                self.checkout = Path(atlasctl.paths(self.home)["checkout"])
+                self.dest = self.home / ".gemini" / "config" / "plugins" / "atlas-orchestrator"
+                self.state = Path(atlasctl.paths(self.home)["state"])
+                self.receipt = self.home / ".local" / "share" / "atlas-orchestrator" / "plugin-roots.json"
+                self.install()
+                if name == "rollback then apply twice":
+                    atlasctl.rollback(self.home)
+                    self.assertTrue(self.dest.is_symlink())
+                    atlasctl.apply(self.home, "main", hosts=self.ALL)  # migrates again
+                if with_record:
+                    self.add_resolved_record()
+                before = self.snapshot()
+                calls = len(self.agy_calls())
+                if name == "antigravity x3":
+                    for _ in range(3):
+                        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+                        self.assert_unchanged(before, name)
+                elif name == "default hosts":
+                    atlasctl.apply(self.home, "main")
+                    self.assert_unchanged(before, name)
+                else:
+                    atlasctl.apply(self.home, "main", hosts=self.ALL)  # the second: a no-op
+                    self.assert_unchanged(before, name)
+                self.assertEqual([c for c in self.agy_calls()[calls:] if c[:2] != ["plugin", "list"]],
+                                 [], name)
+
+    def test_without_a_recovery_record(self):
+        self.scenarios(with_record=False)
+
+    def test_with_a_carried_resolved_recovery_record(self):
+        self.scenarios(with_record=True)
+
+
+class TestNoOpBoundaries(_AgyFixture):
+    """The no-op path must not swallow real work (round-4 sweep survivors)."""
+
+    ALL = ("claude", "codex", "opencode", "antigravity")
+
+    def healthy(self):
+        self.v490_install()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=self.ALL)
+
+    def test_a_tampered_installed_copy_is_repaired_not_skipped(self):
+        self.healthy()
+        bundle = self.checkout / "dist" / "antigravity"
+        (self.dest / "tampered.txt").write_text("local edit")
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(atlasctl._tree_digest(self.dest), atlasctl._tree_digest(bundle))
+
+    def test_a_dropped_opencode_root_is_re_registered(self):
+        self.healthy()
+        pluginroot.unregister("opencode", data_home=self.receipt.parent.parent)
+        atlasctl.apply(self.home, "main")
+        self.assertEqual(json.loads(self.receipt.read_text())["opencode"],
+                         str(self.checkout.resolve()))
+
+    def test_in_process_recovery_rolls_back_the_root_receipt(self):
+        self.v490_install()
+        self.add_bundle()
+        real, calls = atlasctl._write_json, []
+
+        def final_write_fails(path, value):
+            calls.append(path)
+            if value.get("status") == "installed" and value.get("antigravity", {}).get("root"):
+                raise OSError("simulated: disk full on the final receipt write")
+            return real(path, value)
+        with mock.patch.object(atlasctl, "_write_json", final_write_fails):
+            with self.assertRaises(OSError):
+                atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertTrue(self.dest.is_symlink())
+        journal = json.loads(self.state.read_text())
+        self.assertTrue(journal["antigravity_recovery"]["set_aside"])  # the recovery branch ran
+        roots = json.loads(self.receipt.read_text()) if self.receipt.exists() else {}
+        self.assertNotIn("antigravity", roots)
 
 
 class TestNoRm(_AgyFixture):

@@ -55,10 +55,11 @@ CATALOGUE_SKILLS = 153
 AGY_PLUGIN = "atlas-orchestrator"
 AGY_BUNDLE = ("dist", "antigravity")
 EXIT_UNOWNED = 3
-#: Stamped into every install.json this version writes. Releases up to v4.9.0 wrote
-#: none; only such a LEGACY receipt may prove the fixed Antigravity destination by
-#: the legacy anchor (B1), because only they created that symlink and then dropped it
-#: from `links` on their next apply.
+#: Stamped into every install receipt this version writes; data only (releases up
+#: to v4.9.0 wrote none). It does NOT gate the legacy anchor: the fixed Antigravity
+#: destination is provable with ANY fully valid receipt (B1), except while a
+#: standing refusal (``antigravity.action == "blocked"`` naming the path) is
+#: recorded -- then only ``apply --adopt-antigravity-link`` lifts it (NEW-A).
 RECEIPT_FORMAT = 2
 
 
@@ -177,7 +178,7 @@ def _plan_readiness(specs: dict[str, list[tuple[Path, Path]]], home: Path,
 
 def plan(home: Path, ref: str, repository: str | None = None,
          hosts: tuple[str, ...] | None = None,
-         workspace: Path | None = None) -> dict[str, object]:
+         workspace: Path | None = None, adopt: bool = False) -> dict[str, object]:
     """Describe a target ref without mutating the user's managed checkout or hosts."""
     p, checkout = paths(home), Path(paths(home)["checkout"])
     repository = repository or REPO
@@ -197,7 +198,7 @@ def plan(home: Path, ref: str, repository: str | None = None,
             {"source": str(source), "destination": str(destination)} for source, destination in specs.get(host, [])]}
         for host in selected}
     if "antigravity" in hosts_view:
-        native = _antigravity_preflight(home, workspace)
+        native = _antigravity_preflight(home, workspace, adopt=adopt)
         native["command"] = ["agy", "plugin", "install", str(checkout.joinpath(*AGY_BUNDLE))]
         hosts_view["antigravity"]["native"] = native
     return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
@@ -318,12 +319,29 @@ def _tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
-def _antigravity_preflight(home: Path, workspace: Path | None = None) -> dict[str, object]:
+def _blocked_record(state_path: Path, destination: Path) -> dict[str, object] | None:
+    """The receipt's standing refusal of ``destination``, if any (NEW-A)."""
+    receipt = _load_state(state_path) or {}
+    record = receipt.get("antigravity")
+    if (isinstance(record, dict) and record.get("action") == "blocked"
+            and str(destination) in (record.get("unowned") or [])):
+        return record
+    return None
+
+
+def _antigravity_preflight(home: Path, workspace: Path | None = None,
+                           adopt: bool = False) -> dict[str, object]:
     """Classify the Antigravity destination BEFORE anything is mutated.
 
     Must run while the managed checkout is still at the revision the install
     receipt records: the ownership proof compares the two. Read-only (plan calls
     it); the only process it may start is ``agy plugin list --json``.
+
+    A refusal PERSISTS (NEW-A): once an apply refused the destination as unowned,
+    its receipt records ``antigravity: {action: blocked, unowned: [...]}`` and the
+    fixed-destination anchor is withheld -- a later receipt being valid is not
+    consent. Only ``adopt`` (``apply --adopt-antigravity-link``) lifts it; the rest
+    of the proof still applies and the move is recorded ``adopted_by_flag``.
     """
     destination = _antigravity_destination(home)
     state_path = Path(paths(home)["state"])
@@ -337,19 +355,31 @@ def _antigravity_preflight(home: Path, workspace: Path | None = None) -> dict[st
     if not _safe_destination(destination, home):
         return refuse("conflicts", "unowned parent path")
     if destination.is_symlink():
+        blocked = _blocked_record(state_path, destination)
+        if blocked is not None and not adopt:
+            first = str(blocked.get("first_reason")
+                        or (blocked.get("reasons") or {}).get(str(destination), ""))
+            record["first_reason"] = first
+            return refuse("unowned", "refused by an earlier apply: %s; the refusal stands until "
+                          "you confirm the link is Atlas's own: re-run with "
+                          "--adopt-antigravity-link" % first)
         proof = ownership.prove(
             destination, state_path, managed_root=paths(home)["checkout"],
             host_roots=_antigravity_host_roots(home, workspace, _recorded_links(state_path)),
             # B1: every release up to v4.9.0 rewrote `links` on each apply, and any
             # later apply of any host (A10 included) writes a receipt without this
-            # link. Atlas's own fixed destination is therefore always offered; the
-            # rest of the proof (valid receipt, HEAD, managed root, no symlinked
-            # parent, strict resolution inside the checkout) still applies.
+            # link. Atlas's own fixed destination is therefore offered unless an
+            # earlier refusal stands (above); the rest of the proof (valid receipt,
+            # HEAD, managed root, no symlinked parent, strict resolution inside the
+            # checkout) still applies.
             legacy_paths=(destination,))
         if not proof.owned:
+            record["first_reason"] = proof.reason
             return refuse("unowned", proof.reason)
         record.update(action="migrate-symlink", owned=[str(destination)],
                       reasons={str(destination): proof.reason})
+        if blocked is not None:
+            record["adopted_by_flag"] = True
         return record
     if not destination.exists():
         record["action"] = "install"
@@ -398,6 +428,11 @@ def _antigravity_prepare(home: Path, checkout: Path, preflight: dict[str, object
     destination = Path(str(record["destination"]))
     backups = Path(paths(home)["backups"])
     if record["action"] == "migrate-symlink":
+        if not destination.is_symlink():
+            # Swapped between the proof and now (the backup of the receipt and the
+            # Git update ran in between): nothing of Atlas's to move.
+            raise AntigravityUntouchedError("%s changed after its ownership was proven; "
+                                            "nothing was moved" % destination)
         record["previous"] = {"kind": "symlink", "target": os.readlink(destination),
                               "resolved": str(destination.resolve(strict=True)),
                               "backup": str(_antigravity_backup_dir(backups) / AGY_PLUGIN)}
@@ -498,7 +533,8 @@ def _set_aside(home: Path, record: dict[str, object], destination: Path) -> None
 
     ``agy plugin uninstall`` runs only AFTER the move, with the destination
     absent, so it drops agy's registry entry without deleting the copy (measured,
-    agy 1.5.2, isolated HOME: exit 0, ``import_manifest.json`` cleared). Its
+    agy 1.5.2, isolated HOME: exit 0, ``~/.gemini/config/import_manifest.json``
+    cleared). Its
     failure is recorded, not fatal: the filesystem is what the restore restores.
     """
     if not (destination.exists() or destination.is_symlink()):
@@ -568,19 +604,87 @@ def _antigravity_restore(home: Path, record: dict[str, object]) -> None:
                                       "is kept in install.json" % (destination, exc)) from exc
 
 
-def _antigravity_recover(home: Path) -> None:
-    """Finish a restore an earlier apply could not complete (``antigravity_recovery``)."""
-    state_path = Path(paths(home)["state"])
+ABANDON_FLAG = "--abandon-antigravity-recovery"
+
+
+def _restore_or_explain(home: Path, record: dict[str, object]) -> None:
     try:
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
-    record = state.get("antigravity_recovery") if isinstance(state, dict) else None
-    if not isinstance(record, dict) or record.get("resolved"):
-        return
-    _antigravity_restore(home, record)
-    record["resolved"] = True
-    _write_json(state_path, state)
+        _antigravity_restore(home, record)
+    except AntigravityRestoreError as exc:
+        raise AntigravityRestoreError(
+            "%s. To stop retrying this restore (nothing is deleted; the record is kept and "
+            "marked abandoned) run: atlasctl rollback %s" % (exc, ABANDON_FLAG)) from exc
+
+
+def _reconcile(home: Path, workspace: Path | None = None,
+               abandon: bool = False) -> dict[str, object] | None:
+    """Make the install receipt and the filesystem agree before any new work.
+
+    Run at the start of every ``apply`` and ``rollback``. Three journals can be
+    left by a run that died (SIGKILL, power loss) or failed half way:
+
+    - ``status: installing`` -- an apply was interrupted. The Antigravity
+      destination is restored from the FILESYSTEM (``_antigravity_restore``), Git
+      goes back to the journalled pre-apply revision, and the pre-apply receipt
+      (the copy ``_backup_state`` made before anything moved) is put back with the
+      restore record under ``antigravity_recovery``. Returns that receipt.
+    - ``status: rolling-back`` -- a rollback was interrupted; it is finished
+      (rollback is idempotent) and its result returned.
+    - an unresolved ``antigravity_recovery`` -- an in-process restore that could
+      not finish; it is retried. Returns None (nothing else was pending).
+
+    ``abandon`` marks the Antigravity part void instead of retrying it: nothing is
+    deleted, the record is kept with ``abandoned: true``, and Git and the receipt
+    are still reconciled.
+    """
+    state_path = Path(paths(home)["state"])
+    state = _load_state(state_path)
+    if state is None:
+        return None
+    status = state.get("status")
+    if status == "installing":
+        record = state.get("antigravity")
+        if not (isinstance(record, dict) and record.get("action") in _AGY_MUTATING
+                and not record.get("carried_forward")):
+            record = None
+        if record is not None:
+            if abandon:
+                record = dict(record, abandoned=True)
+            else:
+                _restore_or_explain(home, record)
+                _antigravity_register(_root_receipt_path(home),
+                                      record.get("receipt_previous") if isinstance(
+                                          record.get("receipt_previous"), str) else None)
+        checkout = Path(paths(home)["checkout"])
+        previous = state.get("previous")
+        if isinstance(previous, str) and checkout.exists():
+            _run(["git", "-C", str(checkout), "checkout", "--detach", previous])
+        base = _load_state(Path(str(state["backup"]))) if state.get("backup") else None
+        journal = dict(base) if base else {"status": "interrupted-install",
+                                           "checkout": str(checkout)}
+        if record is not None:
+            journal["antigravity_recovery"] = dict(record, resolved=True,
+                                                   error="interrupted apply")
+        _write_json(state_path, journal)
+        return journal
+    if status == "rolling-back":
+        pre = _load_state(Path(str(state.get("rollback_from") or "")))
+        if pre is None:
+            raise ValueError("an interrupted rollback left %s without its pre-rollback copy "
+                             "(%s); restore it from the backups directory"
+                             % (state_path, state.get("rollback_from")))
+        _write_json(state_path, pre)
+        return rollback(home, workspace=workspace)
+    record = state.get("antigravity_recovery")
+    if isinstance(record, dict) and not record.get("resolved"):
+        if abandon:
+            record["abandoned"] = True
+        else:
+            _restore_or_explain(home, record)
+        record["resolved"] = True
+        _write_json(state_path, state)
+        return state if abandon else None
+    return None
 
 
 def _antigravity_rollback(home: Path, record: dict[str, object], state: dict[str, object]) -> None:
@@ -766,6 +870,24 @@ def _validate_catalogue(checkout: Path) -> None:
             raise ValueError("incomplete %s catalogue skill tree" % host)
 
 
+def _target_of(ref: str, checkout: Path) -> str:
+    """The revision ``ref`` names in an already fetched ``checkout``."""
+    # Local branch names do not advance after fetch. Prefer the fetched remote
+    # branch when it exists; tags and immutable commits retain their exact ref.
+    remote = "refs/remotes/origin/" + ref
+    if ref == "stable":
+        tags = _git_output(["git", "-C", str(checkout), "tag", "--list", "v*", "--sort=-version:refname"]).splitlines()
+        releases = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+        if not releases:
+            raise ValueError("no stable release tag available; choose an explicit --ref or --channel development")
+        return "refs/tags/" + releases[0]
+    try:
+        subprocess.check_output(["git", "-C", str(checkout), "show-ref", "--verify", remote], stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        return ref
+    return remote
+
+
 def _checkout(ref: str, checkout: Path, repository: str | None = None,
               quiet: bool = False) -> str | None:
     repository = repository or REPO
@@ -779,24 +901,77 @@ def _checkout(ref: str, checkout: Path, repository: str | None = None,
     else:
         previous = None
         _run(["git", "clone", "--no-checkout", repository, str(checkout)], quiet)
-    # Local branch names do not advance after fetch. Prefer the fetched remote
-    # branch when it exists; tags and immutable commits retain their exact ref.
-    remote = "refs/remotes/origin/" + ref
-    if ref == "stable":
-        tags = _git_output(["git", "-C", str(checkout), "tag", "--list", "v*", "--sort=-version:refname"]).splitlines()
-        releases = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
-        if not releases:
-            raise ValueError("no stable release tag available; choose an explicit --ref or --channel development")
-        target = "refs/tags/" + releases[0]
-    else:
-        try:
-            subprocess.check_output(["git", "-C", str(checkout), "show-ref", "--verify", remote], stderr=subprocess.DEVNULL)
-        except subprocess.CalledProcessError:
-            target = ref
-        else:
-            target = remote
-    _run(["git", "-C", str(checkout), "checkout", "--detach", target], quiet)
+    _run(["git", "-C", str(checkout), "checkout", "--detach", _target_of(ref, checkout)], quiet)
     return previous
+
+
+def _noop_apply(home: Path, ref: str, selected: tuple[str, ...], workspace: Path | None,
+                adopt: bool) -> dict[str, object] | None:
+    """The current receipt when ``apply`` would change NOTHING, else None.
+
+    A healthy installation is never moved by a re-run: when the managed checkout is
+    clean and already at the revision ``ref`` names, every selected host's links are
+    already in place, OpenCode's and Antigravity's plugin roots are already
+    registered, and the installed Antigravity copy already equals the bundle, apply
+    writes nothing -- no receipt, no backup, no move, no agy install. The only
+    mutation on this path is ``git fetch`` into the managed clone's refs.
+    """
+    state_path = Path(paths(home)["state"])
+    checkout = Path(paths(home)["checkout"])
+    state = _load_state(state_path)
+    if not state or state.get("status") != "installed" or state.get("ref") != ref:
+        return None
+    recovery = state.get("antigravity_recovery")
+    if isinstance(recovery, dict) and not recovery.get("resolved"):
+        return None
+    if not (checkout / ".git").exists() or not ref or ref.startswith("-"):
+        return None
+    try:
+        if _git_output(["git", "-C", str(checkout), "status", "--porcelain"]):
+            return None
+        head = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
+        _run(["git", "-C", str(checkout), "fetch", "--tags", "origin"], True)
+        target = _git_output(["git", "-C", str(checkout), "rev-parse",
+                              _target_of(ref, checkout) + "^{commit}"])
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+    if target != head or state.get("current") != head:
+        return None
+    for host, entries in _link_specs(home, checkout, workspace).items():
+        if host not in selected:
+            continue
+        for source, destination in entries:
+            if not source.exists() or not (_is_managed_link(destination, source)
+                                           or _is_adoptable_atlas_link(destination, source)):
+                return None
+    root_receipt = _root_receipt_path(home)
+    registered = _load_state(root_receipt) or {}
+    if "opencode" in selected and registered.get("opencode") != str(checkout.resolve()):
+        return None
+    if "antigravity" in selected:
+        preflight = _antigravity_preflight(home, workspace, adopt=adopt)
+        if preflight.get("action") != "update":
+            # Early exit only (equivalent mutant, argued): any other action makes
+            # _antigravity_prepare return a record that is neither `unchanged` nor
+            # carried forward, or raise, so the check below would return None too;
+            # this one just spares the digest walk.
+            return None
+        prior = state.get("antigravity")
+        try:
+            record = _antigravity_prepare(home, checkout, preflight, root_receipt,
+                                          prior if isinstance(prior, dict) else None,
+                                          pre_revision=head)
+        except (OSError, ValueError):
+            return None
+        if not (record.get("action") == "unchanged" or record.get("carried_forward")):
+            # Equivalent mutant, argued: any other record has root None, so the
+            # registration check below fails too; kept as the stated reason. The
+            # repair of a tampered copy is pinned by
+            # test_a_tampered_installed_copy_is_repaired_not_skipped.
+            return None
+        if registered.get("antigravity") != record.get("root"):
+            return None
+    return state
 
 
 def _root_receipt_path(home: Path) -> Path:
@@ -836,8 +1011,14 @@ def _keep_recovery(state_path: Path, base: dict[str, object] | None,
 
 def apply(home: Path, ref: str, repository: str | None = None,
           hosts: tuple[str, ...] | None = None,
-          workspace: Path | None = None) -> dict[str, object]:
-    """Explicitly install/update after all pre-existing host paths are checked."""
+          workspace: Path | None = None, adopt: bool = False) -> dict[str, object]:
+    """Explicitly install/update after all pre-existing host paths are checked.
+
+    Journal order (NEW-C): the pre-apply receipt is copied to the backups, then an
+    ``installing`` journal naming the pre-apply revision is written, and only then
+    does Git move. A run killed at any later point is reconciled by the next
+    ``apply`` or ``rollback`` (``_reconcile``).
+    """
     repository = repository or REPO
     selected = _selected_hosts(hosts)
     p, checkout = paths(home), Path(paths(home)["checkout"])
@@ -846,11 +1027,17 @@ def apply(home: Path, ref: str, repository: str | None = None,
     for managed in (checkout, state_path, Path(p["backups"])):
         if not _safe_destination(managed, home):
             raise ValueError("refusing managed path through unowned parent: " + str(managed))
+    _reconcile(home, workspace)  # NEW-1/NEW-C/NEW-D: finish anything left half done
     _validate_destination_parents(specs, home, workspace)
     if checkout.exists():
         _validate_links(specs, home, workspace)
-    if "antigravity" in selected:
-        _antigravity_recover(home)  # NEW-1: finish an earlier incomplete restore first
+    unchanged = _noop_apply(home, ref, selected, workspace, adopt)
+    if unchanged is not None:
+        # Nothing of ours changes; the native host CLIs still get their update call.
+        for host in selected:
+            for command in _host_commands(checkout, update=True)[host]:
+                _host_run(command, home)
+        return unchanged
     installed: list[str] = []
     root_receipt = _root_receipt_path(home)
     original_state = {path: path.read_bytes() if path.exists() else None
@@ -861,7 +1048,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
     created_checkout = not checkout.exists()
     # The ownership proof compares the install receipt with the checkout as it is
     # NOW, so it runs before _checkout moves HEAD.
-    preflight = _antigravity_preflight(home, workspace) if "antigravity" in selected else None
+    preflight = (_antigravity_preflight(home, workspace, adopt=adopt)
+                 if "antigravity" in selected else None)
     prior = (original_receipt or {}).get("antigravity")
     prior_agy = prior if isinstance(prior, dict) else None
     agy: dict[str, object] | None = None
@@ -869,6 +1057,12 @@ def apply(home: Path, ref: str, repository: str | None = None,
     state: dict[str, object] = {}
     try:
         checkout.parent.mkdir(parents=True, exist_ok=True)
+        backup = _backup_state(state_path, Path(p["backups"]))
+        head_now = (_git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
+                    if (checkout / ".git").exists() else None)
+        _write_json(state_path, {"checkout": str(checkout), "previous": head_now,
+                                 "backup": backup, "status": "installing",
+                                 "receipt_format": RECEIPT_FORMAT})  # intent, before Git moves
         previous = _checkout(ref, checkout, repository)
         _validate_catalogue(checkout)
         # Clone/update may introduce agents absent from the previous checkout.
@@ -878,7 +1072,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
         if preflight is not None:
             agy = _antigravity_prepare(home, checkout, preflight, root_receipt, prior_agy,
                                        pre_revision=previous)
-        backup = _backup_state(state_path, Path(p["backups"]))
+        elif prior_agy is not None and prior_agy.get("action") == "blocked":
+            agy = prior_agy  # NEW-A: a standing refusal survives other-host applies
         _install_links(specs, installed)
         if "opencode" in selected:
             # A5 (#33): the OpenCode INIT reads its plugin root from this receipt,
@@ -890,8 +1085,9 @@ def apply(home: Path, ref: str, repository: str | None = None,
         state.update({"checkout": str(checkout), "previous": previous, "current": current,
             "ref": ref, "backup": backup, "links": installed, "host_commands": commands, "status": "installing",
             "receipt_format": RECEIPT_FORMAT})
-        if original_receipt and "antigravity_recovery" in original_receipt:
-            state["antigravity_recovery"] = original_receipt["antigravity_recovery"]
+        # Resolved recovery records are NOT carried forward: once a later apply
+        # succeeds they are history (the copy under backups/ keeps them). An
+        # unresolved one cannot reach here -- _reconcile finished it or raised.
         if agy is not None:
             state["antigravity"] = agy  # journalled BEFORE any Antigravity mutation (M3)
         _write_json(state_path, state)  # durable recovery record precedes host CLI
@@ -933,6 +1129,15 @@ def apply(home: Path, ref: str, repository: str | None = None,
             _restore_files({path: content for path, content in original_state.items()
                             if path != state_path})
             _keep_recovery(state_path, original_receipt, agy, incomplete is None, str(exc))
+            if created_checkout and checkout.exists():
+                # A first install that failed: the fresh clone goes to the backups
+                # (recorded), so a corrected retry starts clean. Never rmtree here.
+                parked = _antigravity_backup_dir(Path(p["backups"]), "failed-clone")
+                parked.mkdir(parents=True)
+                _move(checkout, parked / checkout.name)
+                journal = _load_state(state_path) or {}
+                journal["failed_clone"] = str(parked / checkout.name)
+                _write_json(state_path, journal)
             sys.stderr.write("atlasctl: Antigravity restore %s; moved aside (not deleted): %s; "
                              "recorded in %s under antigravity_recovery\n"
                              % ("complete" if incomplete is None else "INCOMPLETE",
@@ -949,16 +1154,33 @@ def apply(home: Path, ref: str, repository: str | None = None,
         raise
 
 
-def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
-    """Restore the prior Git revision; links retain their safe managed targets."""
+def rollback(home: Path, workspace: Path | None = None,
+             abandon: bool = False) -> dict[str, object]:
+    """Restore the prior Git revision; links retain their safe managed targets.
+
+    If an apply or rollback was interrupted, finishing THAT is the rollback: its
+    result is returned and nothing further is undone (``_reconcile``). Journal
+    order (NEW-D): the pre-rollback receipt is copied to the backups and a
+    ``rolling-back`` journal pointing at it is written before Git moves, so the
+    receipt and HEAD can never be left disagreeing.
+    """
     state_path = Path(paths(home)["state"])
-    _antigravity_recover(home)  # NEW-1/NEW-2: an unfinished restore is finished, once
-    state = json.loads(state_path.read_text(encoding="utf-8"))
+    resumed = _reconcile(home, workspace, abandon)
+    if resumed is not None:
+        return resumed
+    if abandon:
+        raise ValueError("nothing to abandon: %s records no unresolved Antigravity recovery"
+                         % state_path)
+    text = state_path.read_text(encoding="utf-8")
+    state, pre_state = json.loads(text), json.loads(text)
     previous = state.get("previous")
     agy = state.get("antigravity")
     if (isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING and agy.get("carried_forward")
             and isinstance(agy.get("pre_revision"), str)):
         # m2: apply, apply, rollback returns to the revision before the migration.
+        # Only a carried-forward record needs this: for a record made by the last
+        # apply itself, pre_revision IS that apply's `previous` (both come from
+        # _checkout's return value), so the branch would change nothing.
         previous = agy["pre_revision"]
     if not previous:
         raise ValueError("no previous managed revision recorded")
@@ -979,7 +1201,11 @@ def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
                   and _is_managed_link(destination, source)}
     removed: dict[Path, Path] = {}
     installed: list[str] = []
+    journalled = False
     try:
+        rollback_from = _backup_state(state_path, Path(paths(home)["backups"]))
+        _write_json(state_path, dict(pre_state, status="rolling-back", rollback_from=rollback_from))
+        journalled = True
         _run(["git", "-C", str(checkout), "checkout", "--detach", str(previous)])
         specs = _link_specs(home, checkout, workspace)
         _validate_links(specs, home, workspace)
@@ -1007,9 +1233,11 @@ def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
             destination.symlink_to(source, target_is_directory=source.is_dir())
         _restore_files(snapshot)
         if isinstance(exc, AntigravityRestoreError) and isinstance(agy, dict):
-            # The receipt on disk is still the pre-rollback one (true for
-            # head_before); add the restore record so nothing moved is lost.
-            _keep_recovery(state_path, _load_state(state_path), agy, False, str(exc))
+            # The pre-rollback receipt is true for head_before; add the restore
+            # record so nothing moved is lost.
+            _keep_recovery(state_path, pre_state, agy, False, str(exc))
+        elif journalled:
+            _write_json(state_path, pre_state)
         raise
 
 
@@ -1026,18 +1254,30 @@ def main(argv: list[str] | None = None) -> int:
                         help="Git repository URL or local path (default: official Atlas repository)")
     parser.add_argument("--hosts", nargs="+", choices=("claude", "codex", "opencode", "antigravity", "agy"),
                         help="limit apply/plan to these hosts")
+    parser.add_argument("--adopt-antigravity-link", action="store_true",
+                        help="apply/plan: I confirm this symlink is Atlas's own; move it into a "
+                             "recorded backup (lifts an earlier refusal of "
+                             "~/.gemini/config/plugins/atlas-orchestrator)")
+    parser.add_argument(ABANDON_FLAG, action="store_true",
+                        help="rollback: stop retrying an Antigravity restore that cannot finish "
+                             "(nothing is deleted; the record is kept, marked abandoned)")
     args = parser.parse_args(argv)
     home = Path(args.home)
     workspace = Path(args.workspace) if args.workspace else None
     ref = args.ref or ("main" if args.channel == "development" else "stable")
     selected = tuple(args.hosts) if args.hosts else None
+    extra: dict[str, object] = {"workspace": workspace} if workspace else {}
+    if args.adopt_antigravity_link and args.action in ("plan", "apply"):
+        extra["adopt"] = True
     try:
         if args.action == "plan":
-            result = plan(home, ref, args.repo, selected, workspace=workspace) if workspace else plan(home, ref, args.repo, selected)
+            result = plan(home, ref, args.repo, selected, **extra)
         elif args.action == "apply":
-            result = apply(home, ref, args.repo, selected, workspace=workspace) if workspace else apply(home, ref, args.repo, selected)
+            result = apply(home, ref, args.repo, selected, **extra)
         else:
-            result = rollback(home, workspace=workspace) if workspace else rollback(home)
+            if args.abandon_antigravity_recovery:
+                extra["abandon"] = True
+            result = rollback(home, **extra)
     except FileNotFoundError as exc:  # a host CLI (e.g. agy) is not on PATH
         sys.stderr.write("atlasctl: required program not found: %s\n"
                          % (exc.filename or exc))
@@ -1047,7 +1287,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write("atlasctl: %s\n" % exc)
         return 2
     sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    agy = result.get("antigravity") if args.action == "apply" else None
+    agy = (result.get("antigravity") if args.action == "apply"
+           and "antigravity" in _selected_hosts(selected) else None)
     if isinstance(agy, dict) and (agy.get("unowned") or agy.get("conflicts")):
         # The prune step failed: nothing was moved, the other hosts are installed.
         reasons = agy.get("reasons") or {}
