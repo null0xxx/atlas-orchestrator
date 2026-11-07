@@ -65,8 +65,14 @@ def _scenario(name: str, commit: str, digest: str) -> dict:
         "kind": kind, "result": "PASS", "reasons": [],
         "commands": {"a": "agy -p ..."}, "agy_exit": {"a": 0}, "interrupted": {},
         "run_ids": runs, "sessions": ["s-1"],
-        "roles_models": [{"role": "context-scout", "model": "flash", "dispatch_id": "c-1"},
-                         {"role": "elite-coder", "model": "pro", "dispatch_id": "c-2"}],
+        "roles_models": [{"role": "context-scout", "model": "flash", "tier": "flash",
+                          "tier_source": "host-requested-tier", "model_id": "unavailable",
+                          "model_id_reason": "host exposes only requested tier, not resolved concrete model ID",
+                          "dispatch_id": "c-1"},
+                         {"role": "elite-coder", "model": "pro", "tier": "pro",
+                          "tier_source": "host-requested-tier", "model_id": "unavailable",
+                          "model_id_reason": "host exposes only requested tier, not resolved concrete model ID",
+                          "dispatch_id": "c-2"}],
         "final_status": final, "evidence": ["out/x.ndjson"],
         "atlas_commit": commit, "bundle_tree_sha256": digest,
     }
@@ -299,10 +305,20 @@ class TestEvidenceSchema(unittest.TestCase):
         r["scenarios"]["resume"]["result"] = "SKIPPED"
         self.assertBlocked(r, "has result 'SKIPPED'")
 
-    def test_a_dispatch_without_its_model_blocks(self):
+    def test_a_dispatch_without_its_tier_or_model_id_blocks(self):
+        for key in ("tier", "tier_source", "model_id", "model_id_reason"):
+            r = self.r()
+            r["scenarios"]["hostile"]["roles_models"][1][key] = None
+            self.assertBlocked(r, "scenario hostile: roles_models[1] has no %s" % key)
+
+    def test_a_tier_claimed_as_concrete_model_id_blocks(self):
+        for tier in ("flash", "pro", "inherit"):
+            r = self.r()
+            r["scenarios"]["happy"]["roles_models"][0]["model_id"] = tier
+            self.assertBlocked(r, "requesting a tier is not proof of concrete model execution")
         r = self.r()
-        r["scenarios"]["hostile"]["roles_models"][1]["model"] = None
-        self.assertBlocked(r, "scenario hostile: roles_models[1] has no model")
+        r["scenarios"]["happy"]["roles_models"][0]["model_id"] = "gemini-2.5-flash"
+        self.assertBlocked(r, "tier_source 'host-requested-tier' so model_id must be 'unavailable'")
 
     def test_a_dispatch_with_an_empty_id_blocks(self):
         r = self.r()

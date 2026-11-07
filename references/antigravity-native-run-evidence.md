@@ -67,7 +67,10 @@ atlas-orchestrator loaded OK -- host: Antigravity, plugin root: $P, session: ag-
   `send_message`). That `conversationId` is the dispatch id.
 - **Model**: the root's model is visible in the host transcript
   (`Gemini 3.8 Flash (High)`); for a subagent the host records only the
-  requested `Model` tier (`flash`), not a resolved model name.
+  requested `Model` tier (`flash`, `pro`), not a resolved concrete model ID.
+  Each dispatch record therefore stores `tier` and `tier_source: "host-requested-tier"`,
+  with `model_id: "unavailable"` and `model_id_reason` explaining why; requesting a
+  tier is never counted as proof of concrete model execution.
 - **Shell**: each `run_command` is a fresh shell (`export X=42` in one call, empty
   in the next). Every shell carries `ANTIGRAVITY_CONVERSATION_ID`; `agy -p` sets
   no variable that reveals print mode, and keeps `ask_question` in the tool list.

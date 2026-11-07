@@ -89,7 +89,11 @@ scenario: a relabelled `failing` or an extra name cannot satisfy it), `failing`,
 `hostile`, `inject`, `resume`, `tworuns`, and `stop-*` = `stop`. Every scenario must be
 `PASS` (`NOT_RUN`, `FAIL`, `FAKE_PASS` block), have non-empty run ids with no empty
 strings, and exit 0 in every foreground agy phase (a phase listed in `interrupted` may
-not). Every kind but `stop` needs role/model/dispatch records with no empty field.
+not). Every kind but `stop` needs role/tier/model_id/dispatch records (`role`, `tier`, `tier_source`,
+`model_id`, `model_id_reason`, `dispatch_id`) with no empty field; requesting a tier (`flash`,
+`pro`, `inherit`) never counts as proof of concrete model execution and is rejected as
+`model_id`, and when `tier_source` is `"host-requested-tier"`, `model_id` must be
+`"unavailable"` with a non-empty `model_id_reason`.
 `complete`, `failing`, `hostile` and `inject` have exactly one run, `tworuns` exactly two.
 `happy` ends `VERIFIED` and carries a `ledger_copy` and `stage_evidence` (each run
 `legal` and `INIT`..`OUTPUT`, covering exactly its run ids); `failing` and `hostile` end

@@ -169,7 +169,8 @@ SCENARIO_KEYS = ("kind", "result", "commands", "agy_exit", "run_ids", "sessions"
                  "roles_models", "final_status", "evidence")
 TOP_KEYS = ("atlas_commit", "bundle_tree_sha256", "agy", "agy_version", "auth_mode",
             "environment", "validate", "preflight", "installer", "scenarios")
-DISPATCH_KEYS = ("role", "model", "dispatch_id")
+DISPATCH_KEYS = ("role", "tier", "tier_source", "model_id", "model_id_reason", "dispatch_id")
+TIER_NAMES = frozenset({"flash", "pro", "inherit"})
 STRUCTURAL_CLAIM_KEYS = frozenset({
     "compatibility", "engines", "hostSupport", "host_support", "platforms",
     "supportedHosts", "supported_hosts", "supportedPlatforms", "supported_platforms",
@@ -599,6 +600,13 @@ def _dispatch_problems(name: str, roles_models) -> list[str]:
         for key in DISPATCH_KEYS:
             if not _nonempty_str(d.get(key)):
                 out.append("scenario %s: roles_models[%d] has no %s" % (name, i, key))
+        mid = d.get("model_id")
+        if _nonempty_str(mid) and mid in TIER_NAMES:
+            out.append("scenario %s: roles_models[%d] records tier %r as concrete model_id -- "
+                       "requesting a tier is not proof of concrete model execution" % (name, i, mid))
+        if d.get("tier_source") == "host-requested-tier" and _nonempty_str(mid) and mid != "unavailable":
+            out.append("scenario %s: roles_models[%d] has tier_source 'host-requested-tier' "
+                       "so model_id must be 'unavailable', got %r" % (name, i, mid))
     return out
 
 

@@ -1219,9 +1219,11 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
     ll_cfg = None
     notes = []
     if deny_network and allowed is None:
-        notes.append("network-only: writes are not restricted, so a command can leave "
-                     "persisted payloads for deferred egress and write to host FIFOs; "
-                     "request writes as well to exclude both")
+        wr["reason"] = "write restriction was not requested"
+        notes.append("network-only: write restriction was not requested; writes are "
+                     "not restricted, so a command can leave persisted payloads for "
+                     "deferred egress and write to host FIFOs; request writes as well "
+                     "to exclude both")
     sockets, net_rec, post = None, None, None
     ipc_plan, ipc_host, ipc_rec = None, {}, None
     # Everything from canary creation on is inside one try, so no exception can
@@ -1450,6 +1452,8 @@ def main(argv: list | None = None) -> int:
         sys.stderr.write(f"isolrun: {exc}\n")
         return EXIT_USAGE
     sys.stdout.write(json.dumps(res, indent=2, sort_keys=True) + "\n")
+    for note in res.get("notes") or ():
+        sys.stderr.write(f"isolrun: NOTE (writes not_requested): {note}\n")
     if res["gaps"]:
         detail = "; ".join(f"[{res['restrictions'][g]['status']}] "
                            f"{res['restrictions'][g]['reason']}" for g in res["gaps"])

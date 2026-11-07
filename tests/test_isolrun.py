@@ -775,10 +775,18 @@ class TestGuardsWithoutBwrap(_TmpCase):
     def test_network_only_result_carries_the_deferred_egress_note(self):
         with mock.patch.object(isolrun, "detect_primitives", lambda disabled=(): _fake_prims()), \
                 mock.patch.object(isolrun, "_run_probe", _canned_probe):
-            res = isolrun.run_restricted([], path="root", cwd=self.allowed, deny_network=True)
+            rc, res, err = self._cli(["--path", "root", "--deny-network", "--cwd", self.allowed])
+        self.assertEqual(rc, 0)
+        self.assertTrue(res["isolated"])
+        self.assertEqual(res["restrictions"]["writes"]["status"], "not_requested")
+        self.assertFalse(res["restrictions"]["writes"]["requested"])
+        self.assertIn("write restriction was not requested", res["restrictions"]["writes"]["reason"])
         notes = " ".join(res["notes"])
+        self.assertIn("write restriction was not requested", notes)
         self.assertIn("persisted", notes)
         self.assertIn("request writes", notes)
+        self.assertIn("isolrun: NOTE (writes not_requested):", err)
+        self.assertIn("write restriction was not requested", err)
         self.assertFalse(res["landlock"]["applied"])
 
 

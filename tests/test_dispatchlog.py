@@ -40,12 +40,29 @@ class TestRecord(_Run):
         dispatchlog.record(self.base, self.session, "context-scout", "flash", "6447da33-01a9", "antigravity")
         dispatchlog.record(self.base, self.session, "elite-coder", "pro", "77aa-01", "antigravity")
         records = dispatchlog.load(self.base, self.session)
-        self.assertEqual([(r["seq"], r["role"], r["model"], r["dispatch_id"], r["host"], r["stage"])
+        self.assertEqual([(r["seq"], r["role"], r["model"], r["tier"], r["tier_source"],
+                           r["model_id"], r["model_id_reason"], r["dispatch_id"], r["host"], r["stage"])
                           for r in records],
-                         [(1, "context-scout", "flash", "6447da33-01a9", "antigravity", "INIT"),
-                          (2, "elite-coder", "pro", "77aa-01", "antigravity", "INIT")])
+                         [(1, "context-scout", "flash", "flash", "host-requested-tier", "unavailable",
+                           dispatchlog.ANTIGRAVITY_MODEL_ID_REASON, "6447da33-01a9", "antigravity", "INIT"),
+                          (2, "elite-coder", "pro", "pro", "host-requested-tier", "unavailable",
+                           dispatchlog.ANTIGRAVITY_MODEL_ID_REASON, "77aa-01", "antigravity", "INIT")])
         on_disk = pathlib.Path(self.base) / self.run_id / dispatchlog.ARTIFACT
         self.assertEqual(json.loads(on_disk.read_text(encoding="utf-8")), records)
+
+    def test_requesting_a_tier_is_never_accepted_as_concrete_model_id(self):
+        for tier in dispatchlog.TIERS:
+            with self.subTest(tier=tier), self.assertRaises(ValueError) as ctx:
+                dispatchlog.record(self.base, self.session, "context-scout", tier, "id-" + tier,
+                                   "antigravity", model_id=tier)
+            self.assertIn("not proof of concrete model execution", str(ctx.exception))
+        with self.assertRaises(ValueError):
+            dispatchlog.record(self.base, self.session, "context-scout", "flash", "id-c",
+                               "antigravity", model_id="gemini-2.5-flash")
+        with self.assertRaises(ValueError):
+            dispatchlog.record(self.base, self.session, "context-scout", "flash", "id-r",
+                               "antigravity", model_id="unavailable", model_id_reason="   ")
+        self.assertEqual(dispatchlog.load(self.base, self.session), [])
 
     def test_no_records_reads_as_empty(self):
         self.assertEqual(dispatchlog.load(self.base, self.session), [])
@@ -77,13 +94,19 @@ class TestRecord(_Run):
 
 class TestCheck(unittest.TestCase):
     def test_check_reports_missing_fields_duplicates_and_missing_roles(self):
-        good = {"seq": 1, "role": "context-scout", "model": "flash", "dispatch_id": "a", "host": "antigravity",
-                "stage": "GROUNDED"}
+        good = {"seq": 1, "role": "context-scout", "model": "flash", "tier": "flash",
+                "tier_source": "host-requested-tier", "model_id": "unavailable",
+                "model_id_reason": dispatchlog.ANTIGRAVITY_MODEL_ID_REASON,
+                "dispatch_id": "a", "host": "antigravity", "stage": "GROUNDED"}
         self.assertEqual(dispatchlog.check([good], required_roles=["context-scout"]), [])
-        problems = dispatchlog.check([good, dict(good, seq=2), dict(good, seq=3, dispatch_id="b", model="")],
+        problems = dispatchlog.check([good, dict(good, seq=2), dict(good, seq=3, dispatch_id="b", model=""),
+                                      dict(good, seq=4, dispatch_id="c", model_id="flash"),
+                                      dict(good, seq=5, dispatch_id="d", model_id_reason="")],
                                      required_roles=["context-scout", "elite-coder"])
         self.assertTrue(any("duplicate dispatch_id" in p for p in problems), problems)
         self.assertTrue(any("model" in p for p in problems), problems)
+        self.assertTrue(any("not proof of concrete model execution" in p for p in problems), problems)
+        self.assertTrue(any("model_id_reason" in p for p in problems), problems)
         self.assertTrue(any("elite-coder" in p for p in problems), problems)
 
 
