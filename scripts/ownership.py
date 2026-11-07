@@ -8,7 +8,8 @@ can run it from a read-only ``plan`` as safely as from ``apply``.
 
 A path is OWNED only when every clause holds:
 
-1. The receipt (``install.json`` written by ``scripts/atlasctl.py``) exists, parses,
+1. The receipt (``~/.local/share/atlas-orchestrator/install.json``, written by
+   ``scripts/atlasctl.py``) exists, parses,
    and has the shape of a completed install: an object whose ``checkout`` is an
    absolute string, ``current`` a hex Git object id, ``links`` a list of absolute
    strings, and ``status == "installed"``. Anything else is a SUSPICIOUS receipt
@@ -19,17 +20,23 @@ A path is OWNED only when every clause holds:
    mismatch" otherwise). atlasctl always checks out ``--detach``, so a symbolic or
    unreadable HEAD is itself a mismatch. This is read from the file, not from
    ``git``, so a hostile checkout cannot run code through a Git hook or config.
-3. The receipt's ``checkout`` is exactly ``managed_root``, and EVERY recorded link
+3. The receipt's ``checkout`` resolves to the same directory as ``managed_root``, and EVERY recorded link
    lies inside one of ``host_roots`` ("outside host roots"). One stray entry makes
    the whole receipt suspicious: a receipt that claims paths elsewhere is not
    trusted for any path.
 4. ``path`` itself lies inside a host root and is ANCHORED: listed in ``links``, or
    one of the caller's ``legacy_paths``. The LEGACY ANCHOR exists because releases
    up to v4.9.0 recorded in ``links`` only the links that one apply CREATED, so any
-   later apply rewrote ``links`` without them; the Antigravity destination
-   ``~/.gemini/config/plugins/atlas-orchestrator`` is the one fixed spelling atlasctl
-   passes. It replaces only this clause — the receipt must still be fully valid
-   (1-3) and the path must still pass 5 and 6. ``Proof.reason`` names the anchor.
+   later apply rewrote ``links`` without them -- and so does every apply since, of
+   any host. The anchor is therefore offered with ANY fully valid receipt, whatever
+   wrote it (orchestrator decision, A10 round 3): the most likely real path is
+   v4.9.0 twice, then a plain ``atlasctl apply``, then ``--hosts antigravity``. The
+   Antigravity destination ``~/.gemini/config/plugins/atlas-orchestrator`` is the
+   one fixed spelling atlasctl passes. It replaces only this clause — the receipt
+   must still be fully valid (1-3) and the path must still pass 5 and 6, so the
+   only extra thing it admits is a symlink at Atlas's own fixed destination that
+   points into Atlas's own checkout; moving that into a recorded, restorable
+   backup is harmless. ``Proof.reason`` names the anchor.
 5. ``path`` is a symlink, and no ancestor from its parent up to and including the
    host root containing it is a symlink. (Ancestors ABOVE the host root — the home
    directory and its parents — are the caller's trust boundary: atlasctl already
@@ -104,7 +111,7 @@ def _receipt_problem(receipt: Path, managed_root: Path,
     for ok, message in checks:
         if not ok:
             return "suspicious receipt: invalid schema: " + message, value
-    if Path(os.path.normpath(value["checkout"])) != managed_root:
+    if Path(value["checkout"]).resolve() != managed_root.resolve():
         return ("suspicious receipt: checkout %s is not the managed root %s"
                 % (value["checkout"], managed_root)), value
     stray = sorted(item for item in links

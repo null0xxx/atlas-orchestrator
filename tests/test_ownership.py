@@ -58,6 +58,14 @@ class TestOwned(_Fixture):
         self.assertTrue(self.prove().owned)
 
 
+class TestCheckoutIdentity(_Fixture):
+    def test_the_checkout_is_compared_by_resolved_identity(self):
+        alias = self.home / "alias-of-current"
+        alias.symlink_to(self.checkout, target_is_directory=True)
+        self.write_receipt(checkout=str(alias))
+        self.assertTrue(self.prove().owned, self.prove().reason)
+
+
 class TestLegacyAnchor(_Fixture):
     """B1: v4.9.0 rewrote `links` on every apply, dropping links it did not create."""
 

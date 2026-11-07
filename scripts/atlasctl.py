@@ -16,11 +16,16 @@ unowned, and the command exits 3 while the other selected hosts still install.
 Rollback restores the previous state (the symlink, a previous native copy, or
 nothing), and an apply whose bundle equals the installed copy changes nothing.
 
-Naming: "install receipt" / ``state_path`` is ``install.json`` (what the ownership
-proof reads); "root receipt" / ``root_receipt`` is ``plugin-roots.json`` (A5).
-The Antigravity record is journalled into install.json before the symlink moves;
-its ``stage`` says how far the move/install got, so a failure undoes exactly that.
-An incomplete undo keeps install.json as the journal instead of restoring it.
+Naming: "install receipt" / ``state_path`` is
+``~/.local/share/atlas-orchestrator/install.json`` (what the ownership proof
+reads); "root receipt" / ``root_receipt`` is
+``~/.local/share/atlas-orchestrator/plugin-roots.json`` (A5).
+The Antigravity record is journalled into the install receipt before the symlink
+moves. Restores are decided from the FILESYSTEM (what the destination and the
+backup hold), never from how far an earlier run got, so they are idempotent and
+safe after a crash. A restore that set anything aside or did not finish is kept
+in the install receipt under ``antigravity_recovery`` (on top of the receipt that
+is true for the restored HEAD), and the next ``apply``/``rollback`` finishes it.
 """
 from __future__ import annotations
 
@@ -238,11 +243,20 @@ def _agy_entry(home: Path) -> dict[str, object] | None:
 
 
 class AntigravityRestoreError(ValueError):
-    """The Antigravity destination could not be fully returned to its recorded state.
+    """The Antigravity destination could not be returned to its recorded state.
 
-    ``install.json`` is then KEPT as the journal (status
-    ``antigravity-restore-incomplete``) so the backup and any set-aside copy stay
-    recorded; it is never overwritten with the pre-apply bytes.
+    Raised BEFORE anything is changed when the evidence to restore from is gone
+    (for example the backup no longer holds the recorded symlink), or after a
+    move failed. The record stays in the install receipt under
+    ``antigravity_recovery`` so ``apply`` or ``rollback`` can finish it later.
+    """
+
+
+class AntigravityUntouchedError(ValueError):
+    """The destination changed after its proof; it was left (or put back) as found.
+
+    Nothing of Atlas's is at the destination or in the backup, so there is nothing
+    to restore -- a restore would otherwise read the user's path as damage.
     """
 
 
@@ -261,22 +275,14 @@ def _record_part(record: dict[str, object], key: str) -> dict[str, object]:
     return value
 
 
-def _receipt_view(state_path: Path) -> tuple[list[str], bool]:
-    """(recorded links, is-legacy) of the install receipt, read tolerantly.
-
-    The ownership proof judges validity; this only decides which roots and
-    anchors to offer it. A receipt without ``receipt_format`` was written by
-    v4.9.0 or earlier.
-    """
+def _recorded_links(state_path: Path) -> list[str]:
+    """``links`` of the install receipt, read tolerantly (the proof judges validity)."""
     try:
         value = json.loads(state_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return [], False
-    if not isinstance(value, dict):
-        return [], False
-    links = value.get("links")
-    recorded = [item for item in links if isinstance(item, str)] if isinstance(links, list) else []
-    return recorded, "receipt_format" not in value
+        return []
+    links = value.get("links") if isinstance(value, dict) else None
+    return [item for item in links if isinstance(item, str)] if isinstance(links, list) else []
 
 
 def _antigravity_host_roots(home: Path, workspace: Path | None,
@@ -331,13 +337,15 @@ def _antigravity_preflight(home: Path, workspace: Path | None = None) -> dict[st
     if not _safe_destination(destination, home):
         return refuse("conflicts", "unowned parent path")
     if destination.is_symlink():
-        recorded, legacy = _receipt_view(state_path)
         proof = ownership.prove(
             destination, state_path, managed_root=paths(home)["checkout"],
-            host_roots=_antigravity_host_roots(home, workspace, recorded),
-            # B1: v4.9.0 dropped this link from `links` on its second apply. Only a
-            # receipt that release wrote may use the fixed-destination anchor.
-            legacy_paths=(destination,) if legacy else ())
+            host_roots=_antigravity_host_roots(home, workspace, _recorded_links(state_path)),
+            # B1: every release up to v4.9.0 rewrote `links` on each apply, and any
+            # later apply of any host (A10 included) writes a receipt without this
+            # link. Atlas's own fixed destination is therefore always offered; the
+            # rest of the proof (valid receipt, HEAD, managed root, no symlinked
+            # parent, strict resolution inside the checkout) still applies.
+            legacy_paths=(destination,))
         if not proof.owned:
             return refuse("unowned", proof.reason)
         record.update(action="migrate-symlink", owned=[str(destination)],
@@ -367,14 +375,16 @@ def _antigravity_backup_dir(backups: Path, label: str = "antigravity") -> Path:
 
 def _antigravity_prepare(home: Path, checkout: Path, preflight: dict[str, object],
                          root_receipt: Path,
-                         prior: dict[str, object] | None = None) -> dict[str, object]:
+                         prior: dict[str, object] | None = None,
+                         pre_revision: str | None = None) -> dict[str, object]:
     """Decide, without mutating, what apply will do; the record is journalled first.
 
     ``prior`` is the previous apply's record. When this apply changes nothing it is
-    carried forward, so apply, apply, rollback still undoes the migration.
+    carried forward -- with the revision that preceded the migration -- so apply,
+    apply, rollback still undoes the migration and the code it served.
     """
     bundle = checkout.joinpath(*AGY_BUNDLE)
-    record = dict(preflight, bundle=str(bundle), root=None, stage="prepared",
+    record = dict(preflight, bundle=str(bundle), root=None, pre_revision=pre_revision,
                   previous={"kind": "absent", "backup": None})
     try:
         previous_root = json.loads(root_receipt.read_text(encoding="utf-8")).get("antigravity")
@@ -392,16 +402,15 @@ def _antigravity_prepare(home: Path, checkout: Path, preflight: dict[str, object
                               "resolved": str(destination.resolve(strict=True)),
                               "backup": str(_antigravity_backup_dir(backups) / AGY_PLUGIN)}
     elif record["action"] == "update":
-        if _tree_digest(destination) == _tree_digest(bundle):
+        digest = _tree_digest(destination)
+        if digest == _tree_digest(bundle):
             root = str(destination.resolve())
             if prior is not None and prior.get("action") in _AGY_MUTATING and prior.get("root") == root:
-                carried = dict(prior, carried_forward=True,
-                               receipt_previous_now=record["receipt_previous"])
-                return carried
-            record.update(action="unchanged", root=root, stage="installed",
-                          previous={"kind": "native", "backup": None})
+                return dict(prior, carried_forward=True)
+            record.update(action="unchanged", root=root,
+                          previous={"kind": "native", "backup": None, "digest": digest})
         else:
-            record["previous"] = {"kind": "native",
+            record["previous"] = {"kind": "native", "digest": digest,
                                   "backup": str(_antigravity_backup_dir(backups) / AGY_PLUGIN)}
     return record
 
@@ -432,24 +441,31 @@ def _move(source: Path, destination: Path) -> None:
         raise
 
 
+def _is_recorded_link(path: Path, previous: dict[str, object]) -> bool:
+    try:
+        return path.is_symlink() and os.readlink(path) == previous.get("target")
+    except OSError:
+        return False
+
+
 def _antigravity_recheck(home: Path, destination: Path, previous: dict[str, object]) -> None:
     """M2: the path about to be moved must still be the link the proof judged."""
     try:
-        same = (_safe_destination(destination, home) and destination.is_symlink()
-                and os.readlink(destination) == previous["target"]
+        same = (_safe_destination(destination, home) and _is_recorded_link(destination, previous)
                 and str(destination.resolve(strict=True)) == previous["resolved"])
     except OSError:
         same = False
     if not same:
-        raise ValueError("%s changed after its ownership was proven; nothing was moved"
+        raise AntigravityUntouchedError("%s changed after its ownership was proven; nothing was moved"
                          % destination)
 
 
 def _antigravity_execute(home: Path, record: dict[str, object], root_receipt: Path) -> None:
     """Move the proven symlink to its backup (or copy the native tree), then install.
 
-    ``record["stage"]`` tracks how far this got (prepared -> moved -> installing ->
-    installed), so a restore undoes exactly what happened and nothing more.
+    The record (with the backup path) is already journalled in install.json. A
+    restore never trusts how far this got: it reads the destination and the
+    backup off the filesystem (``_antigravity_restore``).
     """
     destination = Path(str(record["destination"]))
     previous = _record_part(record, "previous")
@@ -459,17 +475,13 @@ def _antigravity_execute(home: Path, record: dict[str, object], root_receipt: Pa
         if previous["kind"] == "symlink":
             _antigravity_recheck(home, destination, previous)
             _move(destination, backup)
-            record["stage"] = "moved"
             # Verify what was ACTUALLY moved; a swap after the recheck is put back.
-            if not (backup.is_symlink() and os.readlink(backup) == previous["target"]):
+            if not _is_recorded_link(backup, previous):
                 _move(backup, destination)
-                record["stage"] = "prepared"
-                raise ValueError("%s changed while it was being moved; it was put back and "
+                raise AntigravityUntouchedError("%s changed while it was being moved; it was put back and "
                                  "nothing was installed" % destination)
         else:
             shutil.copytree(destination, backup, symlinks=True)
-            record["stage"] = "moved"
-    record["stage"] = "installing"
     _host_run(["agy", "plugin", "install", str(record["bundle"])], home)
     entry = _agy_entry(home)
     reported = Path(str(entry.get("path", ""))) if entry else None
@@ -479,57 +491,96 @@ def _antigravity_execute(home: Path, record: dict[str, object], root_receipt: Pa
     root = str(pluginroot.validate_root(destination))
     pluginroot.register("antigravity", root, data_home=root_receipt.parent.parent)
     record["root"] = root
-    record["stage"] = "installed"
+
+
+def _set_aside(home: Path, record: dict[str, object], destination: Path) -> None:
+    """Move whatever occupies ``destination`` into the backups, then deregister it.
+
+    ``agy plugin uninstall`` runs only AFTER the move, with the destination
+    absent, so it drops agy's registry entry without deleting the copy (measured,
+    agy 1.5.2, isolated HOME: exit 0, ``import_manifest.json`` cleared). Its
+    failure is recorded, not fatal: the filesystem is what the restore restores.
+    """
+    if not (destination.exists() or destination.is_symlink()):
+        return
+    aside = _antigravity_backup_dir(Path(paths(home)["backups"]), "antigravity-set-aside")
+    aside.mkdir(parents=True)
+    _move(destination, aside / AGY_PLUGIN)
+    record["set_aside"] = list(record.get("set_aside") or []) + [str(aside / AGY_PLUGIN)]
+    try:
+        _host_run(["agy", "plugin", "uninstall", AGY_PLUGIN], home)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        record["warnings"] = list(record.get("warnings") or []) + [
+            "agy plugin uninstall failed (agy may still list %s): %s" % (AGY_PLUGIN, exc)]
 
 
 def _antigravity_restore(home: Path, record: dict[str, object]) -> None:
     """Return the Antigravity destination to the state ``record`` found it in.
 
-    Nothing is deleted: whatever stands in the way of the restore (for example a
-    partial copy agy failed to remove) is moved into the backups directory and
-    recorded in ``record["set_aside"]``. Raises ``AntigravityRestoreError`` unless
-    the destination is back in its previous state with nothing set aside.
+    Decided from the FILESYSTEM, never from how far an earlier run got, so it is
+    idempotent and safe after a crash at any point:
+
+    - ``symlink``: done if the destination already is the recorded link. Otherwise
+      the backup must still hold that link -- if it does not, nothing is touched
+      and ``AntigravityRestoreError`` is raised (no uninstall first). Whatever
+      occupies the destination is set aside, then the backup is moved back.
+    - ``native``: done if the destination's tree digest is the recorded one;
+      otherwise the backup must carry that digest and is reinstalled with agy.
+    - ``absent``: whatever occupies the destination is set aside.
+
+    Nothing is deleted. Set-aside paths are recorded in ``record["set_aside"]``.
     """
     destination = Path(str(record["destination"]))
     previous = _record_part(record, "previous")
-    stage = record.get("stage", "installing")
-    if stage == "prepared":
-        return
+    kind = previous.get("kind")
     backup = Path(str(previous["backup"])) if previous.get("backup") else None
-    problems: list[str] = []
-    if previous["kind"] == "native":
-        if backup is not None and backup.is_dir() and stage in ("installing", "installed"):
-            try:
-                _host_run(["agy", "plugin", "install", str(backup)], home)
-            except (OSError, subprocess.CalledProcessError) as exc:
-                raise AntigravityRestoreError(
-                    "could not reinstall the previous Antigravity copy from %s (%s)"
-                    % (backup, exc)) from exc
-        return
-    if stage in ("installing", "installed") and destination.is_dir() and not destination.is_symlink():
-        try:
-            _host_run(["agy", "plugin", "uninstall", AGY_PLUGIN], home)
-        except (OSError, subprocess.CalledProcessError) as exc:
-            problems.append("agy plugin uninstall failed: %s" % exc)
     try:
-        if destination.exists() or destination.is_symlink():
-            aside = _antigravity_backup_dir(Path(paths(home)["backups"]), "antigravity-set-aside")
-            aside.mkdir(parents=True)
-            _move(destination, aside / AGY_PLUGIN)
-            record["set_aside"] = list(record.get("set_aside") or []) + [str(aside / AGY_PLUGIN)]
-        if previous["kind"] == "symlink" and backup is not None and (backup.exists() or backup.is_symlink()):
-            _move(backup, destination)  # whatever the backup actually holds goes back
-    except (OSError, ValueError) as exc:
-        problems.append("could not put %s back: %s" % (destination, exc))
-    restored = (destination.is_symlink() if previous["kind"] == "symlink"
-                else not (destination.exists() or destination.is_symlink()))
-    if record.get("set_aside"):
-        problems.append("moved aside, not deleted: %s" % ", ".join(record["set_aside"]))
-    if problems or not restored:
-        raise AntigravityRestoreError(
-            "Antigravity restore incomplete for %s: %s; backup recorded at %s; install.json kept"
-            % (destination, "; ".join(problems) or "destination not restored",
-               previous.get("backup")))
+        if kind == "symlink":
+            if _is_recorded_link(destination, previous):
+                return
+            if backup is None or not _is_recorded_link(backup, previous):
+                raise AntigravityRestoreError(
+                    "the backup %s no longer holds the recorded symlink to %s; nothing was "
+                    "changed -- restore it there, then run rollback again"
+                    % (backup, previous.get("target")))
+            _set_aside(home, record, destination)
+            _move(backup, destination)
+        elif kind == "native":
+            if (destination.is_dir() and not destination.is_symlink()
+                    and _tree_digest(destination) == previous.get("digest")):
+                return
+            if backup is None or not backup.is_dir() or _tree_digest(backup) != previous.get("digest"):
+                raise AntigravityRestoreError(
+                    "the backup %s no longer holds the previous Antigravity copy; nothing was "
+                    "changed" % backup)
+            _host_run(["agy", "plugin", "install", str(backup)], home)
+            if not (destination.is_dir() and _tree_digest(destination) == previous.get("digest")):
+                raise AntigravityRestoreError("agy did not reinstall the previous copy at %s"
+                                              % destination)
+        elif kind == "absent":
+            _set_aside(home, record, destination)
+        else:
+            raise ValueError("install.json Antigravity record has unknown kind %r" % (kind,))
+    except AntigravityRestoreError:
+        raise
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise AntigravityRestoreError("Antigravity restore incomplete for %s: %s; the record "
+                                      "is kept in install.json" % (destination, exc)) from exc
+
+
+def _antigravity_recover(home: Path) -> None:
+    """Finish a restore an earlier apply could not complete (``antigravity_recovery``)."""
+    state_path = Path(paths(home)["state"])
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    record = state.get("antigravity_recovery") if isinstance(state, dict) else None
+    if not isinstance(record, dict) or record.get("resolved"):
+        return
+    _antigravity_restore(home, record)
+    record["resolved"] = True
+    _write_json(state_path, state)
 
 
 def _antigravity_rollback(home: Path, record: dict[str, object], state: dict[str, object]) -> None:
@@ -760,6 +811,29 @@ def _root_receipt_path(home: Path) -> Path:
     return pluginroot.receipt_path(home / ".local" / "share")
 
 
+def _load_state(state_path: Path) -> dict[str, object] | None:
+    """The install receipt as an object, or None when absent/unreadable (never raises)."""
+    try:
+        value = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _keep_recovery(state_path: Path, base: dict[str, object] | None,
+                   record: dict[str, object], resolved: bool, error: str) -> None:
+    """Journal an Antigravity restore that left something to report.
+
+    ``base`` is the receipt that is TRUE for the checkout after the failure (its
+    ``current`` matches the restored HEAD), so the receipt stays valid for the
+    next ownership proof; the restore record rides along as
+    ``antigravity_recovery`` and ``apply``/``rollback`` finish it if unresolved.
+    """
+    journal = dict(base) if base else {"status": "antigravity-restore-incomplete"}
+    journal["antigravity_recovery"] = dict(record, resolved=resolved, error=error)
+    _write_json(state_path, journal)
+
+
 def apply(home: Path, ref: str, repository: str | None = None,
           hosts: tuple[str, ...] | None = None,
           workspace: Path | None = None) -> dict[str, object]:
@@ -775,23 +849,21 @@ def apply(home: Path, ref: str, repository: str | None = None,
     _validate_destination_parents(specs, home, workspace)
     if checkout.exists():
         _validate_links(specs, home, workspace)
+    if "antigravity" in selected:
+        _antigravity_recover(home)  # NEW-1: finish an earlier incomplete restore first
     installed: list[str] = []
     root_receipt = _root_receipt_path(home)
     original_state = {path: path.read_bytes() if path.exists() else None
                       for path in (state_path, root_receipt)}
+    original_receipt = _load_state(state_path)
     host_state = _host_snapshot(home)
     previous: str | None = None
     created_checkout = not checkout.exists()
     # The ownership proof compares the install receipt with the checkout as it is
     # NOW, so it runs before _checkout moves HEAD.
     preflight = _antigravity_preflight(home, workspace) if "antigravity" in selected else None
-    prior_agy: dict[str, object] | None = None
-    if original_state[state_path] is not None:
-        try:
-            candidate = json.loads(original_state[state_path] or b"{}").get("antigravity")
-        except (ValueError, AttributeError):
-            candidate = None
-        prior_agy = candidate if isinstance(candidate, dict) else None
+    prior = (original_receipt or {}).get("antigravity")
+    prior_agy = prior if isinstance(prior, dict) else None
     agy: dict[str, object] | None = None
     agy_started = False
     state: dict[str, object] = {}
@@ -804,7 +876,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
                  if host in selected}
         _validate_links(specs, home, workspace)
         if preflight is not None:
-            agy = _antigravity_prepare(home, checkout, preflight, root_receipt, prior_agy)
+            agy = _antigravity_prepare(home, checkout, preflight, root_receipt, prior_agy,
+                                       pre_revision=previous)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
         if "opencode" in selected:
@@ -817,6 +890,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
         state.update({"checkout": str(checkout), "previous": previous, "current": current,
             "ref": ref, "backup": backup, "links": installed, "host_commands": commands, "status": "installing",
             "receipt_format": RECEIPT_FORMAT})
+        if original_receipt and "antigravity_recovery" in original_receipt:
+            state["antigravity_recovery"] = original_receipt["antigravity_recovery"]
         if agy is not None:
             state["antigravity"] = agy  # journalled BEFORE any Antigravity mutation (M3)
         _write_json(state_path, state)  # durable recovery record precedes host CLI
@@ -839,7 +914,7 @@ def apply(home: Path, ref: str, repository: str | None = None,
         return state
     except Exception as exc:
         incomplete: AntigravityRestoreError | None = None
-        if agy_started and agy is not None:
+        if agy_started and agy is not None and not isinstance(exc, AntigravityUntouchedError):
             try:
                 _antigravity_restore(home, agy)
             except AntigravityRestoreError as err:  # keep restoring the rest
@@ -851,15 +926,20 @@ def apply(home: Path, ref: str, repository: str | None = None,
         if previous is not None:
             _run(["git", "-C", str(checkout), "checkout", "--detach", previous])
         _restore_files(host_state)
-        if incomplete is not None:
-            # M1: never put the pre-apply install.json back over an incomplete
-            # Antigravity restore -- it is the only record of the backup.
+        if agy_started and agy is not None and (incomplete is not None or agy.get("set_aside")):
+            # M1/NEW-1: the pre-apply receipt is put back (its `current` is the HEAD
+            # just restored) WITH the restore record: never lose a backup or a
+            # set-aside path, never leave a receipt that disagrees with HEAD.
             _restore_files({path: content for path, content in original_state.items()
                             if path != state_path})
-            state.update(status="antigravity-restore-incomplete", antigravity=agy,
-                         error=str(exc))
-            _write_json(state_path, state)
-            raise incomplete from exc
+            _keep_recovery(state_path, original_receipt, agy, incomplete is None, str(exc))
+            sys.stderr.write("atlasctl: Antigravity restore %s; moved aside (not deleted): %s; "
+                             "recorded in %s under antigravity_recovery\n"
+                             % ("complete" if incomplete is None else "INCOMPLETE",
+                                ", ".join(agy.get("set_aside") or []) or "nothing", state_path))
+            if incomplete is not None:
+                raise incomplete from exc
+            raise
         _restore_files(original_state)
         if created_checkout and checkout.exists():
             # The target was validated under the managed root above and was
@@ -872,8 +952,14 @@ def apply(home: Path, ref: str, repository: str | None = None,
 def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
     """Restore the prior Git revision; links retain their safe managed targets."""
     state_path = Path(paths(home)["state"])
+    _antigravity_recover(home)  # NEW-1/NEW-2: an unfinished restore is finished, once
     state = json.loads(state_path.read_text(encoding="utf-8"))
     previous = state.get("previous")
+    agy = state.get("antigravity")
+    if (isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING and agy.get("carried_forward")
+            and isinstance(agy.get("pre_revision"), str)):
+        # m2: apply, apply, rollback returns to the revision before the migration.
+        previous = agy["pre_revision"]
     if not previous:
         raise ValueError("no previous managed revision recorded")
     checkout = Path(paths(home)["checkout"])
@@ -882,6 +968,9 @@ def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
     if _git_output(["git", "-C", str(checkout), "status", "--porcelain"]):
         raise ValueError("managed checkout is dirty; refusing rollback")
     old = state["current"]
+    # NEW-2: a failed rollback returns Git to where it ACTUALLY was, never to a
+    # revision read from the journal.
+    head_before = _git_output(["git", "-C", str(checkout), "rev-parse", "HEAD"])
     snapshot = _host_snapshot(home)
     # Links introduced by the last update must disappear when rolling back to
     # a revision where their adapter source did not yet exist.
@@ -904,7 +993,6 @@ def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
                 removed[destination] = source
         state["current"], state["previous"] = previous, old
         state["links"] = installed + [str(path) for path in introduced if path not in removed]
-        agy = state.get("antigravity")
         if isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING:
             _antigravity_rollback(home, agy, state)
         _write_json(state_path, state)
@@ -914,16 +1002,14 @@ def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
             for source, destination in entries:
                 if str(destination) in installed and _is_managed_link(destination, source):
                     destination.unlink()
-        _run(["git", "-C", str(checkout), "checkout", "--detach", str(old)])
+        _run(["git", "-C", str(checkout), "checkout", "--detach", head_before])
         for destination, source in removed.items():
             destination.symlink_to(source, target_is_directory=source.is_dir())
         _restore_files(snapshot)
-        if isinstance(exc, AntigravityRestoreError):
-            # Keep what the partial restore moved aside on record; Git is back at `old`.
-            journal = json.loads(state_path.read_text(encoding="utf-8"))
-            journal.update(status="antigravity-restore-incomplete",
-                           antigravity=state.get("antigravity"), error=str(exc))
-            _write_json(state_path, journal)
+        if isinstance(exc, AntigravityRestoreError) and isinstance(agy, dict):
+            # The receipt on disk is still the pre-rollback one (true for
+            # head_before); add the restore record so nothing moved is lost.
+            _keep_recovery(state_path, _load_state(state_path), agy, False, str(exc))
         raise
 
 

@@ -86,9 +86,10 @@ symlink only after `scripts/ownership.py` proves Atlas made it (the **Ownership 
 
 - `~/.local/share/atlas-orchestrator/install.json` is valid: a completed install whose recorded revision matches the
   managed checkout's `HEAD` and whose every recorded path lies inside a host root;
-- the path is **anchored**: listed in that receipt's `links`, or — only for a receipt written by v4.9.0 or earlier —
-  it is the fixed destination `~/.gemini/config/plugins/atlas-orchestrator` (the **legacy anchor**: those releases
-  dropped the link from `links` on their next `apply`, so an install updated even once is otherwise unprovable);
+- the path is **anchored**: listed in that receipt's `links`, or it is the fixed destination
+  `~/.gemini/config/plugins/atlas-orchestrator` (the **legacy anchor**: v4.9.0 and earlier dropped the link from
+  `links` on their next `apply`, and every later `apply` of any host writes `links` without it, so it is offered with
+  any fully valid receipt);
 - it is a symlink that resolves inside the recorded managed checkout; and
 - no parent of the path, up to `~/.gemini`, is a symlink.
 
@@ -105,23 +106,32 @@ and exits **3**. Remove or move such a path yourself, then re-run `apply`. An ex
 destination that `agy plugin list` does not report as `atlas-orchestrator` is a user file and is refused the same
 way (`conflicts`).
 
-If the native install fails, `apply` puts the symlink back. Whatever is in its way (for example a partial copy agy
-could not remove) is moved into the backups directory as well, never deleted. If that restore is not complete,
-`~/.local/share/atlas-orchestrator/install.json` is **kept** with status `antigravity-restore-incomplete` and records the backup and every
-set-aside path; `apply` exits 2 and says so. A missing `agy` or a move across filesystems also exits 2 with a
-message.
+**Restores are decided from the filesystem**, not from how far an earlier run got: a symlink restore is a no-op when
+the destination already is the recorded link, and otherwise requires the backup to still hold that link — if it does
+not, nothing is touched (no uninstall) and the command exits 2. Whatever occupies the destination (a native or partial
+copy) is moved into the backups directory first, and only then is `agy plugin uninstall atlas-orchestrator` run, with
+the destination absent, to drop agy's registry entry (measured with agy 1.5.2: it succeeds and deletes nothing). This
+makes a restore safe to repeat and safe after a crash at any point.
 
-**Rollback** undoes the last `apply`: a migrated symlink is put back from its backup after
-`agy plugin uninstall atlas-orchestrator`; a previous native install is restored with `agy plugin install <backup>`;
-a fresh install is uninstalled. The Antigravity entry in `~/.local/share/atlas-orchestrator/plugin-roots.json`
-returns to its previous value, or is dropped if that root no longer validates. An `apply` that changed nothing
-carries the earlier record forward, so apply, apply, rollback still restores the symlink. Other Antigravity plugins
+If the native install fails, `apply` puts the symlink back and Git back to the previous revision. When anything was
+set aside or the restore could not finish, `~/.local/share/atlas-orchestrator/install.json` is put back to the
+pre-apply receipt (whose `current` matches the restored `HEAD`) **plus** an `antigravity_recovery` record of the
+backup and every set-aside path; `apply` exits 2 and says so. The next `apply --hosts antigravity` or `rollback`
+finishes an unfinished restore before doing anything else. A missing `agy` or a move across filesystems also exits 2
+with a message.
+
+**Rollback** undoes the last `apply`: a migrated symlink is put back from its backup; a previous native install is
+restored with `agy plugin install <backup>` (checked by tree digest); a fresh install is set aside. If Git rollback
+fails, Git returns to the revision that was checked out when rollback started. The Antigravity entry in
+`~/.local/share/atlas-orchestrator/plugin-roots.json` returns to its previous value, or is dropped if that root no
+longer validates. An `apply` that changed nothing carries the earlier record forward with the revision that preceded
+the migration, so apply, apply, rollback restores both the symlink and the code it served. Other Antigravity plugins
 and settings (for example `~/.gemini/config/config.json`) are never read or written. A second `rollback` swaps the
 managed Git revision back but does not re-migrate Antigravity; run `apply` for that.
 
-Stated limits: `rollback` re-runs every recorded host's CLI, so it needs the Claude and Codex CLIs even when only
-Antigravity changed; and `agy plugin uninstall` deletes the native copy it installed (agy's own management, regenerable
-from the bundle), which Atlas does not move to backups first.
+Stated limit: `rollback` re-runs every recorded host's CLI, so it needs the Claude and Codex CLIs even when only
+Antigravity changed. When a previous native copy is restored, `agy plugin install <backup>` replaces the newer copy
+(agy's own management; the newer copy is regenerable from its bundle).
 
 `--workspace DIR` still creates the project-local link `DIR/.agents/plugins/atlas-orchestrator`; only the global
 plugin is installed natively. A workspace link recorded by an earlier `--workspace` run does not make the receipt
