@@ -59,3 +59,50 @@ The core verification gate in `scripts/verdict.py` remains completely determinis
 6. **Lens 6 (Critic Consensus)**: Adversarial critic consensus from isolated child subagents.
 
 No LLM evaluates pass/fail. The orchestrator advances to `OUTPUT` only when all lenses verify green.
+
+---
+
+## 5. Installation (native `agy` plugin)
+
+`scripts/atlasctl.py` installs Atlas into Antigravity through Antigravity's own plugin manager, so the
+install appears in `agy plugin list` like any other plugin:
+
+```bash
+python3 scripts/atlasctl.py plan  --hosts antigravity   # read-only preview, including the migration below
+python3 scripts/atlasctl.py apply --hosts antigravity   # agy plugin install <managed checkout>/dist/antigravity
+python3 scripts/atlasctl.py rollback                    # restore the previous state
+```
+
+`apply` updates the managed checkout and runs `agy plugin install <checkout>/dist/antigravity`, the generated
+bundle. agy copies it to `~/.gemini/config/plugins/atlas-orchestrator`; `apply` reads that path back from
+`agy plugin list --json` and records it as the trusted Antigravity plugin root in
+`~/.local/share/atlas-orchestrator/plugin-roots.json` (`scripts/pluginroot.py`). A second `apply` whose bundle is
+byte-identical to the installed copy changes nothing and does not call `agy plugin install`.
+
+**Upgrading from the managed symlink (v4.9.0 and earlier).** Those releases made
+`~/.gemini/config/plugins/atlas-orchestrator` a bare symlink to the managed checkout. `agy plugin list` does not
+report it, and `agy plugin install` refuses a symlinked destination (measured with agy 1.5.2). `apply` moves the
+symlink only after `scripts/ownership.py` proves Atlas made it:
+
+- the path is listed in the `links` of a valid `~/.local/share/atlas-orchestrator/install.json` whose recorded
+  revision matches the managed checkout's `HEAD` and whose every recorded path lies inside a host root;
+- the symlink resolves inside the recorded managed checkout; and
+- no parent of the path, up to `~/.gemini`, is a symlink.
+
+A proven symlink is **moved** (never deleted) into a timestamped directory under
+`~/.local/share/atlas-orchestrator/backups/`, recorded in `install.json`, and then the native install runs. If the
+proof fails — no receipt, a receipt with an invalid schema, a revision (hash) mismatch, a recorded path outside the
+host roots, or a link Atlas did not record — the path is left exactly as it is. `plan` lists it under
+`hosts.antigravity.native.unowned` with the reason; `apply` installs every other selected host, prints the path,
+and exits **3**. Remove or move such a path yourself, then re-run `apply`. An existing file or directory at the
+destination that `agy plugin list` does not report as `atlas-orchestrator` is a user file and is refused the same
+way (`conflicts`).
+
+**Rollback** undoes the last `apply`: a migrated symlink is put back from its backup after
+`agy plugin uninstall atlas-orchestrator`; a previous native install is restored with `agy plugin install <backup>`;
+a fresh install is uninstalled. The Antigravity entry in `plugin-roots.json` returns to its previous value. Other
+Antigravity plugins and settings (for example `~/.gemini/config/config.json`) are never read or written. A second
+`rollback` swaps the managed Git revision back but does not re-migrate Antigravity; run `apply` for that.
+
+`--workspace DIR` still creates the project-local link `DIR/.agents/plugins/atlas-orchestrator`; only the global
+plugin is installed natively. The install manager needs `agy` on `PATH` when Antigravity is selected.

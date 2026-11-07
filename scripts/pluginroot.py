@@ -16,7 +16,8 @@ Invariants:
   absolute plugin root: `{"opencode": "/abs/root", ...}`.
 - A root is trusted only after `validate_root`: an absolute, existing directory with
   `scripts/__init__.py`, `scripts/verdict.py` and a plugin manifest
-  (`.claude-plugin/plugin.json` or `plugin.json`) whose `name` is
+  (`.claude-plugin/plugin.json`, `plugin.json`, or — for an `agy plugin install`
+  copy — `.antigravity-plugin/plugin.json`) whose `name` is
   `atlas-orchestrator`. Paths are resolved, so a symlinked install link is accepted
   only for what it points to.
 - Every failure — missing or corrupt receipt, unknown host, invalid root — raises
@@ -28,7 +29,7 @@ Invariants:
 Consumers: the OpenCode atlas INIT bootstrap runs ``BOOTSTRAP_READER`` (below) with
 an isolated interpreter (`python3 -I`) — it validates in-process and never executes a
 file under the candidate root, because the receipt is the ONLY trust anchor and the
-candidate's own code cannot vouch for itself; `scripts/atlasctl.py` registers the managed checkout for OpenCode; the
+candidate's own code cannot vouch for itself; `scripts/atlasctl.py` registers the managed checkout for OpenCode and the agy-installed copy for Antigravity (A10, #38); the
 Antigravity bootstrap (A7, #35) uses the same interface. Codex needs no receipt:
 `scripts/codex_roles.py core` pins the root from its own file location.
 """
@@ -45,6 +46,13 @@ PLUGIN_NAME = "atlas-orchestrator"
 RECEIPT_DIR = "atlas-orchestrator"
 RECEIPT_NAME = "plugin-roots.json"
 HOSTS = ("antigravity", "claude", "codex", "opencode")
+#: Plugin manifests, first match wins. ``.antigravity-plugin/plugin.json`` is the only
+#: manifest in the generated Antigravity bundle and therefore in the copy
+#: ``agy plugin install`` makes (A10, #38). ``BOOTSTRAP_READER`` below is embedded
+#: verbatim in the OpenCode skill, whose roots always carry ``.claude-plugin``, so it
+#: keeps the two-manifest list; an Antigravity bootstrap reading this receipt must
+#: accept the third.
+_MANIFESTS = (".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json")
 
 
 class PluginRootError(ValueError):
@@ -89,7 +97,7 @@ def validate_root(root: str | os.PathLike) -> pathlib.Path:
     for rel in ("scripts/__init__.py", "scripts/verdict.py"):
         if not (resolved / rel).is_file():
             raise PluginRootError("plugin root lacks %s: %s" % (rel, resolved))
-    for manifest in (".claude-plugin/plugin.json", "plugin.json"):
+    for manifest in _MANIFESTS:
         p = resolved / manifest
         if p.is_file():
             try:
@@ -149,6 +157,27 @@ def register(host: str, root: str | os.PathLike,
     path = receipt_path(data_home)
     data = _load(path) if path.exists() else {}
     data[host] = str(resolved)
+    _store(path, data)
+    return resolved
+
+
+def unregister(host: str, data_home: str | os.PathLike | None = None) -> None:
+    """Drop ``host``'s entry (an installer rollback); other hosts' entries are kept.
+
+    A missing receipt or entry is already the requested state and is left alone.
+    """
+    if host not in HOSTS:
+        raise PluginRootError("unknown host %r" % (host,))
+    path = receipt_path(data_home)
+    if not path.exists():
+        return
+    data = _load(path)
+    if host in data:
+        del data[host]
+        _store(path, data)
+
+
+def _store(path: pathlib.Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name("%s.%d.%d.tmp" % (path.name, os.getpid(), time.time_ns()))
     try:
@@ -156,7 +185,6 @@ def register(host: str, root: str | os.PathLike,
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
-    return resolved
 
 
 def main(argv=None) -> int:

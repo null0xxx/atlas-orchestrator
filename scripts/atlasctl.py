@@ -4,11 +4,23 @@ Only the checkout under ``~/.local/share/atlas-orchestrator`` is owned by this
 tool. Host files are links into that checkout and are created only when their
 destination is absent; a user's existing file is never replaced. Claude's
 configuration remains owned by its CLI, invoked only by explicit ``apply``.
+
+Antigravity (A10, #38) is installed NATIVELY: ``agy plugin install
+<checkout>/dist/antigravity``, so the install appears in ``agy plugin list`` and
+the plugin-root receipt names the copy agy reports. Releases up to v4.9.0 made a
+bare symlink at that same destination, which agy neither lists nor installs over
+(measured, agy 1.5.2: "refusing symlinked destination"). That symlink is moved
+into a recorded backup -- never deleted -- only after ``scripts/ownership.py``
+proves Atlas made it; an unproven path is left exactly as found, reported as
+unowned, and the command exits 3 while the other selected hosts still install.
+Rollback restores the previous state (the symlink, a previous native copy, or
+nothing), and an apply whose bundle equals the installed copy changes nothing.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -20,7 +32,7 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # `python3 scripts/atlasctl.py`: make `scripts` importable
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts import pluginroot  # noqa: E402
+from scripts import ownership, pluginroot  # noqa: E402
 
 
 REPO = "https://github.com/null0xxx/atlas-orchestrator.git"
@@ -28,6 +40,9 @@ PLUGIN = "atlas-orchestrator@atlas-orchestrator"
 SKILLS = ("atlas", "atlas-weave", "atlas-resume", "grill-me", "grilling")
 CATALOGUE_PACKAGES = 116
 CATALOGUE_SKILLS = 153
+AGY_PLUGIN = "atlas-orchestrator"
+AGY_BUNDLE = ("dist", "antigravity")
+EXIT_UNOWNED = 3
 
 
 def paths(home: Path) -> dict[str, str]:
@@ -52,9 +67,9 @@ def _link_specs(home: Path, checkout: Path, workspace: Path | None = None) -> di
             for entry in sorted(catalogue.iterdir())
             if entry.is_dir() and entry.name not in {"grill-me", "grilling"}]
            if catalogue.is_dir() else []),
-        "antigravity": [
-            (checkout, home / ".gemini" / "config" / "plugins" / "atlas-orchestrator")
-        ],
+        # The global Antigravity plugin is a native agy install (see
+        # _antigravity_preflight), not a link; only the opt-in workspace link remains.
+        "antigravity": [],
     }
     if workspace is not None:
         specs["antigravity"].append(
@@ -160,12 +175,17 @@ def plan(home: Path, ref: str, repository: str | None = None,
     readiness = (_plan_readiness(specs, home, workspace) if inspected is not None else
                  {"state": "deferred", "conflicts": []})
     commands = _host_commands(checkout, update=Path(p["state"]).exists())
-    return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
-            "deployment": readiness, "hosts": {
+    hosts_view: dict[str, dict[str, object]] = {
         host: {"commands": commands[host], "link_state": readiness["state"], "links": [
             {"source": str(source), "destination": str(destination)} for source, destination in specs.get(host, [])]}
-        for host in selected},
-        "rollback": "restore the previous managed Git revision from install.json", "mutates": False}
+        for host in selected}
+    if "antigravity" in hosts_view:
+        native = _antigravity_preflight(home, workspace)
+        native["command"] = ["agy", "plugin", "install", str(checkout.joinpath(*AGY_BUNDLE))]
+        hosts_view["antigravity"]["native"] = native
+    return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
+            "deployment": readiness, "hosts": hosts_view,
+            "rollback": "restore the previous managed Git revision from install.json", "mutates": False}
 
 
 def _run(args: list[str], quiet: bool = False) -> None:
@@ -184,6 +204,201 @@ def _host_run(args: list[str], home: Path) -> None:
     if args[0] == "codex":
         env["CODEX_HOME"] = str(home / ".codex")
     subprocess.run(args, check=True, env=env)
+
+
+def _host_output(args: list[str], home: Path) -> str:
+    """Run a host CLI under ``home`` and return its stdout (read-only queries)."""
+    env = os.environ.copy()
+    env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"))
+    return subprocess.run(args, check=True, env=env, text=True,
+                          stdout=subprocess.PIPE).stdout
+
+
+def _agy_entry(home: Path) -> dict[str, object] | None:
+    """The ``agy plugin list --json`` entry for Atlas, or None when agy lists none."""
+    listed = json.loads(_host_output(["agy", "plugin", "list", "--json"], home) or "[]")
+    if not isinstance(listed, list):
+        raise ValueError("agy plugin list --json did not return a list")
+    for entry in listed:
+        if isinstance(entry, dict) and entry.get("name") == AGY_PLUGIN:
+            return entry
+    return None
+
+
+def _antigravity_destination(home: Path) -> Path:
+    return Path(paths(home)["antigravity"])
+
+
+def _antigravity_host_roots(home: Path, workspace: Path | None) -> tuple[Path, ...]:
+    """Every directory an Atlas receipt may legitimately record a link under."""
+    roots = [home / ".claude", home / ".codex", home / ".config" / "opencode", home / ".gemini"]
+    if workspace is not None:
+        roots.append(workspace / ".agents")
+    return tuple(roots)
+
+
+def _tree_digest(root: Path) -> str:
+    """Content identity of a plugin tree: relative paths, kinds, bytes, link targets."""
+    digest = hashlib.sha256()
+    for path in [root] + sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix().encode()
+        if path.is_symlink():
+            digest.update(b"L" + rel + b"\0" + os.readlink(path).encode() + b"\0")
+        elif path.is_dir():
+            digest.update(b"D" + rel + b"\0")
+        else:
+            digest.update(b"F" + rel + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _antigravity_preflight(home: Path, workspace: Path | None = None) -> dict[str, object]:
+    """Classify the Antigravity destination BEFORE anything is mutated.
+
+    Must run while the managed checkout is still at the revision the receipt
+    records: the ownership proof compares the two. Read-only (plan calls it);
+    the only process it may start is ``agy plugin list --json``.
+    """
+    destination = _antigravity_destination(home)
+    record: dict[str, object] = {"destination": str(destination), "owned": [], "unowned": [],
+                                 "conflicts": [], "reasons": {}}
+
+    def refuse(kind: str, reason: str) -> dict[str, object]:
+        record.update({"action": "blocked", kind: [str(destination)],
+                       "reasons": {str(destination): reason}})
+        return record
+    if not _safe_destination(destination, home):
+        return refuse("conflicts", "unowned parent path")
+    if destination.is_symlink():
+        proof = ownership.prove(destination, paths(home)["state"],
+                                managed_root=paths(home)["checkout"],
+                                host_roots=_antigravity_host_roots(home, workspace))
+        if not proof.owned:
+            return refuse("unowned", proof.reason)
+        record.update(action="migrate-symlink", owned=[str(destination)])
+        return record
+    if not destination.exists():
+        record["action"] = "install"
+        return record
+    if destination.is_dir():
+        try:
+            entry = _agy_entry(home)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            return refuse("conflicts", "cannot confirm with agy plugin list: %s" % exc)
+        if entry is not None and Path(str(entry.get("path", ""))) == destination:
+            record["action"] = "update"
+            return record
+    return refuse("conflicts", "exists and is not an agy-installed %s plugin" % AGY_PLUGIN)
+
+
+def _antigravity_backup_dir(backups: Path) -> Path:
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    candidate, number = backups / ("%s-antigravity" % stamp), 1
+    while candidate.exists() or candidate.is_symlink():
+        candidate, number = backups / ("%s-%d-antigravity" % (stamp, number)), number + 1
+    return candidate
+
+
+def _antigravity_prepare(home: Path, checkout: Path, preflight: dict[str, object],
+                         receipt: Path) -> dict[str, object]:
+    """Decide, without mutating, what apply will do; the record is persisted first."""
+    bundle = checkout.joinpath(*AGY_BUNDLE)
+    record = dict(preflight, bundle=str(bundle), root=None,
+                  previous={"kind": "absent", "backup": None})
+    try:
+        previous_root = json.loads(receipt.read_text(encoding="utf-8")).get("antigravity")
+    except (OSError, ValueError, AttributeError):
+        previous_root = None
+    record["receipt_previous"] = previous_root if isinstance(previous_root, str) else None
+    if record["action"] == "blocked":
+        return record
+    if not (bundle / ".antigravity-plugin" / "plugin.json").is_file():
+        raise ValueError("the selected ref has no Antigravity bundle at %s" % bundle)
+    destination = Path(str(record["destination"]))
+    backups = Path(paths(home)["backups"])
+    if record["action"] == "migrate-symlink":
+        record["previous"] = {"kind": "symlink", "target": os.readlink(destination),
+                              "backup": str(_antigravity_backup_dir(backups) / AGY_PLUGIN)}
+    elif record["action"] == "update":
+        if _tree_digest(destination) == _tree_digest(bundle):
+            record["action"] = "unchanged"
+            record["root"] = str(destination.resolve())
+            record["previous"] = {"kind": "native", "backup": None}
+        else:
+            record["previous"] = {"kind": "native",
+                                  "backup": str(_antigravity_backup_dir(backups) / AGY_PLUGIN)}
+    return record
+
+
+def _antigravity_register(receipt: Path, root: str | None) -> None:
+    data_home = receipt.parent.parent
+    if root is None:
+        pluginroot.unregister("antigravity", data_home=data_home)
+        return
+    try:
+        pluginroot.register("antigravity", root, data_home=data_home)
+    except pluginroot.PluginRootError:
+        # A previous root that no longer validates must not stay trusted.
+        pluginroot.unregister("antigravity", data_home=data_home)
+
+
+def _antigravity_execute(home: Path, record: dict[str, object], receipt: Path) -> None:
+    """Move the proven symlink to its backup (or copy the native tree), then install."""
+    destination = Path(str(record["destination"]))
+    previous = record["previous"]
+    assert isinstance(previous, dict)
+    if previous["backup"] is not None:
+        backup = Path(str(previous["backup"]))
+        backup.parent.mkdir(parents=True, exist_ok=False)
+        if previous["kind"] == "symlink":
+            os.rename(destination, backup)  # a move, never a delete; cross-device fails loudly
+        else:
+            shutil.copytree(destination, backup, symlinks=True)
+    _host_run(["agy", "plugin", "install", str(record["bundle"])], home)
+    entry = _agy_entry(home)
+    reported = Path(str(entry.get("path", ""))) if entry else None
+    if reported != destination or destination.is_symlink() or not destination.is_dir():
+        raise ValueError("agy did not report %s installed at %s (reported: %s)"
+                         % (AGY_PLUGIN, destination, reported))
+    root = str(pluginroot.validate_root(destination))
+    pluginroot.register("antigravity", root, data_home=receipt.parent.parent)
+    record["root"] = root
+
+
+def _antigravity_restore(home: Path, record: dict[str, object]) -> None:
+    """Return the Antigravity destination to the state ``record`` found it in."""
+    destination = Path(str(record["destination"]))
+    previous = record["previous"]
+    assert isinstance(previous, dict)
+    backup = Path(str(previous["backup"])) if previous.get("backup") else None
+    if previous["kind"] == "native":
+        if backup is not None and backup.is_dir():
+            _host_run(["agy", "plugin", "install", str(backup)], home)
+        return
+    if destination.is_dir() and not destination.is_symlink():
+        _host_run(["agy", "plugin", "uninstall", AGY_PLUGIN], home)
+    if (previous["kind"] == "symlink" and backup is not None and backup.is_symlink()
+            and not (destination.exists() or destination.is_symlink())):
+        os.rename(backup, destination)
+
+
+def _antigravity_rollback(home: Path, record: dict[str, object], state: dict[str, object]) -> None:
+    """Undo the Antigravity change the last apply recorded, receipt included.
+
+    Marks the record ``rolled-back`` so a repeated rollback (which swaps the Git
+    revisions back) does not re-run it; re-apply to migrate again.
+    """
+    _antigravity_restore(home, record)
+    destination = Path(str(record["destination"]))
+    previous = record["previous"]
+    assert isinstance(previous, dict)
+    prior = record.get("receipt_previous")
+    if previous["kind"] == "native" and destination.is_dir() and not prior:
+        prior = str(destination.resolve())
+    _antigravity_register(_receipt_path(home), prior if isinstance(prior, str) else None)
+    if previous["kind"] == "symlink" and destination.is_symlink():
+        links = list(state.get("links") or [])
+        state["links"] = links + [str(destination)] if str(destination) not in links else links
+    state["antigravity"] = dict(record, action="rolled-back")
 
 
 def _host_snapshot(home: Path) -> dict[Path, bytes | None]:
@@ -417,6 +632,11 @@ def apply(home: Path, ref: str, repository: str | None = None,
     host_state = _host_snapshot(home)
     previous: str | None = None
     created_checkout = not checkout.exists()
+    # The ownership proof compares the receipt with the checkout as it is NOW,
+    # so it runs before _checkout moves HEAD.
+    preflight = _antigravity_preflight(home, workspace) if "antigravity" in selected else None
+    agy: dict[str, object] | None = None
+    agy_started = False
     try:
         checkout.parent.mkdir(parents=True, exist_ok=True)
         previous = _checkout(ref, checkout, repository)
@@ -425,6 +645,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
         specs = {host: values for host, values in _link_specs(home, checkout, workspace).items()
                  if host in selected}
         _validate_links(specs, home, workspace)
+        if preflight is not None:
+            agy = _antigravity_prepare(home, checkout, preflight, receipt)
         backup = _backup_state(state_path, Path(p["backups"]))
         _install_links(specs, installed)
         if "opencode" in selected:
@@ -436,14 +658,27 @@ def apply(home: Path, ref: str, repository: str | None = None,
             checkout, update=original_state[state_path] is not None).items() if host in selected}
         state: dict[str, object] = {"checkout": str(checkout), "previous": previous, "current": current,
             "ref": ref, "backup": backup, "links": installed, "host_commands": commands, "status": "installing"}
+        if agy is not None:
+            state["antigravity"] = agy
         _write_json(state_path, state)  # durable recovery record precedes host CLI
         for host in selected:
             for command in commands[host]:
                 _host_run(command, home)
+        if agy is not None and agy["action"] in ("install", "migrate-symlink", "update"):
+            agy_started = True
+            _antigravity_execute(home, agy, receipt)
+        elif agy is not None and agy["action"] == "unchanged" and agy["receipt_previous"] != agy["root"]:
+            _antigravity_register(receipt, str(agy["root"]))
         state["status"] = "installed"
         _write_json(state_path, state)
         return state
     except Exception:
+        if agy_started and agy is not None:
+            try:
+                _antigravity_restore(home, agy)
+            except Exception as exc:  # keep restoring the rest; the original error is raised
+                sys.stderr.write("atlasctl: Antigravity restore incomplete (%s); backup kept at %s\n"
+                                 % (exc, agy["previous"]))
         for entries in specs.values():
             for source, destination in entries:
                 if str(destination) in installed and _is_managed_link(destination, source):
@@ -495,6 +730,9 @@ def rollback(home: Path, workspace: Path | None = None) -> dict[str, object]:
                 removed[destination] = source
         state["current"], state["previous"] = previous, old
         state["links"] = installed + [str(path) for path in introduced if path not in removed]
+        agy = state.get("antigravity")
+        if isinstance(agy, dict) and agy.get("action") in ("install", "migrate-symlink", "update"):
+            _antigravity_rollback(home, agy, state)
         _write_json(state_path, state)
         return state
     except Exception:
@@ -527,13 +765,25 @@ def main(argv: list[str] | None = None) -> int:
     workspace = Path(args.workspace) if args.workspace else None
     ref = args.ref or ("main" if args.channel == "development" else "stable")
     selected = tuple(args.hosts) if args.hosts else None
-    if args.action == "plan":
-        result = plan(home, ref, args.repo, selected, workspace=workspace) if workspace else plan(home, ref, args.repo, selected)
-    elif args.action == "apply":
-        result = apply(home, ref, args.repo, selected, workspace=workspace) if workspace else apply(home, ref, args.repo, selected)
-    else:
-        result = rollback(home, workspace=workspace) if workspace else rollback(home)
+    try:
+        if args.action == "plan":
+            result = plan(home, ref, args.repo, selected, workspace=workspace) if workspace else plan(home, ref, args.repo, selected)
+        elif args.action == "apply":
+            result = apply(home, ref, args.repo, selected, workspace=workspace) if workspace else apply(home, ref, args.repo, selected)
+        else:
+            result = rollback(home, workspace=workspace) if workspace else rollback(home)
+    except ValueError as exc:  # includes pluginroot.PluginRootError
+        sys.stderr.write("atlasctl: %s\n" % exc)
+        return 2
     sys.stdout.write(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    agy = result.get("antigravity") if args.action == "apply" else None
+    if isinstance(agy, dict) and (agy.get("unowned") or agy.get("conflicts")):
+        # The prune step failed: nothing was moved, the other hosts are installed.
+        reasons = agy.get("reasons") or {}
+        for path in list(agy.get("unowned") or []) + list(agy.get("conflicts") or []):
+            sys.stderr.write("atlasctl: Antigravity path left in place (not proven Atlas-owned): "
+                             "%s: %s\n" % (path, reasons.get(path, "")))
+        return EXIT_UNOWNED
     return 0
 
 

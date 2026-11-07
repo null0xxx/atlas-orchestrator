@@ -65,6 +65,36 @@ class TestReceipt(_Tmp):
         self.assertEqual(pluginroot.resolve("opencode", data_home=self.data), self.plugin.resolve())
         self.assertEqual(pluginroot.resolve("antigravity", data_home=self.data), other.resolve())
 
+    def test_an_agy_installed_bundle_root_is_accepted(self):
+        # A10 (#38): `agy plugin install dist/antigravity` copies only
+        # `.antigravity-plugin/plugin.json` as the manifest.
+        root = self.tmp / "agy"
+        (root / "scripts").mkdir(parents=True)
+        (root / "scripts" / "__init__.py").write_text("")
+        (root / "scripts" / "verdict.py").write_text("")
+        (root / ".antigravity-plugin").mkdir()
+        (root / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"name": "atlas-orchestrator"}))
+        self.assertEqual(pluginroot.register("antigravity", root, data_home=self.data), root.resolve())
+        (root / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"name": "other"}))
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.validate_root(root)
+
+    def test_unregister_drops_only_that_host(self):
+        other = _fake_plugin(self.tmp / "other")
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        pluginroot.register("antigravity", other, data_home=self.data)
+        pluginroot.unregister("antigravity", data_home=self.data)
+        receipt = json.loads(pluginroot.receipt_path(self.data).read_text())
+        self.assertEqual(receipt, {"opencode": str(self.plugin.resolve())})
+        pluginroot.unregister("antigravity", data_home=self.data)  # already absent: no-op
+        self.assertEqual(json.loads(pluginroot.receipt_path(self.data).read_text()), receipt)
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.unregister("nonsense", data_home=self.data)
+
+    def test_unregister_without_a_receipt_creates_nothing(self):
+        pluginroot.unregister("antigravity", data_home=self.data)
+        self.assertFalse(pluginroot.receipt_path(self.data).exists())
+
     def test_missing_receipt_fails_closed(self):
         with self.assertRaises(pluginroot.PluginRootError):
             pluginroot.resolve("opencode", data_home=self.data)
