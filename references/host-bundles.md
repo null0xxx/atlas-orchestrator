@@ -81,11 +81,40 @@ What it contains:
   ([`references/rubric.md`](../dist/antigravity/references/rubric.md), the critic
   schemas, the skill registry and its overrides).
 
+## Native install and environment bootstrap (A7, #35)
+
+Install with Antigravity's own plugin manager, then record the installed root in
+the A5 plugin-root receipt for host `antigravity` (the receipt is the only trust
+anchor; nothing is resolved from a target repository):
+
+```bash
+agy plugin install dist/antigravity
+P="$HOME/.gemini/config/plugins/atlas-orchestrator"      # the path `agy plugin install` prints
+python3 -I "$P/scripts/pluginroot.py" register antigravity "$P"
+```
+
+`pluginroot` accepts `.antigravity-plugin/plugin.json` as a plugin manifest, so
+the installed copy validates as is. Each bundled skill's generated preamble then
+tells the root model to run, once per run and from the target repository,
+`python3 -I "<plugin root>/scripts/pluginroot.py" env antigravity`. That resolves
+the root through `pluginroot.resolve` (receipt, validation, refusal of a root
+overlapping the working directory or the target's toplevel), refuses a receipt
+that does not name the install it runs from, and prints one `ATLAS_ENV: export
+...` line: `PYTHONSAFEPATH=1`, `PYTHONNOUSERSITE=1`, `PYTHONPATH` and
+`ATLAS_PLUGIN_ROOT` pinned to the installed root, `ATLAS_ORIG_PYTHONPATH`, and a
+fresh `ATLAS_SESSION_ID` (`ag-<hex>`). Every `run_command` on agy 1.5.2 is a
+fresh shell (measured), so every later command starts with that line. Each role
+dispatch is recorded with `scripts/dispatchlog.py` (role, model, the host's
+dispatch id) in `.atlas/<run_id>/dispatches.json`.
+
+The live evidence for this, with commands, exit codes and redacted artifacts, is
+[the Antigravity native-run evidence record](antigravity-native-run-evidence.md).
+
 ## Not yet evidenced
 
-Passing agy's static loader check (`agy plugin validate --strict`) does not prove a run: the native
-`invoke_subagent` call shape, the environment bootstrap from the installed
-plugin root and a full native run belong to the next ticket (A7). The older
+Passing agy's static loader check (`agy plugin validate --strict`) does not prove a
+run; what A7 proved live, and what it did not, is stated in the evidence record
+above. The older
 hand-written adapter skills under `runtimes/antigravity/skill/` are not carried
 into the bundle; they are on no load path and call the ledger with a stale
 signature. The skill registry still points at the vendored catalogue, which the

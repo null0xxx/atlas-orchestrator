@@ -21,9 +21,39 @@ description: Use at session start (and after compaction) to resume an interrupte
 
 Where the canonical text says only the Claude Code names are real tools and calls every other name "fabricated and banned", that rule reads differently on this host: the tools you call are the Antigravity names on the right of the list above, and the Claude Code names are vocabulary to translate, never names to call. A tool listed as having no equivalent must not be imitated; follow the instruction given for it. Names the canonical text bans outright stay banned.
 
-- Dispatch: Agent(subagent_type="atlas-orchestrator:<role>", prompt=<packet>) means: invoke_subagent for the agent named <role> that this plugin ships under agents/, passing the same task packet.
+- Dispatch: Agent(subagent_type="atlas-orchestrator:<role>", prompt=<packet>) means: call invoke_subagent with TypeName set to <role> (an agent this plugin ships under agents/), Prompt set to the same task packet, Role set to a short display name and Model set to the model in that agent's frontmatter.
 - Paths such as `scripts/...` and `references/...` are relative to this plugin's root, the directory holding `.antigravity-plugin/plugin.json`.
-- Status: This bundle passes agy's static loader check (`agy plugin validate --strict`). The native dispatch call shape, the environment bootstrap from the installed plugin root and a full native run are NOT yet evidenced on this host; until they are, treat any Antigravity-specific instruction here as unproven.
+- Status: This bundle passes agy's static loader check (`agy plugin validate --strict`). Measured live on agy 1.5.2: native install, `/atlas ping`, the environment bootstrap from the installed plugin root, the `invoke_subagent` call shape and per-dispatch records. A full native run through VERIFIED is NOT yet evidenced on this host; until it is, Antigravity support is unproven.
+
+## Antigravity environment bootstrap -- do this before anything else
+
+Measured on agy 1.5.2 (2026-11-07): each `run_command` starts a fresh shell, so an `export` in one call is gone in the next, and no hook can export into it. A headless run approves a shell command only through allow rules naming its programs (`command(<program>)`), and a statement that begins with a bare assignment (`RUN_DIR="$(...)"`) names no program and is denied: on this host write every such assignment as `export NAME=...` (for example `export RUN_DIR="$(python3 -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID")"`), and prefer `view_file`, `grep_search` and `list_dir` to shell reads. So the canonical text's assumption that a SessionStart hook exported the environment does not hold here; establish it yourself:
+
+1. At the start of every run (INIT, before the resume check) and for `ping`, run this command ONCE with the shell tool, from the target repository, replacing `<plugin root>` with the absolute path of the directory that holds `.antigravity-plugin/plugin.json`: the directory two levels above the `SKILL.md` you loaded (`<plugin root>/skills/<skill>/SKILL.md`), never the target repository. It takes the plugin root from the install receipt (host `antigravity`), never from the working directory, and refuses a receipt that does not name this install:
+
+```
+python3 -I "<plugin root>/scripts/pluginroot.py" env antigravity
+```
+
+2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line verbatim; never substitute a path. Otherwise the text after `ATLAS_ENV: ` is this run's environment line. **Begin EVERY later shell command** that runs `python3` or names `$ATLAS_SESSION_ID` / `$ATLAS_PLUGIN_ROOT` with that exact `export ...` statement, then a newline, then the command. Copy it unchanged; never edit it, never mint another in the same run, never derive the root from `git rev-parse` or `pwd`.
+   Inside a quoted heredoc (`<<'PY'`) the shell expands nothing, so a `"$ATLAS_SESSION_ID"` written in Python source reaches Python as that literal text and the ledger refuses it (`SESSION_ID_UNSAFE`). Wherever the canonical text puts `$ATLAS_SESSION_ID` inside Python source, write the session id from your environment line instead (it is a short, quote-free token you hold); in shell words outside a heredoc (argv, paths) leave `$ATLAS_SESSION_ID` for the shell to expand.
+3. `ping` on this host: run the block, then reply with the single line `atlas-orchestrator loaded OK -- host: Antigravity, plugin root: <root>, session: <session id> -- /atlas <rough coding request>` (root and session id filled in from the environment line), or with the `ATLAS-PRECONDITION-FAILED` line. This replaces the canonical ping reply below.
+4. `invocation_form` on this host: you cannot see whether you were started with `agy -p` (measured: print mode sets no variable and keeps `ask_question` in the tool list, and a question asked there is auto-dismissed). Record `"headless"` when the request says `invocation: headless` (strip that clause from the intent) or when `ask_question` is not among your tools; otherwise `"interactive"`. Never infer it from silence.
+   When it is `"headless"`, run the canonical **headless stop rule** (A4) before TRIAGED on EVERY run, also when the task looks clear and CLARIFY would be skipped: read the CLARIFY stage file's **Headless** bullet now, write every open question (or `[]`) as that bullet specifies with the file-writing tool to `.atlas/ambiguities-<session id>.json` in the target repository (in place of the canonical `/tmp` path), then run, environment line first:
+
+```
+python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" ".atlas/ambiguities-$ATLAS_SESSION_ID.json"
+```
+
+   Exit 3: the run stops at CLARIFY awaiting input; print the questions and the run id and END the run, changing nothing. Exit 0: continue to TRIAGED. Any other exit: stop and report the line verbatim. The ledger refuses to freeze a headless run that did not pass this gate.
+5. Dispatch call shape (measured): `invoke_subagent` with arguments `TypeName` (the role, e.g. `context-scout`), `Role` (a display name), `Prompt` (the task packet) and `Model` (the role's frontmatter model, e.g. `flash`). The call returns at once with `Created the following subagent:` and a `conversationId`: that id is the dispatch id. The role's answer arrives later as a message from that `conversationId`; wait for it, never re-dispatch to poll, and never treat a missing answer as a pass.
+6. Record every dispatch as soon as the host returns its id, from the target repository, with the environment line first:
+
+```
+python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> --model <model> --dispatch-id <dispatch id> --host antigravity
+```
+
+   `<model>` is the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent). Never invent an id: a dispatch whose id you did not see returned is not recorded, and its result is not used.
 
 
 # atlas-resume — on-disk run resumption (F1 / P11)

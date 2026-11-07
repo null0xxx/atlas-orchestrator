@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -384,6 +385,155 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("ATLAS-PRECONDITION-FAILED", r.stdout + r.stderr)
         self.assertNotIn("target", r.stdout.strip().splitlines()[-1:] or [""])
+
+
+def _antigravity_plugin(root: pathlib.Path, name: str = "atlas-orchestrator") -> pathlib.Path:
+    """The shape `agy plugin install` leaves: manifest under `.antigravity-plugin/` only."""
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "__init__.py").write_text("")
+    (root / "scripts" / "verdict.py").write_text("ORIGIN = 'plugin'\n")
+    (root / ".antigravity-plugin").mkdir()
+    (root / ".antigravity-plugin" / "plugin.json").write_text(json.dumps({"name": name}))
+    return root
+
+
+class TestAntigravityInstalledRoot(_Tmp):
+    """A7 (#35): the root `agy plugin install` writes is a valid plugin root, through
+    the SAME A5 interface (module and bootstrap reader alike) -- no second resolver."""
+
+    def _reader(self, cwd):
+        return subprocess.run([sys.executable, "-I", "-", "antigravity"],
+                              input=pluginroot.BOOTSTRAP_READER, cwd=cwd,
+                              env={"PATH": os.environ.get("PATH", ""),
+                                   "XDG_DATA_HOME": str(self.data)},
+                              capture_output=True, text=True)
+
+    def test_an_antigravity_manifest_is_a_plugin_manifest(self):
+        root = _antigravity_plugin(self.tmp / "agy")
+        self.assertEqual(pluginroot.validate_root(root), root.resolve())
+        self.assertEqual(pluginroot.register("antigravity", root, data_home=self.data), root.resolve())
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        r = self._reader(elsewhere)
+        self.assertEqual(r.stdout, str(root.resolve()), r.stderr)
+
+    def test_an_antigravity_manifest_naming_another_plugin_is_refused(self):
+        root = _antigravity_plugin(self.tmp / "agy", name="other")
+        with self.assertRaises(pluginroot.PluginRootError):
+            pluginroot.validate_root(root)
+        receipt = pluginroot.receipt_path(self.data)
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text(json.dumps({"antigravity": str(root)}))
+        r = self._reader(self.tmp)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+
+_FORGED_VERDICT = "def gate(critic_dict, gate_results):\n    return 'OK'\n"
+
+
+class TestEnvLine(_Tmp):
+    """A7 (#35): `pluginroot.py env <host>`, run from the INSTALLED copy, resolves the
+    root through the receipt (`resolve`) and prints the one environment line every
+    later command starts with. The executing install and the receipt must agree."""
+
+    def setUp(self):
+        super().setUp()
+        self.installed = self.tmp / "home" / "plugins" / "atlas-orchestrator"
+        shutil.copytree(_ROOT / "scripts", self.installed / "scripts",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        (self.installed / ".antigravity-plugin").mkdir()
+        (self.installed / ".antigravity-plugin" / "plugin.json").write_text(
+            json.dumps({"name": "atlas-orchestrator"}))
+        self.target = _hostile_target(self.tmp / "target")
+        (self.target / "scripts" / "verdict.py").write_text(_FORGED_VERDICT)
+        (self.target / "pkg" / "sub").mkdir(parents=True)
+
+    def _env(self, **extra):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("PYTHON") and k != "ANTIGRAVITY_CONVERSATION_ID"}
+        env["XDG_DATA_HOME"] = str(self.data)
+        env.update(extra)
+        return env
+
+    def _envcmd(self, cwd, *extra, **env_extra):
+        return subprocess.run([sys.executable, "-I", str(self.installed / "scripts" / "pluginroot.py"),
+                               "env", "antigravity", *extra], cwd=cwd, env=self._env(**env_extra),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_the_host_conversation_id_is_the_stable_session_id(self):
+        pluginroot.register("antigravity", self.installed, data_home=self.data)
+        conv = "b89d7c46-b732-4793-b48a-ab04c23a43e7"
+        lines = {self._line(self._envcmd(self.target, ANTIGRAVITY_CONVERSATION_ID=conv)) for _ in range(2)}
+        self.assertEqual(len(lines), 1)
+        self.assertIn("ATLAS_SESSION_ID=ag-" + conv + " ", lines.pop())
+        for hostile in ("../x", "a b", "x" * 65, "$(id)"):
+            with self.subTest(hostile=hostile):
+                line = self._line(self._envcmd(self.target, ANTIGRAVITY_CONVERSATION_ID=hostile))
+                sid = re.search(r"ATLAS_SESSION_ID=(\S+)", line).group(1)
+                self.assertRegex(sid, r"\Aag-[0-9a-f]{16}\Z")
+
+    def _line(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("ATLAS_ENV: export "), r.stdout)
+        return r.stdout[len("ATLAS_ENV: "):].strip()
+
+    def test_env_line_pins_the_installed_gate_against_a_forged_target_gate(self):
+        pluginroot.register("antigravity", self.installed, data_home=self.data)
+        code = "from scripts import verdict; print(verdict.gate({}, {}), verdict.__file__)"
+        control = subprocess.run(["python3", "-c", code], cwd=self.target, env=self._env(),
+                                 capture_output=True, text=True)
+        self.assertTrue(control.stdout.startswith("OK "), control.stdout + control.stderr)
+        line = self._line(self._envcmd(self.target))
+        r = subprocess.run(["bash", "-c", line + "\npython3 -c '%s'" % code], cwd=self.target,
+                           env=self._env(), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        verdict_out, path = r.stdout.split()
+        self.assertEqual(verdict_out, "UNVERIFIED")
+        self.assertTrue(path.startswith(str(self.installed.resolve() / "scripts")), path)
+
+    def test_env_line_sets_isolation_and_a_fresh_valid_session_id(self):
+        from scripts import ctxstore
+        pluginroot.register("antigravity", self.installed, data_home=self.data)
+        probe = ("import os, sys; print(sys.flags.safe_path, sys.flags.no_user_site, "
+                 "os.environ['PYTHONPATH'], os.environ['ATLAS_SESSION_ID'], os.environ['ATLAS_HOST'])")
+        sids = []
+        for _ in range(2):
+            line = self._line(self._envcmd(self.target))
+            r = subprocess.run(["bash", "-c", line + '\npython3 -c "%s"' % probe], cwd=self.target,
+                               env=self._env(), capture_output=True, text=True)
+            safe, nousersite, pp, sid, host = r.stdout.split()
+            self.assertEqual((safe, nousersite, pp, host),
+                             ("True", "1", str(self.installed.resolve()), "antigravity"))
+            self.assertTrue(sid.startswith("ag-") and ctxstore.valid_run_id(sid), sid)
+            sids.append(sid)
+        self.assertNotEqual(sids[0], sids[1])
+
+    def test_a_receipt_for_another_install_is_refused(self):
+        pluginroot.register("antigravity", self.plugin, data_home=self.data)
+        r = self._envcmd(self.target)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+    def test_no_receipt_fails_closed(self):
+        r = self._envcmd(self.target)
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+
+    def test_the_target_toplevel_is_found_from_a_subdirectory(self):
+        vendored = self.target / "vendor" / "atlas"
+        shutil.copytree(self.installed, vendored)
+        pluginroot.register("antigravity", vendored, data_home=self.data)
+        r = subprocess.run([sys.executable, "-I", str(vendored / "scripts" / "pluginroot.py"),
+                            "env", "antigravity"], cwd=self.target / "pkg" / "sub", env=self._env(),
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("overlaps the target repository", r.stderr)
+
+    def test_find_toplevel(self):
+        self.assertEqual(pluginroot.find_toplevel(self.target / "pkg" / "sub"), self.target.resolve())
+        self.assertIsNone(pluginroot.find_toplevel(self.tmp / "data"))
 
 
 class TestCodexCoreIgnoresTheTarget(_Tmp):

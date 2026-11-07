@@ -34,6 +34,20 @@ managed checkout for OpenCode and the copy `agy plugin install` reports for
 Antigravity (A10, #38); the Antigravity bootstrap (A7, #35) reads the receipt with the
 same reader. Codex needs no receipt:
 `scripts/codex_roles.py core` pins the root from its own file location.
+
+Antigravity (A7, #35) runs ``python3 -I <installed root>/scripts/pluginroot.py env
+antigravity`` — this file, from the INSTALLED copy whose skill the host loaded, never
+from the target. ``env`` resolves the root through ``resolve`` (receipt, validation,
+overlap refusal against the working directory and the target's toplevel, found by
+walking up to a ``.git`` without running git) and additionally requires the receipt
+root to BE the install it runs from, so a stale or redirected receipt is refused
+rather than followed. It prints one ``ATLAS_ENV: export ...`` line (``env_line``):
+on that host every shell command is a fresh shell, so each later command starts
+with it. A one-line command replaced an inline heredoc of the reader because agy
+1.5.2's headless permission check denied the heredoc block, which opens with a bare
+shell assignment that no `command(<program>)` allow rule can name (measured
+2026-11-07; the stream display truncates long commands, which first looked like the
+model abbreviating it -- the host transcript shows the full block was sent).
 """
 from __future__ import annotations
 
@@ -41,6 +55,8 @@ import argparse
 import json
 import os
 import pathlib
+import secrets
+import shlex
 import sys
 import time
 
@@ -48,12 +64,15 @@ PLUGIN_NAME = "atlas-orchestrator"
 RECEIPT_DIR = "atlas-orchestrator"
 RECEIPT_NAME = "plugin-roots.json"
 HOSTS = ("antigravity", "claude", "codex", "opencode")
+#: The variable a host sets in every shell it runs to name the current conversation
+#: (measured on agy 1.5.2: ``ANTIGRAVITY_CONVERSATION_ID`` in each ``run_command``).
+HOST_SESSION_ENV = {"antigravity": "ANTIGRAVITY_CONVERSATION_ID"}
 #: Plugin manifests, first match wins. ``.antigravity-plugin/plugin.json`` is the only
 #: manifest in the generated Antigravity bundle and therefore in the copy
-#: ``agy plugin install`` makes (A10, #38). ``BOOTSTRAP_READER`` below spells the
+#: ``agy plugin install`` makes (A7, #35; A10, #38). ``BOOTSTRAP_READER`` below spells the
 #: same tuple in the same order (it cannot import this module); every verbatim copy
 #: of the reader moves with it, and tests/test_pluginroot.py pins the parity.
-_MANIFESTS = (".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json")
+MANIFESTS = _MANIFESTS = (".claude-plugin/plugin.json", "plugin.json", ".antigravity-plugin/plugin.json")
 
 
 class PluginRootError(ValueError):
@@ -188,6 +207,52 @@ def _store(path: pathlib.Path, data: dict) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def find_toplevel(start: str | os.PathLike) -> pathlib.Path | None:
+    """The nearest directory at or above ``start`` holding ``.git``; no git is run."""
+    here = pathlib.Path(start).resolve()
+    for d in (here, *here.parents):
+        if (d / ".git").exists():
+            return d
+    return None
+
+
+def env_line(root: str | os.PathLike, host: str, session_id: str, orig_pythonpath: str = "") -> str:
+    """The shell ``export`` statement pinning the isolated Python env to ``root`` (pure)."""
+    root = str(root)
+    pairs = [("PYTHONSAFEPATH", "1"), ("PYTHONNOUSERSITE", "1"), ("PYTHONPATH", root),
+             ("ATLAS_PLUGIN_ROOT", root), ("ATLAS_ORIG_PYTHONPATH", orig_pythonpath),
+             ("ATLAS_SESSION_ID", session_id), ("ATLAS_HOST", host)]
+    return "export " + " ".join("%s=%s" % (k, shlex.quote(v)) for k, v in pairs)
+
+
+_SESSION_TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+
+
+def session_id(prefix: str, host_token: str | None) -> str:
+    """``prefix`` + the host's conversation token when it is a safe 1..64-char token
+    (stable for the whole conversation, so a resumed or compacted conversation keeps its
+    run handle); otherwise ``prefix`` + 16 fresh hex digits."""
+    if host_token and len(host_token) <= 64 and set(host_token) <= _SESSION_TOKEN_CHARS:
+        return prefix + host_token
+    return prefix + secrets.token_hex(8)
+
+
+def installed_env(host: str, data_home=None, cwd=None, target_root=None,
+                  session_prefix: str = "ag-", self_root=None, session_env: str | None = None) -> str:
+    """Resolve ``host`` via the receipt, require it to be this install, return its env line."""
+    cwd = os.getcwd() if cwd is None else cwd
+    if target_root is None:
+        target_root = find_toplevel(cwd)
+    resolved = resolve(host, data_home, cwd, str(target_root) if target_root else None)
+    here = pathlib.Path(self_root or pathlib.Path(__file__).resolve().parents[1]).resolve()
+    if resolved != here:
+        raise PluginRootError("the receipt names %s for host %r, not this install %s; "
+                              "re-register this install" % (resolved, host, here))
+    token = os.environ.get(session_env) if session_env else None
+    return env_line(resolved, host, session_id(session_prefix, token),
+                    os.environ.get("PYTHONPATH", ""))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="pluginroot", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -202,9 +267,21 @@ def main(argv=None) -> int:
     g.add_argument("--data-home")
     c = sub.add_parser("check", help="exit 0 iff ROOT is an Atlas plugin root")
     c.add_argument("root")
+    e = sub.add_parser("env", help="print the ATLAS_ENV export line for this install")
+    e.add_argument("host", choices=HOSTS)
+    e.add_argument("--data-home")
+    e.add_argument("--target-root", help="target repository root (default: nearest .git above cwd)")
+    e.add_argument("--session-prefix", default="ag-")
+    e.add_argument("--session-env", help="env var holding the host's conversation id "
+                   "(default for antigravity: ANTIGRAVITY_CONVERSATION_ID)")
     args = parser.parse_args(argv)
     try:
-        if args.cmd == "resolve":
+        if args.cmd == "env":
+            session_env = args.session_env or HOST_SESSION_ENV.get(args.host)
+            sys.stdout.write("ATLAS_ENV: %s\n" % installed_env(
+                args.host, args.data_home, target_root=args.target_root,
+                session_prefix=args.session_prefix, session_env=session_env))
+        elif args.cmd == "resolve":
             sys.stdout.write("%s\n" % resolve(args.host, args.data_home, args.cwd, args.target_root))
         elif args.cmd == "register":
             sys.stdout.write("%s\n" % register(args.host, args.root, args.data_home))

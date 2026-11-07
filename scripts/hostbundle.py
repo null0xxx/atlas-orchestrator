@@ -255,6 +255,94 @@ def _preamble(profile: dict, skill: str) -> str:
         f"- Paths such as `scripts/...` and `references/...` are relative to this plugin's "
         f"root, the directory holding `{profile['manifest']['path']}`.\n"
         f"- Status: {profile['status_note']}\n\n"
+        + bootstrap_section(profile)
+    )
+
+
+def bootstrap_block(host: str, session_prefix: str) -> str:
+    """The one command that establishes the plugin root and the isolated Python env (pure).
+
+    It runs ``scripts/pluginroot.py env`` from the INSTALLED copy (``-I``: no
+    ambient ``PYTHON*``, no cwd or user site on ``sys.path``), which resolves the
+    root through the A5 receipt (``pluginroot.resolve``), refuses a root that
+    overlaps the working directory or the target's toplevel or that is not this
+    install, and prints one ``ATLAS_ENV: export ...`` line: ``PYTHONSAFEPATH=1``,
+    ``PYTHONNOUSERSITE=1``, ``PYTHONPATH``/``ATLAS_PLUGIN_ROOT`` pinned to the root,
+    the ambient ``PYTHONPATH`` kept as ``ATLAS_ORIG_PYTHONPATH`` (restored for
+    target builds by ``proccap.target_env``) and a fresh ``ATLAS_SESSION_ID``. On
+    failure it prints ``ATLAS-PRECONDITION-FAILED`` on stderr and no env line.
+    """
+    prefix = "" if session_prefix == "ag-" else f" --session-prefix {session_prefix}"
+    return f'python3 -I "<plugin root>/scripts/pluginroot.py" env {host}{prefix}'
+
+
+HEADLESS_GATE_CMD = (
+    'python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" '
+    '".atlas/ambiguities-$ATLAS_SESSION_ID.json"'
+)
+
+
+def bootstrap_section(profile: dict) -> str:
+    """The host's environment-bootstrap, ping and dispatch-record instructions (pure).
+
+    Empty for a profile without a ``bootstrap`` key. The measured host facts it
+    states (shell persistence, the dispatch call shape, what model a dispatch
+    reports) are profile data, not code.
+    """
+    spec = profile.get("bootstrap")
+    if not spec:
+        return ""
+    host = spec["receipt_host"]
+    record = (
+        'python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> '
+        f"--model <model> --dispatch-id <dispatch id> --host {host}"
+    )
+    return (
+        f"## {profile['display_name']} environment bootstrap -- do this before anything else\n\n"
+        f"{spec['shell_note']} So the canonical text's assumption that a SessionStart hook "
+        "exported the environment does not hold here; establish it yourself:\n\n"
+        "1. At the start of every run (INIT, before the resume check) and for `ping`, run this "
+        "command ONCE with the shell tool, from the target repository, replacing `<plugin root>` "
+        f"with the absolute path of the directory that holds `{profile['manifest']['path']}`: "
+        "the directory two levels above the `SKILL.md` you loaded "
+        "(`<plugin root>/skills/<skill>/SKILL.md`), never the target repository. It takes the "
+        f"plugin root from the install receipt (host `{host}`), never from the working "
+        "directory, and refuses a receipt that does not name this install:\n\n"
+        "```\n" + bootstrap_block(host, spec["session_prefix"]) + "\n```\n\n"
+        "2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line "
+        "verbatim; never substitute a path. Otherwise the text after `ATLAS_ENV: ` is this "
+        "run's environment line. **Begin EVERY later shell command** that runs `python3` or "
+        "names `$ATLAS_SESSION_ID` / `$ATLAS_PLUGIN_ROOT` with that exact `export ...` "
+        "statement, then a newline, then the command. Copy it unchanged; never edit it, never "
+        "mint another in the same run, never derive the root from `git rev-parse` or `pwd`.\n"
+        "   Inside a quoted heredoc (`<<'PY'`) the shell expands nothing, so a `\"$ATLAS_SESSION_ID\"` "
+        "written in Python source reaches Python as that literal text and the ledger refuses it "
+        "(`SESSION_ID_UNSAFE`). Wherever the canonical text puts `$ATLAS_SESSION_ID` inside "
+        "Python source, write the session id from your environment line instead (it is a short, "
+        "quote-free token you hold); in shell words outside a heredoc (argv, paths) leave "
+        "`$ATLAS_SESSION_ID` for the shell to expand.\n"
+        "3. `ping` on this host: run the block, then reply with the single line "
+        f"`{spec['ping_reply']}` (root and session id filled in from the environment line), "
+        "or with the `ATLAS-PRECONDITION-FAILED` line. This replaces the canonical ping reply "
+        "below.\n"
+        f"4. `invocation_form` on this host: {spec['invocation_form']}\n"
+        "   When it is `\"headless\"`, run the canonical **headless stop rule** (A4) before "
+        "TRIAGED on EVERY run, also when the task looks clear and CLARIFY would be skipped: "
+        "read the CLARIFY stage file's **Headless** bullet now, write every open question "
+        "(or `[]`) as that bullet specifies with the file-writing tool to "
+        "`.atlas/ambiguities-<session id>.json` in the target repository (in place of the "
+        "canonical `/tmp` path), then run, environment line first:\n\n"
+        "```\n" + HEADLESS_GATE_CMD + "\n```\n\n"
+        "   Exit 3: the run stops at CLARIFY awaiting input; print the questions and the run id "
+        "and END the run, changing nothing. Exit 0: continue to TRIAGED. Any other exit: stop "
+        "and report the line verbatim. The ledger refuses to freeze a headless run that did "
+        "not pass this gate.\n"
+        f"5. Dispatch call shape (measured): {spec['dispatch_shape']}\n"
+        "6. Record every dispatch as soon as the host returns its id, from the target "
+        "repository, with the environment line first:\n\n"
+        "```\n" + record + "\n```\n\n"
+        f"   `<model>` is {spec['dispatch_model']} Never invent an id: a dispatch whose id you "
+        "did not see returned is not recorded, and its result is not used.\n\n"
     )
 
 
@@ -452,7 +540,10 @@ def _runtime(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
         for group in _FROM_SCRIPTS_RE.findall(text):
             wanted.update(n.strip() for n in group.split(",") if n.strip())
         wanted.update(_SCRIPTS_REF_RE.findall(text))
-    queue = sorted((wanted & present) | {"__init__"})
+    extra = set(profile["runtime"].get("extra_modules", []))
+    if extra - present:
+        raise BundleError(f"runtime extra_modules not in {pkg}/: {sorted(extra - present)}")
+    queue = sorted((wanted & present) | extra | {"__init__"})
     closure: set[str] = set()
     while queue:
         mod = queue.pop()
