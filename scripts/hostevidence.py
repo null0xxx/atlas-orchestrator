@@ -933,9 +933,92 @@ def release_candidate(reader: GitReader) -> tuple[bool, str]:
         return True, "version %s differs from the newest reachable release tag v%s" % (version, newest)
     flipped = _newly_supported(reader, "v" + newest)
     if flipped:
-        return True, ("%s marked supported since v%s without a version bump -- a support claim is "
-                      "a release" % (", ".join(flipped), newest))
+        claims = None
+        try:
+            claims = load_claims(reader.read(CLAIM_FILE))
+        except GateInputError:
+            pass
+        active = []
+        evidenced = {}
+        for h in flipped:
+            spec = (claims or {}).get("evidence_required", {}).get(h)
+            anc = _host_evidenced_at_ancestor(reader, h, spec) if spec else None
+            if anc:
+                evidenced[h] = anc
+            else:
+                active.append(h)
+        if active:
+            return True, ("%s marked supported since v%s without a version bump -- a support claim is "
+                          "a release" % (", ".join(active), newest))
+        ev_details = ", ".join("%s support evidenced at %s" % (h, evidenced[h][:12]) for h in sorted(evidenced))
+        return False, "version %s equals the newest reachable release tag v%s (%s)" % (version, newest, ev_details)
     return False, "version %s equals the newest reachable release tag v%s" % (version, newest)
+
+
+def _host_evidenced_at_ancestor(reader: GitReader, host: str, spec: dict) -> str | None:
+    """Return ancestor commit SHA where host was validly evidenced, or None.
+
+    A host is already evidenced in history if:
+    1. The evidence record references/host-evidence/<host>.json exists and is valid.
+    2. The record was committed in an ancestor commit `c_ev` (c_ev != reader.sha).
+    3. At `c_ev`, the record's atlas_commit is an ancestor and diff from atlas_commit
+       touched ONLY references/host-evidence/**.
+    4. At `c_ev`, bundle digest matched the record.
+    5. At `c_ev`, evidence_problems had 0 problems, and host was marked supported.
+    """
+    rel = "%s/%s.json" % (EVIDENCE_DIR, host)
+    text = reader.read(rel)
+    if text is None:
+        return None
+    try:
+        record = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    atlas_commit = record.get("atlas_commit")
+    if not (isinstance(atlas_commit, str) and _HEX40.fullmatch(atlas_commit)):
+        return None
+    bundle_digest = record.get("bundle_tree_sha256")
+    if not (isinstance(bundle_digest, str) and _HEX64.fullmatch(bundle_digest)):
+        return None
+    if evidence_problems(record, host, spec):
+        return None
+
+    proc = _git(reader.repo, "log", "-n", "1", "--format=%H", reader.sha, "--", rel)
+    if proc.returncode != 0:
+        return None
+    c_ev = proc.stdout.decode().strip()
+    if not _HEX40.fullmatch(c_ev):
+        return None
+    if c_ev == reader.sha:
+        return None
+    if _git(reader.repo, "merge-base", "--is-ancestor", c_ev, reader.sha).returncode != 0:
+        return None
+    if _git(reader.repo, "merge-base", "--is-ancestor", atlas_commit, c_ev).returncode != 0:
+        return None
+    diff_proc = _git(reader.repo, "diff", "--name-only", "--no-renames", "-z", atlas_commit, c_ev)
+    if diff_proc.returncode != 0:
+        return None
+    paths = [p.decode() for p in diff_proc.stdout.split(b"\0") if p]
+    if changed_path_problems(paths, atlas_commit):
+        return None
+    try:
+        digest_at_c_ev = tree_digest_git(reader.repo, c_ev, spec["bundle"])
+    except CannotVerify:
+        return None
+    if digest_at_c_ev != bundle_digest:
+        return None
+    try:
+        c_ev_reader = GitReader(reader.repo, c_ev)
+        c_ev_claims = load_claims(c_ev_reader.read(CLAIM_FILE))
+        if c_ev_claims["hosts"].get(host) != "supported":
+            return None
+        if c_ev_claims["evidence_required"].get(host) != spec:
+            return None
+    except GateInputError:
+        return None
+    return c_ev
 
 
 def _evidence_hosts_supported(reader: GitReader) -> set[str] | None:

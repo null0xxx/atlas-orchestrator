@@ -1094,6 +1094,107 @@ class TestReleaseCandidate(_GitRepo):
         self.set_version("2.0.0")
         self.assertTrue(self.run_main("candidate")[1].startswith("candidate:"))
 
+    def test_support_flip_commit_a_without_evidence_is_a_candidate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertIn("antigravity marked supported since v1.0.0 without a version bump", why)
+        self.assertGateFails("no live evidence for this release", mode="release")
+
+    def test_support_flip_commit_b_adding_evidence_is_a_candidate_and_passes(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence()
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertIn("antigravity marked supported since v1.0.0 without a version bump", why)
+        problems, notes = he.check(self.repo, "HEAD", mode="release")
+        self.assertEqual(problems, [])
+        self.assertTrue(any("evidence bound to" in n for n in notes))
+
+    def test_subsequent_development_commit_inherits_evidence_and_is_not_candidate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        commit_b = self.add_evidence()
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        commit_c = self.commit("dev commit")
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertFalse(candidate)
+        self.assertIn("equals the newest reachable release tag v1.0.0", why)
+        self.assertIn("antigravity support evidenced at %s" % commit_b[:12], why)
+        problems, notes = he.check(self.repo, "HEAD", mode="release")
+        self.assertEqual(problems, [])
+        self.assertTrue(any("development commit" in n for n in notes))
+        rc, out, _ = self.run_main("candidate")
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.startswith("not-candidate:"))
+
+    def test_subsequent_development_commit_with_always_mode_still_enforces_sha_binding(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        commit_b = self.add_evidence()
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        self.commit("dev commit")
+        problems, _ = he.check(self.repo, "HEAD", mode="always")
+        self.assertTrue(any("the evidence is for a different artifact" in p for p in problems))
+        problems_b, _ = he.check(self.repo, commit_b, mode="always")
+        self.assertEqual(problems_b, [])
+
+    def test_subsequent_development_commit_with_changed_bundle_fails_always_mode_digest(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence()
+        _write(self.repo, "dist/antigravity/new.txt", "bundle change\n")
+        self.commit("bundle dev")
+        problems, _ = he.check(self.repo, "HEAD", mode="always")
+        self.assertTrue(any("the evidenced bundle is not the one being released" in p for p in problems))
+
+    def test_subsequent_commit_with_invalid_ancestor_evidence_fails_closed_as_candidate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence({})
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        self.commit("dev commit")
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertIn("antigravity marked supported since v1.0.0 without a version bump", why)
+        self.assertGateFails("antigravity evidence: missing key", mode="release")
+
+    def test_tagging_development_commit_makes_it_a_candidate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence()
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        self.commit("dev commit")
+        _git(self.repo, "tag", "-a", "v1.0.1", "-m", "r")
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertIn("v1.0.1", why)
+        self.assertGateFails("the evidence is for a different artifact", mode="release")
+
+    def test_bumping_version_on_development_commit_makes_it_a_candidate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence()
+        _write(self.repo, "scripts/core.py", "X = 5\n")
+        self.commit("dev commit")
+        self.set_version("1.0.1")
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertIn("differs from the newest reachable release tag v1.0.0", why)
+        self.assertGateFails("the evidence is for a different artifact", mode="release")
+
+    def test_subsequent_commit_touching_evidence_record_is_a_candidate(self):
+        _git(self.repo, "tag", "-a", "v1.0.0", "-m", "r")
+        self.set_claims("supported")
+        self.add_evidence()
+        _write(self.repo, "references/host-evidence/antigravity.json", "{}")
+        self.commit("bad evidence")
+        candidate, why = he.release_candidate(he.GitReader(self.repo, "HEAD"))
+        self.assertTrue(candidate)
+        self.assertGateFails("missing key", mode="release")
+
 
 class TestReleaseProcedure(_GitRepo):
     """M3: the documented order passes, end to end, and the old order does not."""
