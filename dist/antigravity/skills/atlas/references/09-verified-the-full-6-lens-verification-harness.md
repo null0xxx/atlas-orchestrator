@@ -238,6 +238,21 @@ cmd = runcheck.discover_verify_cmd(st.get("verify_cmd", ""), review_root)
 rc = runcheck.run(cmd, review_root, timeout_s=1500, mem_limit_mb=2048)
 ctxstore.write_artifact(".atlas", run, "runcheck.json", rc)
 
+# B5 (#44): Red-to-green differential for test-first evidence (advisory, never blocks the gate)
+try:
+    from scripts import redgreen
+    redgreen.execute_differential_pipeline(
+        st,
+        session_id=run,
+        repo_root=".",
+        change_root=review_root,
+        baseline_sha=st.get("baseline_sha"),
+        base_dir=".atlas",
+        test_cmd=cmd,
+    )
+except Exception:
+    pass
+
 # Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
 config = {"debug_tokens": st.get("debug_tokens", []), "test_glob": st.get("test_glob", "")}
 lint_defects = quality.lint_deliverable(changed_files, test_files, config)
