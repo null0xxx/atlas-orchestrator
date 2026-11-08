@@ -40,9 +40,11 @@
   Read it back with `ctxstore.read_artifact(".atlas","$ATLAS_SESSION_ID","review_root")`). **Cap the
   coder's scope** so one dispatch is unlikely to exceed the working timeout estimate (see Timeout
   handling). A REFINE re-dispatch reuses the **same** `review_root`, so every pass writes and is
-  verified against one tree. Include the `.atlas/<run_id>/skills.json` selection from GROUNDED (read it back with
-  `ctxstore.read_artifact(".atlas","$ATLAS_SESSION_ID","skills.json")`, absent → `[]`) and inject per the GROUNDED
-  selection policy: TOP-1 body as ACTIVE skill, remaining top-3 advisory — never widens `scope_paths`.
+  verified against one tree. Resolve each contract skill selected for `elite-coder`
+  (`scripts/activation_contract.py` `resolve_skill_load`) with the assigned `dispatch_id`, and record
+  `loaded`. Inject the skill instructions rendered by `render_skill_injection` (SAFE-2 wrapped) as
+  the **ACTIVE skill** — never widens `scope_paths`. If missing or corrupt, record `loaded: MISSING`
+  and proceed without active skill instructions.
 - **GRAPH_LOOKUP — inject the current run-state graph as architectural-state DATA (HINT, never a gate).**
   Also assemble into the elite-coder packet the run's *current architectural state* — the
   **"current run state graph"** — by calling `contextgraph.graph_lookup(".atlas", "$ATLAS_SESSION_ID")`
@@ -82,10 +84,18 @@
     ```
     python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
     import os, sys
-    from scripts import coder_telemetry
+    from scripts import activation_contract, coder_telemetry
+    run = os.environ.get("ATLAS_SESSION_ID", "")
     coder_telemetry.main(["record", "--base", ".atlas",
-                          "--run-id", os.environ.get("ATLAS_SESSION_ID", ""),
+                          "--run-id", run,
                           "--coder-output-file", sys.argv[1]])
+    try:
+        content = open(sys.argv[1], encoding="utf-8").read()
+        claims = activation_contract.extract_claims("elite-coder", content, dispatch_id="coder-dispatch")
+        for c in claims:
+            activation_contract.record_activation(".atlas", run, "claimed", c)
+    except Exception:
+        pass
     PY
     ```
 - **Record the CODED dispatch marker (REQUIRED — dispatch-integrity).** Immediately after that

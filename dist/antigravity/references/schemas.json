@@ -170,5 +170,38 @@
       "sha256": "str",
       "bytes": "int"
     }
+  },
+  "activation-ledger": {
+    "required": {
+      "selected": "list",
+      "loaded": "list",
+      "claimed": "list",
+      "observed": "list"
+    }
+  },
+  "activation-entry": {
+    "required": {
+      "skill": "str",
+      "dispatch_id": "str",
+      "status": "str"
+    },
+    "optional": {
+      "stage": "str",
+      "role": "str",
+      "trigger": "str",
+      "path": "str",
+      "files": "list",
+      "reason": "str",
+      "details": "dict"
+    },
+    "values": {
+      "status": [
+        "SELECTED",
+        "LOADED",
+        "MISSING",
+        "CLAIMED",
+        "OBSERVED"
+      ]
+    }
   }
 }
