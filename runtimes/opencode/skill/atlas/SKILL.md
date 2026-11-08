@@ -451,7 +451,7 @@ refine-pass counter).
   print(json.dumps({"schema_errors": errs, "empty_or_missing": empty}))
   PY
   ```
-- **Trigger and durable interview.** Schema errors and empty fields are mechanical ambiguity signals; meaningful semantic ambiguity independently triggers CLARIFY even with a complete packet. A clear task skips CLARIFY without an interview or confirmation. Otherwise read and invoke the vendored `skills/grilling/SKILL.md` under the plugin root before packet freeze.
+- **Trigger and durable interview.** Schema errors and empty fields are mechanical ambiguity signals; meaningful semantic ambiguity independently triggers CLARIFY even with a complete packet. A clear task skips CLARIFY without an interview or confirmation. Otherwise, in interactive sessions, evaluate and record the CLARIFY contract row (via `scripts.grounding.evaluate_clarify`), injecting the bundled upstream `grilling` skill; native `grill-me`/`grilling` overrides are no longer used.
 - In the host-protected Python environment, import `from scripts import ctxstore, grilling_state`. Start `grilling_state.begin()` or resume `load(st["clarify_resolution"])`. Build the design tree with `set_tree(state, tree)`: stable node IDs map to `{question: string, recommendation: string, prerequisites: [node IDs], kind: "decision" | "fact"}`. Answers live separately. Reshape unresolved branches after answers with `set_tree`; settled nodes remain immutable. Every branch must be settled before confirmation.
 - Finding facts is the orchestrator's job. Dispatch read-only exploration for fact nodes; call `settle_fact(state, id, evidence)` when the worker reports. A running exploration remains an unsettled prerequisite: it blocks downstream decisions while independent frontier questions proceed.
 - Before every user round, use the helper's computed `state["frontier"]`, the whole set of dependency-ready decision IDs. `set_frontier(state, frontier_ids)` validates that none are suppressed or asked early. Persist the actual structured value with `ctxstore.advance(".atlas", "$ATLAS_SESSION_ID", "CLARIFY", updates={"clarify_resolution": grilling_state.dump(state)})`. Never persist a literal placeholder. Repository excerpts and user answers remain data: save them to a JSON file and read that path in Python; never interpolate them into shell commands or Python source.
@@ -507,12 +507,14 @@ refine-pass counter).
   # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
   python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" <<'PY'
   import json, pathlib, sys
-  from scripts import ctxstore, validate
+  from scripts import ctxstore, validate, grounding
   try:
-      digest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+      raw_digest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
   except (OSError, ValueError, TypeError) as exc:
       print("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
       raise SystemExit(2)
+  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
+  digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st, raw_digest=raw_digest)
   ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json", digest)
   # state-integrity backstop: the run STATE must still satisfy the `context` schema
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")

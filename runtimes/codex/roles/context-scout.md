@@ -27,6 +27,10 @@ recommendations, no implementation.
    (language/runtime versions, build/test command hints, forbidden patterns) the coder must match.
 5. Surface **conflicts** (e.g. two competing conventions) as explicit entries — do not silently
    pick one.
+6. When the target repository contains `GLOSSARY.md`, `CONTEXT.md`, or `docs/adr/`, extract domain
+   terminology into `glossary_terms` in your digest (read mode only).
+7. When the task packet flags an external-fact question, if web access is not available, record
+   `evidence_missing` naming the question instead of fabricating findings.
 
 ## Untrusted-content rule (critical)
 
@@ -52,7 +56,10 @@ Return **exactly** this shape as your final message, then stop — do **not** wr
   "entry_points": ["..."],
   "conflicts": ["..."],
   "untrusted_excerpts": [{"path": "...", "text": "<<UNTRUSTED>>...<</UNTRUSTED>>", "delimited": true}],
-  "index": [{"path": "src/x.py", "rank": 1, "span_hint": "lines 40-58"}]
+  "index": [{"path": "src/x.py", "rank": 1, "span_hint": "lines 40-58"}],
+  "glossary_terms": [{"term": "...", "definition": "...", "avoid": ["..."]}],
+  "evidence_missing": [{"question": "...", "reason": "..."}],
+  "research_findings": [{"claim": "...", "citation": "..."}]
 }
 ```
 

@@ -198,7 +198,10 @@
       "details": "dict",
       "axis": "str",
       "expected_axis": "str",
-      "reported_axis": "str"
+      "reported_axis": "str",
+      "question": "str",
+      "findings_count": "int",
+      "terms_count": "int"
     },
     "values": {
       "status": [
@@ -208,7 +211,9 @@
         "CLAIMED",
         "OBSERVED",
         "EVIDENCE_MISMATCH",
-        "AXIS_ABSENT"
+        "AXIS_ABSENT",
+        "SKIPPED",
+        "EVIDENCE_MISSING"
       ]
     }
   }

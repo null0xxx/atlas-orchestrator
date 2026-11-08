@@ -70,7 +70,7 @@ INIT → INTENT_CAPTURED → [CLARIFY] → TRIAGED → GROUNDED → CODED → VE
   - `success_criteria`: ordered, falsifiable acceptance criteria.
   - `verify_cmd`: the command to test and verify the implementation (e.g. `pytest`, `npm test`, `go test`).
   - `scope_paths`: file or directory boundaries.
-- If intent is ambiguous or prerequisites are missing, enter `CLARIFY` using `ask_question` or structured questions. Settle all decisions, then advance to `TRIAGED`.
+- If intent is ambiguous or prerequisites are missing, enter `CLARIFY` in interactive sessions, evaluating the contract row via `scripts.grounding.evaluate_clarify` with bundled upstream `grilling` (native `grill-me`/`grilling` overrides are retired); headless runs enforce the A4 stop rule. Settle all decisions, then advance to `TRIAGED`.
 
 ### Stage 3: `TRIAGED` & `GROUNDED`
 - Dispatch `context-scout`:
@@ -82,7 +82,7 @@ INIT → INTENT_CAPTURED → [CLARIFY] → TRIAGED → GROUNDED → CODED → VE
     "Model": "flash"
   })
   ```
-- Receive the grounding context JSON digest from `context-scout`. Persist to `.atlas/<run_id>/context.json` using `scripts/ctxstore.py`.
+- Receive the grounding context JSON digest from `context-scout`. Enrich and persist to `.atlas/<run_id>/context.json` using `scripts.grounding.ground_scout_digest`.
 - Advance state to `GROUNDED`, then `CODED`.
 
 ### Stage 4: `CODED`

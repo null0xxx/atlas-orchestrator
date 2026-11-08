@@ -17,12 +17,14 @@
   # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
   python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" <<'PY'
   import json, pathlib, sys
-  from scripts import ctxstore, validate
+  from scripts import ctxstore, validate, grounding
   try:
-      digest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
+      raw_digest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
   except (OSError, ValueError, TypeError) as exc:
       print("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
       raise SystemExit(2)
+  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
+  digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st, raw_digest=raw_digest)
   ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json", digest)
   # state-integrity backstop: the run STATE must still satisfy the `context` schema
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")

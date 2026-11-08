@@ -65,6 +65,9 @@ def get_contract_entries(
     archetype: str = "feature",
     host: str = "antigravity",
     target_files: list[str] | None = None,
+    interactive: bool = True,
+    has_ambiguity: bool = True,
+    external_fact_question: str | None = None,
 ) -> list[dict]:
     """Return deterministic contract entries matching stage, role, archetype, and host.
 
@@ -108,12 +111,20 @@ def get_contract_entries(
             })
 
     elif stage == "GROUNDED" and role == "context-scout":
-        # Scout in GROUNDED
-        if target_files:
+        # Scout in GROUNDED: domain-modeling and research
+        if target_files is not None:
             lower_targets = {f.lower() for f in target_files}
             if any(
                 k in lower_targets
-                for k in ("glossary.md", "context.md", "docs/adr", "docs/adr/")
+                for k in (
+                    "glossary.md",
+                    "context.md",
+                    "glossary-map.md",
+                    "docs/adr",
+                    "docs/adr/",
+                    "adr",
+                    "adr/",
+                )
             ):
                 entries.append({
                     "skill": "domain-modeling",
@@ -122,16 +133,52 @@ def get_contract_entries(
                     "trigger": "target contains domain documentation",
                     "status": "SELECTED",
                 })
+            else:
+                entries.append({
+                    "skill": "domain-modeling",
+                    "stage": stage,
+                    "role": role,
+                    "trigger": "target contains domain documentation",
+                    "status": "SKIPPED",
+                    "reason": "no domain documentation in target",
+                })
+        else:
+            entries.append({
+                "skill": "domain-modeling",
+                "stage": stage,
+                "role": role,
+                "trigger": "target contains domain documentation",
+                "status": "SELECTED",
+            })
+
+        if external_fact_question:
+            entries.append({
+                "skill": "research",
+                "stage": stage,
+                "role": role,
+                "trigger": "packet flags external-fact question",
+                "status": "SELECTED",
+                "question": external_fact_question,
+            })
 
     elif stage == "CLARIFY" and role == "root":
-        # Interactive clarification
-        entries.append({
-            "skill": "grilling",
-            "stage": stage,
-            "role": role,
-            "trigger": "interactive intent clarification",
-            "status": "SELECTED",
-        })
+        if interactive and has_ambiguity:
+            entries.append({
+                "skill": "grilling",
+                "stage": stage,
+                "role": role,
+                "trigger": "interactive intent clarification",
+                "status": "SELECTED",
+            })
+        elif not interactive:
+            entries.append({
+                "skill": "grilling",
+                "stage": stage,
+                "role": role,
+                "trigger": "headless stop rule",
+                "status": "SKIPPED",
+                "reason": "headless execution requires A4 stop rule",
+            })
 
     elif stage == "VERIFIED":
         if role == "correctness-critic":
@@ -353,11 +400,34 @@ def extract_claims(role: str, role_output: str | None, dispatch_id: str) -> list
             })
             return claims
 
-    # 2. Fallback for elite-coder: if output signals STATUS: COMPLETE, coder claims tdd
+    # 2. Fallbacks by role:
     if role == "elite-coder":
         if _STATUS_COMPLETE_RE.search(text):
             claims.append({
                 "skill": "tdd",
+                "dispatch_id": dispatch_id,
+                "role": role,
+                "status": "CLAIMED",
+            })
+    elif role == "context-scout":
+        if "glossary_terms" in text or "domain-modeling" in text.lower():
+            claims.append({
+                "skill": "domain-modeling",
+                "dispatch_id": dispatch_id,
+                "role": role,
+                "status": "CLAIMED",
+            })
+        if "evidence_missing" in text or "research_findings" in text or "research" in text.lower():
+            claims.append({
+                "skill": "research",
+                "dispatch_id": dispatch_id,
+                "role": role,
+                "status": "CLAIMED",
+            })
+    elif role == "root":
+        if "grilling" in text.lower() or "clarify_resolution" in text:
+            claims.append({
+                "skill": "grilling",
                 "dispatch_id": dispatch_id,
                 "role": role,
                 "status": "CLAIMED",
@@ -406,11 +476,31 @@ def render_skill_injection(
             f"> Advisory gap: failed reading upstream skill {skill_name!r}: {exc}.\n"
         )
 
-    atlas_note = (
-        f"Atlas note: role {role} on {host}. The following instructions are bundled "
-        f"from upstream mattpocock/skills (v1.3.2). Atlas isolates your execution to your "
-        f"scoped worktree. Follow this discipline and self-verify before reporting COMPLETE.\n\n"
-    )
+    if skill_name == "domain-modeling":
+        atlas_note = (
+            f"Atlas note: role {role} on {host}. domain-modeling is active in read-only mode "
+            f"(write mode disabled). Extract and reconcile project terminology from existing "
+            f"GLOSSARY.md, CONTEXT.md, or docs/adr/ into the scout digest.\n\n"
+        )
+    elif skill_name == "research":
+        atlas_note = (
+            f"Atlas note: role {role} on {host}. The scout itself is the research worker; "
+            f"write mode is disabled; cited findings are folded into the scout digest. When "
+            f"web access is not granted by the host, record evidence_missing naming the "
+            f"question without fabricating facts.\n\n"
+        )
+    elif skill_name == "grilling":
+        atlas_note = (
+            f"Atlas note: role {role} on {host}. Upstream grilling is injected for interactive "
+            f"intent clarification. Work the design tree in rounds; frontier questions are asked "
+            f"and settled before packet freeze. In headless runs, the A4 stop rule takes precedence.\n\n"
+        )
+    else:
+        atlas_note = (
+            f"Atlas note: role {role} on {host}. The following instructions are bundled "
+            f"from upstream mattpocock/skills (v1.3.2). Atlas isolates your execution to your "
+            f"scoped worktree. Follow this discipline and self-verify before reporting COMPLETE.\n\n"
+        )
 
     wrapped = safewrap.wrap_untrusted(f"upstream-skill:{skill_name}", body)
     return atlas_note + wrapped
