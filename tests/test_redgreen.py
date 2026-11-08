@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import unittest
 
-from scripts import activation_contract, ctxstore, isolrun, redgreen
+from unittest import mock
+
+from scripts import activation_contract, ctxstore, redgreen
 
 
 class TestTestDiscoverySeam(unittest.TestCase):
@@ -102,7 +104,7 @@ class TestDifferentialExecutionSeam(unittest.TestCase):
     def test_run_differential_step_classifies_red_assertion_on_confirmed_assertion(self):
         with tempfile.TemporaryDirectory() as td:
             script = pathlib.Path(td) / "run_fail.py"
-            script.write_text("import sys; sys.stderr.write('AssertionError: expected True got False\\n'); sys.exit(1)")
+            script.write_text("assert False, 'expected True got False'\n")
             res = redgreen.run_differential_step(
                 ["python3", str(script)],
                 cwd=td,
@@ -112,6 +114,94 @@ class TestDifferentialExecutionSeam(unittest.TestCase):
             self.assertEqual(res["status"], "red_assertion")
             self.assertEqual(res["exit_code"], 1)
             self.assertIn("AssertionError", res["output"])
+
+    def test_run_differential_step_rejects_unanchored_error_text_without_test_runner(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Script just printing error text or 'Expected:' without a test traceback
+            script = pathlib.Path(td) / "fake_fail.py"
+            script.write_text("import sys; sys.stderr.write('AssertionError: fake error\\nExpected: 5\\n'); sys.exit(1)")
+            res = redgreen.run_differential_step(
+                ["python3", str(script)],
+                cwd=td,
+                runner_type="root",
+                selected_tests=["fake_fail.py"],
+            )
+            self.assertEqual(res["status"], "generic_failure")
+            self.assertEqual(res["exit_code"], 1)
+
+    def test_run_differential_step_classifies_mixed_assertion_and_crash_as_mixed_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Real unittest suite where one test fails an assertion and another crashes
+            script = pathlib.Path(td) / "test_mixed.py"
+            script.write_text(
+                "import unittest\n"
+                "class TestMixed(unittest.TestCase):\n"
+                "    def test_assert(self):\n"
+                "        self.assertEqual(1, 2)\n"
+                "    def test_crash(self):\n"
+                "        1 / 0\n"
+                "if __name__ == '__main__':\n"
+                "    unittest.main()\n"
+            )
+            res = redgreen.run_differential_step(
+                ["python3", str(script)],
+                cwd=td,
+                runner_type="root",
+                selected_tests=["test_mixed.py"],
+            )
+            self.assertEqual(res["status"], "mixed_failure")
+            self.assertEqual(res["exit_code"], 1)
+
+    def test_run_differential_step_partial_selected_tests_execution_is_not_green(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Two tests selected, but command/output only ran one of them
+            t1 = pathlib.Path(td) / "test_one.py"
+            t1.write_text("print('test_one ... ok\\n\\nRan 1 test in 0.001s\\n\\nOK')")
+            t2 = pathlib.Path(td) / "test_two.py"
+            t2.write_text("print('test_two ... ok\\n\\nRan 1 test in 0.001s\\n\\nOK')")
+            res = redgreen.run_differential_step(
+                ["python3", str(t1)],
+                cwd=td,
+                runner_type="root",
+                selected_tests=["test_one.py", "test_two.py"],
+            )
+            self.assertEqual(res["status"], "selected_tests_not_run")
+            self.assertFalse(res["selected_tests_evidenced"])
+
+    def test_run_differential_step_directory_match_alone_does_not_evidence_selected_tests(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Command names directory 'tests' but output is non-verbose with no test records
+            sub = pathlib.Path(td) / "tests"
+            sub.mkdir()
+            script = sub / "test_foo.py"
+            script.write_text("print('Ran 1 test in 0.001s\\n\\nOK')")
+            res = redgreen.run_differential_step(
+                ["python3", "-c", "import sys; print('Ran 1 test in 0.001s\\n\\nOK')"],
+                cwd=td,
+                runner_type="root",
+                selected_tests=["tests/test_foo.py"],
+            )
+            self.assertEqual(res["status"], "selected_tests_not_run")
+            self.assertFalse(res["selected_tests_evidenced"])
+
+    def test_run_differential_step_all_selected_tests_evidenced_with_runner_records(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Verbose runner output mentioning all selected tests
+            output_script = pathlib.Path(td) / "run_all.py"
+            output_script.write_text(
+                "print('test_a (tests.test_a.TestA) ... ok\\n"
+                "test_b (tests.test_b.TestB) ... ok\\n\\n"
+                "Ran 2 tests in 0.002s\\n\\nOK')\n"
+            )
+            res = redgreen.run_differential_step(
+                ["python3", str(output_script)],
+                cwd=td,
+                runner_type="root",
+                selected_tests=["tests/test_a.py", "tests/test_b.py"],
+            )
+            self.assertEqual(res["status"], "green")
+            self.assertTrue(res["selected_tests_evidenced"])
+            self.assertEqual(res["test_count"], 2)
 
     def test_run_differential_step_classifies_runtime_crash_separately(self):
         with tempfile.TemporaryDirectory() as td:
@@ -366,6 +456,45 @@ class TestDifferentialPipeline(unittest.TestCase):
         self.assertEqual(res["differential"], "claimed-only")
         self.assertEqual(res["status"], "change-failed")
 
+    def test_pipeline_mixed_failure_records_claimed_only_and_missing_in_ledger(self):
+        session_id_mixed = "sess-mixed"
+        ctxstore.init_run(str(self.base_dir), session_id_mixed, {"intent": "mixed"})
+
+        # Baseline calc returns 0, so test_assert fails assertion.
+        # But test_crash raises ZeroDivisionError, creating a mixed failure.
+        (self.change_root / "tests" / "test_calc.py").write_text(
+            "import pathlib, sys, unittest\n"
+            "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))\n"
+            "from src.calc import add\n"
+            "class TestM(unittest.TestCase):\n"
+            "    def test_assert(self):\n"
+            "        self.assertEqual(add(2, 3), 5)\n"
+            "    def test_crash(self):\n"
+            "        1 / 0\n"
+            "if __name__ == '__main__':\n"
+            "    unittest.main()\n"
+        )
+
+        res = redgreen.execute_differential_pipeline(
+            task_packet={"baseline_sha": self.baseline_sha},
+            session_id=session_id_mixed,
+            repo_root=self.repo,
+            change_root=self.change_root,
+            baseline_sha=self.baseline_sha,
+            base_dir=str(self.base_dir),
+            test_cmd="python3 tests/test_calc.py",
+        )
+        self.assertEqual(res["differential"], "claimed-only")
+        self.assertEqual(res["status"], "mixed-failure")
+
+        # Verify ledger has tdd MISSING with mixed-failure reason
+        ledger = activation_contract.load_activations(str(self.base_dir), session_id_mixed)
+        observed = ledger.get("observed", [])
+        tdd_entries = [e for e in observed if e.get("skill") == "tdd"]
+        self.assertEqual(len(tdd_entries), 1)
+        self.assertEqual(tdd_entries[0]["status"], "MISSING")
+        self.assertEqual(tdd_entries[0]["reason"], "mixed-failure")
+
     def test_pipeline_unisolated_runner_forces_claimed_only_and_missing_in_ledger(self):
         session_id_uniso = "sess-uniso"
         ctxstore.init_run(str(self.base_dir), session_id_uniso, {"intent": "uniso"})
@@ -444,20 +573,19 @@ class TestDifferentialPipeline(unittest.TestCase):
             self.assertGreater(len(res["persistence_errors"]), 0)
 
     def test_pipeline_cleans_up_worktree_on_failure(self):
-        # Verify that if an exception is raised, worktree is cleaned up
+        # Verify that if an exception is raised, worktree is cleaned up and exception propagates
         wt_dir = self.repo / ".atlas" / "sess-fail-clean" / "baseline-worktree"
-        try:
-            redgreen.execute_differential_pipeline(
-                task_packet={"baseline_sha": self.baseline_sha},
-                session_id="sess-fail-clean",
-                repo_root=self.repo,
-                change_root=self.change_root,
-                baseline_sha=self.baseline_sha,
-                base_dir=str(self.base_dir),
-                test_cmd=None,  # Invalid command -> raises or fails
-            )
-        except Exception:
-            pass
+        with mock.patch("scripts.redgreen.run_differential_step", side_effect=RuntimeError("simulated step crash")):
+            with self.assertRaises(RuntimeError):
+                redgreen.execute_differential_pipeline(
+                    task_packet={"baseline_sha": self.baseline_sha},
+                    session_id="sess-fail-clean",
+                    repo_root=self.repo,
+                    change_root=self.change_root,
+                    baseline_sha=self.baseline_sha,
+                    base_dir=str(self.base_dir),
+                    test_cmd="python3 tests/test_calc.py",
+                )
         self.assertFalse(wt_dir.exists())
 
 

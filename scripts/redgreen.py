@@ -36,20 +36,6 @@ _ENVIRONMENTAL_EXIT_CODES: frozenset[int] = frozenset({
 
 _MAX_OUTPUT_CHARS = 32 * 1024  # 32KB cap for captured output
 
-# Recognized assertion failure signatures
-_ASSERTION_PATTERNS: tuple[str, ...] = (
-    "AssertionError",
-    "assert ",
-    "assert\n",
-    "E   assert",
-    "assertion failed",
-    "FAILED (failures=",
-    "ERR_ASSERTION",
-    "FAIL: test_",
-    "--- FAIL:",
-    "Expected:",
-)
-
 # Runtime crash signatures (unhandled exceptions, not assertions)
 _CRASH_PATTERNS: tuple[str, ...] = (
     "ZeroDivisionError:",
@@ -105,8 +91,8 @@ def discover_new_and_changed_tests(
         selected_tests = sorted(candidate_rel_paths)
     else:
         for rel in sorted(candidate_rel_paths):
-            disk_content = (c_root / rel).read_bytes()
             try:
+                disk_content = (c_root / rel).read_bytes()
                 res = subprocess.run(
                     ["git", "-C", str(root), "show", f"{baseline_sha}:{rel}"],
                     capture_output=True,
@@ -135,6 +121,131 @@ def discover_new_and_changed_tests(
 
 
 # --------------------------------------------------------------------------- Seam 2: Differential Step Execution
+def _is_test_evidenced(t_rel: str, cmd_str: str, output: str) -> bool:
+    """True iff there is specific evidence that t_rel was executed or collected by the runner.
+
+    Does NOT accept matching directory names (e.g. 'tests/') or a single file match
+    as evidence for other files.
+    """
+    t_path = pathlib.PurePosixPath(t_rel)
+    rel_posix = t_path.as_posix()
+    name = t_path.name
+    stem = t_path.stem
+    mod_repr = rel_posix.replace("/", ".").removesuffix(".py")
+
+    # 1. Exact file or relative path passed as distinct argument in command line
+    # Matches e.g. "python3 tests/test_calc.py" or "/abs/path/tests/test_calc.py"
+    arg_pattern = re.compile(
+        r'(?:^|[\s\'"/])' + re.escape(rel_posix) + r'(?:$|[\s\'"])'
+        r'|(?:^|[\s\'"/])' + re.escape(name) + r'(?:$|[\s\'"])'
+    )
+    if arg_pattern.search(cmd_str):
+        return True
+
+    # Also module syntax in command, e.g. -m tests.test_calc
+    if re.search(r'(?:^|[\s\'"])' + re.escape(mod_repr) + r'(?:$|[\s\'"])', cmd_str):
+        return True
+
+    # 2. Runner execution records in output
+    # Unittest verbose / summary lines:
+    if re.search(r'\([^)]*\b' + re.escape(stem) + r'\b[^)]*\)\s*\.\.\.\s*(?:ok|FAIL|ERROR|skipped)', output):
+        return True
+    if re.search(r'(?:FAIL|ERROR):\s+\w+\s+\([^)]*\b' + re.escape(stem) + r'\b[^)]*\)', output):
+        return True
+    if re.search(r'File\s+["\'][^"\']*\b' + re.escape(name) + r'["\']', output):
+        return True
+
+    # Pytest execution/collection lines:
+    if re.search(r'\b' + re.escape(rel_posix) + r'(?:::|\s+[\.sFExX]+|\s+(?:PASSED|FAILED|SKIPPED|ERROR))', output):
+        return True
+    if re.search(r'\b' + re.escape(name) + r'(?:::|\s+[\.sFExX]+|\s+(?:PASSED|FAILED|SKIPPED|ERROR))', output):
+        return True
+
+    # Jest / Vitest / Node test runner lines:
+    if re.search(r'(?:PASS|FAIL)\s+.*\b' + re.escape(name), output):
+        return True
+
+    # Cargo test:
+    if re.search(r'test\s+\b' + re.escape(stem) + r'::', output):
+        return True
+
+    # Go test:
+    if re.search(r'(?:=== RUN|---\s+(?:PASS|FAIL)):\s+\w*' + re.escape(stem), output, re.IGNORECASE):
+        return True
+
+    return False
+
+
+def _detect_runner_assertion(output: str) -> bool:
+    """True iff output contains an assertion failure confirmed by a supported runner or traceback.
+
+    Requires corroboration from runner failure markers or an active Python traceback;
+    rejects uncorroborated text like bare 'assert' or 'Expected:'.
+    """
+    # 1. Python traceback ending with AssertionError:
+    if "Traceback (most recent call last):" in output and bool(
+        re.search(r"^\s*AssertionError(?::|\s*$)", output, re.MULTILINE)
+    ):
+        return True
+
+    # 2. Python unittest failure records:
+    has_ut_fail = bool(re.search(r"^FAIL:\s+\w+", output, re.MULTILINE))
+    has_ut_failures = bool(re.search(r"FAILED\s+\((?:.*, )?failures=[1-9]", output))
+    if (has_ut_fail or has_ut_failures) and (
+        "AssertionError" in output
+        or bool(re.search(r"self\.assert\w+", output))
+        or "assertion failed" in output.lower()
+    ):
+        return True
+
+    # 3. Pytest failure records:
+    has_pytest_fail = bool(re.search(r"^FAILED\s+\S+", output, re.MULTILINE))
+    has_pytest_failures = "=== FAILURES ===" in output or "=== short test summary info ===" in output
+    has_pytest_assert = (
+        bool(re.search(r"^E\s+assert\b", output, re.MULTILINE))
+        or bool(re.search(r"^E\s+AssertionError", output, re.MULTILINE))
+        or "AssertionError" in output
+    )
+    if (has_pytest_fail or has_pytest_failures) and has_pytest_assert:
+        return True
+
+    # 4. Cargo test failure records:
+    if "test result: FAILED" in output and (
+        "assertion failed:" in output or ("panicked at" in output and "assertion" in output)
+    ):
+        return True
+
+    # 5. Go test failure records:
+    if bool(re.search(r"^--- FAIL:\s+\w+", output, re.MULTILINE)) and (
+        "assert" in output.lower()
+        or "!=" in output
+        or "expected" in output.lower()
+        or "got" in output.lower()
+    ):
+        return True
+
+    # 6. Jest / Vitest / Node test runner lines:
+    if (bool(re.search(r"^\s*FAIL\s+\S+", output, re.MULTILINE)) or "ERR_ASSERTION" in output) and (
+        "expect(" in output or "AssertionError" in output or "ERR_ASSERTION" in output
+    ):
+        return True
+
+    return False
+
+
+def _detect_runner_crash(output: str) -> bool:
+    """True iff output contains an unhandled runtime crash or runner error."""
+    if any(p in output for p in _CRASH_PATTERNS):
+        return True
+    if bool(re.search(r"FAILED\s+\((?:.*, )?errors=[1-9]", output)):
+        return True
+    if bool(re.search(r"^ERROR:\s+\w+", output, re.MULTILINE)):
+        return True
+    if bool(re.search(r"\b[1-9]\d*\s+errors?\b", output)):
+        return True
+    return False
+
+
 def run_differential_step(
     cmd: str | list[str],
     cwd: str | pathlib.Path,
@@ -147,10 +258,10 @@ def run_differential_step(
 ) -> dict:
     """Run tests under isolrun.run_restricted and classify output status.
 
-    Returns dict with status ('green', 'red_assertion', 'runtime_crash', 'syntax_error',
-    'generic_failure', 'no_tests_run', 'selected_tests_not_run', 'import_error',
-    'dependency_error', 'timeout', 'environmental_error'), exit_code, output,
-    test_count, selected_tests_evidenced, and isolation details.
+    Returns dict with status ('green', 'red_assertion', 'runtime_crash', 'mixed_failure',
+    'syntax_error', 'generic_failure', 'no_tests_run', 'selected_tests_not_run',
+    'import_error', 'dependency_error', 'timeout', 'environmental_error'), exit_code,
+    output, test_count, selected_tests_evidenced, and isolation details.
     """
     path_label = "coder" if runner_type == "coder" else "root"
     if isinstance(cmd, str):
@@ -213,24 +324,10 @@ def run_differential_step(
     # Check evidence that selected tests executed
     selected_evidenced = True
     if selected_tests:
-        selected_evidenced = False
         for t in selected_tests:
-            t_path = pathlib.PurePosixPath(t)
-            t_name = t_path.name
-            t_stem = t_path.stem
-            if (
-                t in cmd_str
-                or t_name in cmd_str
-                or t in combined_output
-                or t_name in combined_output
-                or t_stem in combined_output
-            ):
-                selected_evidenced = True
+            if not _is_test_evidenced(t, cmd_str, combined_output):
+                selected_evidenced = False
                 break
-            if any(part in cmd_str for part in t_path.parts[:-1]):
-                if parsed_count > 0 and rc == 0:
-                    selected_evidenced = True
-                    break
 
     is_exec_failure = (
         "FileNotFoundError" in stderr
@@ -258,8 +355,8 @@ def run_differential_step(
         or is_exec_failure
     )
 
-    has_assertion = any(p in combined_output for p in _ASSERTION_PATTERNS)
-    has_crash = any(p in combined_output for p in _CRASH_PATTERNS)
+    has_assertion = _detect_runner_assertion(combined_output)
+    has_crash = _detect_runner_crash(combined_output)
 
     # Classify status
     if timed_out or rc == 124:
@@ -279,6 +376,8 @@ def run_differential_step(
             status = "selected_tests_not_run"
         else:
             status = "green"
+    elif has_assertion and has_crash:
+        status = "mixed_failure"
     elif has_assertion:
         status = "red_assertion"
     elif has_crash:
@@ -448,7 +547,15 @@ def execute_differential_pipeline(
                     differential = "claimed-only"
                     status = "baseline-passed"
                     reason = "baseline-passed"
-                elif b_stat in ("import_error", "syntax_error", "runtime_crash", "generic_failure", "no_tests_run"):
+                elif b_stat in (
+                    "import_error",
+                    "syntax_error",
+                    "runtime_crash",
+                    "mixed_failure",
+                    "generic_failure",
+                    "no_tests_run",
+                    "selected_tests_not_run",
+                ):
                     differential = "claimed-only"
                     status = b_stat.replace("_", "-")
                     reason = b_stat.replace("_", "-")
