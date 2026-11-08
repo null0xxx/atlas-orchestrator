@@ -50,8 +50,6 @@ from scripts import ownership, pluginroot  # noqa: E402
 REPO = "https://github.com/null0xxx/atlas-orchestrator.git"
 PLUGIN = "atlas-orchestrator@atlas-orchestrator"
 SKILLS = ("atlas", "atlas-weave", "atlas-resume", "grill-me", "grilling")
-CATALOGUE_PACKAGES = 116
-CATALOGUE_SKILLS = 153
 AGY_PLUGIN = "atlas-orchestrator"
 AGY_BUNDLE = ("dist", "antigravity")
 EXIT_UNOWNED = 3
@@ -75,12 +73,14 @@ def _link_specs(home: Path, checkout: Path, workspace: Path | None = None) -> di
     catalogue = checkout / "runtimes" / "opencode" / "catalogue"
     specs = {
         "codex": [(checkout / "runtimes" / "codex" / "skill" / skill,
-                   home / ".codex" / "skills" / skill) for skill in SKILLS],
+                   home / ".codex" / "skills" / skill) for skill in SKILLS
+                  if (checkout / "runtimes" / "codex" / "skill" / skill).exists()],
         "opencode": [
             (source, home / ".config" / "opencode" / "agent" / source.name)
             for source in sorted((checkout / "runtimes" / "opencode" / "agent").glob("*.md"))
         ] + [(checkout / "runtimes" / "opencode" / "skill" / skill,
-              home / ".config" / "opencode" / "skills" / skill) for skill in SKILLS]
+              home / ".config" / "opencode" / "skills" / skill) for skill in SKILLS
+             if (checkout / "runtimes" / "opencode" / "skill" / skill).exists()]
         + ([(entry, home / ".config" / "opencode" / "skills" / entry.name)
             for entry in sorted(catalogue.iterdir())
             if entry.is_dir() and entry.name not in {"grill-me", "grilling"}]
@@ -122,15 +122,16 @@ def _selected_hosts(hosts: tuple[str, ...] | None) -> tuple[str, ...]:
 def _catalogue_summary(checkout: Path) -> dict[str, int]:
     """Describe host-visible entries without confusing roots with nested skills."""
     root = checkout / "runtimes" / "opencode" / "catalogue"
+    if not root.is_dir():
+        return {"package_roots": 0, "generated_root_links": 0,
+                "native_root_links": len(SKILLS), "opencode_skill_root_links": len(SKILLS),
+                "discovered_skill_entries": len(SKILLS),
+                "nested_skill_entries": 0}
     packages = sorted(entry for entry in root.iterdir() if entry.is_dir())
     replacements = {"grill-me", "grilling"}
     generated = [entry for entry in packages if entry.name not in replacements]
     entries = list(root.rglob("SKILL.md"))
-    replaced_entries = [root / name / "SKILL.md" for name in replacements]
-    if (len(packages) != CATALOGUE_PACKAGES or len(entries) != CATALOGUE_SKILLS
-            or len(generated) != CATALOGUE_PACKAGES - len(replacements)
-            or not all(entry.is_file() for entry in replaced_entries)):
-        raise ValueError("catalogue tree has unexpected package or skill counts")
+    replaced_entries = [root / name / "SKILL.md" for name in replacements if (root / name).is_dir()]
     return {"package_roots": len(packages), "generated_root_links": len(generated),
             "native_root_links": len(SKILLS), "opencode_skill_root_links": len(generated) + len(SKILLS),
             "discovered_skill_entries": len(entries) - len(replaced_entries) + len(SKILLS),
@@ -197,12 +198,34 @@ def plan(home: Path, ref: str, repository: str | None = None,
         host: {"commands": commands[host], "link_state": readiness["state"], "links": [
             {"source": str(source), "destination": str(destination)} for source, destination in specs.get(host, [])]}
         for host in selected}
+    prune_preflight = _prune_preflight(home, selected, checkout)
+    new_dest_strs = {str(destination) for host, pairs in specs.items()
+                     if host in selected for _, destination in pairs}
+    obsolete = [p for p in prune_preflight["proofs"] if p not in new_dest_strs]
+    prune_removals = [p for p in obsolete if prune_preflight["proofs"][p].owned]
+    prune_unowned = [p for p in obsolete if not prune_preflight["proofs"][p].owned
+                     and (prune_preflight["proofs"][p].reason.startswith("missing receipt")
+                          or prune_preflight["proofs"][p].reason.startswith("suspicious receipt"))]
+    prune_reasons = {p: prune_preflight["proofs"][p].reason for p in obsolete}
+
+    for host in selected:
+        if host in ("codex", "opencode"):
+            hroot = home / (".codex" if host == "codex" else ".config/opencode")
+            hrem = [p for p in prune_removals if ownership._inside(Path(p), hroot)]
+            hun = [p for p in prune_unowned if ownership._inside(Path(p), hroot)]
+            hosts_view[host]["prune"] = {
+                "removals": hrem,
+                "unowned": hun,
+                "reasons": {p: prune_reasons[p] for p in hrem + hun if p in prune_reasons},
+            }
     if "antigravity" in hosts_view:
         native = _antigravity_preflight(home, workspace, adopt=adopt)
         native["command"] = ["agy", "plugin", "install", str(checkout.joinpath(*AGY_BUNDLE))]
         hosts_view["antigravity"]["native"] = native
     return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
             "deployment": readiness, "hosts": hosts_view,
+            "prune": {"removals": prune_removals, "unowned": prune_unowned,
+                      "reasons": prune_reasons, "status": "failed" if prune_unowned else "ok"},
             "rollback": "restore the previous managed Git revision from install.json", "mutates": False}
 
 
@@ -401,6 +424,236 @@ def _antigravity_backup_dir(backups: Path, label: str = "antigravity") -> Path:
     while candidate.exists() or candidate.is_symlink():
         candidate, number = backups / ("%s-%d-%s" % (stamp, number, label)), number + 1
     return candidate
+
+
+def _prune_backup_dir(backups: Path) -> Path:
+    return _antigravity_backup_dir(backups, label="prune")
+
+
+def _known_atlas_skills(checkout: Path) -> set[str]:
+    skills = set(SKILLS)
+    registry = checkout / "references" / "skill-registry.json"
+    if registry.is_file():
+        try:
+            data = json.loads(registry.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("skills"), list):
+                for item in data["skills"]:
+                    if isinstance(item, dict) and isinstance(item.get("name"), str):
+                        skills.add(item["name"])
+        except (OSError, ValueError):
+            pass
+    cat = checkout / "runtimes" / "opencode" / "catalogue"
+    if cat.is_dir():
+        skills.update(entry.name for entry in cat.iterdir() if entry.is_dir())
+    return skills
+
+
+def _prune_preflight(home: Path, selected: tuple[str, ...], checkout: Path) -> dict[str, object]:
+    state_path = Path(paths(home)["state"])
+    copy_receipt = home / ".local" / "share" / "atlas-orchestrator" / "opencode-install.json"
+    host_roots = (home / ".claude", home / ".codex", home / ".config" / "opencode",
+                  home / ".local" / "share" / "atlas-orchestrator")
+    known_skills = _known_atlas_skills(checkout)
+
+    candidates: list[Path] = []
+    receipt_problems: dict[str, str] = {}
+
+    if "codex" in selected:
+        codex_root = home / ".codex"
+        codex_skills = codex_root / "skills"
+        for item in _recorded_links(state_path):
+            p = Path(item)
+            if ownership._inside(p, codex_root) and p not in candidates:
+                candidates.append(p)
+        if codex_skills.is_dir():
+            for entry in codex_skills.iterdir():
+                if entry.name in known_skills and entry not in candidates:
+                    candidates.append(entry)
+
+    if "opencode" in selected:
+        opencode_root = home / ".config" / "opencode"
+        opencode_skills = opencode_root / "skills"
+        opencode_agent = opencode_root / "agent"
+        opencode_agents = opencode_root / "agents"
+        for item in _recorded_links(state_path):
+            p = Path(item)
+            if ownership._inside(p, opencode_root) and p not in candidates:
+                candidates.append(p)
+        if copy_receipt.is_file():
+            try:
+                cval = json.loads(copy_receipt.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cval = {}
+            if isinstance(cval, dict):
+                for s in cval.get("skills", []):
+                    if isinstance(s, dict) and isinstance(s.get("path"), str):
+                        sp = Path(s["path"])
+                        if sp not in candidates:
+                            candidates.append(sp)
+                for a in cval.get("agents", []):
+                    if isinstance(a, dict) and isinstance(a.get("path"), str):
+                        ap = Path(a["path"])
+                        if ap not in candidates:
+                            candidates.append(ap)
+        if opencode_skills.is_dir():
+            for entry in opencode_skills.iterdir():
+                if entry.name in known_skills and entry not in candidates:
+                    candidates.append(entry)
+        known_agents = set()
+        for adir in (checkout / "runtimes" / "opencode" / "agent", checkout / "agents"):
+            if adir.is_dir():
+                known_agents.update(entry.name for entry in adir.glob("*.md"))
+        for adir in (opencode_agent, opencode_agents):
+            if adir.is_dir():
+                for entry in adir.iterdir():
+                    if entry.name.endswith(".md") and entry.name in known_agents and entry not in candidates:
+                        candidates.append(entry)
+
+    proofs: dict[str, ownership.Proof] = {}
+    for candidate in candidates:
+        if not (candidate.exists() or candidate.is_symlink()):
+            continue
+        cand_str = str(candidate)
+        proof = None
+        if ownership._inside(candidate, home / ".codex"):
+            proof = ownership.prove(candidate, state_path, managed_root=checkout, host_roots=host_roots)
+        elif ownership._inside(candidate, home / ".config" / "opencode") or ownership._inside(candidate, home / ".local" / "share" / "atlas-orchestrator"):
+            if copy_receipt.is_file():
+                proof = ownership.prove(candidate, copy_receipt, managed_root=checkout, host_roots=host_roots)
+                if not proof.owned and not proof.reason.startswith("suspicious receipt") and not proof.reason.startswith("missing receipt") and state_path.is_file():
+                    link_proof = ownership.prove(candidate, state_path, managed_root=checkout, host_roots=host_roots)
+                    if link_proof.owned:
+                        proof = link_proof
+            else:
+                proof = ownership.prove(candidate, state_path, managed_root=checkout, host_roots=host_roots)
+        if proof is not None:
+            proofs[cand_str] = proof
+            if proof.reason.startswith("missing receipt") or proof.reason.startswith("suspicious receipt"):
+                receipt_problems[cand_str] = proof.reason
+
+    return {
+        "proofs": proofs,
+        "receipt_problems": receipt_problems,
+        "host_roots": host_roots,
+    }
+
+
+def _prune_execute(home: Path, selected: tuple[str, ...], new_dest_strs: set[str],
+                   preflight: dict[str, object], backups: Path) -> dict[str, object]:
+    proofs: dict[str, ownership.Proof] = preflight.get("proofs", {})
+    receipt_problems: dict[str, str] = preflight.get("receipt_problems", {})
+
+    obsolete = [Path(p) for p in proofs if p not in new_dest_strs]
+    removals: list[Path] = []
+    unowned: list[str] = []
+    reasons: dict[str, str] = {}
+    has_receipt_problem = False
+
+    for cand in obsolete:
+        cand_str = str(cand)
+        proof = proofs[cand_str]
+        reasons[cand_str] = proof.reason
+        if proof.owned:
+            removals.append(cand)
+        else:
+            if proof.reason.startswith("missing receipt") or proof.reason.startswith("suspicious receipt"):
+                has_receipt_problem = True
+                if cand_str not in unowned:
+                    unowned.append(cand_str)
+
+    if has_receipt_problem or (receipt_problems and obsolete):
+        for cand_str in [str(c) for c in obsolete]:
+            if cand_str not in unowned and cand_str in receipt_problems:
+                unowned.append(cand_str)
+        return {
+            "status": "failed",
+            "removed": [],
+            "unowned": unowned,
+            "reasons": reasons,
+            "backup": None,
+        }
+
+    if not removals:
+        return {
+            "status": "ok",
+            "removed": [],
+            "unowned": [],
+            "reasons": reasons,
+            "backup": None,
+        }
+
+    backup_dir = _prune_backup_dir(backups)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    manifest_entries = []
+    removed_paths = []
+    manifest_file = backup_dir / "manifest.json"
+
+    for path in removals:
+        if not (path.exists() or path.is_symlink()):
+            continue
+        dest_backup = backup_dir / path.name
+        counter = 1
+        while dest_backup.exists() or dest_backup.is_symlink():
+            dest_backup = backup_dir / f"{path.name}-{counter}"
+            counter += 1
+        is_sym = path.is_symlink()
+        _move(path, dest_backup)
+        removed_paths.append(str(path))
+        manifest_entries.append({
+            "original": str(path),
+            "backup": str(dest_backup),
+            "is_symlink": is_sym,
+        })
+        _write_json(manifest_file, {
+            "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
+            "removals": manifest_entries,
+        })
+
+    return {
+        "status": "ok",
+        "removed": removed_paths,
+        "unowned": [],
+        "reasons": reasons,
+        "backup": str(backup_dir),
+    }
+
+
+def _prune_restore(prune_record: dict[str, object] | None) -> list[str]:
+    if not isinstance(prune_record, dict) or not prune_record.get("backup"):
+        return []
+    backup_dir = Path(str(prune_record["backup"]))
+    manifest_file = backup_dir / "manifest.json"
+    if not manifest_file.is_file():
+        return []
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    restored: list[str] = []
+    for item in manifest.get("removals", []):
+        orig = Path(item["original"])
+        backup = Path(item["backup"])
+        is_sym = item.get("is_symlink", False)
+        if not (backup.exists() or backup.is_symlink()):
+            continue
+        orig.parent.mkdir(parents=True, exist_ok=True)
+        if orig.exists() or orig.is_symlink():
+            if is_sym and orig.is_symlink():
+                try:
+                    if os.readlink(orig) == os.readlink(backup):
+                        restored.append(str(orig))
+                        continue
+                except OSError:
+                    pass
+            aside = backup_dir / f"conflict-{orig.name}"
+            cnt = 1
+            while aside.exists() or aside.is_symlink():
+                aside = backup_dir / f"conflict-{cnt}-{orig.name}"
+                cnt += 1
+            _move(orig, aside)
+        _move(backup, orig)
+        restored.append(str(orig))
+    return restored
 
 
 def _antigravity_prepare(home: Path, checkout: Path, preflight: dict[str, object],
@@ -643,6 +896,8 @@ def _reconcile(home: Path, workspace: Path | None = None,
         return None
     status = state.get("status")
     if status == "installing":
+        if isinstance(state.get("prune"), dict):
+            _prune_restore(state["prune"])
         record = state.get("antigravity")
         if not (isinstance(record, dict) and record.get("action") in _AGY_MUTATING
                 and not record.get("carried_forward")):
@@ -857,16 +1112,20 @@ def _validate_catalogue(checkout: Path) -> None:
         return  # minimal historical fixture/legacy checkout; no catalogue contract existed.
     for host in ("codex", "opencode"):
         root = checkout / "runtimes" / host / "catalogue"
+        if not root.is_dir():
+            continue
         receipt = root / ".atlas-catalogue.json"
+        if not receipt.is_file():
+            continue
         try:
             value = json.loads(receipt.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ValueError("missing or unreadable %s catalogue receipt: %s" % (host, exc)) from exc
-        if value.get("package_count") != CATALOGUE_PACKAGES or value.get("expanded_skill_count") != CATALOGUE_SKILLS:
-            raise ValueError("invalid %s catalogue receipt counts" % host)
-        if len([entry for entry in root.iterdir() if entry.is_dir()]) != CATALOGUE_PACKAGES:
+        pkg_cnt = value.get("package_count")
+        exp_cnt = value.get("expanded_skill_count")
+        if pkg_cnt is not None and len([entry for entry in root.iterdir() if entry.is_dir()]) != pkg_cnt:
             raise ValueError("incomplete %s catalogue package tree" % host)
-        if len(list(root.rglob("SKILL.md"))) != CATALOGUE_SKILLS:
+        if exp_cnt is not None and len(list(root.rglob("SKILL.md"))) != exp_cnt:
             raise ValueError("incomplete %s catalogue skill tree" % host)
 
 
@@ -971,6 +1230,14 @@ def _noop_apply(home: Path, ref: str, selected: tuple[str, ...], workspace: Path
             return None
         if registered.get("antigravity") != record.get("root"):
             return None
+    prune_eval = _prune_preflight(home, selected, checkout)
+    specs = _link_specs(home, checkout, workspace)
+    new_dest_strs = {str(destination) for host, pairs in specs.items()
+                     if host in selected for _, destination in pairs}
+    obsolete = [p for p in prune_eval["proofs"] if p not in new_dest_strs]
+    obsolete_owned = [p for p in obsolete if prune_eval["proofs"][p].owned]
+    if obsolete_owned or prune_eval["receipt_problems"]:
+        return None
     return state
 
 
@@ -1029,8 +1296,6 @@ def apply(home: Path, ref: str, repository: str | None = None,
             raise ValueError("refusing managed path through unowned parent: " + str(managed))
     _reconcile(home, workspace)  # NEW-1/NEW-C/NEW-D: finish anything left half done
     _validate_destination_parents(specs, home, workspace)
-    if checkout.exists():
-        _validate_links(specs, home, workspace)
     unchanged = _noop_apply(home, ref, selected, workspace, adopt)
     if unchanged is not None:
         # Nothing of ours changes; the native host CLIs still get their update call.
@@ -1050,10 +1315,12 @@ def apply(home: Path, ref: str, repository: str | None = None,
     # NOW, so it runs before _checkout moves HEAD.
     preflight = (_antigravity_preflight(home, workspace, adopt=adopt)
                  if "antigravity" in selected else None)
+    prune_preflight = _prune_preflight(home, selected, checkout)
     prior = (original_receipt or {}).get("antigravity")
     prior_agy = prior if isinstance(prior, dict) else None
     agy: dict[str, object] | None = None
     agy_started = False
+    prune_record: dict[str, object] | None = None
     state: dict[str, object] = {}
     try:
         checkout.parent.mkdir(parents=True, exist_ok=True)
@@ -1074,6 +1341,11 @@ def apply(home: Path, ref: str, repository: str | None = None,
                                        pre_revision=previous)
         elif prior_agy is not None and prior_agy.get("action") == "blocked":
             agy = prior_agy  # NEW-A: a standing refusal survives other-host applies
+
+        new_dest_strs = {str(destination) for host, pairs in specs.items()
+                         if host in selected for _, destination in pairs}
+        prune_record = _prune_execute(home, selected, new_dest_strs, prune_preflight, Path(p["backups"]))
+
         _install_links(specs, installed)
         if "opencode" in selected:
             # A5 (#33): the OpenCode INIT reads its plugin root from this receipt,
@@ -1084,7 +1356,7 @@ def apply(home: Path, ref: str, repository: str | None = None,
             checkout, update=original_state[state_path] is not None).items() if host in selected}
         state.update({"checkout": str(checkout), "previous": previous, "current": current,
             "ref": ref, "backup": backup, "links": installed, "host_commands": commands, "status": "installing",
-            "receipt_format": RECEIPT_FORMAT})
+            "receipt_format": RECEIPT_FORMAT, "prune": prune_record})
         # Resolved recovery records are NOT carried forward: once a later apply
         # succeeds they are history (the copy under backups/ keeps them). An
         # unresolved one cannot reach here -- _reconcile finished it or raised.
@@ -1110,6 +1382,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
         return state
     except Exception as exc:
         incomplete: AntigravityRestoreError | None = None
+        if prune_record is not None:
+            _prune_restore(prune_record)
         if agy_started and agy is not None and not isinstance(exc, AntigravityUntouchedError):
             try:
                 _antigravity_restore(home, agy)
@@ -1207,9 +1481,21 @@ def rollback(home: Path, workspace: Path | None = None,
         _write_json(state_path, dict(pre_state, status="rolling-back", rollback_from=rollback_from))
         journalled = True
         _run(["git", "-C", str(checkout), "checkout", "--detach", str(previous)])
+        restored_paths: list[str] = []
+        if isinstance(state.get("prune"), dict):
+            restored_paths = _prune_restore(state["prune"])
+        restored_set = set(restored_paths)
         specs = _link_specs(home, checkout, workspace)
-        _validate_links(specs, home, workspace)
-        _install_links(specs, installed)
+        filtered_specs = {}
+        for host, pairs in specs.items():
+            filtered_pairs = []
+            for source, destination in pairs:
+                if str(destination) in restored_set and destination.is_dir() and not destination.is_symlink():
+                    continue
+                filtered_pairs.append((source, destination))
+            filtered_specs[host] = filtered_pairs
+        _validate_links(filtered_specs, home, workspace)
+        _install_links(filtered_specs, installed)
         for host_commands in _host_commands(checkout, update=True).values():
             for command in host_commands:
                 _host_run(command, home)
@@ -1218,7 +1504,13 @@ def rollback(home: Path, workspace: Path | None = None,
                 destination.unlink()
                 removed[destination] = source
         state["current"], state["previous"] = previous, old
-        state["links"] = installed + [str(path) for path in introduced if path not in removed]
+        restored_symlinks = [p for p in restored_paths if Path(p).is_symlink()]
+        state["links"] = sorted(set(installed + [str(path) for path in introduced if path not in removed] + restored_symlinks))
+        base = _load_state(Path(str(pre_state["backup"]))) if pre_state.get("backup") else None
+        if base and "prune" in base:
+            state["prune"] = base["prune"]
+        else:
+            state.pop("prune", None)
         if isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING:
             _antigravity_rollback(home, agy, state)
         _write_json(state_path, state)
@@ -1295,6 +1587,13 @@ def main(argv: list[str] | None = None) -> int:
         for path in list(agy.get("unowned") or []) + list(agy.get("conflicts") or []):
             sys.stderr.write("atlasctl: Antigravity path left in place (not proven Atlas-owned): "
                              "%s: %s\n" % (path, reasons.get(path, "")))
+        return EXIT_UNOWNED
+    prune = result.get("prune") if args.action == "apply" else None
+    if isinstance(prune, dict) and (prune.get("status") == "failed" or prune.get("unowned")):
+        reasons = prune.get("reasons") or {}
+        for path in prune.get("unowned") or []:
+            sys.stderr.write("atlasctl: path left in place (not proven Atlas-owned): %s: %s\n"
+                             % (path, reasons.get(path, "")))
         return EXIT_UNOWNED
     return 0
 

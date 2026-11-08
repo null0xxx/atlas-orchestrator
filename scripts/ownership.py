@@ -57,6 +57,7 @@ proof keeps Atlas from moving what Atlas did not make, which is its whole job.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import re
@@ -86,6 +87,10 @@ def _containing_root(path: Path, roots: tuple[Path, ...]) -> Path | None:
     return None
 
 
+def _is_copy_receipt(value: dict) -> bool:
+    return value.get("name") == "atlas-orchestrator-opencode-copy" or "files" in value
+
+
 def _receipt_problem(receipt: Path, managed_root: Path,
                      roots: tuple[Path, ...]) -> tuple[str | None, dict]:
     """Return (problem, receipt value); problem is None for a valid receipt."""
@@ -97,6 +102,47 @@ def _receipt_problem(receipt: Path, managed_root: Path,
         return "suspicious receipt: invalid schema: unreadable %s (%s)" % (receipt, exc), {}
     if not isinstance(value, dict):
         return "suspicious receipt: invalid schema: not an object", {}
+    if _is_copy_receipt(value):
+        source = value.get("source")
+        files = value.get("files")
+        config_root = value.get("config_root")
+        checks = (
+            (isinstance(value.get("schema"), int), "schema is not an integer"),
+            (isinstance(value.get("name"), str) and bool(value["name"]), "name is not a string"),
+            (isinstance(config_root, str) and os.path.isabs(config_root), "config_root is not an absolute path"),
+            (isinstance(source, dict), "source is not an object"),
+            (isinstance(source, dict) and isinstance(source.get("checkout"), str) and os.path.isabs(source["checkout"]),
+             "source checkout is not an absolute path"),
+            (isinstance(source, dict) and isinstance(source.get("revision"), str) and _REVISION.fullmatch(source["revision"]),
+             "source revision is not a Git object id"),
+            (isinstance(files, list), "files is not a list"),
+        )
+        for ok, message in checks:
+            if not ok:
+                return "suspicious receipt: invalid schema: " + message, value
+        for item in files:
+            if not (isinstance(item, dict) and isinstance(item.get("path"), str) and os.path.isabs(item["path"])
+                    and isinstance(item.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", item["sha256"])
+                    and isinstance(item.get("size"), int) and item["size"] >= 0):
+                return "suspicious receipt: invalid schema: malformed files entry", value
+        if _containing_root(Path(os.path.normpath(config_root)), roots) is None:
+            return "suspicious receipt: recorded path outside host roots: " + config_root, value
+        stray = sorted(item["path"] for item in files
+                       if _containing_root(Path(os.path.normpath(item["path"])), roots) is None)
+        if stray:
+            return "suspicious receipt: recorded path outside host roots: " + ", ".join(stray), value
+        if Path(source["checkout"]).resolve() != managed_root.resolve():
+            return ("suspicious receipt: checkout %s is not the managed root %s"
+                    % (source["checkout"], managed_root)), value
+        try:
+            head = (managed_root / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+        except OSError:
+            head = ""
+        if head != source["revision"]:
+            return ("suspicious receipt: hash mismatch: receipt records %s, checkout HEAD is %s"
+                    % (source["revision"], head or "unreadable")), value
+        return None, value
+
     links = value.get("links")
     checks = (
         (isinstance(value.get("checkout"), str) and os.path.isabs(value["checkout"]),
@@ -152,6 +198,76 @@ def prove(path: str | os.PathLike, receipt: str | os.PathLike, *,
     root = _containing_root(candidate, roots)
     if root is None:
         return unowned("path is outside host roots")
+
+    parent = candidate.parent
+    while True:
+        if parent.is_symlink():
+            return unowned("symlinked parent: %s" % parent)
+        if parent == root or parent == parent.parent:
+            break
+        parent = parent.parent
+
+    if _is_copy_receipt(value):
+        listed_skills = {os.path.normpath(s["path"]) for s in value.get("skills", [])
+                         if isinstance(s, dict) and "path" in s}
+        listed_agents = {os.path.normpath(a["path"]) for a in value.get("agents", [])
+                         if isinstance(a, dict) and "path" in a}
+        recorded_files = {os.path.normpath(f["path"]): f["sha256"]
+                          for f in value.get("files", []) if isinstance(f, dict) and "path" in f}
+        cand_str = str(candidate)
+        in_skills = cand_str in listed_skills
+        in_agents = cand_str in listed_agents
+        in_files = cand_str in recorded_files
+        is_parent_of_files = any(f.startswith(cand_str + os.sep) for f in recorded_files)
+
+        if not (in_skills or in_agents or in_files or is_parent_of_files):
+            return unowned("not listed in the receipt")
+
+        if candidate.is_dir() and not candidate.is_symlink():
+            dir_prefix = cand_str + os.sep
+            expected_in_dir = {p: h for p, h in recorded_files.items() if p.startswith(dir_prefix)}
+            if not expected_in_dir:
+                return unowned("copied directory has no files recorded in receipt")
+            actual_files = [p for p in candidate.rglob("*") if p.is_file() or p.is_symlink()]
+            actual_paths = {os.path.normpath(str(p)) for p in actual_files}
+            extra = actual_paths - set(expected_in_dir.keys())
+            missing = set(expected_in_dir.keys()) - actual_paths
+            if extra or missing:
+                details = []
+                if extra:
+                    details.append("extra files: " + ", ".join(sorted(extra)))
+                if missing:
+                    details.append("missing files: " + ", ".join(sorted(missing)))
+                return unowned("copied directory has " + "; ".join(details))
+            for p in actual_files:
+                if p.is_symlink():
+                    return unowned("copied directory contains symlink: %s" % p)
+                try:
+                    content = p.read_bytes()
+                except OSError as exc:
+                    return unowned("unreadable file in copied directory: %s (%s)" % (p, exc))
+                digest = hashlib.sha256(content).hexdigest()
+                if digest != expected_in_dir.get(os.path.normpath(str(p))):
+                    return unowned("copied directory has modified file: %s" % p)
+            return Proof(str(candidate), True, "anchor: opencode copy manifest; hashes match")
+
+        if candidate.is_file() and not candidate.is_symlink():
+            if cand_str not in recorded_files:
+                return unowned("not listed in the receipt's files")
+            try:
+                content = candidate.read_bytes()
+            except OSError as exc:
+                return unowned("unreadable file: %s (%s)" % (candidate, exc))
+            digest = hashlib.sha256(content).hexdigest()
+            if digest != recorded_files[cand_str]:
+                return unowned("file hash mismatch: %s" % candidate)
+            return Proof(str(candidate), True, "anchor: opencode copy manifest; hash matches")
+
+        if candidate.is_symlink():
+            return unowned("expected copy, found symlink")
+
+        return unowned("not a regular file or directory")
+
     if str(candidate) in {os.path.normpath(item) for item in value["links"]}:
         anchor_name = "receipt links"
     elif candidate in legacy:
@@ -160,13 +276,6 @@ def prove(path: str | os.PathLike, receipt: str | os.PathLike, *,
         return unowned("not listed in the receipt's links")
     if not candidate.is_symlink():
         return unowned("not a symlink")
-    parent = candidate.parent
-    while True:
-        if parent.is_symlink():
-            return unowned("symlinked parent: %s" % parent)
-        if parent == root or parent == parent.parent:
-            break
-        parent = parent.parent
     try:
         target = candidate.resolve(strict=True)
         anchor = managed.resolve(strict=True)

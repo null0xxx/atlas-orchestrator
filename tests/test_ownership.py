@@ -213,6 +213,137 @@ class TestUnowned(_Fixture):
         self.assertEqual(receipt, self.receipt.read_bytes())
 
 
+class TestOpenCodeCopyOwnership(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = pathlib.Path(self._tmp.name) / "home"
+        self.checkout = self.home / ".local" / "share" / "atlas-orchestrator" / "current"
+        (self.checkout / ".git").mkdir(parents=True)
+        (self.checkout / ".git" / "HEAD").write_text(_SHA + "\n")
+        self.receipt = self.home / ".local" / "share" / "atlas-orchestrator" / "opencode-install.json"
+        self.receipt.parent.mkdir(parents=True, exist_ok=True)
+        self.opencode_root = self.home / ".config" / "opencode"
+        self.skills_root = self.opencode_root / "skills"
+        self.skill_dir = self.skills_root / "academic-paper-reviewer"
+        self.skill_dir.mkdir(parents=True)
+        self.skill_file = self.skill_dir / "SKILL.md"
+        self.skill_content = "# Academic Paper Reviewer\n"
+        self.skill_file.write_text(self.skill_content)
+        self.skill_hash = hashlib.sha256(self.skill_content.encode()).hexdigest()
+        self.write_receipt()
+
+    def write_receipt(self, **changes):
+        value = {
+            "schema": 1,
+            "name": "atlas-orchestrator-opencode-copy",
+            "installed_at": "2026-11-06T12:57:55.963883+00:00",
+            "source": {
+                "checkout": str(self.checkout),
+                "revision": _SHA,
+                "describe": "v4.9.0",
+                "dirty": False
+            },
+            "config_root": str(self.opencode_root),
+            "skills_root": str(self.skills_root),
+            "agents_root": str(self.opencode_root / "agents"),
+            "skills": [
+                {"id": "academic-paper-reviewer", "path": str(self.skill_dir), "kind": "catalogue"}
+            ],
+            "agents": [],
+            "files": [
+                {
+                    "path": str(self.skill_file),
+                    "sha256": self.skill_hash,
+                    "size": len(self.skill_content.encode())
+                }
+            ]
+        }
+        value.update(changes)
+        self.receipt.write_text(json.dumps(value))
+
+    def prove(self, path=None):
+        return ownership.prove(path or self.skill_dir, self.receipt, managed_root=self.checkout,
+                               host_roots=(self.opencode_root, self.home / ".local" / "share" / "atlas-orchestrator"))
+
+    def test_copied_directory_with_matching_hashes_is_owned(self):
+        proof = self.prove()
+        self.assertTrue(proof.owned, proof.reason)
+        self.assertEqual(proof.path, str(self.skill_dir))
+
+    def test_copied_directory_with_one_edited_file_is_unowned(self):
+        self.skill_file.write_text("edited content\n")
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("modified", proof.reason)
+
+    def test_copied_directory_with_extra_file_is_unowned(self):
+        (self.skill_dir / "extra.txt").write_text("extra\n")
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("extra", proof.reason)
+
+    def test_copied_directory_with_missing_file_is_unowned(self):
+        self.skill_file.unlink()
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("missing", proof.reason)
+
+    def test_same_named_upstream_skill_is_unowned(self):
+        upstream_skill = self.skills_root / "grilling"
+        upstream_skill.mkdir()
+        (upstream_skill / "SKILL.md").write_text("upstream grilling\n")
+        proof = self.prove(upstream_skill)
+        self.assertFalse(proof.owned)
+        self.assertIn("not listed", proof.reason)
+
+    def test_missing_receipt_is_unowned(self):
+        self.receipt.unlink()
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("missing receipt", proof.reason)
+
+    def test_suspicious_receipt_invalid_schema(self):
+        self.write_receipt(files="not-a-list")
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("suspicious receipt: invalid schema", proof.reason)
+
+    def test_suspicious_receipt_path_outside_host_roots(self):
+        self.write_receipt(files=[{"path": str(self.home / "other" / "file.txt"), "sha256": "0" * 64, "size": 0}])
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("outside host roots", proof.reason)
+
+    def test_suspicious_receipt_hash_mismatch(self):
+        self.write_receipt(source={"checkout": str(self.checkout), "revision": "b" * 40})
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("hash mismatch", proof.reason)
+
+    def test_suspicious_receipt_checkout_mismatch(self):
+        self.write_receipt(source={"checkout": str(self.home / "other-checkout"), "revision": _SHA})
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("is not the managed root", proof.reason)
+
+    def test_suspicious_receipt_unreadable_head(self):
+        (self.checkout / ".git" / "HEAD").unlink()
+        proof = self.prove()
+        self.assertFalse(proof.owned)
+        self.assertIn("hash mismatch", proof.reason)
+        self.assertIn("unreadable", proof.reason)
+
+    def test_copied_directory_with_symlink_parent_is_unowned(self):
+        real = self.home / "real_skills"
+        self.skill_dir.parent.rename(real)
+        self.skill_dir.parent.symlink_to(real, target_is_directory=True)
+        proof = self.prove(self.skill_dir)
+        self.assertFalse(proof.owned)
+        self.assertIn("symlinked parent", proof.reason)
+
+
 class TestSeam(unittest.TestCase):
     def test_one_public_seam(self):
         public = sorted(name for name in vars(ownership) if not name.startswith("_")
