@@ -528,6 +528,15 @@ Then branch on the run mode:
   `loaded`. Inject the skill instructions rendered by `render_skill_injection` (SAFE-2 wrapped) as
   the **ACTIVE skill** — never widens `scope_paths`. If missing or corrupt, record `loaded: MISSING`
   and proceed without active skill instructions.
+- **Bugfix reproduction (`diagnosing-bugs` Phase 1, #28, #43):** on `archetype="bugfix"` runs, before coder execution:
+  the root performs `diagnosing-bugs` phase 1 in a disposable baseline worktree through the restricted runner
+  (`scripts/isolrun.py`) via `scripts/reproduction.py` and records `repro.json` (command, exit code, observed failure,
+  and isolation status) into `.atlas/<run_id>/repro.json` and the activation ledger under `observed`.
+  When the root runner cannot run, the coder fallback executes it in `review_root` and is recorded with `runner="coder"`.
+  If a failing loop cannot be produced, records an advisory `repro-missing`.
+  ```
+  python3 -c "import sys; from scripts import reproduction; reproduction.main(['--session', '$ATLAS_SESSION_ID', '--repo-root', '.'])" 2>/dev/null || true
+  ```
 - **GRAPH_LOOKUP — inject the current run-state graph as architectural-state DATA (HINT, never a gate).**
   Also assemble into the elite-coder packet the run's *current architectural state* — the
   **"current run state graph"** — by calling `contextgraph.graph_lookup(".atlas", "$ATLAS_SESSION_ID")`
