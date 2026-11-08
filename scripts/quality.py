@@ -161,6 +161,11 @@ def enforce_critic_schema(
                 f"{'a' if has_blocking else 'no'} CRITICAL/HIGH defect it must be '{expected}'"
             )
 
+    if "axis" in critic:
+        axis = critic.get("axis")
+        if not isinstance(axis, str) or axis.strip().lower() not in ("spec", "standards"):
+            errs.append("axis: must be 'spec' or 'standards'")
+
     stray = set(critic.keys()) - _CRITIC_TOP_KEYS
     if stray:
         errs.append(f"unexpected top-level keys (not in critic schema): {sorted(stray)}")

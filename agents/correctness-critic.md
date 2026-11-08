@@ -84,7 +84,7 @@ reason.
 ## Output — return this and STOP; write NOTHING (F2)
 
 You are **read-only**: you do **not** write any file. Emit **only** a single JSON object matching the
-`critic` schema (`references/schemas.json` → `critic`) as your final message; the orchestrator
+`critic` schema (`references/schemas.json` → `critic`) as your final message, including `"axis": "spec"`; the orchestrator
 persists it (as `critic_correctness.json`). Emit **all six** canonical dimensions — `CORRECTNESS`,
 `CODE-QUALITY`, `SECURITY`, `DOES-IT-RUN`, `REQUIREMENTS-COVERAGE`, `TEST-ADEQUACY` — each `"yes"`
 or `"no"`: `CORRECTNESS` (and any other you evaluated) is `"no"` iff you emitted a blocking defect
@@ -104,6 +104,7 @@ The orchestrator rejects a critic that uses one, and a second failure costs you 
 
 ```json
 {
+  "axis": "spec",
   "dimensions": {"CORRECTNESS": "no", "CODE-QUALITY": "yes", "SECURITY": "yes",
                  "DOES-IT-RUN": "yes", "REQUIREMENTS-COVERAGE": "yes", "TEST-ADEQUACY": "yes"},
   "defects": [

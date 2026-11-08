@@ -58,6 +58,9 @@
       "dimensions": "dict",
       "defects": "list",
       "verdict": "str"
+    },
+    "optional": {
+      "axis": "str"
     }
   },
   "task-dag": {
@@ -192,7 +195,10 @@
       "path": "str",
       "files": "list",
       "reason": "str",
-      "details": "dict"
+      "details": "dict",
+      "axis": "str",
+      "expected_axis": "str",
+      "reported_axis": "str"
     },
     "values": {
       "status": [
@@ -200,7 +206,9 @@
         "LOADED",
         "MISSING",
         "CLAIMED",
-        "OBSERVED"
+        "OBSERVED",
+        "EVIDENCE_MISMATCH",
+        "AXIS_ABSENT"
       ]
     }
   }

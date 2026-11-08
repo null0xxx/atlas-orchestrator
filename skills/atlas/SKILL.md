@@ -1039,20 +1039,14 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    a critic reads **only its own** lens file because it was dispatched by its own distinct
    `subagent_type`, never any other lens's; invariant 9 (critic isolation) is enforced by dispatch
    identity, not by a prompt reference.
-2. Then the **isolated packet — ONLY**: `{frozen intent +
-   success_criteria, the captured `diff.patch`, that critic's single rubric lens from
-   `${ATLAS_PLUGIN_ROOT}/references/rubric.md`, the relevant slice of `det_evidence.json`}`. Hand over **nothing else**
-   (no orchestrator state, no other critic's output) — isolation is prompt-level (F6), it buys
-   anti-anchoring. The per-lens evidence slice:
-   - **correctness** ← `runcheck` (`ok`/`test_count`/`new_tests_collected`/tails) +
-     `reqcoverage_defects` + the `TEST-ADEQUACY` `lint_defects`,
-   - **code-quality** ← the full `lint_defects`,
-   - **security** ← the `sast_defects` from the semgrep SAST floor (Step 2). If it is **non-empty**,
-     hand the critic each finding (id/severity/location/fix) as confirmed static evidence to
-     corroborate and extend. If it is **empty** (semgrep found nothing, or is absent/failed — the
-     floor is fail-open), say so explicitly so the critic knows the deterministic floor caught
-     nothing and this lens rests on its own reading. Either way the SECURITY critic **still runs** —
-     SAST augments the judgment eye, it never replaces it.
+2. Then the **isolated packet — ONLY** (built via `scripts/review_axis.py` for Spec and Standards axes, #28, #42):
+   - **correctness (Spec axis)**: `{frozen intent + success_criteria, originating_issue (if present), captured diff.patch, CORRECTNESS lens 1 from rubric.md, spec evidence slice}`. Built via `review_axis.build_spec_packet`. Strictly isolated: never contains standards documents or Fowler smells. The per-lens evidence slice:
+     - **correctness** ← `runcheck` (`ok`/`test_count`/`new_tests_collected`/tails) + `reqcoverage_defects` + the `TEST-ADEQUACY` `lint_defects`,
+   - **code-quality (Standards axis)**: `{root-computed standards sources + Fowler code smells baseline (or baseline_only if no repo standards), captured diff.patch, CODE-QUALITY lens 2 from rubric.md, lint evidence slice}`. Built via `review_axis.build_standards_packet`. Strictly isolated: never contains frozen intent, success_criteria, or originating issue. The per-lens evidence slice:
+     - **code-quality** ← the full `lint_defects`,
+   - **security**: `{captured diff.patch, SECURITY lens 3 from rubric.md, sast_defects from semgrep SAST floor (Step 2)}`. The per-lens evidence slice:
+     - **security** ← the `sast_defects` from the semgrep SAST floor (Step 2). If it is **non-empty**, hand the critic each finding (id/severity/location/fix) as confirmed static evidence to corroborate and extend. If it is **empty** (semgrep found nothing, or is absent/failed — the floor is fail-open), say so explicitly so the critic knows the deterministic floor caught nothing and this lens rests on its own reading. Either way the SECURITY critic **still runs** — SAST augments the judgment eye, it never replaces it.
+   Hand over **nothing else** (no orchestrator state, no other critic's output) — isolation is prompt-level (F6), it buys anti-anchoring.
 3. Call `Agent(subagent_type="atlas-orchestrator:<lens>-critic", prompt=<packet ONLY>)`
    — the task packet from step 2, never a role reference or role body: the role is already loaded
    by dispatch identity (§2). The `Agent` tool exposes no `temperature` parameter (confirmed
@@ -1089,7 +1083,7 @@ critic attempting a break-out has nothing to break out of.
 ```
 python3 - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
 import json, pathlib, sys
-from scripts import ctxstore, floorsynth, quality
+from scripts import ctxstore, floorsynth, quality, review_axis
 run = "$ATLAS_SESSION_ID"
 NAME = "critic_correctness.json"
 SRC = pathlib.Path(sys.argv[1])       # the critic's text arrives as a PATH, never as source
@@ -1132,7 +1126,12 @@ if errors:
 # metadata, never part of the validated object -- CF-0). Step 4+5 requires
 # the stamp to match the then-current pass, so a clean artifact from an
 # earlier pass can never read as a fresh lens.
-obj["pass"] = ctxstore.get_refine_passes(".atlas", run)
+p = ctxstore.get_refine_passes(".atlas", run)
+obj["pass"] = p
+if NAME == "critic_correctness.json":
+    review_axis.verify_critic_axis(obj, "spec", f"critic-spec-pass-{p}", run, role="correctness-critic")
+elif NAME == "critic_code_quality.json":
+    review_axis.verify_critic_axis(obj, "standards", f"critic-standards-pass-{p}", run, role="code-quality-critic")
 ctxstore.write_artifact(".atlas", run, NAME, obj)
 print("PERSISTED " + NAME)
 PY

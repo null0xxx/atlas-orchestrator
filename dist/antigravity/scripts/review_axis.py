@@ -1,0 +1,239 @@
+"""Independent Standards and Spec review contexts for critics (B3, #42).
+
+Provides strict axis-isolated packet assembly for critics, repository standards
+discovery with the Fowler code smells baseline, and critic axis verification
+recorded to the activation ledger.
+
+Acceptance criteria:
+1. Each critic packet contains only its own axis inputs (pinned by test).
+2. A critic reporting the wrong axis is recorded as evidence_mismatch and is not
+   marked observed.
+3. A repository without standards documents reviews against the baseline only and
+   records that.
+4. Existing schema enforcement and dimension rules still pass.
+"""
+from __future__ import annotations
+
+import pathlib
+import sys
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts import activation_contract, safewrap  # noqa: E402
+
+_MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
+
+FOWLER_SMELL_BASELINE: tuple[dict[str, str], ...] = (
+    {"name": "Mysterious Name", "fix": "rename it; if no honest name comes, the design's murky."},
+    {"name": "Duplicated Code", "fix": "extract the shared shape, call it from both."},
+    {"name": "Feature Envy", "fix": "move the method onto the data it envies."},
+    {"name": "Data Clumps", "fix": "bundle them into one type, pass that."},
+    {"name": "Primitive Obsession", "fix": "give the concept its own small type."},
+    {"name": "Repeated Switches", "fix": "replace with polymorphism, or one map both sites share."},
+    {"name": "Shotgun Surgery", "fix": "gather what changes together into one module."},
+    {"name": "Divergent Change", "fix": "split so each module changes for one reason."},
+    {"name": "Speculative Generality", "fix": "delete it; inline back until a real need shows."},
+    {"name": "Message Chains", "fix": "hide the walk behind one method on the first object."},
+    {"name": "Middle Man", "fix": "cut it, call the real target direct."},
+    {"name": "Refused Bequest", "fix": "drop the inheritance, use composition."},
+)
+
+_CANDIDATE_STANDARDS_FILES: tuple[str, ...] = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CODING_STANDARDS.md",
+    "CONTRIBUTING.md",
+    "STYLEGUIDE.md",
+    "docs/standards.md",
+    "docs/coding_standards.md",
+)
+
+
+# --------------------------------------------------------------------------- Seam 1: Standards Context Discovery
+def compute_standards_context(repo_root: pathlib.Path | str) -> dict:
+    """Discover repository coding standards and assemble the Fowler smell baseline.
+
+    When no repository standards documents are found, reviews against the baseline
+    only (mode='baseline_only'). Discovered files are safely read, bounded to 32KB,
+    and wrapped with safewrap.wrap_untrusted (SAFE-2).
+    """
+    root = pathlib.Path(repo_root).resolve()
+    found_sources: list[dict[str, str]] = []
+    found_paths: list[str] = []
+
+    # 1. Check fixed candidates
+    for cand in _CANDIDATE_STANDARDS_FILES:
+        _try_add_standards_file(root, root / cand, cand, found_sources, found_paths)
+
+    # 2. Check docs/standards/ directory if it exists
+    docs_standards = root / "docs" / "standards"
+    if docs_standards.is_dir() and not docs_standards.is_symlink():
+        try:
+            for item in sorted(docs_standards.glob("*.md")):
+                try:
+                    rel_path = str(item.relative_to(root))
+                    _try_add_standards_file(root, item, rel_path, found_sources, found_paths)
+                except ValueError:
+                    continue
+        except OSError:
+            pass
+
+    mode = "repo_plus_baseline" if found_sources else "baseline_only"
+    return {
+        "sources": found_sources,
+        "source_paths": found_paths,
+        "fowler_baseline": [dict(s) for s in FOWLER_SMELL_BASELINE],
+        "mode": mode,
+    }
+
+
+def _try_add_standards_file(
+    root: pathlib.Path,
+    target: pathlib.Path,
+    rel_path: str,
+    found_sources: list[dict[str, str]],
+    found_paths: list[str],
+) -> None:
+    if not (target.is_file() or target.is_symlink()):
+        return
+    try:
+        resolved = target.resolve()
+        if resolved.is_file() and resolved.is_relative_to(root) and rel_path not in found_paths:
+            content = _read_bounded(resolved)
+            wrapped = safewrap.wrap_untrusted(source=rel_path, body=content)
+            found_sources.append({"path": rel_path, "content": wrapped})
+            found_paths.append(rel_path)
+    except (OSError, ValueError):
+        pass
+
+
+def _read_bounded(path: pathlib.Path, max_chars: int = _MAX_STANDARDS_FILE_CHARS) -> str:
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as f:
+            return f.read(max_chars)
+    except OSError:
+        return ""
+
+
+# --------------------------------------------------------------------------- Seam 2: Strict Axis-Isolated Packets
+def build_spec_packet(
+    intent_packet: dict,
+    diff: str,
+    evidence_slice: dict,
+    rubric_slice: str,
+    dispatch_id: str = "critic-correctness",
+) -> dict:
+    """Build the isolated packet for the Spec axis (correctness critic).
+
+    Contains strictly Spec axis inputs: frozen intent, success_criteria, originating
+    issue, diff against baseline, correctness rubric lens, and spec evidence slice.
+    Must never contain repository standards documents or Fowler code smells.
+    """
+    intent_pkt = intent_packet or {}
+    return {
+        "axis": "spec",
+        "dispatch_id": str(dispatch_id),
+        "intent": str(intent_pkt.get("intent", "")),
+        "success_criteria": list(intent_pkt.get("success_criteria", [])),
+        "originating_issue": str(intent_pkt.get("originating_issue", "")),
+        "diff": str(diff or ""),
+        "rubric": str(rubric_slice or ""),
+        "det_evidence": dict(evidence_slice or {}),
+    }
+
+
+def build_standards_packet(
+    standards_context: dict,
+    diff: str,
+    evidence_slice: dict,
+    rubric_slice: str,
+    dispatch_id: str = "critic-code-quality",
+) -> dict:
+    """Build the isolated packet for the Standards axis (code-quality critic).
+
+    Contains strictly Standards axis inputs: root-computed standards sources plus the
+    Fowler baseline, diff against baseline, code-quality rubric lens, and lint evidence slice.
+    Must never contain frozen intent, success_criteria, or originating issue text.
+    """
+    std_ctx = standards_context or {}
+    return {
+        "axis": "standards",
+        "dispatch_id": str(dispatch_id),
+        "diff": str(diff or ""),
+        "standards_sources": list(std_ctx.get("sources", [])),
+        "standards_mode": str(std_ctx.get("mode", "baseline_only")),
+        "fowler_baseline": list(std_ctx.get("fowler_baseline", list(FOWLER_SMELL_BASELINE))),
+        "rubric": str(rubric_slice or ""),
+        "det_evidence": dict(evidence_slice or {}),
+    }
+
+
+# --------------------------------------------------------------------------- Seam 3: Axis Verification & Ledger
+def verify_critic_axis(
+    critic_obj: dict,
+    expected_axis: str,
+    dispatch_id: str,
+    run_id: str,
+    base_dir: str = ".atlas",
+    role: str = "",
+) -> dict:
+    """Verify critic's self-reported axis against the expected axis for this dispatch.
+
+    Records the result in the activation ledger (.atlas/<run_id>/activations.json) under
+    the 'observed' layer. If the axis matches, records status='OBSERVED'. If mismatched,
+    records status='EVIDENCE_MISMATCH' and is not marked OBSERVED. If absent, records
+    status='AXIS_ABSENT' and is not marked OBSERVED.
+    """
+    expected = (expected_axis or "").strip().lower()
+    default_role = role or ("correctness-critic" if expected == "spec" else "code-quality-critic")
+
+    base_entry = {
+        "skill": "code-review",
+        "stage": "VERIFIED",
+        "role": default_role,
+        "trigger": f"{expected} review axis",
+        "dispatch_id": str(dispatch_id),
+    }
+
+    if not isinstance(critic_obj, dict):
+        raw_axis = None
+    else:
+        raw_axis = critic_obj.get("axis")
+
+    if raw_axis is None:
+        # Critic emitted no axis field
+        entry = {
+            **base_entry,
+            "status": "AXIS_ABSENT",
+            "expected_axis": expected,
+            "reason": "critic emitted no axis field",
+        }
+        activation_contract.record_activation(base_dir, run_id, "observed", entry)
+        return {"ok": False, "status": "AXIS_ABSENT", "expected_axis": expected}
+
+    reported = str(raw_axis).strip().lower()
+    if reported == expected:
+        entry = {
+            **base_entry,
+            "status": "OBSERVED",
+            "axis": expected,
+        }
+        activation_contract.record_activation(base_dir, run_id, "observed", entry)
+        return {"ok": True, "status": "OBSERVED", "axis": expected}
+    else:
+        entry = {
+            **base_entry,
+            "status": "EVIDENCE_MISMATCH",
+            "expected_axis": expected,
+            "reported_axis": reported,
+            "reason": f"expected axis '{expected}', critic reported '{reported}'",
+        }
+        activation_contract.record_activation(base_dir, run_id, "observed", entry)
+        return {
+            "ok": False,
+            "status": "EVIDENCE_MISMATCH",
+            "expected_axis": expected,
+            "reported_axis": reported,
+        }
