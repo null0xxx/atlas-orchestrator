@@ -9,7 +9,7 @@
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
 .DEFAULT_GOAL := help
-.PHONY: help check check-release check-host-evidence release-candidate check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify
+.PHONY: help check check-release check-host-evidence release-candidate check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify check-upstream-skills
 
 check: check-artifacts ## Run the artifact naming checker (alias)
 check-artifacts:
@@ -32,6 +32,10 @@ check-open-defects: ## RATCHET: the declared open-defect population may shrink, 
 
 check-release-discipline: ## Fail if the version was bumped while the previous version is untagged
 	python3 scripts/check_release_discipline.py
+
+check-upstream-skills: ## Verify references/upstream-skills against provenance.json and pinned tag
+	python3 scripts/import_upstream.py --verify
+
 
 # The release gate (ticket A11, #39). It CONTAINS check-release-discipline and adds
 # host evidence: every host references/host-support.json marks supported that needs
@@ -147,7 +151,7 @@ predcov-controls-write: ## Re-derive each control's branch_line from its (unique
 floorsynth-edit: predcov-controls-write predcov-write ## After ANY scripts/floorsynth.py edit: re-anchor both pins
 	@echo "floorsynth pins re-anchored. Run 'make ci' (stage first) before committing."
 
-ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-host-evidence check-host-claims agy-validate-local check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
+ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-upstream-skills check-host-evidence check-host-claims agy-validate-local check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 
 # NOT in `ci`: it needs the `claude` binary, and `make ci` must stay runnable with
 # nothing but python3 + git. Run it before a release — it is the only check that

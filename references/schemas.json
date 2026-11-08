@@ -145,5 +145,30 @@
       "dir": "str",
       "files": "list"
     }
+  },
+  "upstream-provenance": {
+    "required": {
+      "repository": "str",
+      "tag": "str",
+      "commit": "str",
+      "skill_count": "int",
+      "file_count": "int",
+      "skills": "list",
+      "files": "list"
+    }
+  },
+  "upstream-provenance-skill": {
+    "required": {
+      "name": "str",
+      "dir": "str",
+      "files": "list"
+    }
+  },
+  "upstream-provenance-file": {
+    "required": {
+      "path": "str",
+      "sha256": "str",
+      "bytes": "int"
+    }
   }
 }
