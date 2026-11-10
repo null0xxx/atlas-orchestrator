@@ -1,11 +1,18 @@
-"""Host bundle generator -- one self-contained plugin root per host (ticket A6, #34).
+"""Host artifact generator for all four hosts (ticket A6, #34; shared sources B8, #47).
 
 WHAT IT IS. A deep module with one seam, :func:`build`: given the canonical
-plugin sources (this repository) and a HOST PROFILE (pure data, e.g.
-``references/host-profiles/antigravity.json``), it returns the complete plugin
-root for that host as an in-memory ``{relative POSIX path: bytes}`` map. The CLI
-around it is a thin hand: write that map to a NEW directory, or ``--verify``
-that a tracked bundle is exactly what the sources regenerate.
+plugin sources (this repository) and a HOST PROFILE (pure data under
+``references/host-profiles/``), it returns that host's artifacts as an in-memory
+``{relative POSIX path: bytes}`` map. The CLI around it is a thin hand: write
+that map, or ``--verify`` that the tracked artifacts are exactly what the
+sources regenerate (``--host all --verify`` checks every host).
+
+TWO LAYOUTS. An ``in-tree`` profile (Claude Code, Codex, OpenCode) names the
+paths its host's installer consumes; every file there is rendered from ONE
+shared template in ``references/host-sources/`` by :mod:`scripts.hosttemplate`
+and written in place, only when its bytes change. A bundle profile
+(Antigravity) gets a complete, self-contained plugin root, built from the
+rendered Claude Code sources; the invariants below apply to it.
 
 WHAT THE PROFILE OWNS (data, never logic). Tool wire names (``tool_map``), the
 host's model tiers (``model_map``), which roles may write (``writable_roles``),
@@ -47,8 +54,8 @@ WRITE DISCIPLINE. validate -> write. The tree is written into a sibling temp
 directory and renamed into place in one step, so a failure never leaves a
 partial bundle; an existing destination is refused, never overwritten.
 
-Stdlib only. CLI: ``python3 scripts/hostbundle.py --host antigravity [--out DIR]
-[--verify]``; exit 0 ok, 1 verify drift, 2 build/usage error.
+Stdlib only. CLI: ``python3 scripts/hostbundle.py --host <host|all> [--out DIR]
+[--verify]`` (``all`` is verify-only); exit 0 ok, 1 verify drift, 2 build/usage error.
 """
 from __future__ import annotations
 
@@ -66,7 +73,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import frontmatter  # noqa: E402  (path shim precedes this import)
+from scripts import frontmatter, hosttemplate  # noqa: E402  (path shim precedes this import)
 
 _PROFILE_DIR = ("references", "host-profiles")
 _REQUIRED_KEYS = (
@@ -74,6 +81,10 @@ _REQUIRED_KEYS = (
     "hooks_manifest", "manifest", "rules_path", "runtime", "skill_load_limit_bytes",
     "skill_reference_dir", "skills", "status_note", "unavailable_tools",
 )
+_IN_TREE_KEYS = ("display_name", "host", "layout", "outputs")
+_SOURCES_DIR = ("references", "host-sources")
+_TEMPLATE_SUFFIX = ".md.tmpl"
+_KINDS = ("skills", "agents")
 _IGNORED_SEGMENTS = frozenset({"__pycache__"})
 _IGNORED_SUFFIXES = (".pyc", ".pyo")
 _TOOL_RE = re.compile(r"[a-z][a-z0-9_]*")
@@ -102,7 +113,8 @@ def load_profile(path: pathlib.Path) -> dict:
         profile = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise BundleError(f"cannot read host profile {path}: {exc}") from exc
-    missing = [k for k in _REQUIRED_KEYS if k not in profile]
+    required = _IN_TREE_KEYS if profile.get("layout") == "in-tree" else _REQUIRED_KEYS
+    missing = [k for k in required if k not in profile]
     if missing:
         raise BundleError(f"host profile {path} lacks keys: {', '.join(missing)}")
     return profile
@@ -559,13 +571,76 @@ def _runtime(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
     return {f"{pkg}/{mod}.py": (pkg_dir / f"{mod}.py").read_bytes() for mod in sorted(closure)}
 
 
+def _in_tree(profile: dict) -> bool:
+    return profile.get("layout") == "in-tree"
+
+
+def shared_sources(source_root: pathlib.Path) -> dict:
+    """Read ``references/host-sources/sources.json`` and check the template set (reader).
+
+    The template directory for each kind must hold exactly the listed names as
+    ``<name>.md.tmpl``: a missing template and an unlisted one are both errors.
+    """
+    base = pathlib.Path(source_root).joinpath(*_SOURCES_DIR)
+    try:
+        data = json.loads((base / "sources.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise BundleError(f"cannot read shared sources {base / 'sources.json'}: {exc}") from exc
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), list) and data[k]
+                                             for k in ("hosts",) + _KINDS):
+        raise BundleError(f"{base / 'sources.json'} must list non-empty hosts, skills and agents")
+    for kind in _KINDS:
+        listed = set(data[kind])
+        present = {p.name[:-len(_TEMPLATE_SUFFIX)] for p in (base / kind).glob("*" + _TEMPLATE_SUFFIX)}
+        if listed - present:
+            raise BundleError(f"shared {kind} template(s) missing: {sorted(listed - present)}")
+        if present - listed:
+            raise BundleError(f"shared {kind} template(s) not listed in sources.json: {sorted(present - listed)}")
+    return data
+
+
+def _render_in_tree(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    """Render every shared template for an in-tree host (reader; raises)."""
+    host = profile["host"]
+    sources = shared_sources(source_root)
+    if host not in sources["hosts"]:
+        raise BundleError(f"host {host!r} is not declared in the shared sources {sources['hosts']}")
+    outputs = profile["outputs"]
+    if not isinstance(outputs, dict) or set(outputs) != set(_KINDS):
+        raise BundleError(f"profile {host!r} outputs must map exactly {list(_KINDS)}")
+    files: dict[str, bytes] = {}
+    base = pathlib.Path(source_root).joinpath(*_SOURCES_DIR)
+    for kind in _KINDS:
+        for name in sorted(sources[kind]):
+            tpl = base / kind / (name + _TEMPLATE_SUFFIX)
+            try:
+                text = hosttemplate.render(tpl.read_text(encoding="utf-8"), host, sources["hosts"])
+            except (OSError, hosttemplate.TemplateError) as exc:
+                raise BundleError(f"{tpl.relative_to(source_root)}: {exc}") from exc
+            rel = outputs[kind].format(name=name)
+            p = pathlib.PurePosixPath(rel)
+            if not rel or p.is_absolute() or ".." in p.parts:
+                raise BundleError(f"profile {host!r}: unsafe output path {rel!r}")
+            if rel in files:
+                raise BundleError(f"profile {host!r}: two sources render to {rel}")
+            files[rel] = text.encode("utf-8")
+    return dict(sorted(files.items()))
+
+
 def build(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
-    """THE seam: the complete host plugin root as ``{relpath: bytes}`` (a reader).
+    """THE seam: the complete host artifact set as ``{relpath: bytes}`` (a reader).
+
+    For a bundle host (Antigravity) that is the whole plugin root. For an
+    ``in-tree`` host (Claude Code, Codex, OpenCode) it is the orchestrator
+    skills and role files at the paths that host's installer consumes, each
+    rendered from one shared template (:mod:`scripts.hosttemplate`).
 
     Raises :class:`BundleError` when a source is missing or the result breaks a
     module invariant; never touches the filesystem beyond reading sources.
     """
     source_root = pathlib.Path(source_root)
+    if _in_tree(profile):
+        return _render_in_tree(source_root, profile)
     files: dict[str, bytes] = {}
     agents = _agents(source_root, profile)
     parts = [_manifest(source_root, profile), agents, _rules(profile, agents),
@@ -706,8 +781,48 @@ def diff_trees(expected: dict[str, bytes], actual: dict[str, bytes]) -> list[str
     return lines
 
 
+def write_in_place(files: dict[str, bytes], root: pathlib.Path) -> int:
+    """Write an in-tree host's outputs under ``root``; return how many changed.
+
+    Everything is rendered and validated before this runs. An unchanged file
+    is not touched; a changed one is replaced atomically (temp file in the same
+    directory, then ``os.replace``), so a failure never leaves a partial file.
+    """
+    changed = 0
+    for rel in sorted(files):
+        path = pathlib.Path(root) / rel
+        if path.is_file() and not path.is_symlink() and path.read_bytes() == files[rel]:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(files[rel])
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, path)
+        except BaseException:
+            pathlib.Path(tmp).unlink(missing_ok=True)
+            raise
+        changed += 1
+    return changed
+
+
 def verify(source_root: pathlib.Path, profile: dict, dest: pathlib.Path) -> list[str]:
-    """Regenerate into a temp dir and diff against ``dest``; ``[]`` means identical."""
+    """Regenerate and diff against ``dest``; ``[]`` means identical.
+
+    For an ``in-tree`` host ``dest`` is the repository root and only the
+    host's own outputs are compared (``missing:`` / ``differs:``).
+    """
+    if _in_tree(profile):
+        files = build(source_root, profile)
+        lines = []
+        for rel in files:
+            path = pathlib.Path(dest) / rel
+            if not path.is_file() or path.is_symlink():
+                lines.append(f"missing: {rel}")
+            elif path.read_bytes() != files[rel]:
+                lines.append(f"differs: {rel}")
+        return sorted(lines)
     if not pathlib.Path(dest).is_dir():
         return [f"missing: the bundle directory {dest}"]
     files = build(source_root, profile)
@@ -717,34 +832,62 @@ def verify(source_root: pathlib.Path, profile: dict, dest: pathlib.Path) -> list
         return diff_trees(read_tree(fresh), read_tree(dest))
 
 
+def _all_hosts(source_root: pathlib.Path) -> list[str]:
+    """The in-tree hosts declared by the shared sources, then every bundle profile."""
+    hosts = list(shared_sources(source_root)["hosts"])
+    for path in sorted(pathlib.Path(source_root).joinpath(*_PROFILE_DIR).glob("*.json")):
+        if path.stem not in hosts and not _in_tree(load_profile(path)):
+            hosts.append(path.stem)
+    return hosts
+
+
+def _one(args, host: str, profile_path: pathlib.Path | None) -> int:
+    profile = load_profile(profile_path or default_profile_path(host, args.source_root))
+    if profile["host"] != host:
+        raise BundleError(f"profile is for host {profile['host']!r}, not {host!r}")
+    if _in_tree(profile):
+        dest = args.source_root
+    else:
+        dest = args.out or (args.source_root / profile["bundle_dir"])
+    if args.verify:
+        drift = verify(args.source_root, profile, dest)
+        if drift:
+            sys.stderr.write(f"hostbundle: {host}: {dest} drifts from a fresh {host} build "
+                             f"({len(drift)} difference(s)); regenerate it:\n  " + "\n  ".join(drift) + "\n")
+            return 1
+        sys.stdout.write(f"hostbundle: {host}: {dest} matches a fresh {host} build\n")
+        return 0
+    files = build(args.source_root, profile)
+    if _in_tree(profile):
+        changed = write_in_place(files, dest)
+        sys.stdout.write(f"hostbundle: {host}: {changed} changed, {len(files) - changed} unchanged in {dest}\n")
+    else:
+        write(files, dest)
+        sys.stdout.write(f"hostbundle: {host}: wrote {len(files)} files to {dest}\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Generate or verify a host plugin bundle.")
-    parser.add_argument("--host", required=True, help="host profile name, e.g. antigravity")
+    parser = argparse.ArgumentParser(description="Generate or verify host artifacts.")
+    parser.add_argument("--host", required=True,
+                        help="host profile name (claude, codex, opencode, antigravity) or 'all' (verify only)")
     parser.add_argument("--profile", type=pathlib.Path, help="profile JSON (default: references/host-profiles/<host>.json)")
     parser.add_argument("--source-root", type=pathlib.Path, default=_ROOT, help="canonical plugin root")
     parser.add_argument("--out", type=pathlib.Path, help="bundle directory (default: the profile's bundle_dir)")
-    parser.add_argument("--verify", action="store_true", help="regenerate into a temp dir and fail on any difference")
+    parser.add_argument("--verify", action="store_true", help="regenerate and fail on any difference")
     args = parser.parse_args(argv)
     try:
-        profile = load_profile(args.profile or default_profile_path(args.host, args.source_root))
-        if profile["host"] != args.host:
-            raise BundleError(f"profile is for host {profile['host']!r}, not {args.host!r}")
-        dest = args.out or (args.source_root / profile["bundle_dir"])
-        if args.verify:
-            drift = verify(args.source_root, profile, dest)
-            if drift:
-                sys.stderr.write(f"hostbundle: {dest} drifts from a fresh {args.host} build "
-                                 f"({len(drift)} difference(s)); regenerate it:\n  " + "\n  ".join(drift) + "\n")
-                return 1
-            sys.stdout.write(f"hostbundle: {dest} matches a fresh {args.host} build\n")
-            return 0
-        files = build(args.source_root, profile)
-        write(files, dest)
+        if args.host != "all":
+            return _one(args, args.host, args.profile)
+        if not args.verify or args.profile or args.out:
+            raise BundleError("--host all is verify-only and takes no --profile or --out")
+        worst = 0
+        for host in _all_hosts(args.source_root):
+            worst = max(worst, _one(args, host, None))
+        return worst
     except BundleError as exc:
         sys.stderr.write(f"hostbundle: {exc}\n")
         return 2
-    sys.stdout.write(f"hostbundle: wrote {len(files)} files to {dest}\n")
-    return 0
 
 
 if __name__ == "__main__":

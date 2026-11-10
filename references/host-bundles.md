@@ -1,28 +1,61 @@
-# Host bundles — generated, self-contained plugin roots per host
+# Host bundles — generated artifacts for all four hosts
 
-`scripts/hostbundle.py` builds a complete plugin root for one host from the
-canonical sources in this repository plus a host profile. The profile is data
-only: `references/host-profiles/antigravity.json` holds the tool wire names, the
-role tool grants policy, the model tier map, the dispatch sentence, the
-`SKILL.md` load limit, the skills that ship and the files carried verbatim.
-The Claude Code plugin root (this repository's root) is unchanged and is not
-generated.
+`scripts/hostbundle.py` produces every host's orchestrator artifacts from shared
+sources plus a host profile (pure data under `references/host-profiles/`):
+
+- **Claude Code, Codex and OpenCode** (`layout: in-tree`) consume their files in
+  place: the repository root (`skills/<name>/SKILL.md`, `agents/<role>.md`),
+  `runtimes/codex/skill/` + `runtimes/codex/roles/`, and
+  `runtimes/opencode/skill/` + `runtimes/opencode/agent/`. Each of those files is
+  rendered from ONE template under `references/host-sources/` (see below), so the
+  installers and hosts keep reading exactly the paths and bytes they always did.
+- **Antigravity** gets a self-contained plugin root, `dist/antigravity/`, built
+  from the rendered Claude Code sources with its own tool names, grants and model
+  tiers (`references/host-profiles/antigravity.json`).
 
 ## Commands
 
 ```bash
-make antigravity-bundle         # regenerate dist/antigravity/ (removes the old tree first)
-make antigravity-bundle-verify  # regenerate into a temp dir; exit 1 on any difference
+make host-bundles               # render the three in-tree hosts in place, rebuild dist/antigravity/
+make host-bundles-verify        # all four hosts; exit 1 on any difference (part of make ci)
+make antigravity-bundle         # regenerate dist/antigravity/ only (removes the old tree first)
+make antigravity-bundle-verify  # Antigravity only; exit 1 on any difference
 ```
+
+## Shared sources (ticket B8, #47)
+
+The three first-party skills and the seven role definitions are kept once, as
+templates `references/host-sources/skills/<name>.md.tmpl` and
+`references/host-sources/agents/<role>.md.tmpl`; `references/host-sources/sources.json`
+lists the hosts and names, and an unlisted or missing template is a build error.
+Text every host shares is written once. Where hosts differ (frontmatter a host
+consumes, tool wire names, dispatch mechanics, sandbox statements) the template
+holds a host region, each alternative naming the hosts it serves:
+
+```text
+<!-- atlas-host: claude -->
+...Claude Code lines...
+<!-- atlas-host: codex opencode -->
+...lines Codex and OpenCode share...
+<!-- atlas-host-end -->
+```
+
+Every region must name every declared host exactly once (`scripts/hosttemplate.py`
+refuses anything else, naming the line). The `.md.tmpl` suffix keeps templates
+out of every host's skill discovery. **Edit the template, never a generated file:**
+`make host-bundles` re-renders, and `make ci` (`host-bundles-verify`) fails on any
+generated file that differs from its template. The templates were created by
+`hosttemplate.merge` from the four host variants as they stood at `d320857`; the
+first render reproduced every tracked file byte for byte.
 
 The generator refuses to write into an existing directory and writes through a
 sibling temp directory renamed into place, so a failed build leaves nothing
 behind. Output is sorted and timestamp-free: two builds of one source tree are
 byte-identical. `tests/test_hostbundle.py` pins this, and its
 `TestCommittedBundle` runs verify mode against the tracked bundle in `make ci`,
-so **any change to a bundled source (the three first-party skills, `agents/`,
-`rules/`, `hooks/`, the runtime modules under `scripts/`, or the carried
-references) must be followed by `make antigravity-bundle`** and the regenerated
+so **any change to a bundled source (the shared templates, `rules/`, `hooks/`,
+the runtime modules under `scripts/`, or the carried references) must be
+followed by `make host-bundles`** and the regenerated
 tree committed with it.
 
 ## Antigravity bundle (`dist/antigravity/`)

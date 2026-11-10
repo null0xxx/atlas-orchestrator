@@ -65,8 +65,9 @@ Five layers, all first-party:
 ## Commands (the daily five)
 
 ```bash
-make ci               # THE gate, 12 blocking gates: check-plugin-manifest + check-cc-migration
+make ci               # THE gate, 14 blocking gates: check-plugin-manifest + check-cc-migration
                        #   + check-rename + check-open-defects + check-release-discipline
+                       #   + check-upstream-skills + host-bundles-verify (all four hosts, B8)
                        #   + check-host-evidence + check-host-claims + agy-validate-local (NOT RUN
                        #   without agy) + check-strict + test + inventory-drift + check-shell;
                        #   plus predcov, report-only (never blocks)

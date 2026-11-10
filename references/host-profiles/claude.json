@@ -1,0 +1,9 @@
+{
+  "display_name": "Claude Code",
+  "host": "claude",
+  "layout": "in-tree",
+  "outputs": {
+    "agents": "agents/{name}.md",
+    "skills": "skills/{name}/SKILL.md"
+  }
+}

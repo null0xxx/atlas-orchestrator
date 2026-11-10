@@ -9,7 +9,7 @@
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
 .DEFAULT_GOAL := help
-.PHONY: help check check-release check-host-evidence release-candidate check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify check-upstream-skills
+.PHONY: help check check-release check-host-evidence release-candidate check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify host-bundles host-bundles-verify check-upstream-skills
 
 check: check-artifacts ## Run the artifact naming checker (alias)
 check-artifacts:
@@ -122,6 +122,16 @@ antigravity-bundle: ## Regenerate the generated Antigravity plugin root under di
 antigravity-bundle-verify: ## Fail if dist/antigravity/ differs from a fresh regeneration
 	python3 scripts/hostbundle.py --host antigravity --verify
 
+host-bundles: ## Render the shared sources for Claude Code, Codex and OpenCode in place, then rebuild dist/antigravity/
+	python3 scripts/hostbundle.py --host claude
+	python3 scripts/hostbundle.py --host codex
+	python3 scripts/hostbundle.py --host opencode
+	rm -rf dist/antigravity
+	python3 scripts/hostbundle.py --host antigravity
+
+host-bundles-verify: ## Fail if any of the four hosts' generated artifacts differs from its shared sources
+	python3 scripts/hostbundle.py --host all --verify
+
 graphify-core: ## Generate optimized Core knowledge graph view in graphify-out/core/
 	python3 scripts/graphify_views.py --view core
 
@@ -151,7 +161,7 @@ predcov-controls-write: ## Re-derive each control's branch_line from its (unique
 floorsynth-edit: predcov-controls-write predcov-write ## After ANY scripts/floorsynth.py edit: re-anchor both pins
 	@echo "floorsynth pins re-anchored. Run 'make ci' (stage first) before committing."
 
-ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-upstream-skills check-host-evidence check-host-claims agy-validate-local check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
+ci: check-plugin-manifest check-cc-migration check-rename check-open-defects check-release-discipline check-upstream-skills host-bundles-verify check-host-evidence check-host-claims agy-validate-local check-strict test inventory-drift check-shell predcov ## Local pipeline; mirrors check.yml only (see header)
 
 # NOT in `ci`: it needs the `claude` binary, and `make ci` must stay runnable with
 # nothing but python3 + git. Run it before a release — it is the only check that
