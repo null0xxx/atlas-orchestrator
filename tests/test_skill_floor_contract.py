@@ -615,22 +615,15 @@ class TestContradictionsResolved(unittest.TestCase):
         self.assertNotIn("look\n    them up by name in `references/skill-registry.json`", self.text)
         self.assertNotIn("them up by name in `references/skill-registry.json`", self.text)
 
-    def test_e1_names_only_fields_skills_json_actually_carries(self):
-        """The advisory block may promise only fields `.atlas/<run_id>/skills.json`
-        really carries. `select` PROJECTS each registry entry, dropping `description`,
-        so the fixture entry deliberately HAS one. The plan's fixture was
-        `{"skills": []}`; that returns `[]` and makes the loop below vacuous, so a
-        non-empty result is asserted first."""
-        from scripts import skillselect
-        registry = {"skills": [{"name": "leap-year", "category": "dates",
-                                "path": "skills/leap-year/",
-                                "description": "fix leap year bugs",
-                                "triggers": ["leap year"]}]}
-        got = skillselect.select("fix a leap year bug in python", registry, {})
-        self.assertTrue(got, "fixture must rank something, or the loop below is vacuous")
-        for entry in got:
-            self.assertNotIn("description", entry)
-        self.assertNotIn("`description` already carried", self.text)
+    def test_keyword_ranking_is_retired_from_the_skill(self):
+        """The advisory block once promised fields of a ranked `skills.json`; B9 (#48)
+        removed the ranking (`skillselect`) and the registry it ranked, so the skill
+        may name neither, and the old `description` promise stays gone. Population
+        first (rule 2.5): the contract that replaced them must be named."""
+        self.assertIn("scripts/activation_contract.py", self.text)
+        for retired in ("skillselect", "skill-registry.json", "skills-manifest.json",
+                        "skill-overrides.json", "`description` already carried"):
+            self.assertNotIn(retired, self.text)
 
     def test_orchestrator_defects_are_not_coder_instructions(self):
         """The fence must keep naming its authoritative source AND stay executable:

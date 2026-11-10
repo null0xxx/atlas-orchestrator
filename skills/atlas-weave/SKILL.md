@@ -156,9 +156,10 @@ Loop until `scheduler.is_terminated(dag)` is true:
    hosts without telemetry hooks -- Codex, OpenCode -- have nothing to attribute and skip this).
    (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`
    and collapse N→1 **before** that node's VERIFIED — the merge machinery is never touched intra-node.)
-   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill selection
-   needs no weave-level machinery: each inner atlas run already ranks the registry at its own GROUNDED
-   stage (`.atlas/<run_id>/skills.json`); a node-level call may reuse `scripts/skillselect.py` with the node's intent.
+   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill activation
+   needs no weave-level machinery: each inner atlas run applies the activation contract
+   (`scripts/activation_contract.py`) by stage and role for its own run state and records the
+   activations in its own `.atlas/<run_id>/` ledger; there is no keyword ranking to call per node.
 5. **Collect thin receipts.** The node's inner atlas run ends by presenting its OUTPUT — it emits no
    `job_id`/`lease`/`status`. **YOU (the orchestrator) synthesize the receipt** for `apply_receipt`:
    attach the RUNNING job's stamped `lease` (the fence token you wrote in step 3, `f"{job_id}#{attempts}"`)

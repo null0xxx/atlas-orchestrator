@@ -49,7 +49,10 @@ from scripts import ownership, pluginroot  # noqa: E402
 
 REPO = "https://github.com/null0xxx/atlas-orchestrator.git"
 PLUGIN = "atlas-orchestrator@atlas-orchestrator"
-SKILLS = ("atlas", "atlas-weave", "atlas-resume", "grill-me", "grilling")
+#: The only skills Atlas publishes on any host (B9, #48). The old vendored catalogue
+#: and the native ``grill-me``/``grilling`` overrides are gone; an install made before
+#: B9 is migrated by the receipt-proven prune below, never by name.
+SKILLS = ("atlas", "atlas-weave", "atlas-resume")
 AGY_PLUGIN = "atlas-orchestrator"
 AGY_BUNDLE = ("dist", "antigravity")
 EXIT_UNOWNED = 3
@@ -70,7 +73,6 @@ def paths(home: Path) -> dict[str, str]:
 
 
 def _link_specs(home: Path, checkout: Path, workspace: Path | None = None) -> dict[str, list[tuple[Path, Path]]]:
-    catalogue = checkout / "runtimes" / "opencode" / "catalogue"
     specs = {
         "codex": [(checkout / "runtimes" / "codex" / "skill" / skill,
                    home / ".codex" / "skills" / skill) for skill in SKILLS
@@ -80,11 +82,7 @@ def _link_specs(home: Path, checkout: Path, workspace: Path | None = None) -> di
             for source in sorted((checkout / "runtimes" / "opencode" / "agent").glob("*.md"))
         ] + [(checkout / "runtimes" / "opencode" / "skill" / skill,
               home / ".config" / "opencode" / "skills" / skill) for skill in SKILLS
-             if (checkout / "runtimes" / "opencode" / "skill" / skill).exists()]
-        + ([(entry, home / ".config" / "opencode" / "skills" / entry.name)
-            for entry in sorted(catalogue.iterdir())
-            if entry.is_dir() and entry.name not in {"grill-me", "grilling"}]
-           if catalogue.is_dir() else []),
+             if (checkout / "runtimes" / "opencode" / "skill" / skill).exists()],
         # The global Antigravity plugin is a native agy install (see
         # _antigravity_preflight), not a link; only the opt-in workspace link remains.
         "antigravity": [],
@@ -119,23 +117,14 @@ def _selected_hosts(hosts: tuple[str, ...] | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(selected))
 
 
-def _catalogue_summary(checkout: Path) -> dict[str, int]:
-    """Describe host-visible entries without confusing roots with nested skills."""
-    root = checkout / "runtimes" / "opencode" / "catalogue"
-    if not root.is_dir():
-        return {"package_roots": 0, "generated_root_links": 0,
-                "native_root_links": len(SKILLS), "opencode_skill_root_links": len(SKILLS),
-                "discovered_skill_entries": len(SKILLS),
-                "nested_skill_entries": 0}
-    packages = sorted(entry for entry in root.iterdir() if entry.is_dir())
-    replacements = {"grill-me", "grilling"}
-    generated = [entry for entry in packages if entry.name not in replacements]
-    entries = list(root.rglob("SKILL.md"))
-    replaced_entries = [root / name / "SKILL.md" for name in replacements if (root / name).is_dir()]
-    return {"package_roots": len(packages), "generated_root_links": len(generated),
-            "native_root_links": len(SKILLS), "opencode_skill_root_links": len(generated) + len(SKILLS),
-            "discovered_skill_entries": len(entries) - len(replaced_entries) + len(SKILLS),
-            "nested_skill_entries": len(entries) - len(packages)}
+def _skill_summary(checkout: Path) -> dict[str, int]:
+    """Host-visible Atlas skills the inspected checkout ships (B9: only the three)."""
+    shipped = {host: sorted(skill for skill in SKILLS
+                            if (checkout / "runtimes" / host / "skill" / skill / "SKILL.md").is_file())
+               for host in ("codex", "opencode")}
+    return {"codex_skill_links": len(shipped["codex"]),
+            "opencode_skill_links": len(shipped["opencode"]),
+            "skills": shipped["opencode"]}
 
 
 def _plan_source(home: Path, ref: str, repository: str,
@@ -151,26 +140,32 @@ def _plan_source(home: Path, ref: str, repository: str,
         with tempfile.TemporaryDirectory(prefix="atlasctl-plan-") as directory:
             checkout = Path(directory) / "checkout"
             _checkout(ref, checkout, repository, quiet=True)
-            _validate_catalogue(checkout)
             specs = {host: [(source.relative_to(checkout), destination) for source, destination in pairs]
                      for host, pairs in _link_specs(home, checkout, workspace).items()}
             return specs, {"state": "verified", "revision": _git_output(
-                ["git", "-C", str(checkout), "rev-parse", "HEAD"]), **_catalogue_summary(checkout)}
+                ["git", "-C", str(checkout), "rev-parse", "HEAD"]), **_skill_summary(checkout)}
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         detail = getattr(exc, "stderr", None) or str(exc)
         return None, {"state": "deferred", "reason": str(detail).strip(),
-                      "generated_root_links": "unknown", "opencode_skill_root_links": "unknown",
-                      "discovered_skill_entries": "unknown", "nested_skill_entries": "unknown"}
+                      "codex_skill_links": "unknown", "opencode_skill_links": "unknown",
+                      "skills": "unknown"}
 
 
 def _plan_readiness(specs: dict[str, list[tuple[Path, Path]]], home: Path,
-                    workspace: Path | None = None) -> dict[str, object]:
-    """Report destination conflicts without requiring projected sources to exist yet."""
+                    workspace: Path | None = None,
+                    replaceable: set[str] = frozenset()) -> dict[str, object]:
+    """Report destination conflicts without requiring projected sources to exist yet.
+
+    ``replaceable`` are destinations holding a proven-owned copy that the prune step
+    moves into the backup before linking (B9); they are not conflicts.
+    """
     conflicts = []
     for entries in specs.values():
         for source, destination in entries:
             if not _safe_destination(destination, home, workspace):
                 conflicts.append(str(destination) + " (unowned parent path)")
+            elif str(destination) in replaceable:
+                continue
             elif (destination.exists() or destination.is_symlink()) and not (
                     _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source)):
                 conflicts.append(str(destination))
@@ -184,29 +179,32 @@ def plan(home: Path, ref: str, repository: str | None = None,
     p, checkout = paths(home), Path(paths(home)["checkout"])
     repository = repository or REPO
     selected = _selected_hosts(hosts)
-    inspected, catalogue = _plan_source(home, ref, repository, workspace)
+    inspected, source_summary = _plan_source(home, ref, repository, workspace)
     specs: dict[str, list[tuple[Path, Path]]] = {}
     if inspected is not None:
         # The inspection root is intentionally temporary. Sources in the preview
         # are spelled as apply will spell them below the managed checkout.
         specs = {host: [(checkout / source, destination) for source, destination in pairs]
                  for host, pairs in inspected.items() if host in selected}
-    readiness = (_plan_readiness(specs, home, workspace) if inspected is not None else
-                 {"state": "deferred", "conflicts": []})
+    prune_preflight = _prune_preflight(home, selected, checkout)
+    new_dest_strs = {str(destination) for host, pairs in specs.items()
+                     if host in selected for _, destination in pairs}
+    if inspected is not None:
+        prune_removals, prune_unowned, prune_reasons = _prune_partition(
+            prune_preflight["proofs"], new_dest_strs)
+        prune_status = "failed" if prune_unowned else "ok"
+    else:
+        # Without the target's link set nothing can be called obsolete or replaceable.
+        prune_removals, prune_unowned, prune_reasons, prune_status = [], [], {}, "deferred"
+    # A failed prune step moves nothing, so its owned copies stay in the way.
+    replaceable = set(prune_removals) if prune_status == "ok" else set()
+    readiness = (_plan_readiness(specs, home, workspace, replaceable=replaceable)
+                 if inspected is not None else {"state": "deferred", "conflicts": []})
     commands = _host_commands(checkout, update=Path(p["state"]).exists())
     hosts_view: dict[str, dict[str, object]] = {
         host: {"commands": commands[host], "link_state": readiness["state"], "links": [
             {"source": str(source), "destination": str(destination)} for source, destination in specs.get(host, [])]}
         for host in selected}
-    prune_preflight = _prune_preflight(home, selected, checkout)
-    new_dest_strs = {str(destination) for host, pairs in specs.items()
-                     if host in selected for _, destination in pairs}
-    obsolete = [p for p in prune_preflight["proofs"] if p not in new_dest_strs]
-    prune_removals = [p for p in obsolete if prune_preflight["proofs"][p].owned]
-    prune_unowned = [p for p in obsolete if not prune_preflight["proofs"][p].owned
-                     and (prune_preflight["proofs"][p].reason.startswith("missing receipt")
-                          or prune_preflight["proofs"][p].reason.startswith("suspicious receipt"))]
-    prune_reasons = {p: prune_preflight["proofs"][p].reason for p in obsolete}
 
     for host in selected:
         if host in ("codex", "opencode"):
@@ -222,10 +220,10 @@ def plan(home: Path, ref: str, repository: str | None = None,
         native = _antigravity_preflight(home, workspace, adopt=adopt)
         native["command"] = ["agy", "plugin", "install", str(checkout.joinpath(*AGY_BUNDLE))]
         hosts_view["antigravity"]["native"] = native
-    return {"repository": repository, "ref": ref, "paths": p, "catalogue": catalogue,
+    return {"repository": repository, "ref": ref, "paths": p, "source": source_summary,
             "deployment": readiness, "hosts": hosts_view,
             "prune": {"removals": prune_removals, "unowned": prune_unowned,
-                      "reasons": prune_reasons, "status": "failed" if prune_unowned else "ok"},
+                      "reasons": prune_reasons, "status": prune_status},
             "rollback": "restore the previous managed Git revision from install.json", "mutates": False}
 
 
@@ -430,7 +428,20 @@ def _prune_backup_dir(backups: Path) -> Path:
     return _antigravity_backup_dir(backups, label="prune")
 
 
+#: A proof reason that says the RECEIPT proves nothing (as opposed to "this path is
+#: not Atlas's"). Such a path is listed as unowned and fails the prune step.
+_RECEIPT_PROBLEM = ("missing receipt", "suspicious receipt")
+
+
 def _known_atlas_skills(checkout: Path) -> set[str]:
+    """Skill names the PRE-apply checkout may have installed, to list as candidates.
+
+    Read from the managed checkout BEFORE ``apply`` moves it. A checkout older than B9
+    (#48) still carries the retired catalogue's registry and adapter tree; their names
+    let a host entry that no receipt records still be LISTED (for example as unowned
+    when the receipt is missing). A name never proves ownership: ``ownership.prove``
+    decides every candidate, and an unrecorded entry is never moved.
+    """
     skills = set(SKILLS)
     registry = checkout / "references" / "skill-registry.json"
     if registry.is_file():
@@ -442,10 +453,39 @@ def _known_atlas_skills(checkout: Path) -> set[str]:
                         skills.add(item["name"])
         except (OSError, ValueError):
             pass
-    cat = checkout / "runtimes" / "opencode" / "catalogue"
-    if cat.is_dir():
-        skills.update(entry.name for entry in cat.iterdir() if entry.is_dir())
+    for host in ("codex", "opencode"):
+        for tree in ("catalogue", "skill"):
+            root = checkout / "runtimes" / host / tree
+            if root.is_dir():
+                skills.update(entry.name for entry in root.iterdir() if entry.is_dir())
     return skills
+
+
+def _copy_receipt_marker(path: Path) -> dict[str, str] | None:
+    """``{path, sha256}`` of the copy installer's receipt, or None when unreadable."""
+    try:
+        return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    except OSError:
+        return None
+
+
+def _consumed_copy_receipt(state_path: Path, copy_receipt: Path) -> dict[str, str] | None:
+    """The marker when an earlier successful apply already migrated THIS copy receipt.
+
+    A copy installation is migrated once: the apply whose prune step ran on a valid
+    copy receipt records its ``{path, sha256}`` under ``prune.copy_receipt``. After
+    that the receipt names a revision the managed checkout has left, so it would read
+    as suspicious on every later apply and fail it for ever, although it has nothing
+    left to prove. A receipt with the same bytes is therefore skipped; a changed one
+    (the copy installer ran again) is judged in full. Rollback restores the pre-apply
+    install receipt, which carries no marker, so the copies it restores are provable.
+    """
+    state = _load_state(state_path)
+    marker = _copy_receipt_marker(copy_receipt)
+    if not state or state.get("status") != "installed" or marker is None:
+        return None
+    recorded = state.get("prune", {}).get("copy_receipt") if isinstance(state.get("prune"), dict) else None
+    return marker if recorded == marker else None
 
 
 def _prune_preflight(home: Path, selected: tuple[str, ...], checkout: Path) -> dict[str, object]:
@@ -454,6 +494,8 @@ def _prune_preflight(home: Path, selected: tuple[str, ...], checkout: Path) -> d
     host_roots = (home / ".claude", home / ".codex", home / ".config" / "opencode",
                   home / ".local" / "share" / "atlas-orchestrator")
     known_skills = _known_atlas_skills(checkout)
+    consumed = _consumed_copy_receipt(state_path, copy_receipt) if "opencode" in selected else None
+    use_copy_receipt = "opencode" in selected and consumed is None and copy_receipt.is_file()
 
     candidates: list[Path] = []
     receipt_problems: dict[str, str] = {}
@@ -479,22 +521,19 @@ def _prune_preflight(home: Path, selected: tuple[str, ...], checkout: Path) -> d
             p = Path(item)
             if ownership._inside(p, opencode_root) and p not in candidates:
                 candidates.append(p)
-        if copy_receipt.is_file():
+        if use_copy_receipt:
             try:
                 cval = json.loads(copy_receipt.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 cval = {}
             if isinstance(cval, dict):
-                for s in cval.get("skills", []):
-                    if isinstance(s, dict) and isinstance(s.get("path"), str):
-                        sp = Path(s["path"])
-                        if sp not in candidates:
-                            candidates.append(sp)
-                for a in cval.get("agents", []):
-                    if isinstance(a, dict) and isinstance(a.get("path"), str):
-                        ap = Path(a["path"])
-                        if ap not in candidates:
-                            candidates.append(ap)
+                for key in ("skills", "agents"):
+                    entries = cval.get(key, [])
+                    for s in entries if isinstance(entries, list) else []:
+                        if isinstance(s, dict) and isinstance(s.get("path"), str):
+                            sp = Path(s["path"])
+                            if sp not in candidates:
+                                candidates.append(sp)
         if opencode_skills.is_dir():
             for entry in opencode_skills.iterdir():
                 if entry.name in known_skills and entry not in candidates:
@@ -518,9 +557,9 @@ def _prune_preflight(home: Path, selected: tuple[str, ...], checkout: Path) -> d
         if ownership._inside(candidate, home / ".codex"):
             proof = ownership.prove(candidate, state_path, managed_root=checkout, host_roots=host_roots)
         elif ownership._inside(candidate, home / ".config" / "opencode") or ownership._inside(candidate, home / ".local" / "share" / "atlas-orchestrator"):
-            if copy_receipt.is_file():
+            if use_copy_receipt:
                 proof = ownership.prove(candidate, copy_receipt, managed_root=checkout, host_roots=host_roots)
-                if not proof.owned and not proof.reason.startswith("suspicious receipt") and not proof.reason.startswith("missing receipt") and state_path.is_file():
+                if not proof.owned and not proof.reason.startswith(_RECEIPT_PROBLEM) and state_path.is_file():
                     link_proof = ownership.prove(candidate, state_path, managed_root=checkout, host_roots=host_roots)
                     if link_proof.owned:
                         proof = link_proof
@@ -528,43 +567,54 @@ def _prune_preflight(home: Path, selected: tuple[str, ...], checkout: Path) -> d
                 proof = ownership.prove(candidate, state_path, managed_root=checkout, host_roots=host_roots)
         if proof is not None:
             proofs[cand_str] = proof
-            if proof.reason.startswith("missing receipt") or proof.reason.startswith("suspicious receipt"):
+            if proof.reason.startswith(_RECEIPT_PROBLEM):
                 receipt_problems[cand_str] = proof.reason
 
+    copy_marker = consumed or (_copy_receipt_marker(copy_receipt) if use_copy_receipt else None)
     return {
         "proofs": proofs,
         "receipt_problems": receipt_problems,
         "host_roots": host_roots,
+        "copy_receipt": copy_marker,
     }
+
+
+def _prune_partition(proofs: dict[str, ownership.Proof],
+                     new_dest_strs: set[str]) -> tuple[list[str], list[str], dict[str, str]]:
+    """Split the preflight proofs into (removals, unowned, reasons). Pure over the proofs.
+
+    - removals: OWNED paths that this release does not link (obsolete -- the old
+      catalogue, the retired overrides, copied agents), plus an owned COPY (a real
+      file or directory, never a symlink) at a destination this release links: the
+      copy installer's native copies, replaced by links (B9, #48).
+    - unowned: paths whose receipt proves nothing (missing or suspicious). Any of them
+      fails the prune step, and then nothing at all is moved.
+    - a link at a destination this release links is the link installer's business
+      (kept, or refused as a conflict) and is not judged here; every other unowned
+      path is not Atlas's and is kept, with its reason.
+    """
+    removals: list[str] = []
+    unowned: list[str] = []
+    reasons: dict[str, str] = {}
+    for path, proof in proofs.items():
+        candidate = Path(path)
+        if path in new_dest_strs and (candidate.is_symlink() or not candidate.exists()):
+            continue
+        reasons[path] = proof.reason
+        if proof.owned:
+            removals.append(path)
+        elif proof.reason.startswith(_RECEIPT_PROBLEM):
+            unowned.append(path)
+    return removals, unowned, reasons
 
 
 def _prune_execute(home: Path, selected: tuple[str, ...], new_dest_strs: set[str],
                    preflight: dict[str, object], backups: Path) -> dict[str, object]:
     proofs: dict[str, ownership.Proof] = preflight.get("proofs", {})
-    receipt_problems: dict[str, str] = preflight.get("receipt_problems", {})
+    removal_strs, unowned, reasons = _prune_partition(proofs, new_dest_strs)
+    removals = [Path(p) for p in removal_strs]
 
-    obsolete = [Path(p) for p in proofs if p not in new_dest_strs]
-    removals: list[Path] = []
-    unowned: list[str] = []
-    reasons: dict[str, str] = {}
-    has_receipt_problem = False
-
-    for cand in obsolete:
-        cand_str = str(cand)
-        proof = proofs[cand_str]
-        reasons[cand_str] = proof.reason
-        if proof.owned:
-            removals.append(cand)
-        else:
-            if proof.reason.startswith("missing receipt") or proof.reason.startswith("suspicious receipt"):
-                has_receipt_problem = True
-                if cand_str not in unowned:
-                    unowned.append(cand_str)
-
-    if has_receipt_problem or (receipt_problems and obsolete):
-        for cand_str in [str(c) for c in obsolete]:
-            if cand_str not in unowned and cand_str in receipt_problems:
-                unowned.append(cand_str)
+    if unowned:
         return {
             "status": "failed",
             "removed": [],
@@ -573,14 +623,13 @@ def _prune_execute(home: Path, selected: tuple[str, ...], new_dest_strs: set[str
             "backup": None,
         }
 
+    record: dict[str, object] = {"status": "ok", "removed": [], "unowned": [],
+                                 "reasons": reasons, "backup": None}
+    if preflight.get("copy_receipt"):
+        # The copy installation is migrated by this apply (see _consumed_copy_receipt).
+        record["copy_receipt"] = preflight["copy_receipt"]
     if not removals:
-        return {
-            "status": "ok",
-            "removed": [],
-            "unowned": [],
-            "reasons": reasons,
-            "backup": None,
-        }
+        return record
 
     backup_dir = _prune_backup_dir(backups)
     backup_dir.mkdir(parents=True, exist_ok=True)
@@ -609,13 +658,8 @@ def _prune_execute(home: Path, selected: tuple[str, ...], new_dest_strs: set[str
             "removals": manifest_entries,
         })
 
-    return {
-        "status": "ok",
-        "removed": removed_paths,
-        "unowned": [],
-        "reasons": reasons,
-        "backup": str(backup_dir),
-    }
+    record.update(removed=removed_paths, backup=str(backup_dir))
+    return record
 
 
 def _prune_restore(prune_record: dict[str, object] | None) -> list[str]:
@@ -1042,8 +1086,15 @@ def _safe_destination(destination: Path, home: Path, workspace: Path | None = No
     return not target_root.is_symlink()
 
 
-def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path, workspace: Path | None = None) -> None:
-    """Fail before mutation when a user already owns a host destination."""
+def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path, workspace: Path | None = None,
+                    replaceable: set[str] = frozenset(),
+                    reasons: dict[str, str] | None = None) -> None:
+    """Fail before mutation when a user already owns a host destination.
+
+    ``replaceable`` destinations hold a proven-owned copy the prune step moves first;
+    ``reasons`` maps a destination to a note appended to its conflict, so a refusal
+    says why the existing path is still in the way.
+    """
     missing, conflicts = [], []
     for entries in specs.values():
         for source, destination in entries:
@@ -1051,9 +1102,12 @@ def _validate_links(specs: dict[str, list[tuple[Path, Path]]], home: Path, works
                 conflicts.append(str(destination) + " (unowned parent path)")
             elif not source.exists():
                 missing.append(str(source))
+            elif str(destination) in replaceable:
+                continue
             elif (destination.exists() or destination.is_symlink()) and not (
                 _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source)):
-                conflicts.append(str(destination))
+                note = (reasons or {}).get(str(destination))
+                conflicts.append(str(destination) + (" (%s)" % note if note else ""))
     if missing:
         raise ValueError("adapter sources missing from checkout: " + ", ".join(sorted(missing)))
     if conflicts:
@@ -1104,29 +1158,6 @@ def _install_links(specs: dict[str, list[tuple[Path, Path]]], installed: list[st
             destination.symlink_to(source, target_is_directory=source.is_dir())
             installed.append(str(destination))
     return installed
-
-
-def _validate_catalogue(checkout: Path) -> None:
-    """Refuse a modern checkout whose tracked adapter catalogue is incomplete."""
-    if not (checkout / "references" / "skill-registry.json").is_file():
-        return  # minimal historical fixture/legacy checkout; no catalogue contract existed.
-    for host in ("codex", "opencode"):
-        root = checkout / "runtimes" / host / "catalogue"
-        if not root.is_dir():
-            continue
-        receipt = root / ".atlas-catalogue.json"
-        if not receipt.is_file():
-            continue
-        try:
-            value = json.loads(receipt.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError("missing or unreadable %s catalogue receipt: %s" % (host, exc)) from exc
-        pkg_cnt = value.get("package_count")
-        exp_cnt = value.get("expanded_skill_count")
-        if pkg_cnt is not None and len([entry for entry in root.iterdir() if entry.is_dir()]) != pkg_cnt:
-            raise ValueError("incomplete %s catalogue package tree" % host)
-        if exp_cnt is not None and len(list(root.rglob("SKILL.md"))) != exp_cnt:
-            raise ValueError("incomplete %s catalogue skill tree" % host)
 
 
 def _target_of(ref: str, checkout: Path) -> str:
@@ -1234,9 +1265,8 @@ def _noop_apply(home: Path, ref: str, selected: tuple[str, ...], workspace: Path
     specs = _link_specs(home, checkout, workspace)
     new_dest_strs = {str(destination) for host, pairs in specs.items()
                      if host in selected for _, destination in pairs}
-    obsolete = [p for p in prune_eval["proofs"] if p not in new_dest_strs]
-    obsolete_owned = [p for p in obsolete if prune_eval["proofs"][p].owned]
-    if obsolete_owned or prune_eval["receipt_problems"]:
+    removals, unowned, _ = _prune_partition(prune_eval["proofs"], new_dest_strs)
+    if removals or unowned:
         return None
     return state
 
@@ -1331,21 +1361,29 @@ def apply(home: Path, ref: str, repository: str | None = None,
                                  "backup": backup, "status": "installing",
                                  "receipt_format": RECEIPT_FORMAT})  # intent, before Git moves
         previous = _checkout(ref, checkout, repository)
-        _validate_catalogue(checkout)
         # Clone/update may introduce agents absent from the previous checkout.
         specs = {host: values for host, values in _link_specs(home, checkout, workspace).items()
                  if host in selected}
-        _validate_links(specs, home, workspace)
+        new_dest_strs = {str(destination) for host, pairs in specs.items()
+                         if host in selected for _, destination in pairs}
+        replaceable, _, proof_reasons = _prune_partition(prune_preflight["proofs"], new_dest_strs)
+        notes = {path: "not proven Atlas-owned: " + reason for path, reason in proof_reasons.items()
+                 if not prune_preflight["proofs"][path].owned}
+        _validate_links(specs, home, workspace, replaceable=set(replaceable), reasons=notes)
         if preflight is not None:
             agy = _antigravity_prepare(home, checkout, preflight, root_receipt, prior_agy,
                                        pre_revision=previous)
         elif prior_agy is not None and prior_agy.get("action") == "blocked":
             agy = prior_agy  # NEW-A: a standing refusal survives other-host applies
 
-        new_dest_strs = {str(destination) for host, pairs in specs.items()
-                         if host in selected for _, destination in pairs}
         prune_record = _prune_execute(home, selected, new_dest_strs, prune_preflight, Path(p["backups"]))
-
+        # Strictly, now that owned copies have moved: anything still in the way fails
+        # the apply, and the handler below puts the pruned entries back. A failed prune
+        # step moves nothing, so a provable copy it would have replaced is still here.
+        if prune_record["status"] == "failed":
+            notes.update({path: "proven Atlas-owned but kept: the prune step failed on "
+                          + ", ".join(prune_record["unowned"]) for path in replaceable})
+        _validate_links(specs, home, workspace, reasons=notes)
         _install_links(specs, installed)
         if "opencode" in selected:
             # A5 (#33): the OpenCode INIT reads its plugin root from this receipt,

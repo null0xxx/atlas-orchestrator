@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code, Codex, and OpenCode adapters` · `v4.10.0 · MIT` · `116 packages · 156 native entries`
+`Claude Code, Codex, and OpenCode adapters` · `v4.10.0 · MIT` · `3 published skills per host`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
@@ -123,9 +123,10 @@ A run is not throwaway chat — it is recorded, on disk, as structured JSON unde
 - **ATLAS-WEAVE** — for larger changes. Splits the work into a file-disjoint plan, runs the pieces in
   parallel, and merges them through a combined-tree gate — falling back to a single atlas run when
   the work doesn't split.
-- **116 registry skill packages** — 153 vendored skill entries including 37 nested GitLab skills.
-  Codex and OpenCode each discover 156 names after selecting five native overrides. See
-  [catalogue support and verification](catalogue-support.md) for capability guards and execution limits.
+- **Skills by stage and role** — Atlas publishes exactly three skills on every host (`atlas`,
+  `atlas-weave`, `atlas-resume`) and applies a pinned subset of Matt Pocock Skills inside its runs,
+  role by role (test-first for the coder, separate Standards and Spec reviews for two critics). See
+  [skill install, migration and discovery](skill-install-and-discovery.md).
 - **The agentic backbone** — run-state awareness: a live map of the run (a *ContextGraph*), an
   explicit state machine, and safe forward-only rollback confined to the isolated worktree — so long
   runs stay reliable and recoverable.
@@ -159,9 +160,9 @@ Then start a run: `/atlas-orchestrator:atlas` · `/atlas-orchestrator:atlas-weav
 To work on the plugin itself, load it straight from the working tree — no install, no registry, and
 **no version bump**: `claude --plugin-dir .`
 
-**OpenCode and Codex** — preview `python3 scripts/atlasctl.py plan`, then use `apply` to install or update all three hosts from the selected remote revision; `rollback` restores the previous managed revision. Revisions containing the full adapters preserve the five native skills and expose the complete catalogue. Codex uses its native plugin manifest; OpenCode installs generated adapters and native overrides, rather than raw root `skills/` instructions.
+**OpenCode and Codex** — preview `python3 scripts/atlasctl.py plan`, then use `apply` to install or update all three hosts from the selected remote revision; `rollback` restores the previous managed revision. Each host gets the three Atlas skills: Codex through its native plugin manifest, OpenCode through links to its rendered skill and role files rather than raw root `skills/` instructions. An update over an install made before the old catalogue was removed moves only the entries Atlas can prove it installed into a recorded backup.
 
-The catalogue changes are currently local and unpublished. Default installation fetches the official remote repository. Use `--repo /absolute/local/checkout --ref atlas116-catalogue-support --hosts codex opencode --home /absolute/test-home` to test a local committed branch without publishing; uncommitted workspace changes are not installed. [Catalogue support](catalogue-support.md) gives local installation, deterministic regeneration, and native inventory commands. Codex workers use the packaged Terra/Sol quality profile; missing capabilities or models stop the affected operation. Native discovery is verified on both hosts; execution of every package and automatic triggering are separate claims.
+Default installation fetches the official remote repository. Use `--repo /absolute/local/checkout --ref BRANCH --hosts codex opencode --home /absolute/test-home` to test a local committed branch without publishing; uncommitted workspace changes are not installed. [Skill install, migration and discovery](skill-install-and-discovery.md) gives local installation, migration and native inventory commands. Codex workers use the packaged Terra/Sol quality profile; missing capabilities or models stop the affected operation.
 
 `MIT licensed` · `stdlib-only Python 3.12` · Claude Code, Codex, and OpenCode adapters.
 

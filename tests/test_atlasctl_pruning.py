@@ -6,6 +6,11 @@ Acceptance criteria:
 - A copied directory with one edited file, or a same-named upstream skill, is kept.
 - Missing and suspicious receipt fixtures remove nothing and fail the prune step
   with a listed reason.
+
+B9 (#48) removed the catalogue these fixtures stand in for. The atlasctl LINK upgrade
+is now proven on the real pre-B9 shape, installed by the real pre-B9 installer, in
+``tests/test_atlasctl_catalogue_migration.py``; the classes that pinned this
+installer's catalogue-count validation went with that validation.
 """
 from __future__ import annotations
 
@@ -98,120 +103,6 @@ class _PruningFixture(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-qm", message)
         return self.git("rev-parse", "HEAD")
-
-
-class TestCatalogueCountsDropped(_PruningFixture):
-    def test_catalogue_with_arbitrary_count_is_accepted_without_error(self):
-        # Add another package without matching hard-coded 116/153
-        cat2 = self.repo / "runtimes" / "opencode" / "catalogue" / "pkg-two" / "SKILL.md"
-        cat2.parent.mkdir(parents=True, exist_ok=True)
-        cat2.write_text("second package")
-        (self.repo / "runtimes" / "opencode" / "catalogue" / ".atlas-catalogue.json").write_text(
-            json.dumps({"package_count": 2, "expanded_skill_count": 2})
-        )
-        self.commit("two packages")
-        plan = atlasctl.plan(self.home, "main")
-        self.assertEqual(plan["catalogue"]["state"], "verified")
-        self.assertEqual(plan["catalogue"]["package_roots"], 2)
-
-
-class TestUpgradeFixtureV410LinkInstall(_PruningFixture):
-    def setUp(self):
-        super().setUp()
-        # Install v4.10.0 via atlasctl
-        atlasctl.apply(self.home, "v4.10.0", hosts=("codex", "opencode"))
-        # Add user files in codex and opencode
-        self.user_codex_skill = self.home / ".codex" / "skills" / "user-custom"
-        self.user_codex_skill.mkdir(parents=True)
-        (self.user_codex_skill / "SKILL.md").write_text("my custom codex skill")
-        self.user_codex_config = self.home / ".codex" / "config.toml"
-        self.user_codex_config.write_text("my_setting = true\n")
-
-        self.user_opencode_skill = self.home / ".config" / "opencode" / "skills" / "user-custom"
-        self.user_opencode_skill.mkdir(parents=True)
-        (self.user_opencode_skill / "SKILL.md").write_text("my custom opencode skill")
-        self.user_opencode_settings = self.home / ".config" / "opencode" / "opencode.json"
-        self.user_opencode_settings.write_text('{"user": true}\n')
-
-        self.upstream_plugin = self.home / ".config" / "opencode" / "plugins" / "upstream-skills"
-        self.upstream_plugin.mkdir(parents=True)
-        (self.upstream_plugin / "package.json").write_text('{"name": "upstream-skills"}\n')
-
-        # Snapshot user files
-        self.user_files_before = {
-            self.user_codex_skill / "SKILL.md": (self.user_codex_skill / "SKILL.md").read_bytes(),
-            self.user_codex_config: self.user_codex_config.read_bytes(),
-            self.user_opencode_skill / "SKILL.md": (self.user_opencode_skill / "SKILL.md").read_bytes(),
-            self.user_opencode_settings: self.user_opencode_settings.read_bytes(),
-            self.upstream_plugin / "package.json": (self.upstream_plugin / "package.json").read_bytes(),
-        }
-
-        # Create new target release: removes grill-me, grilling, and catalogue from repo
-        for runtime in ("codex", "opencode"):
-            for s in ("grill-me", "grilling"):
-                target = self.repo / "runtimes" / runtime / "skill" / s
-                if target.exists():
-                    subprocess.run(["git", "-C", str(self.repo), "rm", "-rf", str(target)], check=True)
-        cat_dir = self.repo / "runtimes" / "opencode" / "catalogue"
-        subprocess.run(["git", "-C", str(self.repo), "rm", "-rf", str(cat_dir)], check=True)
-        self.new_target_sha = self.commit("upgrade: drop grill-me, grilling and catalogue")
-
-    def test_upgrade_from_v410_removes_proven_owned_entries_and_preserves_user_files(self):
-        # Before upgrade: codex has grill-me and grilling links; opencode has academic-paper-reviewer link
-        self.assertTrue((self.home / ".codex" / "skills" / "grill-me").is_symlink())
-        self.assertTrue((self.home / ".codex" / "skills" / "grilling").is_symlink())
-        self.assertTrue((self.home / ".config" / "opencode" / "skills" / "academic-paper-reviewer").is_symlink())
-
-        result = atlasctl.apply(self.home, "main", hosts=("codex", "opencode"))
-
-        # Proven owned entries are removed
-        self.assertFalse((self.home / ".codex" / "skills" / "grill-me").exists())
-        self.assertFalse((self.home / ".codex" / "skills" / "grilling").exists())
-        self.assertFalse((self.home / ".config" / "opencode" / "skills" / "academic-paper-reviewer").exists())
-
-        # Shipped entries remain installed
-        self.assertTrue((self.home / ".codex" / "skills" / "atlas").is_symlink())
-        self.assertTrue((self.home / ".config" / "opencode" / "skills" / "atlas").is_symlink())
-
-        # User skills, settings, and separately installed upstream plugin are byte-identical
-        for path, expected_bytes in self.user_files_before.items():
-            self.assertTrue(path.exists(), f"User file missing: {path}")
-            self.assertEqual(path.read_bytes(), expected_bytes, f"User file mutated: {path}")
-
-        # Removed entries moved into recorded backup
-        prune_record = result.get("prune", {})
-        self.assertTrue(prune_record.get("backup"))
-        backup_dir = pathlib.Path(prune_record["backup"])
-        self.assertTrue(backup_dir.is_dir())
-        self.assertTrue((backup_dir / "grill-me").is_symlink())
-        self.assertTrue((backup_dir / "grilling").is_symlink())
-        self.assertTrue((backup_dir / "academic-paper-reviewer").is_symlink())
-
-    def test_upgrade_and_rollback_restores_pruned_links_and_allows_reapply(self):
-        # Apply upgrade
-        atlasctl.apply(self.home, "main", hosts=("codex", "opencode"))
-        self.assertFalse((self.home / ".codex" / "skills" / "grill-me").exists())
-        self.assertFalse((self.home / ".config" / "opencode" / "skills" / "academic-paper-reviewer").exists())
-
-        # Rollback
-        rollback_state = atlasctl.rollback(self.home)
-        self.assertEqual(rollback_state["current"], self.v410_sha)
-
-        # Restored links exist and are symlinks
-        self.assertTrue((self.home / ".codex" / "skills" / "grill-me").is_symlink())
-        self.assertTrue((self.home / ".codex" / "skills" / "grilling").is_symlink())
-        self.assertTrue((self.home / ".config" / "opencode" / "skills" / "academic-paper-reviewer").is_symlink())
-
-        # User files still byte-identical
-        for path, expected_bytes in self.user_files_before.items():
-            self.assertTrue(path.exists(), f"User file missing: {path}")
-            self.assertEqual(path.read_bytes(), expected_bytes, f"User file mutated: {path}")
-
-        # Re-apply succeeds and prunes them again
-        reapply_result = atlasctl.apply(self.home, "main", hosts=("codex", "opencode"))
-        self.assertEqual(reapply_result["current"], self.new_target_sha)
-        self.assertFalse((self.home / ".codex" / "skills" / "grill-me").exists())
-        self.assertFalse((self.home / ".config" / "opencode" / "skills" / "academic-paper-reviewer").exists())
 
 
 class TestUpgradeFixtureCopyInstall(_PruningFixture):
@@ -569,16 +460,6 @@ class TestInterruptedApplyReconcile(_PruningFixture):
         # Pruned skill directory must be restored!
         self.assertTrue(target_file.is_file())
         self.assertEqual(target_file.read_text(), "# Pruned Skill Content\n")
-
-
-class TestCatalogueValidationCountsMismatch(_PruningFixture):
-    def test_catalogue_validation_rejects_count_mismatch(self):
-        subprocess.run(["git", "clone", str(self.repo), str(self.checkout)], check=True, stdout=subprocess.DEVNULL)
-        cat_meta = self.checkout / "runtimes" / "opencode" / "catalogue" / ".atlas-catalogue.json"
-        cat_meta.write_text(json.dumps({"package_count": 999, "expanded_skill_count": 999}))
-        with self.assertRaises(ValueError) as ctx:
-            atlasctl._validate_catalogue(self.checkout)
-        self.assertIn("incomplete opencode catalogue", str(ctx.exception))
 
 
 if __name__ == "__main__":

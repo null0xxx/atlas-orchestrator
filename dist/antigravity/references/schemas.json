@@ -109,46 +109,6 @@
       "meta": "dict"
     }
   },
-  "skill-registry": {
-    "required": {
-      "version": "int",
-      "skill_count": "int",
-      "skills": "list"
-    }
-  },
-  "skill-entry": {
-    "required": {
-      "name": "str",
-      "category": "str",
-      "description": "str",
-      "triggers": "list",
-      "path": "str"
-    }
-  },
-  "skill-overrides": {
-    "required": {
-      "pin": "list",
-      "exclude": "list",
-      "boost": "dict",
-      "categories": "list"
-    }
-  },
-  "skills-manifest": {
-    "required": {
-      "version": "int",
-      "skill_count": "int",
-      "file_count": "int",
-      "skills": "list"
-    }
-  },
-  "skills-manifest-entry": {
-    "required": {
-      "name": "str",
-      "category": "str",
-      "dir": "str",
-      "files": "list"
-    }
-  },
   "upstream-provenance": {
     "required": {
       "repository": "str",

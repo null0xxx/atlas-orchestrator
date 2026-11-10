@@ -14,8 +14,11 @@
 # that a count stated in one place must equal the count stated in another, and that
 # both must equal what is on disk.
 #
-# BOTH NUMBERS ARE MEASURED HERE, NEVER RETYPED. A pin that hard-codes 114 is a
-# second place to forget; when the vendored set changes this module follows it.
+# THE NUMBER IS MEASURED HERE, NEVER RETYPED. Since B9 (#48) removed the vendored
+# catalogue, Atlas publishes exactly its first-party skills (`atlas`, `atlas-weave`,
+# `atlas-resume`) on every host, so the one true count is the number of skill
+# directories on disk -- and every host's shipped skill tree must agree with it.
+# A stale "116 skills" / "114 vendored skills" anywhere live is now a false claim.
 import json
 import pathlib
 import re
@@ -33,27 +36,20 @@ from scripts.check_cc_migration_residue import is_historical  # noqa: E402
 _MANIFEST = json.loads((_ROOT / ".claude-plugin" / "plugin.json").read_text())
 HOMEPAGE = _MANIFEST["homepage"]
 
+_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+          "eight": 8, "nine": 9, "ten": 10}
 
-def _vendored_and_total() -> tuple[int, int]:
-    manifest = json.loads((_ROOT / "references" / "skills-manifest.json").read_text())
-    vendored = len(manifest["skills"])
-    total = len([p for p in (_ROOT / "skills").iterdir() if p.is_dir()])
-    return vendored, total
-
-
-_SOURCE_MEMBERS = {item["path"] for package in
-                   json.loads((_ROOT / "references/skills-manifest.json").read_text())["skills"]
-                   for item in package["files"]}
+#: Host skill trees, each of which must hold exactly the measured skills.
+_HOST_SKILL_ROOTS = ("runtimes/codex/skill", "runtimes/opencode/skill",
+                     "runtimes/antigravity/skill", "dist/antigravity/skills")
 
 
-def _generated_catalogue_member(rel: str) -> bool:
-    # Scope exemption to exact manifest-owned payloads, not whole runtimes/.
-    # Their adapted bytes/modes are independently checked against a fresh build.
-    for host in ("codex", "opencode"):
-        prefix = "runtimes/%s/catalogue/" % host
-        if rel.startswith(prefix):
-            return "skills/" + rel[len(prefix):] in _SOURCE_MEMBERS
-    return False
+def _skill_names(rel: str) -> set[str]:
+    return {p.name for p in (_ROOT / rel).iterdir() if (p / "SKILL.md").is_file()}
+
+
+def _measured_total() -> int:
+    return len(_skill_names("skills"))
 
 
 def _live_files() -> list[pathlib.Path]:
@@ -63,14 +59,16 @@ def _live_files() -> list[pathlib.Path]:
     numbers as examples of what a gate ignores, and pinning those would be fighting
     the wrong thing. The historical corpus is excluded by the same rule
     `check-cc-migration` uses, so the two gates cannot disagree about what "live"
-    means.
+    means. Dated design records under `docs/superpowers/` are history as a whole
+    (B9: a gate is scoped rather than history rewritten), and the pinned upstream
+    references are third-party text.
     """
     out = subprocess.run(["git", "ls-files"], cwd=str(_ROOT),
                          capture_output=True, text=True, check=True).stdout.split()
     keep = []
     for rel in out:
-        if (is_historical(rel) or rel.startswith(("tests/", "skills/", "Skills/"))
-                or _generated_catalogue_member(rel)):
+        if (is_historical(rel) or rel.startswith(("tests/", "docs/superpowers/",
+                                                  "references/upstream-skills/"))):
             continue
         path = _ROOT / rel
         if path.is_file() and path.suffix in (".md", ".json", ".py", ".sh", ".txt"):
@@ -78,71 +76,40 @@ def _live_files() -> list[pathlib.Path]:
     return keep
 
 
-class TestGeneratedCatalogueScope(unittest.TestCase):
-    def test_only_manifest_owned_payloads_are_exempt(self):
-        self.assertTrue(_generated_catalogue_member("runtimes/codex/catalogue/equity-research/SKILL-tearsheet.md"))
-        self.assertFalse(_generated_catalogue_member("runtimes/codex/README.md"))
-        self.assertFalse(_generated_catalogue_member("runtimes/codex/catalogue/unowned/README.md"))
-
-    def test_generated_payloads_match_deterministic_build(self):
-        import tempfile
-        from scripts import catalogue
-        with tempfile.TemporaryDirectory() as work:
-            for host in ("codex", "opencode"):
-                expected = pathlib.Path(work) / host
-                catalogue.build(host, expected)
-                actual = _ROOT / "runtimes" / host / "catalogue"
-                expected_files = {p.relative_to(expected) for p in expected.rglob("*") if p.is_file()}
-                actual_files = {p.relative_to(actual) for p in actual.rglob("*") if p.is_file()}
-                self.assertEqual(actual_files, expected_files, "generated catalogue member drift")
-                self.assertFalse(any(p.is_symlink() for p in actual.rglob("*")), "generated catalogue contains symlinks")
-                for relative in expected_files:
-                    self.assertEqual((actual / relative).read_bytes(), (expected / relative).read_bytes(), str(relative))
-                    self.assertEqual((actual / relative).stat().st_mode, (expected / relative).stat().st_mode, str(relative))
-
-
 class TestTheSkillCountIsOneNumber(unittest.TestCase):
-    """Killed by: restoring any `115 skills` claim to a live file."""
+    """Killed by: restoring any `116 skills` (or `three skills` gone stale) claim to a live file."""
 
     #: Requires the plural noun, so `13 SKILL heredocs` and `SKILL.md` are not counts.
-    COUNT_RE = re.compile(r"\b(\d{2,4})\s+(?:official\s+|vendored\s+|ready-to-use\s+)*skills\b")
+    COUNT_RE = re.compile(r"\b(\d{1,4}|%s)\s+(?:official\s+|vendored\s+|ready-to-use\s+|"
+                          r"first-party\s+|Atlas\s+|native\s+)*skills\b" % "|".join(_WORDS),
+                          re.IGNORECASE)
 
-    def test_no_live_file_states_a_skill_count_that_is_neither_measured_value(self):
-        vendored, total = _vendored_and_total()
-        self.assertGreater(vendored, 0, "measured zero vendored skills — the "
-                                        "measurement broke, and every assertion "
-                                        "below would then accept anything")
+    def test_no_live_file_states_a_skill_count_other_than_the_measured_one(self):
+        total = _measured_total()
+        self.assertEqual(total, 3, "the first-party skill set changed: update the claims")
         offenders, seen = [], 0
         for path in _live_files():
             text = path.read_text(encoding="utf-8", errors="replace")
             for m in self.COUNT_RE.finditer(text):
                 seen += 1
-                value = int(m.group(1))
-                if value not in (vendored, total):
+                token = m.group(1).lower()
+                value = _WORDS[token] if token in _WORDS else int(token)
+                if value != total:
                     offenders.append("%s:%d: %r"
                                      % (path.relative_to(_ROOT),
                                         text[:m.start()].count("\n") + 1,
                                         m.group(0)))
-        self.assertGreater(seen, 0, "no skill-count claim found anywhere — the "
+        self.assertGreater(seen, 0, "no skill-count claim found anywhere -- the "
                                     "scan lost its anchor and this test is vacuous")
-        self.assertEqual(
-            offenders, [],
-            "skill count(s) matching neither the measured vendored total (%d) nor "
-            "the on-disk directory total (%d):\n  %s"
-            % (vendored, total, "\n  ".join(offenders)))
+        self.assertEqual(offenders, [], "skill count(s) other than the measured %d:\n  %s"
+                         % (total, "\n  ".join(offenders)))
 
-    def test_the_two_measurements_agree_with_the_registry(self):
-        """The manifest, the registry and the directory are three independent
-        records of the same payload. If they disagree, the number above is not a
-        fact about anything."""
-        vendored, total = _vendored_and_total()
-        registry = json.loads((_ROOT / "references" / "skill-registry.json").read_text())
-        self.assertEqual(len(registry["skills"]), vendored,
-                         "registry and manifest disagree on the vendored count")
-        first_party = len([p for p in (_ROOT / "skills").iterdir()
-                           if p.is_dir() and p.name.startswith("atlas")])
-        self.assertEqual(vendored + first_party, total,
-                         "vendored + first-party does not equal the directory count")
+    def test_every_host_ships_the_same_skills_as_the_plugin_root(self):
+        names = _skill_names("skills")
+        self.assertEqual(names, {"atlas", "atlas-weave", "atlas-resume"})
+        for rel in _HOST_SKILL_ROOTS:
+            with self.subTest(root=rel):
+                self.assertEqual(_skill_names(rel), names)
 
 
 class TestTheHomepageIsOneURL(unittest.TestCase):

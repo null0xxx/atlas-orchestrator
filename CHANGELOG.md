@@ -4,6 +4,42 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Removed — the old vendored skill catalogue (B9, #48)
+Atlas now publishes exactly `atlas`, `atlas-weave` and `atlas-resume` on every host. The engineering
+skills it applies inside a run are the pinned Matt Pocock Skills under `references/upstream-skills/`,
+injected by stage and role through `scripts/activation_contract.py`; no host lists them.
+
+- **Removed, as plain deletions (Git history is intact):** the 114 vendored packages and the native
+  `grill-me`/`grilling` overrides under `skills/`; the generated `runtimes/codex/catalogue/` and
+  `runtimes/opencode/catalogue/` trees; the `grill-me`/`grilling` host skills of Codex, OpenCode and the
+  Antigravity adapter; `references/skill-registry.json`, `skill-registry.md`, `skills-manifest.json` and
+  `skill-overrides.json` and their schema entries; `scripts/skillregistry.py`, `skillselect.py`,
+  `skillextract.py` and `catalogue.py` with their tests; the `skill-registry` and `skills-extract` Make
+  targets. 2,004 tracked files, about 316 MB.
+- **Discovery:** `scripts/runtime_discovery.py` requires exactly the three names per host, refuses a
+  shipped skill tree or Codex manifest naming anything else, and rejects any extra Atlas-owned name in
+  a native inventory — one the Atlas Codex plugin carries, or one located inside the installed Atlas
+  root. A same-named skill elsewhere is the user's and is ignored. The Codex manifest's `skills` is now
+  only `./runtimes/codex/skill/`.
+- **Install migration:** `atlasctl apply` over a pre-B9 install moves the Atlas-owned catalogue links
+  (Codex and OpenCode) and the OpenCode copy installer's hash-matching copies into a recorded backup,
+  replacing the copied native skills with links; user skills, a same-named upstream skill, an edited
+  copy, host settings and a separately installed upstream plugin stay byte-identical. A missing or
+  suspicious receipt removes nothing, and the paths are listed as unowned with their reasons
+  (`apply` exits 3, or fails with the reason when such a path blocks a new link). Rollback restores
+  every pruned entry; a second apply changes nothing (a migrated copy receipt is recorded by hash so it
+  is not re-judged). `plan` now reports the inspected `source` (three skills per host) instead of
+  catalogue counts. Claude Code: the plugin root shrinks; Atlas never deletes a host's plugin cache.
+- **Gates:** the doc-gate package exemption covers only declared package roots (`skills/*`,
+  `runtimes/*/skill/*`, `dist/*/skills/*`, `references/upstream-skills/*`) — stricter than before; the
+  outward-claims skill count is the three published skills and scopes out the dated design records;
+  `tests/test_catalogue_removed.py` pins acceptance (no old catalogue entry in source or bundles).
+- **Docs:** `docs/catalogue-support.md` became `docs/skill-install-and-discovery.md`; README, AGENTS,
+  GLOSSARY (Manifest Anchor now names the upstream provenance; new Published Skill and Copy Receipt),
+  overview, host-bundles, the system map and graph, and the Antigravity adapter docs updated.
+
 ## [4.10.0] — 2026-11-06
 
 ### Added — WP-01, WP-02, and WP-03: FSM SSOT, Graphify Dual-Views, Coder Telemetry

@@ -9,7 +9,7 @@
 # green in PLAN.md P1/P3 as scripts/ and tests/ land. `help` and `check-shell`
 # work from P0.
 .DEFAULT_GOAL := help
-.PHONY: help check check-release check-host-evidence release-candidate check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity skill-registry skills-extract clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify host-bundles host-bundles-verify check-upstream-skills
+.PHONY: help check check-release check-host-evidence release-candidate check-host-claims agy-validate-local check-strict test check-shell inventory-drift ci negative-gate mutation-polarity clean install-hooks bench-validate predcov predcov-write predcov-controls-write floorsynth-edit check-plugin-manifest check-cc-migration graphify-core graphify-full test-graphify antigravity-bundle antigravity-bundle-verify host-bundles host-bundles-verify check-upstream-skills
 
 check: check-artifacts ## Run the artifact naming checker (alias)
 check-artifacts:
@@ -107,13 +107,6 @@ mutation-polarity: ## SIDE LANE (~46s, not in ci): force-fire/force-silent/delet
 
 bench-validate: ## Confirm every benchmark task is sound (reference passes, stub fails) — no model/API
 	python3 -m bench.run_bench --validate
-
-skill-registry: ## Rebuild references/skill-registry.json from the extracted skills/ tree (audit-gated)
-	python3 scripts/skillregistry.py
-
-skills-extract: ## Extract the Skills/ zips into skills/ and verify the committed manifest
-	python3 scripts/skillextract.py
-	python3 scripts/skillextract.py --verify
 
 antigravity-bundle: ## Regenerate the generated Antigravity plugin root under dist/antigravity/ (see references/host-bundles.md)
 	rm -rf dist/antigravity

@@ -16,16 +16,6 @@ class TestAtlasCtl(unittest.TestCase):
   for runtime in ('codex','opencode'):
    for skill in atlasctl.SKILLS:
     p=self.repo/'runtimes'/runtime/'skill'/skill/'SKILL.md'; p.parent.mkdir(parents=True); p.write_text('fixture')
-  (self.repo/'references').mkdir(); (self.repo/'references'/'skill-registry.json').write_text('{}')
-  for runtime in ('codex','opencode'):
-   catalogue=self.repo/'runtimes'/runtime/'catalogue'
-   for number in range(114):
-    p=catalogue/f'package-{number:03d}'/'SKILL.md'; p.parent.mkdir(parents=True); p.write_text('fixture')
-   for skill in ('grill-me','grilling'):
-    p=catalogue/skill/'SKILL.md'; p.parent.mkdir(parents=True); p.write_text('fixture')
-   for number in range(37):
-    p=catalogue/'package-000'/f'nested-{number:02d}'/'SKILL.md'; p.parent.mkdir(parents=True); p.write_text('fixture')
-   (catalogue/'.atlas-catalogue.json').write_text(json.dumps({'package_count':116,'expanded_skill_count':153}))
   p=self.repo/'runtimes/opencode/agent/elite-coder.md'; p.parent.mkdir(parents=True); p.write_text('role')
   for rel,text in (('scripts/__init__.py',''),('scripts/verdict.py','# fixture gate\n'),('.claude-plugin/plugin.json',json.dumps({'name':'atlas-orchestrator'}))):
    p=self.repo/rel; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(text)
@@ -45,27 +35,27 @@ class TestAtlasCtl(unittest.TestCase):
  def head(self): return subprocess.check_output(['git','-C',str(self.checkout),'rev-parse','HEAD'],text=True).strip()
  def test_plan_is_read_only(self):
   plan=atlasctl.plan(self.home,'main'); self.assertFalse(plan['mutates']); self.assertEqual(set(plan['hosts']),{'codex','claude','opencode'}); self.assertFalse(self.checkout.exists())
-  self.assertEqual(plan['catalogue']['state'],'verified'); self.assertEqual(plan['catalogue']['opencode_skill_root_links'],119); self.assertEqual(plan['catalogue']['discovered_skill_entries'],156)
-  self.assertEqual(len(plan['hosts']['opencode']['links']),120)
+  self.assertEqual(plan['source']['state'],'verified'); self.assertEqual(plan['source']['opencode_skill_links'],3); self.assertEqual(plan['source']['skills'],sorted(atlasctl.SKILLS))
+  self.assertEqual(len(plan['hosts']['opencode']['links']),4)
   self.assertEqual(plan['deployment']['state'],'ready'); self.assertEqual(plan['hosts']['opencode']['link_state'],'ready')
  def test_plan_uses_requested_target_not_managed_checkout(self):
   old=atlasctl.apply(self.home,'main')['current']
-  old_package=self.repo/'runtimes'/'opencode'/'catalogue'/'package-113'; replacement=self.repo/'runtimes'/'opencode'/'catalogue'/'replacement'
-  old_package.rename(replacement); replacement/'SKILL.md'
-  new=self.commit('rename planned package')
+  old_role=self.repo/'runtimes'/'opencode'/'agent'/'elite-coder.md'; replacement=old_role.with_name('planner.md')
+  old_role.rename(replacement)
+  new=self.commit('rename planned role')
   plan=atlasctl.plan(self.home,'main')
-  self.assertEqual(plan['catalogue']['revision'],new); self.assertEqual(self.head(),old)
+  self.assertEqual(plan['source']['revision'],new); self.assertEqual(self.head(),old)
   links={Path(item['source']).name for item in plan['hosts']['opencode']['links']}
-  self.assertIn('replacement',links); self.assertNotIn('package-113',links)
+  self.assertIn('planner.md',links); self.assertNotIn('elite-coder.md',links)
  def test_plan_defers_instead_of_listing_native_subset_when_target_is_unavailable(self):
   plan=atlasctl.plan(self.home,'does-not-exist')
-  self.assertEqual(plan['catalogue']['state'],'deferred'); self.assertEqual(plan['catalogue']['opencode_skill_root_links'],'unknown')
+  self.assertEqual(plan['source']['state'],'deferred'); self.assertEqual(plan['source']['opencode_skill_links'],'unknown')
   self.assertEqual(plan['hosts']['opencode']['links'],[]); self.assertEqual(plan['hosts']['opencode']['link_state'],'deferred')
   self.assertFalse(self.checkout.exists())
  def test_plan_reports_user_conflicts_without_claiming_readiness(self):
   destination=self.home/'.config/opencode/skills/atlas'; destination.parent.mkdir(parents=True); destination.write_text('user')
   plan=atlasctl.plan(self.home,'main')
-  self.assertEqual(plan['catalogue']['state'],'verified'); self.assertEqual(plan['deployment']['state'],'blocked')
+  self.assertEqual(plan['source']['state'],'verified'); self.assertEqual(plan['deployment']['state'],'blocked')
   self.assertIn(str(destination),plan['deployment']['conflicts']); self.assertEqual(plan['hosts']['opencode']['link_state'],'blocked')
   self.assertFalse(self.checkout.exists())
  def test_plan_uses_update_commands_when_an_install_receipt_exists(self):
@@ -79,8 +69,7 @@ class TestAtlasCtl(unittest.TestCase):
   self.assertTrue(result['current'])
   self.assertEqual(self.commands,[])
   self.assertTrue((self.home/'.config/opencode/skills/atlas').is_symlink())
-  roots=list((self.home/'.config/opencode/skills').iterdir()); self.assertEqual(len(roots),119)
-  self.assertTrue((self.home/'.config/opencode/skills/package-000'/'nested-00'/'SKILL.md').is_file())
+  roots=sorted(p.name for p in (self.home/'.config/opencode/skills').iterdir()); self.assertEqual(roots,sorted(atlasctl.SKILLS))
   self.assertFalse((self.home/'.codex/skills/atlas').exists())
  def test_initial_clone_discovers_agents_and_updates_remote_main(self):
   first=atlasctl.apply(self.home,'main')
@@ -88,7 +77,9 @@ class TestAtlasCtl(unittest.TestCase):
   self.assertIn(['codex','plugin','marketplace','add',str(self.checkout)],self.commands)
   self.assertIn(['codex','plugin','add',atlasctl.PLUGIN],self.commands)
   for runtime_dir in (self.home/'.codex/skills',self.home/'.config/opencode/skills'):
-   for skill in ('grill-me','grilling'):
+   # B9 (#48): exactly the three Atlas skills, never the retired grilling overrides.
+   self.assertEqual(sorted(p.name for p in runtime_dir.iterdir()),sorted(atlasctl.SKILLS))
+   for skill in atlasctl.SKILLS:
     self.assertTrue((runtime_dir/skill).is_symlink())
   (self.repo/'new.txt').write_text('updated'); new=self.commit('update')
   second=atlasctl.apply(self.home,'main')
@@ -200,7 +191,7 @@ class TestAtlasCtl(unittest.TestCase):
   with mock.patch.object(atlasctl,'_host_run',side_effect=native):
    with self.assertRaises(subprocess.CalledProcessError):atlasctl.apply(self.home,'main')
   self.assertEqual(config.read_text(),'user-owned config')
-  self.assertFalse((self.home/'.codex/skills/grilling').is_symlink())
+  self.assertFalse((self.home/'.codex/skills/atlas').is_symlink())
   self.assertFalse(Path(atlasctl.paths(self.home)['state']).exists())
  def test_antigravity_plan_global_and_workspace(self):
   workspace = self.base / 'workspace'; workspace.mkdir()

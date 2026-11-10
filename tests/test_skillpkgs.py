@@ -61,6 +61,49 @@ class TestWalkMarkdown(_TempTreeCase):
         self.assertFalse(skillpkgs.is_package_dir(["x.md"]))
 
 
+class TestExemptionIsScopedToDeclaredPackageRoots(_TempTreeCase):
+    """B9 (#48): only a package at a DECLARED location is exempt.
+
+    With the vendored catalogue gone, the packages left are the three first-party
+    skills (and their generated host copies) and the pinned upstream references. A
+    ``SKILL.md`` anywhere else no longer buys its directory's markdown an exemption:
+    narrowing the walk can only make the doc gates see MORE first-party docs.
+    """
+
+    def test_every_declared_root_is_exempt(self):
+        for rel in ("skills/demo", "runtimes/codex/skill/demo", "runtimes/opencode/skill/demo",
+                    "runtimes/antigravity/skill/demo", "dist/antigravity/skills/demo",
+                    "references/upstream-skills/demo"):
+            with self.subTest(rel=rel):
+                self.assertTrue(skillpkgs.is_package_root(rel))
+                self._touch(rel + "/SKILL.md")
+                self._touch(rel + "/PAYLOAD-Upper.md")
+        self.assertEqual(list(skillpkgs.walk_markdown(self.root, frozenset())), [])
+
+    def test_a_skill_md_elsewhere_exempts_nothing(self):
+        for rel in ("docs/guide", "runtimes/codex/catalogue/demo", "references/demo",
+                    "skills/demo/nested", "references/upstream-skills"):
+            with self.subTest(rel=rel):
+                self.assertFalse(skillpkgs.is_package_root(rel))
+        self._touch("docs/guide/SKILL.md")
+        self._touch("docs/guide/Hidden-Doc.md")
+        self._touch("runtimes/codex/catalogue/demo/SKILL.md")
+        self._touch("runtimes/codex/catalogue/demo/references/guide.md")
+        found = sorted(skillpkgs.walk_markdown(self.root, frozenset()))
+        self.assertEqual(found, ["docs/guide/Hidden-Doc.md", "docs/guide/SKILL.md",
+                                 "runtimes/codex/catalogue/demo/SKILL.md",
+                                 "runtimes/codex/catalogue/demo/references/guide.md"])
+
+    def test_the_real_tree_has_only_declared_packages(self):
+        repo = pathlib.Path(__file__).resolve().parents[1]
+        packages = sorted(path.parent.relative_to(repo).as_posix()
+                          for path in repo.rglob("SKILL.md")
+                          if not any(part.startswith(".") for part in path.relative_to(repo).parts))
+        self.assertTrue(packages, "no package found: the scan is vacuous")
+        self.assertIn("references/upstream-skills/tdd", packages)
+        self.assertEqual([p for p in packages if not skillpkgs.is_package_root(p)], [])
+
+
 class TestBothGatesExemptSamePackage(_TempTreeCase):
     """The pin: over ONE fixture tree both doc gates behave identically."""
 

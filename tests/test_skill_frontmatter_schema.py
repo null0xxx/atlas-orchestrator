@@ -15,7 +15,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from scripts import skillregistry
+from scripts import frontmatter
 
 _ROOT = Path(__file__).resolve().parents[1]
 _AGENTS_DIR = _ROOT / "agents"
@@ -92,13 +92,13 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
 
     def test_every_role_file_has_all_required_keys(self) -> None:
         for path in _agent_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             missing = _REQUIRED_AGENT_KEYS - fields.keys()
             self.assertFalse(missing, f"{path.name} is missing frontmatter keys: {missing}")
 
     def test_no_role_file_carries_a_forbidden_key(self) -> None:
         for path in _agent_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             present = _FORBIDDEN_AGENT_KEYS & fields.keys()
             self.assertFalse(
                 present,
@@ -108,7 +108,7 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
 
     def test_every_role_names_itself_matching_its_own_filename(self) -> None:
         for path in _agent_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             self.assertEqual(
                 fields.get("name"), path.stem,
                 f"{path.name}'s name: field does not match its own filename -- "
@@ -117,7 +117,7 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
 
     def test_every_tools_entry_is_a_real_wire_name(self) -> None:
         for path in _agent_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             tools = [t.strip() for t in fields.get("tools", "").split(",") if t.strip()]
             self.assertTrue(tools, f"{path.name} has an empty tools: list")
             unknown = [t for t in tools if t not in _REAL_TOOL_NAMES]
@@ -125,7 +125,7 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
 
     def test_every_model_value_is_a_known_model(self) -> None:
         for path in _agent_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             model = fields.get("model", "")
             self.assertIn(model, _KNOWN_MODELS, f"{path.name} has an unrecognized model: {model!r}")
 
@@ -134,7 +134,7 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
         for path in _agent_files():
             if not path.stem.endswith("-critic") and path.stem != "context-scout":
                 continue
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             tools = {t.strip() for t in fields.get("tools", "").split(",") if t.strip()}
             self.assertFalse(
                 tools & {"Write", "Edit"},
@@ -147,7 +147,7 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
             expected = _REQUIRED_MODEL_TIER.get(path.stem)
             if expected is None:
                 continue
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             self.assertEqual(
                 fields.get("model"), expected,
                 f"{path.name} must run on {expected!r}, not {fields.get('model')!r} -- "
@@ -161,7 +161,7 @@ class TestAgentFrontmatterSchema(unittest.TestCase):
         is the only one that reads untrusted target bytes while able to act on them.
         """
         for path in _agent_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             tools = {t.strip() for t in fields.get("tools", "").split(",") if t.strip()}
             if not (tools & {"Write", "Edit"}):
                 continue
@@ -182,13 +182,13 @@ class TestSkillFrontmatterSchema(unittest.TestCase):
 
     def test_every_skill_has_all_required_keys(self) -> None:
         for path in _skill_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             missing = _REQUIRED_SKILL_KEYS - fields.keys()
             self.assertFalse(missing, f"{path} is missing frontmatter keys: {missing}")
 
     def test_every_skill_names_itself_matching_its_own_directory(self) -> None:
         for path in _skill_files():
-            fields = skillregistry.parse_frontmatter(path.read_text(encoding="utf-8-sig"))
+            fields = frontmatter.parse_fields(path.read_text(encoding="utf-8-sig"))
             self.assertEqual(
                 fields.get("name"), path.parent.name,
                 f"{path}'s name: field does not match its own containing directory",

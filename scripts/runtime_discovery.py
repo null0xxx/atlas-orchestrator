@@ -1,4 +1,29 @@
-"""Validate Atlas host discovery from native, non-model inventory responses."""
+"""Validate Atlas host discovery from native, non-model inventory responses.
+
+B9 (#48): Atlas publishes exactly three skills on every host -- ``atlas``,
+``atlas-weave`` and ``atlas-resume`` -- and nothing else. The old vendored catalogue,
+its generated Codex/OpenCode adapter trees and the native ``grill-me``/``grilling``
+overrides are gone; the bundled Matt Pocock Skills under ``references/upstream-skills/``
+are non-discoverable references injected by ``scripts/activation_contract.py``, never
+host skills.
+
+The validator therefore holds two contracts:
+
+1. The shipped tree (:func:`expected_identities`): ``runtimes/<host>/skill/`` holds
+   exactly the three skill directories, and the Codex manifest's ``skills`` names only
+   that directory. Any extra or missing directory is refused, by name.
+2. A saved native inventory (:func:`validate_inventory`): exactly the three names,
+   each enabled, distinct and located at its exact artifact inside the trusted
+   installed root -- and NO other Atlas-owned name. A record is Atlas-owned when the
+   Atlas Codex plugin carries it or its location resolves inside the trusted installed
+   root; such a record with any other name is rejected as an unexpected Atlas identity.
+   A same-named skill located elsewhere (the user's own, or a separately installed
+   upstream plugin) is not Atlas's and is ignored.
+
+Proof boundary: the validator judges the JSON it is given and the files under the
+root the caller names; it does not fetch an inventory (``codex_list`` does, read-only)
+and cannot see a skill a host failed to report.
+"""
 from __future__ import annotations
 
 import argparse
@@ -16,37 +41,41 @@ ROOT = Path(__file__).resolve().parents[1]
 # this trusted checkout, never the target project working directory.
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-NATIVE = {"atlas", "atlas-weave", "atlas-resume", "grill-me", "grilling"}
+NATIVE = frozenset({"atlas", "atlas-weave", "atlas-resume"})
+HOSTS = ("codex", "opencode")
+CODEX_PLUGIN_ID = "atlas-orchestrator@atlas-orchestrator"
+CODEX_MANIFEST_SKILLS = ["./runtimes/codex/skill/"]
+
+
+def _shipped_skill_dirs(root: Path, host: str) -> set[str]:
+    skill_root = root / "runtimes" / host / "skill"
+    try:
+        return {entry.name for entry in skill_root.iterdir() if entry.is_dir()}
+    except OSError as exc:
+        raise ValueError("missing shipped skill tree: %s" % skill_root) from exc
 
 
 def expected_identities(root: Path = ROOT, host: str = "codex") -> dict[str, Path]:
-    """Derive deployed identities from manifest paths, with native precedence."""
-    from scripts.catalogue import manifest_members, package_names
-    if host not in {"codex", "opencode"}:
+    """The three deployed identities of ``host``, after proving the shipped tree."""
+    if host not in HOSTS:
         raise ValueError("unknown host: %s" % host)
-    registry = root / "references/skill-registry.json"
-    manifest = root / "references/skills-manifest.json"
-    names = package_names(registry)
-    members = manifest_members(manifest)
-    if len(names) != 116 or set(names) != set(members):
-        raise ValueError("invalid authoritative package inventory")
-    result = {}
-    for package in names:
-        for entry in members[package]:
-            source = Path(entry["path"])
-            if source.name == "SKILL.md":
-                name = source.parent.name
-                if name in NATIVE:
-                    continue
-                if name in result:
-                    raise ValueError("duplicate authoritative identity: " + name)
-                result[name] = Path("runtimes") / host / "catalogue" / source.relative_to("skills")
-    result.update({name: Path("runtimes") / host / "skill" / name / "SKILL.md" for name in NATIVE})
-    nested = [path for path in result.values()
-              if path.parts[3:4] == ("gitlab-cli-skills",) and len(path.parts) == 6]
-    if len(result) != 156 or len(nested) != 37:
-        raise ValueError("authoritative identity inventory must contain 156 names and 37 nested entries")
-    return result
+    shipped = _shipped_skill_dirs(root, host)
+    missing = sorted(name for name in NATIVE
+                     if name not in shipped or not (root / "runtimes" / host / "skill" / name / "SKILL.md").is_file())
+    extra = sorted(shipped - NATIVE)
+    if missing or extra:
+        raise ValueError("shipped %s skill tree must hold exactly %s: missing=%s extra=%s"
+                         % (host, sorted(NATIVE), missing, extra))
+    if host == "codex":
+        manifest = root / ".codex-plugin" / "plugin.json"
+        try:
+            skills = json.loads(manifest.read_text(encoding="utf-8")).get("skills")
+        except (OSError, ValueError, AttributeError) as exc:
+            raise ValueError("unreadable Codex manifest: %s" % manifest) from exc
+        if skills != CODEX_MANIFEST_SKILLS:
+            raise ValueError("Codex manifest skills must be exactly %s, found %r"
+                             % (CODEX_MANIFEST_SKILLS, skills))
+    return {name: Path("runtimes") / host / "skill" / name / "SKILL.md" for name in sorted(NATIVE)}
 
 
 def expected_names(root: Path = ROOT, host: str = "codex") -> set[str]:
@@ -59,7 +88,7 @@ def validate_names(names: set[str], root: Path = ROOT, host: str = "codex") -> d
     missing, extra = sorted(set(identities) - names), sorted(names - set(identities))
     if missing or extra:
         raise ValueError("discovery mismatch: missing=%s extra=%s" % (missing, extra))
-    return {"entries": len(names), "nested": 37, "native": sorted(NATIVE)}
+    return {"entries": len(names), "native": sorted(NATIVE)}
 
 
 def _validate_installed_root(installed_root: Path, reference_root: Path, host: str,
@@ -67,11 +96,9 @@ def _validate_installed_root(installed_root: Path, reference_root: Path, host: s
     """The caller selects a trusted install; verify its exact current artifacts."""
     installed_root = installed_root.resolve(strict=True)
     reference_root = reference_root.resolve(strict=True)
-    receipt = Path("runtimes") / host / "catalogue" / ".atlas-catalogue.json"
-    paths = [receipt, Path("references/skill-registry.json"), Path("references/skills-manifest.json")]
+    paths = list(identities.values())
     if host == "codex":
         paths.append(Path(".codex-plugin/plugin.json"))
-    paths.extend(identities.values())
     for relative in paths:
         target = installed_root / relative
         try:
@@ -85,6 +112,16 @@ def _validate_installed_root(installed_root: Path, reference_root: Path, host: s
         if actual != expected:
             raise ValueError("installed artifact differs from authoritative checkout: %s" % target)
     return installed_root
+
+
+def _inside_trusted_root(location, trusted: Path) -> bool:
+    """True iff ``location`` is an absolute path that resolves inside ``trusted``."""
+    if not isinstance(location, str) or not os.path.isabs(location):
+        return False
+    try:
+        return Path(location).resolve().is_relative_to(trusted)
+    except (OSError, RuntimeError):
+        return False
 
 
 def _codex_rows(value) -> list[dict]:
@@ -104,7 +141,7 @@ def _codex_rows(value) -> list[dict]:
 
 def validate_inventory(value, host: str, installed_root: Path = ROOT,
                        reference_root: Path = ROOT) -> dict:
-    """Validate enabled, distinct identities and actual owned artifact paths."""
+    """Validate enabled, distinct identities, their owned artifact paths, and no extras."""
     identities = expected_identities(reference_root, host)
     trusted = _validate_installed_root(installed_root, reference_root, host, identities)
     rows = _codex_rows(value) if host == "codex" else [{"cwd": "opencode", "errors": [], "skills": value}]
@@ -118,26 +155,26 @@ def validate_inventory(value, host: str, installed_root: Path = ROOT,
             raise ValueError("host reported skill errors: %s" % row.get("errors"))
         if not isinstance(row.get("skills"), list):
             raise ValueError("missing skill records")
-        seen, nested = set(), set()
+        seen = set()
         for skill in row["skills"]:
             name = skill.get("name")
-            if host == "codex":
-                if skill.get("pluginId") != "atlas-orchestrator@atlas-orchestrator":
-                    continue
+            location = skill.get("path") if host == "codex" else skill.get("location")
+            if host == "codex" and skill.get("pluginId") == CODEX_PLUGIN_ID:
                 if not isinstance(name, str) or not name.startswith("atlas-orchestrator:"):
                     raise ValueError("invalid Atlas plugin identity: %s" % name)
                 name = name.split(":", 1)[1]
+                if name not in identities:
+                    raise ValueError("unexpected Atlas identity: %s" % name)
                 if skill.get("enabled") is not True:
                     raise ValueError("disabled or missing enabled state: %s" % name)
-                location = skill.get("path")
-            else:
-                if name not in identities:
-                    continue  # built-in and unrelated user skills
-                if "enabled" in skill and skill["enabled"] is not True:
-                    raise ValueError("disabled OpenCode identity: %s" % name)
-                location = skill.get("location")
-            if name not in identities:
-                raise ValueError("unexpected Atlas identity: %s" % name)
+            elif host == "codex" or name not in identities:
+                # Not carried by the Atlas plugin (Codex) or not an Atlas name
+                # (OpenCode): Atlas-owned only if it lives inside the trusted root.
+                if _inside_trusted_root(location, trusted):
+                    raise ValueError("unexpected Atlas identity: %s (at %s)" % (name, location))
+                continue  # built-in, user, or separately installed upstream skill
+            elif "enabled" in skill and skill["enabled"] is not True:
+                raise ValueError("disabled OpenCode identity: %s" % name)
             if name in seen:
                 raise ValueError("duplicate skill identity: %s" % name)
             seen.add(name)
@@ -150,14 +187,7 @@ def validate_inventory(value, host: str, installed_root: Path = ROOT,
                 raise ValueError("missing skill location: %s" % location) from exc
             if actual_path != expected_path:
                 raise ValueError("skill path mismatch for %s: %s" % (name, location))
-            relative = identities[name]
-            if relative.parts[3:4] == ("gitlab-cli-skills",) and len(relative.parts) == 6:
-                nested.add(name)
-        report = validate_names(seen, reference_root, host)
-        if len(nested) != 37:
-            raise ValueError("returned inventory does not contain 37 valid nested identities")
-        report["nested"] = len(nested)
-        reports.append(report)
+        reports.append(validate_names(seen, reference_root, host))
     return {**reports[0], "cwd_count": len(reports), "installed_root": str(trusted)}
 
 

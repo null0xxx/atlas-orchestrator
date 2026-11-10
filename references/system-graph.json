@@ -1,5 +1,5 @@
 {
-  "_generated": "graphify regenerated 2026-07-23 on faa48be \u2014 the current whole-system map (universal-floor P1/P2/P3 added). HAND-CORRECTED 2026-09-12: `graphify` no longer exists in this repository, so this file cannot be regenerated and is maintained by hand. The skill counts it carried were stale \u2014 115 / 712 against a measured 114 / 657 \u2014 and were corrected in place. Treat every other number here as a 2026-07-23 snapshot until re-measured.",
+  "_generated": "graphify regenerated 2026-07-23 on faa48be \u2014 the current whole-system map (universal-floor P1/P2/P3 added). HAND-CORRECTED 2026-09-12: `graphify` no longer exists in this repository, so this file cannot be regenerated and is maintained by hand. The skill counts it carried were stale \u2014 115 / 712 against a measured 114 / 657 \u2014 and were corrected in place. Treat every other number here as a 2026-07-23 snapshot until re-measured. HAND-CORRECTED 2026-11-10 (B9, #48): the vendored catalogue and its skillextract/skillregistry/skillselect pipeline were removed; their nodes, edges and invariants went with them and the skill-system subsystem now describes the pinned upstream references and the activation contract.",
   "edges": [
     {
       "from": "atlas-SKILL",
@@ -75,11 +75,6 @@
       "from": "atlas-SKILL",
       "kind": "calls / dispatches",
       "to": "ctxevents"
-    },
-    {
-      "from": "atlas-SKILL",
-      "kind": "calls",
-      "to": "skillselect"
     },
     {
       "from": "atlas-SKILL",
@@ -447,59 +442,9 @@
       "to": "hooks.jsonl"
     },
     {
-      "from": "skillregistry",
-      "kind": "imports",
-      "to": "frontmatter"
-    },
-    {
       "from": "run_negative_gate",
       "kind": "imports",
       "to": "frontmatter"
-    },
-    {
-      "from": "skillextract",
-      "kind": "imports / calls",
-      "to": "skillregistry"
-    },
-    {
-      "from": "skillextract",
-      "kind": "calls",
-      "to": "validate"
-    },
-    {
-      "from": "skillextract",
-      "kind": "feeds",
-      "to": "skills-manifest.json"
-    },
-    {
-      "from": "skillregistry",
-      "kind": "calls",
-      "to": "validate"
-    },
-    {
-      "from": "skillregistry",
-      "kind": "imports",
-      "to": "skills-manifest.json"
-    },
-    {
-      "from": "skillregistry",
-      "kind": "feeds",
-      "to": "skill-registry.json"
-    },
-    {
-      "from": "skillselect",
-      "kind": "imports",
-      "to": "reqcoverage"
-    },
-    {
-      "from": "skillselect",
-      "kind": "imports",
-      "to": "skill-registry.json"
-    },
-    {
-      "from": "atlas-SKILL",
-      "kind": "imports",
-      "to": "skill-registry.json"
     },
     {
       "from": "check_artifact_naming",
@@ -509,11 +454,6 @@
     {
       "from": "inventory_drift",
       "kind": "calls",
-      "to": "skillpkgs"
-    },
-    {
-      "from": "skillextract",
-      "kind": "feeds",
       "to": "skillpkgs"
     },
     {
@@ -667,11 +607,6 @@
       "to": "validate"
     },
     {
-      "from": "skillselect",
-      "kind": "calls",
-      "to": "validate"
-    },
-    {
       "from": "validate",
       "kind": "imports",
       "to": "references/schemas.json"
@@ -775,11 +710,6 @@
       "from": "test_contextgraph.py",
       "kind": "tests SAFE-2 read path",
       "to": "contextgraph"
-    },
-    {
-      "from": "test_skillextract.py",
-      "kind": "tests zip-slip/path confinement",
-      "to": "skillextract"
     },
     {
       "from": "test_guard_destructive.py",
@@ -890,6 +820,16 @@
       "from": "syntaxlens",
       "kind": "feeds",
       "to": "verdict"
+    },
+    {
+      "from": "activation_contract",
+      "kind": "reads",
+      "to": "upstream-provenance.json"
+    },
+    {
+      "from": "import_upstream",
+      "kind": "writes",
+      "to": "upstream-provenance.json"
     }
   ],
   "invariants": [
@@ -1098,44 +1038,8 @@
       "subsystem": "agentic-backbone"
     },
     {
-      "invariant": "FRONTMATTER SINGLE PRIMITIVE: frontmatter.FRONTMATTER_RE is the one BOM-aware + CRLF-aware YAML-fence regex; both skillregistry and run_negative_gate build on it so encoding handling lives in exactly one place (F7) (frontmatter.py:1-26).",
+      "invariant": "FRONTMATTER SINGLE PRIMITIVE: frontmatter.FRONTMATTER_RE is the one BOM-aware + CRLF-aware YAML-fence regex; frontmatter.parse_fields (the role/skill schema gate's parser) and run_negative_gate build on it so encoding handling lives in exactly one place (F7).",
       "subsystem": "agentic-backbone"
-    },
-    {
-      "invariant": "Determinism / no-op rebuild: extraction and registry are sorted by (category,name) with stable key order and carry no timestamps, so re-running over an unchanged tree is a zero diff (skillextract.build_manifest, skillregistry.build_entries sort).",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "No partial writes: both builders are validate\u2192audit\u2192write; the manifest/registry is written ONLY when schema-valid AND the audit is clean (skillextract.main / skillregistry.main return 1 before write on any failure).",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "Byte-identical extraction: member bytes are copied verbatim; member modes are forced (0o755 for *.sh, 0o644 otherwise \u2014 zip external_attr is never trusted); same-name zips must be byte-identical to coalesce, a byte-difference is an audit FAILURE (skillextract._MODE_*, plan_extractions).",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "Manifest-anchored categories: a package's category comes ONLY from the committed manifest; a skills/ dir the manifest does not record is an audit FAILURE, never silently categorized (skillregistry.build_entries; skillextract.verify_manifest stowaway sweep).",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "SEC-1 dual-layer path confinement: the frontmatter name must be a single safe segment (_NAME_RE, no first-party collision) AND each zip entry name must stay inside the package dir (_is_safe_entry), re-validated against out_root before any byte is written (_confined_target).",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "SAFE-2 untrusted data: every SKILL.md / zip member is third-party DATA \u2014 parsed for classification and confinement only, never interpreted as instructions.",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "V6 advisory selection: skillselect is a pure string/token heuristic that emits no verdicts and can never gate a run; an absent/unreadable registry or overrides, or any selection exception, degrades to no-selection (atlas try/except \u2192 []).",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "Count reconciliation: registry-count == manifest-skill-count and manifest file_count == summed member count are asserted by the audits; skills/ holds 114 vendored + 3 first-party dirs (atlas, atlas-weave, atlas-resume) = 117. Re-measured 2026-09-12: manifest and registry both report 114, manifest file_count 657. The zip-to-package derivation this line used to state is NOT re-measurable here \u2014 `Skills/` is untracked \u2014 so it is dropped rather than carried forward unverified.",
-      "subsystem": "skill-system"
-    },
-    {
-      "invariant": "First-party exemption: FIRST_PARTY_DIRS (atlas, atlas-weave, atlas-resume) are plugin machinery \u2014 excluded from extraction/registration and absent from the manifest by design; a NEW first-party dir must be added to the set or the audit tripwire fails it.",
-      "subsystem": "skill-system"
     },
     {
       "invariant": "Scorer is pure: no I/O, no LLM, no clock \u2014 classify/scorecard are a fold over booleans so any (verdict_ok, tests_pass) set re-derives the identical scorecard (bench/scorer.py:14-17).",
@@ -1178,7 +1082,7 @@
       "subsystem": "build-ci"
     },
     {
-      "invariant": "The skill-package exemption (a directory holding a SKILL.md is vendored data whose payload .md is never scanned) is owned ONCE in scripts/skillpkgs.py:walk_markdown and shared by both doc gates; per-path decisions (check_file / is_tracked_doc) stay pure. Do not re-hand-copy the walk.",
+      "invariant": "The skill-package exemption (a directory holding a SKILL.md at a declared package root -- skillpkgs.PACKAGE_ROOTS -- whose payload .md is never scanned) is owned ONCE in scripts/skillpkgs.py:walk_markdown and shared by both doc gates; per-path decisions (check_file / is_tracked_doc) stay pure. Do not re-hand-copy the walk.",
       "subsystem": "build-ci"
     },
     {
@@ -1242,10 +1146,6 @@
       "subsystem": "tests"
     },
     {
-      "invariant": "Zip-slip / path confinement: skillextract rejects '../evil', absolute paths, backslash traversal, and symlinked-package-dir escapes \u2014 test_skillextract.py:159-279.",
-      "subsystem": "tests"
-    },
-    {
       "invariant": "Plugin read paths in skills/atlas/SKILL.md must be plugin-root-relative: a bare `references/rubric.md` is forbidden (resolves under skills/atlas/ from the target-repo cwd); the ${ATLAS_PLUGIN_ROOT}/references/rubric.md form must be present and the file must exist at plugin root \u2014 test_skill_ref_paths.py.",
       "subsystem": "tests"
     },
@@ -1272,14 +1172,22 @@
     {
       "invariant": "JavaScript syntax-checking is deliberately NOT covered (node --check cannot distinguish valid JSX/Flow from invalid JS); JS is still verified via the P1 run-signal floor (its tests must run and pass).",
       "subsystem": "universal-floor"
+    },
+    {
+      "invariant": "Exactly three published skills: every host skill tree holds only atlas, atlas-weave, atlas-resume; runtime_discovery rejects any extra Atlas-owned name (tests/test_runtime_discovery.py, tests/test_catalogue_removed.py).",
+      "subsystem": "skill-system"
+    },
+    {
+      "invariant": "Upstream bytes are pinned: references/upstream-skills matches provenance.json byte for byte (make check-upstream-skills) and is injected unmodified as SAFE-2 data; skill telemetry never feeds verdict.merge/gate.",
+      "subsystem": "skill-system"
     }
   ],
   "meta": {
     "commit": "faa48be",
     "date": "2026-07-23",
-    "edges": 178,
-    "invariants": 95,
-    "nodes": 98,
+    "edges": 166,
+    "invariants": 87,
+    "nodes": 95,
     "subsystems": 10
   },
   "nodes": [
@@ -1578,46 +1486,11 @@
       "subsystem": "agentic-backbone"
     },
     {
-      "id": "skillextract",
-      "kind": "io-hand",
-      "path": "scripts/skillextract.py",
-      "responsibility": "One-time importer + integrity gate: unpacks Skills/ zips into skills/<name>/ byte-identically, coalesces byte-identical duplicates, writes the sha256 manifest; --verify re-hashes the on-disk tree (the zip-free CI gate).",
-      "subsystem": "skill-system"
-    },
-    {
-      "id": "skillregistry",
-      "kind": "io-hand",
-      "path": "scripts/skillregistry.py",
-      "responsibility": "Registry builder: parses each extracted SKILL.md frontmatter, extracts trigger signals (E1), classifies via the manifest's category, and writes the schema-valid, audit-gated skill-registry.json.",
-      "subsystem": "skill-system"
-    },
-    {
-      "id": "skillselect",
-      "kind": "pure-core",
-      "path": "scripts/skillselect.py",
-      "responsibility": "Advisory (V6) deterministic selector: weighted name>triggers>description token scoring of the committed registry against a free-text intent, with pin/exclude/boost/categories overrides and explainable why strings.",
-      "subsystem": "skill-system"
-    },
-    {
       "id": "skillpkgs",
       "kind": "pure-core",
       "path": "scripts/skillpkgs.py",
-      "responsibility": "Single shared skill-package-aware markdown walk (prunes SKILL.md-bearing package dirs) used by both doc gates.",
+      "responsibility": "Single shared skill-package-aware markdown walk used by both doc gates; exempts only SKILL.md-bearing dirs at declared package roots (skills/*, runtimes/*/skill/*, dist/*/skills/*, references/upstream-skills/*) since B9.",
       "subsystem": "build-ci"
-    },
-    {
-      "id": "skill-registry.json",
-      "kind": "doc",
-      "path": "references/skill-registry.json",
-      "responsibility": "Committed registry (version 2, 116 skills): {name, category, description, triggers, path} per skill \u2014 the GROUNDED ranking input.",
-      "subsystem": "skill-system"
-    },
-    {
-      "id": "skills-manifest.json",
-      "kind": "doc",
-      "path": "references/skills-manifest.json",
-      "responsibility": "Committed sha256 integrity manifest (version 2, 116 skills / 661 files): per-file path+sha256+bytes, the anchor for --verify and the source of each package's category.",
-      "subsystem": "skill-system"
     },
     {
       "id": "bench.scorer",
@@ -1816,13 +1689,6 @@
       "subsystem": "tests"
     },
     {
-      "id": "test_skillextract.py",
-      "kind": "red-team",
-      "path": "tests/test_skillextract.py",
-      "responsibility": "Zip-slip / path confinement: rejects ../escape, absolute paths, backslash traversal, and symlinked-package-dir escape when extracting Skills zips.",
-      "subsystem": "tests"
-    },
-    {
       "id": "test_guard_destructive.py",
       "kind": "hook-test",
       "path": "tests/test_guard_destructive.py",
@@ -1968,55 +1834,76 @@
       "path": "",
       "responsibility": "External dependency / runtime artifact referenced by the plugin (not a first-party module).",
       "subsystem": "external"
+    },
+    {
+      "id": "activation_contract",
+      "kind": "pure-core",
+      "path": "scripts/activation_contract.py",
+      "responsibility": "Data-driven activation contract: which pinned upstream skill each role dispatch receives at each stage, per host capability; records selected/loaded/claimed/observed activation layers (advisory, never a gate).",
+      "subsystem": "skill-system"
+    },
+    {
+      "id": "import_upstream",
+      "kind": "io-hand",
+      "path": "scripts/import_upstream.py",
+      "responsibility": "Reproduces references/upstream-skills/ from the pinned Matt Pocock Skills tag; --verify (make check-upstream-skills) re-proves every file against provenance.json.",
+      "subsystem": "skill-system"
+    },
+    {
+      "id": "upstream-provenance.json",
+      "kind": "doc",
+      "path": "references/upstream-skills/provenance.json",
+      "responsibility": "Pinned upstream repository, tag v1.3.2, commit and per-file sha256 of the bundled skills: the Manifest Anchor.",
+      "subsystem": "skill-system"
     }
   ],
   "subsystems": [
     {
-      "edges": 30,
+      "edges": 63,
       "id": "atlas-core",
       "nodes": 12,
       "summary": "atlas-core is the single-change orchestration engine of atlas-orchestrator: a deterministic INIT\u2192OUTPUT state machine driven by the root `atlas` SKILL, backed by a compaction-surviving on-disk ledger (ctxstore) and a family of PURE decision cores (plandag, scheduler, planstage, budget, bestofn, resume, runcaps) that the ATLAS-WEAVE multi-agent extension marshals but never re-implements. The SKILL is the sole root conductor \u2014 it holds full-fidelity intent, dispatches read-only scout/critic and write-capable coder subagents by reading role-files and mapping them onto Kimi built-in agent types, and NEVER computes pass/fail itself (that authority lives in the verdict subsystem's pure gate/merge). The pure cores enforce provable halting (monotone gas + per-job MAX_ATTEMPTS), memory-safe wave scheduling (flat W=3), and a byte-identical degrade-to-single-node guarantee so any planner failure collapses to today's exact single-change atlas run."
     },
     {
-      "edges": 36,
+      "edges": 45,
       "id": "verification-harness",
       "nodes": 12,
       "summary": "The 6-lens verification gate that decides whether a code change is \"elite\" (OK) or degrades to UNVERIFIED. Its spine is a set of PURE decision functions in verdict.py (merge/gate/should_refine/final_status) \u2014 no LLM ever computes pass/fail. Under them sits a deterministic floor (runcheck, quality.lint_deliverable, astlens, sast, reqcoverage, pathcheck) that mechanically blocks detectable sub-elite code, above them three isolated single-lens model critics (correctness/code-quality/security), all scored against one rubric (references/rubric.md) whose vocabulary is single-sourced in rubric.py. The orchestrator SKILL only marshals inputs into these calls and drives the provably-halting REFINE loop."
     },
     {
-      "edges": 33,
+      "edges": 31,
       "id": "atlas-weave",
       "nodes": 8,
       "summary": "atlas-weave is the OUTER multi-agent meta-machine that wraps the single-change `atlas` inner machine: it decomposes a large multi-file request into a file-disjoint plan-DAG, drains that DAG with a flat pool of <=3 concurrent inner-atlas node runs, and merges the node diffs through a combined-tree INTEGRATE sink. The sink is a stack of THREE deterministic disjointness nets \u2014 `integrate.actual_conflicts` (same-file overlap over actually-touched files), `integrate.apply_failures` (NEW: a change the union `git apply` rejected, or an unbuildable union tree), and `differential.regressions` (green-alone/red-combined) \u2014 folded by `integrate.integration_verdict` alongside a read-only seam critic. No LLM ever computes pass/fail; every verdict is a pure fold, and the whole run provably halts on `runcaps` gas. It degrades byte-identically to one atlas run on a 1-node DAG, and its full composition is pinned in CI by `dogfood_weave.py`."
     },
     {
-      "edges": 29,
+      "edges": 21,
       "id": "agentic-backbone",
       "nodes": 9,
       "summary": "The agentic-backbone is the Graph+Loop+Verification layer that sits atop ctxstore's append-only ledger. ContextGraph (contextgraph.py) is a pure, deterministic read-time projection of the ledger \u2014 injected as architectural-state DATA at CODED (a HINT, never a gate) and recomputed on every REFINE re-dispatch so the coder never sees a stale graph. fsm.py provides pure canonical-transition legality (a test/negative-gate invariant, not enforced in advance); rollback_driver.py adds a two-phase, forward-only, idempotent git-reset rollback gated to isolated headless worktrees; safewrap.py is the single canonical SAFE-2 untrusted-content wrapper shared by the read (GRAPH_LOOKUP) and write (REFINE feedback) paths; ctxevents.py + telemetry.sh are the two writers of the per-run hooks.jsonl event log; and frontmatter.py is the shared YAML-fence primitive. Everything reads ctxstore's ledger; only rollback and the event writers mutate state, and each does so through a narrow, invariant-guarded seam."
     },
     {
-      "edges": 15,
+      "edges": 2,
       "id": "skill-system",
-      "nodes": 5,
-      "summary": "The skill-system vendors 114 official skill packages into the plugin and makes the right one addressable at the right moment. A four-stage pipeline runs offline: skillextract unpacks the bundled `Skills/` zips byte-identically into a committed `skills/<name>/` tree anchored by a sha256 manifest; skillregistry distils each package's SKILL.md into a compact, machine-readable registry; skillselect ranks that registry against a task intent (advisory-only, V6) at the atlas GROUNDED stage and persists `.atlas/<run_id>/skills.json`. skillpkgs is a small shared walk that exempts skill-package payload markdown from the two doc gates. Each SKILL.md is third-party UNTRUSTED DATA (SAFE-2), parsed for classification/confinement, never interpreted as instructions."
+      "nodes": 3,
+      "summary": "Since B9 (#48) Atlas publishes exactly three skills (atlas, atlas-weave, atlas-resume) on every host and bundles a pinned subset of Matt Pocock Skills as internal references under references/upstream-skills/ (no host scans it). import_upstream reproduces and verifies that tree against provenance.json; activation_contract injects each skill into the right role packet by stage and role as SAFE-2 data and records four advisory activation layers. The vendored catalogue, its registry/manifest/overrides and the skillextract/skillregistry/skillselect pipeline were removed."
     },
     {
-      "edges": 10,
+      "edges": 12,
       "id": "bench",
       "nodes": 7,
       "summary": "A standalone benchmark harness (new; absent from the old graphify) that measures not just whether atlas-orchestrator solves a coding task, but whether its 6-lens gate tells the truth when it says OK. It mirrors the plugin's own pure-core/hands split: a pure deterministic scorer folds (verdict_ok, tests_pass) pairs into a confusion matrix (TRUE_PASS/FALSE_PASS/MISSED/TRUE_FAIL) and trust metrics whose headline is false_pass_rate/false_pass_count; a self-validating task suite materialises throwaway git repos with hidden acceptance tests; a thin I/O runner reads a completed atlas run's ledger, applies its diff.patch to a clean baseline and runs the hidden tests as ground truth; a Markdown reporter and a CLI wrap it. It consumes artifacts produced by the atlas run subsystem (merged_critic.json, diff.patch, log.jsonl) but has zero code dependency on plugin internals."
     },
     {
-      "edges": 35,
+      "edges": 40,
       "id": "build-ci",
       "nodes": 10,
       "summary": "The build-ci subsystem is atlas-orchestrator's quality gate and packaging layer. Its spine is the Makefile, whose `ci` target chains four network-free gates (strict artifact-naming, unittest suite, inventory-drift, and a real `sh -n` shell-syntax gate) and is the exact thing GitHub Actions runs via `make ci`. Alongside sit the machine-checked doc gates (naming + inventory-drift, sharing one skill-package-aware walk), pure data-contract cores (schema validate, plugin_meta), two red-team negative-gate drivers held deliberately outside `ci` (a single-change judgment+SAST gate needing Kimi/semgrep, and a pure combined-tree integration gate), and an opt-in fail-open destructive-Bash guard. It owns the invariant that CI stays deterministic and dependency-free while the heavier proofs run behind their own targets."
     },
     {
-      "edges": 32,
+      "edges": 26,
       "id": "tests",
-      "nodes": 20,
+      "nodes": 19,
       "summary": "The tests/ subsystem is the plugin's proof engine: 59 test_*.py unittest modules totaling 928 tests, all green via `make test` (python3 -m unittest discover -s tests -v). It provides roughly 1:1 coverage of the 39 scripts/ modules plus the bench/ harness, and pins the FROZEN invariants that the rest of the system leans on \u2014 the canonical STAGES machine, FSM legality, intent immutability, the append-only ledger, ledger-derived get_refine_passes, and SAFE-2 injection confinement. Red-team suites (single-tree and combined-tree negative gates, zip-slip, write/read-path injection, destructive-hook bypass) prove the safety gates actually bite, while test_rollback_realgit.py closes the real-git seam and the newest additions (test_bench_scorer.py, test_skill_ref_paths.py) pin the benchmark scorer and the plugin read-path fix."
     },
     {

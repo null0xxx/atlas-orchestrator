@@ -13,8 +13,12 @@ An intentional, declared boundary (such as `scripts/suiterun.py:88` `shell=True`
 _Avoid_: Unsafe shell, shell injection vulnerability, unescaped exec
 
 **Manifest Anchor**:
-A cryptographic SHA-256 integrity hash committed in `references/skills-manifest.json` that asserts on-disk skill packages match their verified source bytes.
+A cryptographic SHA-256 integrity hash committed in `references/upstream-skills/provenance.json` that asserts each bundled upstream skill file matches the bytes of the pinned upstream tag and commit (`make check-upstream-skills`). Until B9 (#48) it anchored the removed vendored catalogue in a separate manifest.
 _Avoid_: Dynamic fetch, unverified package, loose dependency
+
+**Published Skill**:
+A skill a host discovers from Atlas. There are exactly three on every host: `atlas`, `atlas-weave` and `atlas-resume`. Any other Atlas-owned name a host reports (one the Atlas plugin carries, or located inside the installed Atlas root) is rejected by `scripts/runtime_discovery.py`.
+_Avoid_: Catalogue skill, vendored package, bundled skill (the bundled upstream skills are internal references, never published)
 
 **Ghost Node**:
 An obsolete architectural node in `references/system-graph.json` whose file path has been deleted from the working tree.
@@ -78,6 +82,10 @@ _Avoid_: "the receipt" without saying which one
 **Ownership Proof**:
 The verdict `scripts/ownership.py` (`prove`) gives on a host path before an installer moves it: OWNED only if the Install Receipt is valid, the path is anchored, it is a symlink with no symlinked parent up to its host root, and it resolves inside the recorded managed checkout; otherwise UNOWNED with a reason, and nothing is moved. The anchor is the receipt's `links` or the fixed Antigravity destination `~/.gemini/config/plugins/atlas-orchestrator` — the legacy anchor. v4.9.0 and earlier dropped the link from `links` on their next apply, and every later apply of any host writes `links` without it, so the legacy anchor is offered with ANY fully valid receipt, whatever wrote it; it admits nothing but a symlink at Atlas's own fixed destination pointing into Atlas's own checkout, which is moved into a recorded, restorable backup. A refusal is recorded in the receipt (`antigravity.action: blocked`) and withholds the legacy anchor until `apply --adopt-antigravity-link` (recorded as `adopted_by_flag`). The reason names the anchor used. Read-only; shared by later host migrations (B7 #46).
 _Avoid_: Owned-by-name, adopting a link because it looks like Atlas's
+
+**Copy Receipt**:
+`~/.local/share/atlas-orchestrator/opencode-install.json`, written by the out-of-repository OpenCode copy installer: the source checkout and revision, the copied skills and agents, and a sha256 for every copied file. A copied directory is OWNED only when the receipt is valid for the managed checkout and every file matches with none added; an edited copy is kept. The apply that migrates it records the receipt's `{path, sha256}` under `prune.copy_receipt` in the Install Receipt, and later applies skip those same bytes (B9, #48).
+_Avoid_: Treating a hash-matching name as ownership without the receipt
 
 **Suspicious Receipt**:
 An Install Receipt that proves nothing for any path: invalid schema (not a completed install, non-absolute paths, a revision that is not a Git object id), a hash mismatch (recorded revision differs from the managed checkout's `HEAD`), a checkout other than the managed root, or a recorded path outside the host roots. A missing receipt is reported the same way. The installer leaves every path it would have moved in place and reports it as unowned.

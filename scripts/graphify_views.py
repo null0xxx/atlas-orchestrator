@@ -18,12 +18,12 @@ import subprocess
 import sys
 from typing import Any
 
+#: Third-party trees the Core view leaves out. Since B9 (#48) removed the vendored
+#: catalogue (``skills/<vendor>/`` and the generated ``runtimes/<host>/catalogue/``
+#: trees), the only third-party bytes left are the pinned Matt Pocock Skills
+#: references, which hold no code.
 CORE_EXCLUDES: tuple[str, ...] = (
-    "runtimes/codex/catalogue/",
-    "runtimes/opencode/catalogue/",
-    "skills/*/src/",
-    "skills/*/assets/",
-    "skills/*/tests/",
+    "references/upstream-skills/",
 )
 
 CORE_ORCHESTRATOR_MODULES: tuple[str, ...] = (

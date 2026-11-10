@@ -85,9 +85,7 @@
     "LICENSE",
     "hooks.json",
     "references/rubric.md",
-    "references/schemas.json",
-    "references/skill-overrides.json",
-    "references/skill-registry.json"
+    "references/schemas.json"
   ],
   "dispatch": "Agent(subagent_type=\"atlas-orchestrator:<role>\", prompt=<packet>) means: call invoke_subagent with TypeName set to <role> (an agent this plugin ships under agents/), Prompt set to the same task packet, Role set to a short display name and Model set to the model in that agent's frontmatter",
   "display_name": "Antigravity",

@@ -23,7 +23,8 @@ the dispatch sentence. Supporting another host is a new profile, not new code.
 INVARIANTS (each enforced by :func:`validate` before anything is written).
 
 * **Exactly the profile's skills.** Only ``skills/<name>/SKILL.md`` for the
-  listed first-party skills; the vendored catalogue is never carried.
+  listed first-party skills (``atlas``, ``atlas-weave``, ``atlas-resume``); no
+  other skill package is ever carried.
 * **Load limit.** Every emitted ``SKILL.md`` (whole file, frontmatter included,
   so stricter than the host's body-only count) is at most
   ``skill_load_limit_bytes``. A skill whose canonical text is over the limit is

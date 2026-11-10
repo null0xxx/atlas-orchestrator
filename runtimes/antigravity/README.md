@@ -2,7 +2,7 @@
 
 This directory contains the **Antigravity runtime adapter** for `atlas-orchestrator`. It establishes Antigravity as a first-class host platform alongside Claude Code, Codex, and OpenCode, without compromising host isolation or core deterministic verification.
 
-The [Atlas skill](skill/atlas/SKILL.md), [Weave skill](skill/atlas-weave/SKILL.md), [resume skill](skill/atlas-resume/SKILL.md), [grill-me skill](skill/grill-me/SKILL.md), and [grilling skill](skill/grilling/SKILL.md) preserve the shared deterministic Python core in `scripts/`. They map execution to Antigravity's native tool primitives, lifecycle hooks, and asynchronous subagent model.
+The [Atlas skill](skill/atlas/SKILL.md), [Weave skill](skill/atlas-weave/SKILL.md) and [resume skill](skill/atlas-resume/SKILL.md) preserve the shared deterministic Python core in `scripts/`. They map execution to Antigravity's native tool primitives, lifecycle hooks, and asynchronous subagent model.
 
 ---
 

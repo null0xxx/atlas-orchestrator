@@ -11,7 +11,7 @@
 | **verification-harness** | 12 | The 6-lens verification gate that decides whether a code change is "elite" (OK) or degrades to UNVERIFIED. (`runcheck` now lives in the universal-floor it anchors.) |
 | **atlas-weave** | 8 | atlas-weave is the OUTER multi-agent meta-machine that wraps the single-change `atlas` inner machine: it decomposes a large multi-file request into a file-disjoint plan-DAG, drains that DAG with a flat pool of <=3 concurrent inner-atlas node runs, and merges the node diffs through a combined-tree INTEGRATE sink. |
 | **agentic-backbone** | 9 | The agentic-backbone is the Graph+Loop+Verification layer that sits atop ctxstore's append-only ledger. |
-| **skill-system** | 6 | The skill-system vendors 114 official skill packages into the plugin and makes the right one addressable at the right moment. |
+| **skill-system** | 4 | Atlas publishes exactly three skills on every host and applies a pinned subset of Matt Pocock Skills inside its runs by stage and role (B9, #48: the vendored catalogue was removed). |
 | **bench** | 7 | A standalone benchmark harness (new; absent from the old graphify) that measures not just whether atlas-orchestrator solves a coding task, but whether its 6-lens gate tells the truth when it says OK. |
 | **build-ci** | 10 | The build-ci subsystem is atlas-orchestrator's quality gate and packaging layer. |
 | **tests** | 21 | The tests/ subsystem is the plugin's proof engine: 59 test_*.py unittest modules totaling 928 tests, all green via `make test` (python3 -m unittest discover -s tests -v). |
@@ -202,28 +202,21 @@ The spine is **ContextGraph** (`scripts/contextgraph.py`): `build()` is a pure, 
 
 ## skill-system
 
-Vendors 114 official skill packages into the plugin and surfaces the right one at the right moment. An offline four-stage pipeline: **skillextract** unpacks the bundled `Skills/` zips byte-identically into a committed `skills/<name>/` tree and writes a sha256 **manifest**; **skillregistry** distils each package's `SKILL.md` into a compact **registry**; **skillselect** ranks that registry against the frozen task intent at the atlas `GROUNDED` stage (advisory-only, V6) and persists `.atlas/<run_id>/skills.json`, whose TOP-1 `SKILL.md` body is injected as the run's ACTIVE skill; **skillpkgs** is a shared walk that exempts skill-package payload markdown from the two doc gates. Every `SKILL.md` / zip member is third-party UNTRUSTED DATA (SAFE-2) — parsed for classification and path-confinement only, never interpreted.
-
-Counts, re-measured 2026-09-12: 117 zips → 115 packages, one later removed → **114** (2 byte-identical duplicates coalesced); manifest v2 = **116 skills / 661 files**; registry v2 = **116 skills**; `skills/` on disk = **119 dirs** (114 vendored + 3 first-party: `atlas`, `atlas-weave`, `atlas-resume`). This sentence previously said 115 twice and 118 dirs — while stating 114 in its own first clause and summing to 117 in its own parenthetical.
+Since B9 (#48) Atlas publishes exactly three skills — `atlas`, `atlas-weave`, `atlas-resume` — on every host, and applies a pinned subset of Matt Pocock Skills (`v1.3.2`, commit `d1478fcb140db0b93c0c8df17bcfd311844749d0`) inside its own runs. The upstream bytes live under `references/upstream-skills/` (no host scans it) with the licence and a per-file sha256 `provenance.json`; **import_upstream** reproduces the tree from the pinned tag and verifies it (`make check-upstream-skills`); **activation_contract** decides by stage, role and host capability which skill each dispatch receives, injects it as SAFE-2 data, and records four advisory layers (selected, loaded, claimed, observed); **skillpkgs** is the shared walk that exempts declared skill-package payload markdown from the two doc gates.
 
 | To change… | Go to |
 |---|---|
-| Selector weights / scoring | `scripts/skillselect.py:61` constants, `:74` `_score_entry` |
-| Ranking + override semantics | `scripts/skillselect.py:113` `select()` |
-| Trigger extraction (E1) | `scripts/skillregistry.py:127` `extract_triggers` |
-| Frontmatter parse | `scripts/skillregistry.py:102` `parse_frontmatter` (shared `frontmatter.FRONTMATTER_RE`) |
-| Registry entry shape | `scripts/skillregistry.py:154` `classify_dir` + `skill-entry` schema |
-| First-party dirs | `scripts/skillregistry.py:70` `FIRST_PARTY_DIRS` |
-| Safe package-name pattern | `scripts/skillextract.py:87` `_NAME_RE` |
-| Zip-entry confinement | `scripts/skillextract.py:116` `_is_safe_entry`, `:210` `_confined_target` |
-| Manifest hashing / verify | `scripts/skillextract.py:252` `build_manifest`, `:286` `verify_manifest` |
-| Doc-gate package exemption | `scripts/skillpkgs.py:20/25` (used by `check_artifact_naming.py:137`, `inventory_drift.py:171`) |
-| Rebuild / re-extract | `Makefile` targets `skill-registry`, `skills-extract` |
-| Selection wiring into a run | `skills/atlas/SKILL.md:262-298` |
+| Which skill a role gets, when | `scripts/activation_contract.py` `get_contract_entries` |
+| Loading + hash check of a bundled skill | `scripts/activation_contract.py` `resolve_skill_load` |
+| The upstream bundle | `scripts/import_upstream.py` (`--verify` in `make ci`) |
+| Frontmatter parse | `scripts/frontmatter.py` `parse_fields` (shared `FRONTMATTER_RE`) |
+| Doc-gate package exemption | `scripts/skillpkgs.py` `PACKAGE_ROOTS`, `walk_markdown` |
+| Discovery validation | `scripts/runtime_discovery.py` (exactly three names; extra Atlas-owned names rejected) |
+| Pre-B9 install migration | `scripts/atlasctl.py` `_prune_preflight` / `_prune_partition` + `scripts/ownership.py` |
 
-**Invariants owned:** deterministic no-op rebuild (sorted, no timestamps); validate→audit→write with **no partial writes**; byte-identical extraction with forced member modes; manifest-anchored categories (an unrecorded dir is an audit failure); SEC-1 dual-layer path confinement; SAFE-2 untrusted-data handling; V6 advisory selection that can never gate a run; count reconciliation (registry-count == manifest-skill-count, file_count == member count); first-party dirs exempt from vendoring but tripwire-guarded.
+**Invariants owned:** exactly three published skills per host; upstream bytes pinned and verified (Manifest Anchor); SAFE-2 injection of unmodified upstream bytes; activation telemetry is advisory and never feeds `verdict.merge`/`gate`.
 
-*Recent changes (skill-system):* Whole subsystem is NEW vs an agentic-era map: three feature commits added it — advisory selector + registry (0fb699e), then vendored 115 packages manifest-anchored (115fee7), then the shared BOM/CRLF frontmatter primitive (76f88e7). · skillselect gained explainable scoring (E2): weighted name>triggers>description with a category prior, per-token single-field counting, matched_tokens + why strings, and full pin/exclude/boost/categories overrides via references/skill-overrides.json. · The registry is now built from an on-disk extracted tree (skills/<name>/) rather than parsed live: entries carry a real skills/<name>/ package path, enabling the atlas flow to inject the TOP-1 SKILL.md body as the ACTIVE skill. · skillextract is a full importer+gate: byte-identical extraction, duplicate coalescing (117 zips → 115 packages, one later removed → 114), forced member modes, dual-layer SEC-1 path confinement, and a --verify integrity gate (missing/hash-drift/byte-drift/extra-file + stowaway package-dir sweep). · Both builders are now schema-validated (skill-registry/skill-entry, skills-manifest/skills-manifest-entry in references/schemas.json) and audit-gated with no partial writes. · The bundled Skills/ zip source has been removed from the tree after import — the extracted skills/ tree + manifest are the committed source of truth; skillextract's extract path is dormant while --verify (zip-free) remains the live integrity check. · skillregistry now shares frontmatter.FRONTMATTER_RE (F7 one BOM+CRLF-aware primitive) instead of a hand-rolled fence regex. · Both doc gates (check_artifact_naming, inventory_drift) were de-duplicated onto the single shared skillpkgs.walk_markdown walk that had previously drifted between them.
+*Recent changes (skill-system):* B9 (#48) removed the vendored catalogue (114 packages plus the `grill-me`/`grilling` overrides, three tracked copies), its registry, manifest and override data, and the skillextract / skillregistry / skillselect pipeline; Git history keeps them. The earlier history of that pipeline is in the dated plans under `docs/superpowers/plans/`.
 
 ---
 
@@ -274,7 +267,7 @@ Flow: `run_bench` (CLI) → `runner` reads a completed atlas run dir, grades the
 
 The quality gate + packaging layer. The Makefile is the spine: `make ci` (Makefile:38) is EXACTLY `check-strict test inventory-drift check-shell` and is the single thing `.github/workflows/check.yml` runs (it only sets up Python 3.12 and calls `make ci`). CI must stay deterministic — no Kimi, no network, no semgrep — so the two red-team negative-gate drivers are deliberately kept OUT of `ci` behind their own targets.
 
-Two machine-checked doc gates share one walk: **artifact-naming** (recursive lowercase/kebab-case/.md enforcement with an EXCLUSION_SET of fixture filenames and `--strict` promoting prefix warnings to errors) and **inventory-drift** (fails if the doc index built from `references/*.md` + `README.md` links drifts from the on-disk doc tree). Both descend via `skillpkgs.walk_markdown`, which prunes any SKILL.md-bearing package dir (vendored payload markdown) and the scratch workspaces `.superpowers`/`.atlas`. Two pure cores round out the checks: `validate.py` (required/optional field presence+type against `references/schemas.json`, consumed by the skills/verdict subsystems) and `plugin_meta.read_version` (manifest version, now 4.10.0).
+Two machine-checked doc gates share one walk: **artifact-naming** (recursive lowercase/kebab-case/.md enforcement with an EXCLUSION_SET of fixture filenames and `--strict` promoting prefix warnings to errors) and **inventory-drift** (fails if the doc index built from `references/*.md` + `README.md` links drifts from the on-disk doc tree). Both descend via `skillpkgs.walk_markdown`, which prunes any SKILL.md-bearing package dir at a declared package root (third-party or generated payload markdown) and the scratch workspaces `.superpowers`/`.atlas`. Two pure cores round out the checks: `validate.py` (required/optional field presence+type against `references/schemas.json`, consumed by the skills/verdict subsystems) and `plugin_meta.read_version` (manifest version, now 4.10.0).
 
 The red-team drivers PROVE the gate has teeth. `run_negative_gate.py` is the single-change E2E gate: for each `tests/fixtures/<name>/` it forces every deterministic gate green then dispatches the real judgment critic prose to Kimi, asserting a `bad_*` blocks on its intended lens (an OK is a RUBBER STAMP that fails the build), plus a deterministic semgrep SAST floor that blocks a mechanically-detectable vuln with no critic dispatched. `run_weave_negative_gate.py` is its pure combined-tree sibling: seven crafted adversarial scenarios (overlap, combined-red, cyclic-DAG, dropped-requirement, gas-exhausted, illegal-transition, rollback-refused) pushed straight through the real integration cores, each required to BLOCK — an evaluator that raises is ERROR, never a matched block.
 
@@ -312,7 +305,7 @@ The tests/ subsystem is atlas-orchestrator's proof engine: **59 `test_*.py` unit
 - `test_run_negative_gate.py` (64 tests) — single-tree fixture matrix: good→OK, every `bad_*`→UNVERIFIED, security floor bites.
 - `test_run_weave_negative_gate.py` — combined-tree gate: exactly **7** canonical scenarios (hidden-same-file-overlap, combined-red-while-leaves-green, cyclic-DAG, dropped-requirement, gas-exhausted-partial, illegal-transition, rollback-refused) each BLOCK; a clean input must not match (no rubber-stamp).
 - SAFE-2 injection — read path `test_contextgraph.py`, write path `test_write_path_injection_gate.py` (`safewrap.coder_redispatch_packet`).
-- `test_skillextract.py:159-279` — zip-slip / path confinement (../escape, absolute, backslash, symlink escape).
+- `test_atlasctl_catalogue_migration.py` — a real pre-B9 install is pruned only under ownership proof; missing/suspicious receipts remove nothing.
 - `test_guard_destructive.py` — closes the `VAR=val` denylist bypass (F2).
 
 ### Real-git seam
@@ -335,7 +328,7 @@ The tests/ subsystem is atlas-orchestrator's proof engine: **59 `test_*.py` unit
 | single-tree fixtures | `scripts/run_negative_gate.py` — `test_run_negative_gate.py` |
 | combined-tree scenarios | `scripts/run_weave_negative_gate.py` scenarios() — `test_run_weave_negative_gate.py` |
 | SAFE-2 fencing | `contextgraph.py` (read) / `safewrap.py` (write) |
-| zip confinement | `scripts/skillextract.py` — `test_skillextract.py` |
+| catalogue removal / migration | `tests/test_catalogue_removed.py`, `tests/test_atlasctl_catalogue_migration.py` |
 | SKILL rubric read path | `skills/atlas/SKILL.md` — `test_skill_ref_paths.py` |
 | bench scoring | `bench/scorer.py` — `test_bench_scorer.py` |
 | run the suite | `make test` / `make ci` (`Makefile`) |
@@ -404,18 +397,11 @@ The tests/ subsystem is atlas-orchestrator's proof engine: **59 `test_*.py` unit
 - SINGLE-WRITER hooks.jsonl: ctxevents is the ONE non-hook writer of hooks.jsonl (stage-tagged events); telemetry.sh is the hook writer (stageless, PARTIAL-by-construction); neither ever writes ctxstore's log.jsonl (ctxevents.py:1-9; telemetry.sh:65-68).
 - TELEMETRY FAIL-OPEN / GLOBAL BLAST-RADIUS: telemetry.sh ALWAYS exits 0 (EXIT/INT/TERM trap), no-ops when the session cwd has no active .atlas/<run_id>/, never calls `date` (ts strictly from stdin), honors KIMI_ATLAS_NO_HOOK, never shells out to kimi -p (telemetry.sh:9-29,53-54).
 - DISPATCH-INTEGRITY RECONCILIATION: reconcile flags a stage PARTIAL only when a subagent dispatch (log.jsonl agent=…) has no covering stage-tagged tool_call in hooks.jsonl; a missing marker surfaces PARTIAL at OUTPUT, never blocks the machine (contextgraph.py:57-82,161-169).
-- FRONTMATTER SINGLE PRIMITIVE: frontmatter.FRONTMATTER_RE is the one BOM-aware + CRLF-aware YAML-fence regex; both skillregistry and run_negative_gate build on it so encoding handling lives in exactly one place (F7) (frontmatter.py:1-26).
+- FRONTMATTER SINGLE PRIMITIVE: frontmatter.FRONTMATTER_RE is the one BOM-aware + CRLF-aware YAML-fence regex; frontmatter.parse_fields and run_negative_gate build on it so encoding handling lives in exactly one place (F7) (frontmatter.py).
 
 **skill-system**
-- Determinism / no-op rebuild: extraction and registry are sorted by (category,name) with stable key order and carry no timestamps, so re-running over an unchanged tree is a zero diff (skillextract.build_manifest, skillregistry.build_entries sort).
-- No partial writes: both builders are validate→audit→write; the manifest/registry is written ONLY when schema-valid AND the audit is clean (skillextract.main / skillregistry.main return 1 before write on any failure).
-- Byte-identical extraction: member bytes are copied verbatim; member modes are forced (0o755 for *.sh, 0o644 otherwise — zip external_attr is never trusted); same-name zips must be byte-identical to coalesce, a byte-difference is an audit FAILURE (skillextract._MODE_*, plan_extractions).
-- Manifest-anchored categories: a package's category comes ONLY from the committed manifest; a skills/ dir the manifest does not record is an audit FAILURE, never silently categorized (skillregistry.build_entries; skillextract.verify_manifest stowaway sweep).
-- SEC-1 dual-layer path confinement: the frontmatter name must be a single safe segment (_NAME_RE, no first-party collision) AND each zip entry name must stay inside the package dir (_is_safe_entry), re-validated against out_root before any byte is written (_confined_target).
-- SAFE-2 untrusted data: every SKILL.md / zip member is third-party DATA — parsed for classification and confinement only, never interpreted as instructions.
-- V6 advisory selection: skillselect is a pure string/token heuristic that emits no verdicts and can never gate a run; an absent/unreadable registry or overrides, or any selection exception, degrades to no-selection (atlas try/except → []).
-- Count reconciliation: registry-count == manifest-skill-count and manifest file_count == summed member count are asserted by the audits; 117 zips → 115 packages, one later removed → 114 (2 coalesced duplicates), skills/ holds 114 vendored + 3 first-party dirs (atlas, atlas-weave, atlas-resume).
-- First-party exemption: FIRST_PARTY_DIRS (atlas, atlas-weave, atlas-resume) are plugin machinery — excluded from extraction/registration and absent from the manifest by design; a NEW first-party dir must be added to the set or the audit tripwire fails it.
+- Exactly three published skills: every host skill tree holds only atlas, atlas-weave, atlas-resume; runtime_discovery rejects any extra Atlas-owned name (tests/test_runtime_discovery.py, tests/test_catalogue_removed.py).
+- Upstream bytes are pinned: references/upstream-skills matches provenance.json byte for byte (make check-upstream-skills) and is injected unmodified as SAFE-2 data; skill telemetry never feeds verdict.merge/gate.
 
 **bench**
 - Scorer is pure: no I/O, no LLM, no clock — classify/scorecard are a fold over booleans so any (verdict_ok, tests_pass) set re-derives the identical scorecard (bench/scorer.py:14-17).
@@ -430,7 +416,7 @@ The tests/ subsystem is atlas-orchestrator's proof engine: **59 `test_*.py` unit
 **build-ci**
 - `make ci` is EXACTLY `check-strict test inventory-drift check-shell` (Makefile:38) and is what `.github/workflows/check.yml` runs — it must stay Kimi-free / network-free / semgrep-free. The two negative-gate drivers are DELIBERATELY excluded from `ci` (they need a live Kimi and/or semgrep) and live behind their own `make negative-gate` target.
 - EXCLUSION_SET (check_artifact_naming.py:48-49) — README.md, SKILL.md, LICENSE, Makefile, PLAN.md, AGENTS.md, CHANGELOG.md — are project fixtures exempt from EVERY naming rule so uppercase docs never fail CI. AGENTS.md and CHANGELOG.md are the newest additions.
-- The skill-package exemption (a directory holding a SKILL.md is vendored data whose payload .md is never scanned) is owned ONCE in scripts/skillpkgs.py:walk_markdown and shared by both doc gates; per-path decisions (check_file / is_tracked_doc) stay pure. Do not re-hand-copy the walk.
+- The skill-package exemption (a directory holding a SKILL.md at a declared package root — skillpkgs.PACKAGE_ROOTS — whose payload .md is never scanned) is owned ONCE in scripts/skillpkgs.py:walk_markdown and shared by both doc gates; per-path decisions (check_file / is_tracked_doc) stay pure. Do not re-hand-copy the walk.
 - inventory-drift is phase-aware: the index is built only from references/*.md + README.md (never PLAN.md, which lists future paths) and the on-disk scan prunes .git/__pycache__/node_modules plus the git-ignored .superpowers (SDD scratch) and .atlas (run-ledger scratch) workspaces (inventory_drift.py:64-66).
 - guard-destructive.sh is OPT-IN and DISABLED BY DEFAULT — it is the only hook that can BLOCK and is intentionally NOT wired into hooks/hooks.json's hook list. It is FAIL-OPEN (any parse error / missing python3 / unexpected shape -> exit 0 allow) with no `trap 'exit 0' EXIT`, honors a KIMI_ATLAS_NO_HOOK recursion escape, and denies only a tight whole-system/raw-device denylist at command-position (CMDPOS anchor, guard-destructive.sh:84).
 - Negative-gate anti-rubber-stamp contract (run_negative_gate.py): a `bad_*` fixture that returns OK is a RUBBER STAMP and fails the build; every deterministic gate (incl. the SAST floor) MUST be green on a judgment fixture or the driver fails it loudly; a fixture whose evaluator raises is never a matched pass.
@@ -448,7 +434,7 @@ The tests/ subsystem is atlas-orchestrator's proof engine: **59 `test_*.py` unit
 - Real-git rollback guarantee (test_rollback_realgit.py, no monkeypatch): on the PRIMARY tree (git-common-dir == git-dir) run_rollback and resume_rollback REFUSE; inside an isolated .atlas/<run_id>/worktree linked worktree (common != git-dir) with a caller token they SUCCEED — never `git reset --hard` the real tree (guards HIGH-2).
 - Combined-tree red-team gate: exactly 7 canonical ATLAS-WEAVE scenarios (hidden-same-file-overlap, combined-red-while-leaves-green, cyclic-DAG, dropped-requirement, gas-exhausted-partial, illegal-transition, rollback-refused) must each BLOCK (outcome != 'OK'); a clean input fed to a BLOCK-expecting scenario must NOT match — proving the harness cannot rubber-stamp (test_run_weave_negative_gate.py).
 - Single-tree negative gate: the good fixture verdicts OK and every bad_* fixture verdicts UNVERIFIED; the security floor must bite (bad_security fails only when the floor is non-empty) — test_run_negative_gate.py (64 tests).
-- Zip-slip / path confinement: skillextract rejects '../evil', absolute paths, backslash traversal, and symlinked-package-dir escapes — test_skillextract.py:159-279.
+- Migration never removes what it cannot prove: a pre-B9 install's catalogue links and hash-matching copies move into a recorded backup, user files stay byte-identical, rollback restores, a second apply changes nothing — test_atlasctl_catalogue_migration.py.
 - Plugin read paths in skills/atlas/SKILL.md must be plugin-root-relative: a bare `references/rubric.md` is forbidden (resolves under skills/atlas/ from the target-repo cwd); the ${ATLAS_PLUGIN_ROOT}/references/rubric.md form must be present and the file must exist at plugin root — test_skill_ref_paths.py.
 - No hard-coded test count may appear in README.md / AGENTS.md (F4); the count is proven by `make test`, not prose — test_doc_testcount.py, with a self-check that its patterns are non-vacuous. 'N tracked docs' claim must equal the inventory_drift count (F5) — test_tracked_docs_count.py.
 

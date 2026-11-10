@@ -73,8 +73,10 @@ tree committed with it.
 `dist/` is scanned by no host from the repository root: Claude Code reads
 `skills/`, `agents/` and `hooks/` at the root, and Antigravity reads the root
 `skills/`, `agents/`, `rules/` and `hooks.json`. Measured with agy 1.5.2 on
-2026-11-06, the root report is unchanged by the bundle (`skills=119`), and the
-bundle itself passes strict validation:
+2026-11-06, the root report is unchanged by the bundle (`skills=119` then; B9
+(#48) has since removed the vendored catalogue, so the root `skills/` holds only
+the three first-party skills -- not re-measured with agy), and the bundle itself
+passes strict validation:
 
 ```json
 {"exit": 0, "errors": 0, "warnings": 0, "components": {"agents": 7, "hooks": 1, "mcpServers": 0, "rules": 1, "sidecars": 0, "skills": 3}}
@@ -121,8 +123,10 @@ What it contains:
 - The root `hooks.json` and the hook scripts it names.
 - `scripts/`: the `ast`-computed import closure of every runtime module the
   bundled skills, agents, rules and hooks name; plus the data the runtime reads
-  ([`references/rubric.md`](../dist/antigravity/references/rubric.md), the critic
-  schemas, the skill registry and its overrides).
+  ([`references/rubric.md`](../dist/antigravity/references/rubric.md) and the
+  schemas). The pinned upstream skills under `references/upstream-skills/` are
+  not carried, so on this host the activation contract records them as
+  `loaded: MISSING` and the run continues with that gap reported.
 
 ## Native install and environment bootstrap (A7, #35)
 
@@ -160,6 +164,5 @@ run; what A7 proved live, and what it did not, is stated in the evidence record
 above. The older
 hand-written adapter skills under `runtimes/antigravity/skill/` are not carried
 into the bundle; they are on no load path and call the ledger with a stale
-signature. The skill registry still points at the vendored catalogue, which the
-bundle does not carry, so skill selection there is advisory-only until the
-catalogue migration.
+signature. The vendored catalogue and its registry were removed in B9 (#48);
+neither the source tree nor any bundle carries them.

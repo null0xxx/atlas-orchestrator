@@ -17,7 +17,7 @@ import pathlib
 import tempfile
 import unittest
 
-from scripts import hostbundle, import_upstream, skillregistry, validate
+from scripts import hostbundle, import_upstream, validate
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -128,10 +128,9 @@ class TestHostDiscoveryBoundary(unittest.TestCase):
             "skills/",
             ".claude-plugin/",
             ".claude/skills/",
-            "runtimes/codex/catalogue/",
             "runtimes/codex/skill/",
-            "runtimes/opencode/catalogue/",
             "runtimes/opencode/skill/",
+            "runtimes/antigravity/skill/",
             ".opencode/skills/",
             "dist/",
         ]
@@ -156,15 +155,19 @@ class TestHostDiscoveryBoundary(unittest.TestCase):
                     f"Antigravity bundle leaked upstream skill {skill}: {path}",
                 )
 
-    def test_skillregistry_does_not_scan_references(self):
-        """skillregistry iterator operates strictly on skills/ and never references/."""
-        dirs = [p.name for p in skillregistry.iter_skill_dirs(_REPO_ROOT / "skills")]
-        # Upstream skills should not be found as top-level skill directories in skills/
-        for skill in import_upstream.PINNED_SKILLS:
-            # Note: grilling is currently an existing Atlas first-party skill in skills/
-            # but others like diagnosing-bugs, codebase-design, etc. are not in skills/
-            if skill != "grilling":
-                self.assertNotIn(skill, dirs)
+    def test_no_pinned_upstream_skill_is_a_host_discoverable_skill(self):
+        """No pinned upstream name is a skill directory any host discovers (B9, #48).
+
+        Before B9 Atlas shipped its own ``grilling`` override, so this exempted it;
+        with the overrides removed every pinned name must be absent, without exception.
+        """
+        self.assertIn("grilling", import_upstream.PINNED_SKILLS)
+        for root in ("skills", "runtimes/codex/skill", "runtimes/opencode/skill",
+                     "runtimes/antigravity/skill", "dist/antigravity/skills"):
+            dirs = {p.name for p in (_REPO_ROOT / root).iterdir() if p.is_dir()}
+            self.assertTrue(dirs, root)
+            for skill in import_upstream.PINNED_SKILLS:
+                self.assertNotIn(skill, dirs, root)
 
 
 class TestVerifyUpstream(unittest.TestCase):
