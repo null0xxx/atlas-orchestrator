@@ -19,7 +19,7 @@ separately installed upstream plugin.
 
 Releases up to and including v4.10.0 shipped a vendored catalogue: 114 third-party
 packages plus native `grill-me` and `grilling` overrides, three times over (`skills/`,
-`runtimes/codex/catalogue/`, `runtimes/opencode/catalogue/`), with a registry, a sha256
+runtimes/codex/catalogue/, runtimes/opencode/catalogue/), with a registry, a sha256
 manifest, an override file and a keyword selector. B9 (#48) removed all of it from the
 shipped source and from every generated bundle, as plain deletions; Git history is kept.
 Keyword ranking was already replaced by the activation contract, and CLARIFY already used

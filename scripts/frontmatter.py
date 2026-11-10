@@ -4,7 +4,8 @@ The top-level field parser :func:`parse_fields` (used by the role/skill frontmat
 schema gate) and the negative-gate role-file stripper build on this single regex
 so encoding handling is fixed in exactly one place (F7). The parser lived in the
 retired skill-registry builder until B9 (#48) removed the vendored catalogue it
-served; it moved here unchanged. It is
+served; its parsing logic moved here unchanged (only the error wording and this
+docstring were retargeted). It is
 BOM-aware (an optional leading U+FEFF) AND CRLF-aware (``\\r?\\n`` at every line
 break), closing the opposite blind spots the two former copies each had.
 ``group(1)`` captures the inner frontmatter block; ``match.end()`` is the offset

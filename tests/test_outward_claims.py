@@ -52,6 +52,17 @@ def _measured_total() -> int:
     return len(_skill_names("skills"))
 
 
+#: The day B9 (#48) removed the vendored catalogue. Dated design records before it
+#: describe that catalogue and are history; later records are judged like live docs.
+_B9_DAY = "2026-11-10"
+_RECORD_RE = re.compile(r"docs/superpowers/(?:plans|specs)/(\d{4}-\d{2}-\d{2})-[^/]+$")
+
+
+def _pre_b9_record(rel: str) -> bool:
+    match = _RECORD_RE.fullmatch(rel)
+    return bool(match) and match.group(1) < _B9_DAY
+
+
 def _live_files() -> list[pathlib.Path]:
     """Tracked files that speak for the project NOW.
 
@@ -59,21 +70,40 @@ def _live_files() -> list[pathlib.Path]:
     numbers as examples of what a gate ignores, and pinning those would be fighting
     the wrong thing. The historical corpus is excluded by the same rule
     `check-cc-migration` uses, so the two gates cannot disagree about what "live"
-    means. Dated design records under `docs/superpowers/` are history as a whole
-    (B9: a gate is scoped rather than history rewritten), and the pinned upstream
-    references are third-party text.
+    means. Dated design records under `docs/superpowers/` written BEFORE B9 removed
+    the catalogue are history (B9: a gate is scoped rather than history rewritten);
+    a record dated on or after that day is live and stays in scope. The pinned
+    upstream references are third-party text.
     """
     out = subprocess.run(["git", "ls-files"], cwd=str(_ROOT),
                          capture_output=True, text=True, check=True).stdout.split()
     keep = []
     for rel in out:
-        if (is_historical(rel) or rel.startswith(("tests/", "docs/superpowers/",
-                                                  "references/upstream-skills/"))):
+        if (is_historical(rel) or _pre_b9_record(rel)
+                or rel.startswith(("tests/", "references/upstream-skills/"))):
             continue
         path = _ROOT / rel
         if path.is_file() and path.suffix in (".md", ".json", ".py", ".sh", ".txt"):
             keep.append(path)
     return keep
+
+
+class TestHistoryScope(unittest.TestCase):
+    """Only design records dated before B9 are out of scope; nothing else under docs/superpowers."""
+
+    def test_a_record_dated_before_b9_is_history(self):
+        self.assertTrue(_pre_b9_record("docs/superpowers/plans/2026-09-16-atlas116-catalogue-support.md"))
+
+    def test_a_record_dated_on_or_after_b9_is_live(self):
+        for rel in ("docs/superpowers/plans/2026-11-10-next.md", "docs/superpowers/specs/2027-01-01-x.md"):
+            with self.subTest(rel=rel):
+                self.assertFalse(_pre_b9_record(rel))
+
+    def test_an_undated_or_other_file_is_live(self):
+        for rel in ("docs/superpowers/README.md", "docs/superpowers/plans/notes.md",
+                    "docs/overview.md", "docs/superpowers/plans/2026-09-16-x/inner.md"):
+            with self.subTest(rel=rel):
+                self.assertFalse(_pre_b9_record(rel))
 
 
 class TestTheSkillCountIsOneNumber(unittest.TestCase):

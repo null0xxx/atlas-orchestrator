@@ -12,11 +12,11 @@ skills it applies inside a run are the pinned Matt Pocock Skills under `referenc
 injected by stage and role through `scripts/activation_contract.py`; no host lists them.
 
 - **Removed, as plain deletions (Git history is intact):** the 114 vendored packages and the native
-  `grill-me`/`grilling` overrides under `skills/`; the generated `runtimes/codex/catalogue/` and
-  `runtimes/opencode/catalogue/` trees; the `grill-me`/`grilling` host skills of Codex, OpenCode and the
-  Antigravity adapter; `references/skill-registry.json`, `skill-registry.md`, `skills-manifest.json` and
-  `skill-overrides.json` and their schema entries; `scripts/skillregistry.py`, `skillselect.py`,
-  `skillextract.py` and `catalogue.py` with their tests; the `skill-registry` and `skills-extract` Make
+  `grill-me`/`grilling` overrides under `skills/`; the generated runtimes/codex/catalogue/ and
+  runtimes/opencode/catalogue/ trees; the `grill-me`/`grilling` host skills of Codex, OpenCode and the
+  Antigravity adapter; references/skill-registry.json, skill-registry.md, skills-manifest.json and
+  skill-overrides.json and their schema entries; scripts/skillregistry.py, skillselect.py,
+  skillextract.py and catalogue.py with their tests; the `skill-registry` and `skills-extract` Make
   targets. 2,004 tracked files, about 316 MB.
 - **Discovery:** `scripts/runtime_discovery.py` requires exactly the three names per host, refuses a
   shipped skill tree or Codex manifest naming anything else, and rejects any extra Atlas-owned name in
