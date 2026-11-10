@@ -48,14 +48,24 @@ generated file that differs from its template. The templates were created by
 `hosttemplate.merge` from the four host variants as they stood at `d320857`; the
 first render reproduced every tracked file byte for byte.
 
+Limits, stated so they are not overread: verify compares only each in-tree
+host's own generated files (other files in `runtimes/codex/skill/` and
+`runtimes/opencode/skill/` are not generated and are not flagged); an in-place
+write replaces each file atomically but not the set as a whole, so an
+interrupted `make host-bundles` can leave a mix that the next verify reports.
+The in-tree hosts' frontmatter, grants and models are checked by their own
+packaging tests in `make ci`; the Antigravity bundle invariants below apply to
+the bundle only.
+
 The generator refuses to write into an existing directory and writes through a
 sibling temp directory renamed into place, so a failed build leaves nothing
 behind. Output is sorted and timestamp-free: two builds of one source tree are
 byte-identical. `tests/test_hostbundle.py` pins this, and its
 `TestCommittedBundle` runs verify mode against the tracked bundle in `make ci`,
-so **any change to a bundled source (the shared templates, `rules/`, `hooks/`,
-the runtime modules under `scripts/`, or the carried references) must be
-followed by `make host-bundles`** and the regenerated
+so **any change to a shared template must be followed by `make host-bundles`,
+and any change to a source only the Antigravity bundle carries (`rules/`,
+`hooks/`, the runtime modules under `scripts/`, the carried references) by
+`make antigravity-bundle`** and the regenerated
 tree committed with it.
 
 ## Antigravity bundle (`dist/antigravity/`)

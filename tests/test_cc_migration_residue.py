@@ -310,5 +310,30 @@ class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
                 self.assertEqual(len(residue.find_residue_in_text(rel, self.TOKEN)), 1)
 
 
+class TestSharedTemplatesInheritTheTokenExemption(unittest.TestCase):
+    """A shared host template (B8) stands for the skill it renders: it inherits that
+    skill's KIMI-token exemption, and nothing more."""
+
+    TOKEN = "Kimi CLI's `${KIMI_SKILL_DIR}` token\n"
+
+    def test_the_template_of_an_exempt_skill_is_exempt_for_kimi_tokens(self) -> None:
+        for rel in ("references/host-sources/skills/atlas.md.tmpl",
+                    "references/host-sources/skills/atlas-resume.md.tmpl"):
+            with self.subTest(rel=rel):
+                self.assertEqual(residue.find_residue_in_text(rel, self.TOKEN), [])
+
+    def test_the_template_of_a_non_exempt_skill_or_an_agent_is_still_caught(self) -> None:
+        for rel in ("references/host-sources/skills/atlas-weave.md.tmpl",
+                    "references/host-sources/agents/elite-coder.md.tmpl",
+                    "references/host-sources/skills/atlas.md.tmpl.bak"):
+            with self.subTest(rel=rel):
+                self.assertEqual(len(residue.find_residue_in_text(rel, self.TOKEN)), 1)
+
+    def test_other_patterns_are_still_caught_in_a_template(self) -> None:
+        hits = residue.find_residue_in_text("references/host-sources/skills/atlas.md.tmpl",
+                                            "ReadMediaFile(x)\n")
+        self.assertEqual(len(hits), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

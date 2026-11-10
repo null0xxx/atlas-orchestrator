@@ -191,14 +191,24 @@ _BUNDLE_PREFIX = "dist/"
 _ATLAS_SPLIT_PREFIX = "skills/atlas/references/"
 
 
+#: The shared host templates (B8, ``scripts/hostbundle.py``) render the first-party
+#: skills: ``references/host-sources/skills/<name>.md.tmpl`` IS ``skills/<name>/SKILL.md``.
+_TEMPLATE_RE = re.compile(r"references/host-sources/skills/([a-z0-9-]+)\.md\.tmpl")
+
+
 def _bundle_source(relpath: str) -> str:
-    """Map a generated bundle path back to the source it was copied from (pure).
+    """Map a generated or template path back to the source it stands for (pure).
 
     ``dist/<host>/<path>`` -> ``<path>``; a split atlas stage file
-    ``skills/atlas/references/<n>.md`` -> ``skills/atlas/SKILL.md``. Any other path is
-    returned unchanged. Only the KIMI-token exemption consults this mapping: every
-    other pattern still scans the bundle in full.
+    ``skills/atlas/references/<n>.md`` -> ``skills/atlas/SKILL.md``; a shared skill
+    template ``references/host-sources/skills/<name>.md.tmpl`` ->
+    ``skills/<name>/SKILL.md``. Any other path is returned unchanged. Only the
+    KIMI-token exemption consults this mapping: every other pattern still scans
+    these files in full.
     """
+    template = _TEMPLATE_RE.fullmatch(relpath)
+    if template:
+        return "skills/%s/SKILL.md" % template.group(1)
     if not relpath.startswith(_BUNDLE_PREFIX):
         return relpath
     parts = relpath.split("/", 2)

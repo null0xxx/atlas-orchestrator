@@ -177,6 +177,22 @@ class TestSourcesAreValidated(_TempRepo):
         path.write_text(json.dumps(data))
         self.assertIn("unsafe", self.expect_build_error())
 
+    def test_an_in_tree_profile_missing_from_the_sources_fails_verify_all(self):
+        path = self.root / "references" / "host-profiles" / "kimi.json"
+        data = json.loads((self.root / "references" / "host-profiles" / "codex.json").read_text())
+        data["host"] = "kimi"
+        path.write_text(json.dumps(data))
+        rc, _, err = run("--host", "all", "--verify", "--source-root", str(self.root))
+        self.assertEqual(rc, 2)
+        self.assertIn("kimi", err)
+
+    def test_out_is_refused_for_an_in_tree_host(self):
+        rc, _, err = run("--host", "codex", "--out", str(self.root / "elsewhere"),
+                         "--source-root", str(self.root))
+        self.assertEqual(rc, 2)
+        self.assertIn("--out", err)
+        self.assertFalse((self.root / "elsewhere").exists())
+
     def test_two_kinds_rendering_to_one_path_is_refused(self):
         path = self.root / "references" / "host-profiles" / "codex.json"
         data = json.loads(path.read_text())

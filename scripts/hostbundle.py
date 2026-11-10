@@ -833,12 +833,19 @@ def verify(source_root: pathlib.Path, profile: dict, dest: pathlib.Path) -> list
 
 
 def _all_hosts(source_root: pathlib.Path) -> list[str]:
-    """The in-tree hosts declared by the shared sources, then every bundle profile."""
-    hosts = list(shared_sources(source_root)["hosts"])
+    """Every host with a profile: the in-tree hosts first, in the shared sources' order.
+
+    An in-tree profile whose host the shared sources do not declare is an error
+    here, so ``--host all`` can never silently skip a host.
+    """
+    declared = list(shared_sources(source_root)["hosts"])
+    in_tree, bundles = [], []
     for path in sorted(pathlib.Path(source_root).joinpath(*_PROFILE_DIR).glob("*.json")):
-        if path.stem not in hosts and not _in_tree(load_profile(path)):
-            hosts.append(path.stem)
-    return hosts
+        (in_tree if _in_tree(load_profile(path)) else bundles).append(path.stem)
+    stray = sorted(set(in_tree) - set(declared))
+    if stray:
+        raise BundleError(f"in-tree profile(s) {stray} not declared in the shared sources {declared}")
+    return [h for h in declared if h in in_tree] + bundles
 
 
 def _one(args, host: str, profile_path: pathlib.Path | None) -> int:
@@ -846,6 +853,9 @@ def _one(args, host: str, profile_path: pathlib.Path | None) -> int:
     if profile["host"] != host:
         raise BundleError(f"profile is for host {profile['host']!r}, not {host!r}")
     if _in_tree(profile):
+        if args.out:
+            raise BundleError(f"--out does not apply to {host}: its files are written in place "
+                              "at the paths its installer consumes")
         dest = args.source_root
     else:
         dest = args.out or (args.source_root / profile["bundle_dir"])

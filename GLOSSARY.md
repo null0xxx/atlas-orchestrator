@@ -60,8 +60,12 @@ A complete, self-contained plugin root for one host (e.g. `dist/antigravity/`), 
 _Avoid_: Adapter copy, hand-maintained port, runtime fork
 
 **Host Profile**:
-The data-only description of a host that a Host Bundle is generated from (`references/host-profiles/<host>.json`): tool wire names, tools with no equivalent, role grant policy, model tiers, dispatch wording and load limits. Supporting a new host is a new profile, not new generator logic.
+The data-only description of a host that `scripts/hostbundle.py` generates that host's artifacts from (`references/host-profiles/<host>.json`). A bundle profile (Antigravity) describes a Host Bundle: tool wire names, tools with no equivalent, role grant policy, model tiers, dispatch wording and load limits. An `in-tree` profile (Claude Code, Codex, OpenCode) names the paths its host's installer consumes, which are rendered from the Shared Host Sources. Supporting a new host is a new profile, not new generator logic.
 _Avoid_: Host config code, per-host generator, adapter logic
+
+**Shared Host Sources**:
+The single source of the three first-party skills and the seven role definitions for every host: templates under `references/host-sources/` whose host regions (`<!-- atlas-host: ... -->`) hold the text that differs per host, rendered by `scripts/hosttemplate.py`. Edited by hand; the generated per-host files never are, and `make host-bundles-verify` fails when they differ.
+_Avoid_: Per-host copy, port, variant file
 
 **Plugin-Root Receipt**:
 `$XDG_DATA_HOME/atlas-orchestrator/plugin-roots.json` (default `~/.local/share/...`), mapping a host to the absolute Atlas plugin root it installed. The ONLY trust anchor for which `scripts/` Atlas imports on hosts without a plugin-root variable: read and validated in-process by `pluginroot.BOOTSTRAP_READER` under `python3 -I`; a relative `HOME`/`XDG_DATA_HOME` is ignored and a root overlapping the working directory or the target repository is refused. Written by `atlasctl apply` or `scripts/pluginroot.py register`.
