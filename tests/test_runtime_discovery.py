@@ -248,6 +248,38 @@ class TestDuplicatedAtlasRoute(_Fixture):
             report = discovery.validate_inventory(value, "codex", atlas_roots=(Path(work) / "managed",))
             self.assertEqual(report["entries"], 3)
 
+    def test_a_same_named_opencode_skill_outside_every_atlas_root_is_ignored(self):
+        # Review of ec7f968 (MAJOR): OpenCode treated ANY record named like an Atlas
+        # skill as Atlas's, so the user's own ~/mine/atlas raised a duplicate.
+        with tempfile.TemporaryDirectory() as work:
+            mine = Path(work) / "mine" / "atlas" / "SKILL.md"
+            mine.parent.mkdir(parents=True)
+            mine.write_text("my own atlas\n")
+            value = self.fixture("opencode")
+            value.append({"name": "atlas", "location": str(mine)})
+            report = discovery.validate_inventory(value, "opencode", atlas_roots=())
+            self.assertEqual(report["entries"], 3)
+
+    def test_an_atlas_named_opencode_record_with_no_judgeable_location_fails_closed(self):
+        for location in ("relative/SKILL.md", None, 7):
+            with self.subTest(location=location):
+                value = self.fixture("opencode")
+                value.append({"name": "atlas", "location": location})
+                with self.assertRaisesRegex(ValueError, "invalid skill location"):
+                    discovery.validate_inventory(value, "opencode", atlas_roots=())
+
+    def test_the_cli_and_the_function_share_one_default_root_set(self):
+        # Extra --atlas-root values are added to the SAME defaults the function uses.
+        with mock.patch.object(discovery, "validate_inventory", return_value={}) as validate, \
+                tempfile.TemporaryDirectory() as work:
+            saved = Path(work) / "inventory.json"
+            saved.write_text("{}")
+            with contextlib.redirect_stdout(io.StringIO()):
+                discovery.main(["codex", "--input", str(saved), "--atlas-root", work])
+            kwargs = validate.call_args.kwargs
+            self.assertNotIn("atlas_roots", kwargs)
+            self.assertEqual(kwargs["extra_atlas_roots"], (Path(work).resolve(),))
+
     def test_opencode_twice_from_atlas_roots_is_a_duplicate(self):
         with tempfile.TemporaryDirectory() as work:
             link = Path(work) / "atlas"
@@ -319,7 +351,10 @@ class TestInventoryShape(_Fixture):
             fake.parent.mkdir(parents=True)
             fake.write_bytes(Path(record["location"]).read_bytes())
             record["location"] = str(fake)
-            with self.assertRaisesRegex(ValueError, "path mismatch"):
+            # The lookalike lies outside every Atlas root, so it is not Atlas's and is
+            # ignored (review of ec7f968); the inventory still fails: Atlas's own
+            # atlas-weave is missing from it.
+            with self.assertRaisesRegex(ValueError, "missing=\\['atlas-weave'\\]"):
                 discovery.validate_inventory(value, "opencode")
 
     def test_each_codex_cwd_is_complete_and_transcript_notifications_are_ignored(self):

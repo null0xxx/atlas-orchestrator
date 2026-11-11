@@ -25,7 +25,8 @@ The validator therefore holds two contracts:
    the plugin cache, passed). On Codex an Atlas-owned record the plugin does not carry
    is refused as well: the plugin is the one route. A same-named skill located
    elsewhere (the user's own, or a separately installed upstream plugin) is not
-   Atlas's and is ignored.
+   Atlas's and is ignored, on every host; only an OpenCode record named like an
+   Atlas skill whose location is not an absolute path fails closed.
 
 Proof boundary: the validator judges the JSON it is given and the files under the
 root the caller names; it does not fetch an inventory (``codex_list`` does, read-only)
@@ -151,7 +152,7 @@ def default_atlas_roots(reference_root: Path = ROOT) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(roots))
 
 
-def _atlas_name(name):
+def _atlas_name(name: object) -> object:
     """``atlas-orchestrator:atlas`` -> ``atlas``; Codex prefixes plugin skills this way."""
     if isinstance(name, str) and name.startswith("atlas-orchestrator:"):
         return name.split(":", 1)[1]
@@ -175,16 +176,20 @@ def _codex_rows(value) -> list[dict]:
 
 def validate_inventory(value, host: str, installed_root: Path = ROOT,
                        reference_root: Path = ROOT,
-                       atlas_roots: tuple[Path, ...] | None = None) -> dict:
+                       atlas_roots: tuple[Path, ...] | None = None,
+                       extra_atlas_roots: tuple[Path, ...] = ()) -> dict:
     """Validate enabled, distinct identities, their owned artifact paths, and no extras.
 
     ``atlas_roots`` are the roots besides ``installed_root`` that make a record
-    Atlas-owned; ``None`` means :func:`default_atlas_roots`.
+    Atlas-owned; ``None`` means :func:`default_atlas_roots` of ``reference_root``.
+    ``extra_atlas_roots`` are added to either (the CLI's ``--atlas-root``). On EVERY
+    host a record outside all of them is not Atlas's, whatever its name.
     """
     identities = expected_identities(reference_root, host)
     trusted = _validate_installed_root(installed_root, reference_root, host, identities)
     roots = (trusted,) + tuple(default_atlas_roots(reference_root) if atlas_roots is None
-                               else (Path(root).resolve() for root in atlas_roots))
+                               else (Path(root).resolve() for root in atlas_roots)) \
+        + tuple(Path(root).resolve() for root in extra_atlas_roots)
     rows = _codex_rows(value) if host == "codex" else [{"cwd": "opencode", "errors": [], "skills": value}]
     reports = []
     cwds = set()
@@ -204,7 +209,12 @@ def validate_inventory(value, host: str, installed_root: Path = ROOT,
             if via_plugin:
                 if not isinstance(name, str) or not name.startswith("atlas-orchestrator:"):
                     raise ValueError("invalid Atlas plugin identity: %s" % name)
-            elif (host == "codex" or name not in identities) and not _inside_any(location, roots):
+            elif not _inside_any(location, roots):
+                if (host == "opencode" and name in identities
+                        and not (isinstance(location, str) and os.path.isabs(location))):
+                    # Named like an Atlas skill, at a location that cannot be judged:
+                    # neither provably Atlas's nor provably not -- fail closed.
+                    raise ValueError("invalid skill location: %s" % name)
                 continue  # built-in, user, or separately installed upstream skill
             if host == "codex":
                 name = _atlas_name(name)
@@ -296,8 +306,8 @@ def main(argv: list[str] | None = None) -> int:
                              "this checkout and ~/.local/share/atlas-orchestrator/current")
     args = parser.parse_args(argv)
     value = json.loads(args.input.read_text(encoding="utf-8"))
-    roots = default_atlas_roots() + tuple(root.resolve() for root in args.atlas_root)
-    result = validate_inventory(value, args.host, args.installed_root, atlas_roots=roots)
+    result = validate_inventory(value, args.host, args.installed_root,
+                                extra_atlas_roots=tuple(root.resolve() for root in args.atlas_root))
     sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
     return 0
 

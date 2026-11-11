@@ -80,7 +80,7 @@ _Avoid_: Deriving the plugin root from the working directory (`git rev-parse`, `
 _Avoid_: "the receipt" without saying which one
 
 **Rollback Journal**:
-`~/.local/share/atlas-orchestrator/backups/<stamp>-rollback-journal.jsonl`: an append-only, fsync'd list of every move, link and unlink one `atlasctl rollback` makes, each written BEFORE its change. A failed rollback undoes them newest first, so the install is exactly as it was before the rollback and nothing is deleted; an interrupted rollback or undo is finished by the next `apply` or `rollback`, which first undoes the journal, then runs the rollback again. Undo steps are marked `undone` in the same file.
+`~/.local/share/atlas-orchestrator/backups/<stamp>-rollback-journal.jsonl`: an append-only, fsync'd list of every move, link and unlink one `atlasctl rollback` makes, each written BEFORE its change. A failed rollback undoes them newest first, so the install is exactly as it was before the rollback and nothing pre-existing is deleted (only a link that same rollback made, identified by its recorded inode); an interrupted rollback or undo is finished by the next `apply` or `rollback`, which first undoes the journal, then runs the rollback again, and refuses if the journal it names is missing. Undo steps are marked `undone` in the same file. Journals of completed rollbacks stay in `backups/` and accumulate.
 _Avoid_: the prune `manifest.json` (that lists what an apply moved into a backup, not what a rollback did)
 
 **Ownership Proof**:

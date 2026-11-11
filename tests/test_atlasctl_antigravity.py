@@ -875,6 +875,24 @@ class TestRollbackHostScope(_AgyFixture):
         self.assertFalse((self.home / ".codex").exists())
         self.assertFalse((self.home / ".config" / "opencode").exists())
 
+    def test_the_antigravity_restore_is_gated_on_the_recorded_hosts(self):
+        # Review of ec7f968: a receipt whose hosts exclude Antigravity must not have its
+        # Antigravity record rolled back (the record alone is not consent).
+        self.v490_install()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        state = json.loads(self.state.read_text())
+        state["hosts"] = ["opencode"]
+        state["host_commands"] = {"opencode": []}
+        self.state.write_text(json.dumps(state))
+        digest = _tree_digest(self.dest)
+        calls = len(self.agy_calls())
+        rolled = atlasctl.rollback(self.home)
+        self.assertEqual(len(self.agy_calls()), calls)
+        self.assertFalse(self.dest.is_symlink())
+        self.assertEqual(_tree_digest(self.dest), digest)
+        self.assertNotEqual(rolled["antigravity"]["action"], "rolled-back")
+
 class TestWorkspace(_AgyFixture):
     def test_s3_workspace_link_is_created_and_kept_across_apply_and_rollback(self):
         workspace = self.base / "workspace"

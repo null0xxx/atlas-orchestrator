@@ -335,6 +335,88 @@ class TestRollbackJournal(_Fixture):
         self.assertEqual(self.head(), self.second)
         self.assertEqual(self.state.read_bytes(), receipt)
 
+    def test_a_missing_journal_file_is_refused_and_the_receipt_kept(self):
+        # Review of ec7f968: a rolling-back receipt whose journal is gone used to skip
+        # the undo silently and roll back over a half-restored tree.
+        self.upgrade(("opencode",))
+        self.recreate_a_link()
+        with mock.patch.object(atlasctl, "_install_links", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                atlasctl.rollback(self.home)
+        journal = json.loads(self.state.read_text())
+        Path(journal["rollback_journal"]).rename(self.base / "lost-journal.jsonl")
+        receipt, head = self.state.read_bytes(), self.head()
+        with self.assertRaisesRegex(ValueError, "rollback journal .* is missing.*backups"):
+            atlasctl.rollback(self.home)
+        self.assertEqual(self.state.read_bytes(), receipt)
+        self.assertEqual(self.head(), head)
+        with self.assertRaisesRegex(ValueError, "is missing"):
+            atlasctl.apply(self.home, "main", hosts=("opencode",))
+        (self.base / "lost-journal.jsonl").rename(journal["rollback_journal"])
+        self.assertEqual(atlasctl.rollback(self.home)["current"], self.first)
+
+    def test_a_rollback_killed_before_its_first_change_has_an_empty_journal(self):
+        # The journal file exists from the moment the receipt names it, so "missing"
+        # always means lost, never "nothing happened yet".
+        self.upgrade(("opencode",))
+        real_run = atlasctl._run
+
+        def git_dies(args, quiet=False):
+            if "checkout" in args:
+                raise KeyboardInterrupt
+            return real_run(args, quiet)
+        with mock.patch.object(atlasctl, "_run", git_dies):
+            with self.assertRaises(KeyboardInterrupt):
+                atlasctl.rollback(self.home)
+        journal = json.loads(self.state.read_text())
+        self.assertEqual(journal["status"], "rolling-back")
+        self.assertEqual(Path(journal["rollback_journal"]).read_bytes(), b"")
+        self.assertEqual(atlasctl.rollback(self.home)["current"], self.first)
+
+    def recreate_a_link(self):
+        link = self.home / ".config" / "opencode" / "agent" / "elite-coder.md"
+        link.unlink()  # so the rollback has a link to (re)make
+        return link
+
+    def test_a_link_replaced_after_rollback_made_it_is_not_removed_by_the_undo(self):
+        # Review of ec7f968: the undo identified "its" link by target string only. The
+        # inode it created is recorded; a same-target replacement is not ours.
+        self.upgrade(("opencode",))
+        link = self.recreate_a_link()
+        real_write, writes = atlasctl._write_json, []
+
+        def final_fails(path, value):
+            writes.append(value)
+            if len(writes) == 2:
+                target = os.readlink(link)
+                link.unlink()
+                link.symlink_to(target)  # same target string, a different link
+                raise OSError("injected: final write")
+            return real_write(path, value)
+        with mock.patch.object(atlasctl, "_write_json", final_fails):
+            with self.assertRaisesRegex(ValueError, "could not all be undone.*not the link"):
+                atlasctl.rollback(self.home)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(json.loads(self.state.read_text())["status"], "rolling-back")
+
+    def test_a_link_with_no_recorded_identity_falls_back_to_its_target(self):
+        # Killed between creating the link and recording its inode: target equality.
+        journal = self.journal()
+        link = self.base / "made"
+        journal.record({"op": "link", "path": str(link), "target": str(self.base)})
+        link.symlink_to(self.base)
+        atlasctl._undo_journal(journal.path)
+        self.assertFalse(os.path.lexists(link))
+
+    def test_an_unlinked_directory_link_is_recorded_as_one(self):
+        journal = self.journal()
+        link = self.base / "dir-link"
+        link.symlink_to(self.base, target_is_directory=True)
+        journal.unlink(link)
+        self.assertTrue(atlasctl._read_journal(journal.path)[0][1]["directory"])
+        atlasctl._undo_journal(journal.path)
+        self.assertTrue(link.is_symlink() and link.resolve() == self.base.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

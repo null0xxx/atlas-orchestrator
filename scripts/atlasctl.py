@@ -729,40 +729,54 @@ class _RollbackJournal:
     :func:`_undo_journal` returns the filesystem to its pre-rollback state from it.
     Three kinds: ``move`` (a rename, never a delete), ``link`` (a symlink this rollback
     created) and ``unlink`` (a symlink this rollback removed, with its target so it can
-    be re-made). An ``undone`` entry, written AFTER an undo step, names the entry it
-    reversed, so an undo that is itself interrupted resumes where it stopped. Its path
-    is named in the ``rolling-back`` install receipt.
+    be re-made). Right after making a link, a ``link-identity`` entry records its
+    ``(st_dev, st_ino)``: the undo removes only that very link, never a same-target
+    replacement. (Killed between the two writes, only the target string identifies it.)
+    An ``undone`` entry, written AFTER an undo step, names the entry it reversed, so an
+    undo that is itself interrupted resumes where it stopped. The file is created
+    (empty) BEFORE the ``rolling-back`` install receipt names it, so a missing journal
+    always means a lost one. Journals of completed rollbacks stay in ``backups/`` and
+    accumulate, as the other backups do; nothing reads them again.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def record(self, entry: dict[str, object]) -> None:
+    def create(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "xb") as handle:
+            os.fsync(handle.fileno())
+
+    def record(self, entry: dict[str, object]) -> int:
+        """Append ``entry``; return its 1-based line number (its index)."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a+b") as handle:
-            size = handle.seek(0, os.SEEK_END)
-            if size:
-                handle.seek(size - 1)
-                if handle.read(1) != b"\n":
-                    # A write a crash cut short (its change never ran): drop the torn
-                    # tail first, so it cannot run into this entry's line.
-                    handle.seek(0)
-                    handle.truncate(handle.read().rfind(b"\n") + 1)
+            handle.seek(0)
+            data = handle.read()
+            if data and not data.endswith(b"\n"):
+                # A write a crash cut short (its change never ran): drop the torn
+                # tail first, so it cannot run into this entry's line.
+                data = data[:data.rfind(b"\n") + 1]
+                handle.truncate(len(data))
             handle.write((json.dumps(entry, sort_keys=True) + "\n").encode("utf-8"))
             handle.flush()
             os.fsync(handle.fileno())
+        return data.count(b"\n") + 1
 
     def move(self, source: Path, destination: Path) -> None:
         self.record({"op": "move", "from": str(source), "to": str(destination)})
         _move(source, destination)
 
     def link(self, destination: Path, source: Path) -> None:
-        self.record({"op": "link", "path": str(destination), "target": str(source)})
+        index = self.record({"op": "link", "path": str(destination), "target": str(source)})
         destination.symlink_to(source, target_is_directory=source.is_dir())
+        made = os.lstat(destination)
+        self.record({"op": "link-identity", "index": index, "dev": made.st_dev,
+                     "ino": made.st_ino})
 
     def unlink(self, destination: Path) -> None:
         self.record({"op": "unlink", "path": str(destination),
-                     "target": os.readlink(destination)})
+                     "target": os.readlink(destination), "directory": destination.is_dir()})
         destination.unlink()
 
 
@@ -783,12 +797,17 @@ def _read_journal(path: Path) -> list[tuple[int, dict[str, str]]]:
     lines = text.split("\n")[:-1]  # the last piece is "" or a torn tail
     changes: list[tuple[int, dict[str, str]]] = []
     undone: set[int] = set()
+    identity: dict[int, tuple[int, int]] = {}
     for number, line in enumerate(lines, 1):
         try:
             entry = json.loads(line)
             op = entry.get("op") if isinstance(entry, dict) else None
             if op == "undone" and isinstance(entry.get("index"), int):
                 undone.add(entry["index"])
+                continue
+            if op == "link-identity" and all(isinstance(entry.get(k), int)
+                                             for k in ("index", "dev", "ino")):
+                identity[entry["index"]] = (entry["dev"], entry["ino"])
                 continue
             keys = _JOURNAL_KEYS.get(op)
             if keys is None or not all(isinstance(entry.get(key), str) for key in keys):
@@ -797,7 +816,8 @@ def _read_journal(path: Path) -> list[tuple[int, dict[str, str]]]:
             raise ValueError("rollback journal %s is unreadable at line %d; nothing was undone"
                              % (path, number)) from None
         changes.append((number, entry))
-    return [(index, entry) for index, entry in changes if index not in undone]
+    return [(index, dict(entry, identity=list(identity[index])) if index in identity else entry)
+            for index, entry in changes if index not in undone]
 
 
 def _undo_journal(path: Path) -> None:
@@ -825,13 +845,19 @@ def _undo_journal(path: Path) -> None:
         else:
             link, target = Path(entry["path"]), entry["target"]
             is_ours = link.is_symlink() and os.readlink(link) == target
+            if op == "link" and is_ours and "identity" in entry:
+                made = os.lstat(link)
+                is_ours = [made.st_dev, made.st_ino] == entry["identity"]
+                if not is_ours:
+                    raise ValueError("cannot undo the link %s: it is not the link this "
+                                     "rollback made (replaced since)" % link)
             if op == "link" and is_ours:
                 link.unlink()
             elif op == "link" and os.path.lexists(link):
                 raise ValueError("cannot undo the link %s: it no longer points to %s"
                                  % (link, target))
             elif op == "unlink" and not os.path.lexists(link):
-                link.symlink_to(target)
+                link.symlink_to(target, target_is_directory=bool(entry.get("directory")))
             elif op == "unlink" and not is_ours:
                 raise ValueError("cannot re-make the link %s: the path is occupied" % link)
         journal.record({"op": "undone", "index": index})
@@ -1113,7 +1139,12 @@ def _reconcile(home: Path, workspace: Path | None = None,
         # and link, and put Git back where the rollback found it -- then run the rollback
         # again from there. A journal that cannot be undone raises and stays in place.
         journal = state.get("rollback_journal")
-        if isinstance(journal, str):
+        if journal is not None:
+            if not (isinstance(journal, str) and Path(journal).is_file()):
+                raise ValueError("an interrupted rollback left %s naming its rollback journal "
+                                 "%s, which is missing; nothing was changed. Put the journal "
+                                 "back from the backups directory (%s) and run rollback again"
+                                 % (state_path, journal, paths(home)["backups"]))
             _undo_journal(Path(journal))
         head = state.get("rollback_head")
         checkout = Path(paths(home)["checkout"])
@@ -1714,6 +1745,7 @@ def rollback(home: Path, workspace: Path | None = None,
         backups = Path(paths(home)["backups"])
         rollback_from = _backup_state(state_path, backups)
         journal = _RollbackJournal(_antigravity_backup_dir(backups, "rollback-journal.jsonl"))
+        journal.create()  # before the receipt names it: a missing journal means a lost one
         _write_json(state_path, dict(pre_state, status="rolling-back", rollback_from=rollback_from,
                                      rollback_head=head_before, rollback_journal=str(journal.path)))
         journalled = True
@@ -1750,7 +1782,7 @@ def rollback(home: Path, workspace: Path | None = None,
             state["prune"] = base["prune"]
         else:
             state.pop("prune", None)
-        if isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING:
+        if "antigravity" in hosts and isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING:
             _antigravity_rollback(home, agy, state)
         _write_json(state_path, state)
         return state

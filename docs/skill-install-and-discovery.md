@@ -71,9 +71,18 @@ left alone. `rollback` restores them with the rest of the prune backup.
 host that was never installed needs no CLI. Every move, link and unlink a rollback makes is
 first written to a rollback journal under `backups/`. If any step fails, the journal is undone
 newest first and Git, the host settings and the receipt are put back: the install is exactly as
-it was before the rollback, and nothing is deleted. If the rollback is killed, or its undo cannot
-finish, the receipt stays `rolling-back`; the next `apply` or `rollback` finishes the undo, then
-runs the rollback again.
+it was before the rollback, and nothing pre-existing is deleted (the undo removes only a link that
+same rollback made, identified by the inode it recorded). If the rollback is killed, or its undo
+cannot finish, the receipt stays `rolling-back`; the next `apply` or `rollback` finishes the
+undo, then runs the rollback again. If the journal that receipt names is missing, both refuse and
+change nothing until it is put back. Journals of completed rollbacks stay in `backups/` and
+accumulate there, like the other backups.
+
+Stated limits: the host settings a failed `apply` or `rollback` restores (Claude's
+`settings.json` and plugin registries, Codex's `config.toml`) are restored from a snapshot taken
+when the command started, so an edit you make to those files WHILE the command runs is
+overwritten; and after a kill, only the journalled moves and links are undone, not a host CLI's
+own registry changes.
 
 **Claude Code.** The plugin root itself shrinks: the next `claude plugin update` (after a
 version bump) installs a copy with three skills. Atlas never deletes a host's plugin cache;
@@ -167,7 +176,8 @@ catalogue entry, `grill-me`, or a bundled upstream reference a host somehow foun
 does not carry. The Atlas roots are the trusted installed root, this checkout, the managed
 checkout `~/.local/share/atlas-orchestrator/current` and each `--atlas-root`, so a
 `~/.codex/skills/atlas` link into the managed checkout beside the plugin fails as a duplicate. A
-same-named skill located elsewhere is yours and is ignored. Pass `--installed-root` from your
+same-named skill located elsewhere is yours and is ignored, on Codex and OpenCode alike (an
+OpenCode record with an Atlas name and a relative or missing location fails closed). Pass `--installed-root` from your
 trusted installation: the Codex plugin version root, or the resolved OpenCode checkout.
 
 These are validator and installer proofs in temporary homes; no live Codex or OpenCode
