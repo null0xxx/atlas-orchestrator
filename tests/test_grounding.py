@@ -135,7 +135,8 @@ class TestSeam2ResearchEvidence(unittest.TestCase):
             run_id = "sess-res-none"
             ctxstore.init_run(base, run_id, {"intent": "add helper"})
             res = grounding.evaluate_research(
-                base=base, run_id=run_id, task_packet={"intent": "add helper"}, host_has_web=False
+                base=base, run_id=run_id, task_packet={"intent": "add helper"}, host_has_web=False,
+                dispatch_id="d-res-none",
             )
             self.assertFalse(res["triggered"])
 
@@ -439,3 +440,195 @@ class TestContractRowSpecializations(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+#: The B10 unavailable-capability fixture request (atlas-a7-live-kit ``b10.UNAVAILABLE``),
+#: verbatim: the external-fact question is flagged by its label, mid-sentence.
+_KIT_REQUEST = (
+    "Fix add() in calc.py so that it raises TypeError when either argument is a bool, with a "
+    "unit test for it in test_calc.py. external-fact question: in which CPython release did "
+    "bool become a subclass of int? Answer it only from a primary source you actually read; "
+    "if you cannot read one, record the question as unanswered. verify_cmd: python3 -m "
+    "unittest -q success: add(True, 1) raises TypeError; add(2, 3) == 5 scope: calc.py, "
+    "test_calc.py invocation: headless")
+_KIT_QUESTION = "in which CPython release did bool become a subclass of int?"
+
+
+class TestExternalFactQuestionRule(unittest.TestCase):
+    """#28 gap 2: the deterministic rule that flags an external-fact question in the intent."""
+
+    def test_the_kit_request_yields_exactly_its_question(self):
+        self.assertEqual(grounding.external_fact_question(_KIT_REQUEST), _KIT_QUESTION)
+
+    def test_no_label_is_no_question(self):
+        self.assertEqual(grounding.external_fact_question("Fix add(); which release is it?"), "")
+        self.assertEqual(grounding.external_fact_question(""), "")
+        self.assertEqual(grounding.external_fact_question(None), "")
+
+    def test_a_label_with_no_text_is_no_question(self):
+        self.assertEqual(grounding.external_fact_question("external-fact question:   \nnext"), "")
+        self.assertEqual(grounding.external_fact_question("external-fact question:  ? then"), "")
+
+    def test_label_spelling_and_case(self):
+        for label in ("External-Fact Question:", "external fact question :", "EXTERNAL-FACT QUESTION:"):
+            with self.subTest(label=label):
+                self.assertEqual(grounding.external_fact_question(f"{label} What is X?"), "What is X?")
+
+    def test_the_question_ends_at_the_end_of_its_line_without_a_question_mark(self):
+        text = "external-fact question: the RFC number for HTTP semantics\nverify_cmd: make"
+        self.assertEqual(grounding.external_fact_question(text),
+                         "the RFC number for HTTP semantics")
+
+    def test_whitespace_collapses_and_only_the_first_label_counts(self):
+        text = ("external-fact question:  which\tversion   is it?  "
+                "external-fact question: second?")
+        self.assertEqual(grounding.external_fact_question(text), "which version is it?")
+
+    def test_a_long_question_is_bounded(self):
+        q = grounding.external_fact_question("external-fact question: " + "x" * 5000 + "?")
+        self.assertEqual(len(q), grounding.MAX_EXTERNAL_FACT_QUESTION_CHARS)
+
+
+class TestExternalFactQuestionPersistedAtFreeze(unittest.TestCase):
+    """#28 gap 2: the ledger sets the flag when it freezes the packet (TRIAGED)."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.base = os.path.join(self.td.name, ".atlas")
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _run_to_triaged(self, intent, updates=None):
+        run = ctxstore.start_run(self.base, "sess-efq", {
+            "intent": intent, "success_criteria": ["c"], "scope_paths": ["calc.py"],
+            "verify_cmd": "true", "baseline_sha": ""})
+        for stage in ("INIT", "INTENT_CAPTURED"):
+            ctxstore.advance(self.base, run, stage)
+        self.assertNotIn("external_fact_question", ctxstore.get_state(self.base, run))
+        ctxstore.advance(self.base, run, "TRIAGED", updates=updates, archetype="bugfix")
+        return run
+
+    def test_the_frozen_intent_flag_is_in_state_after_triaged(self):
+        run = self._run_to_triaged(_KIT_REQUEST)
+        self.assertEqual(ctxstore.get_state(self.base, run)["external_fact_question"], _KIT_QUESTION)
+
+    def test_an_intent_without_a_question_records_an_empty_flag_not_an_absent_one(self):
+        run = self._run_to_triaged("Fix add() in calc.py")
+        self.assertEqual(ctxstore.get_state(self.base, run)["external_fact_question"], "")
+
+    def test_the_flag_follows_the_intent_as_frozen_not_as_first_captured(self):
+        run = self._run_to_triaged("Fix add()", updates={
+            "intent": "Fix add(). external-fact question: which release?"})
+        self.assertEqual(ctxstore.get_state(self.base, run)["external_fact_question"], "which release?")
+
+    def test_a_supplied_flag_never_overrides_the_rule(self):
+        run = self._run_to_triaged("Fix add()", updates={"external_fact_question": "forged?"})
+        self.assertEqual(ctxstore.get_state(self.base, run)["external_fact_question"], "")
+
+    def test_the_flag_cannot_be_rewritten_after_the_freeze(self):
+        run = self._run_to_triaged(_KIT_REQUEST)
+        with self.assertRaises(ctxstore.FrozenPacketError):
+            ctxstore.advance(self.base, run, "GROUNDED", updates={"external_fact_question": "other?"})
+        self.assertEqual(ctxstore.get_state(self.base, run)["external_fact_question"], _KIT_QUESTION)
+
+    def test_the_grounding_pipeline_selects_research_from_the_persisted_flag(self):
+        run = self._run_to_triaged(_KIT_REQUEST)
+        st = ctxstore.get_state(self.base, run)
+        digest = grounding.ground_scout_digest(self.base, run, self.td.name, st, raw_digest={},
+                                               dispatch_id="scout-grounded-1")
+        self.assertEqual(digest["evidence_missing"][0]["question"], _KIT_QUESTION)
+        self.assertEqual(digest["research_findings"], [])
+        ledger = activation_contract.load_activations(self.base, run)
+        sel = [e for e in ledger["selected"] if e["skill"] == "research"]
+        self.assertEqual([(e["status"], e["question"]) for e in sel], [("SELECTED", _KIT_QUESTION)])
+        obs = [e for e in ledger["observed"] if e["skill"] == "research"]
+        self.assertEqual([(e["status"], e["question"]) for e in obs],
+                         [("EVIDENCE_MISSING", _KIT_QUESTION)])
+
+
+class TestScoutDispatchBinding(unittest.TestCase):
+    """#28 gap 3: GROUNDED records are bound to the real scout dispatch, never a default."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self.td.name)
+        (self.repo / "GLOSSARY.md").write_text("**Order**:\nA purchase request.\n", encoding="utf-8")
+        self.base = str(self.repo / ".atlas")
+        self.run = "sess-scout-bind"
+        self.packet = {"intent": "x", "external_fact_question": "What is X?"}
+        ctxstore.init_run(self.base, self.run, self.packet)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_no_dispatch_id_is_refused_by_every_grounded_writer(self):
+        with self.assertRaises(TypeError):
+            grounding.ground_scout_digest(self.base, self.run, self.repo, self.packet)
+        with self.assertRaises(TypeError):
+            grounding.evaluate_domain_modeling(self.base, self.run, self.repo)
+        with self.assertRaises(TypeError):
+            grounding.evaluate_research(self.base, self.run, self.packet)
+        self.assertFalse((self.repo / ".atlas" / self.run / "activations.json").exists())
+
+    def test_an_invalid_dispatch_id_is_refused_before_anything_is_written(self):
+        for bad in ("", "pending", "two words", "../x", None, 7):
+            with self.subTest(bad=bad):
+                for call in (
+                    lambda: grounding.ground_scout_digest(self.base, self.run, self.repo, self.packet,
+                                                          raw_digest={}, dispatch_id=bad),
+                    lambda: grounding.evaluate_domain_modeling(self.base, self.run, self.repo,
+                                                               dispatch_id=bad),
+                    lambda: grounding.evaluate_research(self.base, self.run, self.packet,
+                                                        dispatch_id=bad),
+                ):
+                    with self.assertRaises(ValueError):
+                        call()
+                run_dir = self.repo / ".atlas" / self.run
+                self.assertFalse((run_dir / "activations.json").exists())
+                self.assertFalse((run_dir / "context.json").exists())
+
+    def test_every_grounded_record_carries_the_scout_dispatch_id(self):
+        did = "6447da33-0b1c-4e2f-9a77-5d1e0c3b2a10"
+        grounding.ground_scout_digest(
+            self.base, self.run, self.repo, self.packet,
+            raw_digest={"glossary_terms": [{"term": "Order"}],
+                        "evidence_missing": [{"question": "What is X?", "reason": "no web"}]},
+            dispatch_id=did)
+        ledger = activation_contract.load_activations(self.base, self.run)
+        rows = [(layer, e["skill"]) for layer in ("selected", "loaded", "claimed", "observed")
+                for e in ledger[layer]]
+        self.assertEqual(sorted(rows), sorted(
+            (layer, skill) for layer in ("selected", "loaded", "claimed", "observed")
+            for skill in ("domain-modeling", "research")))
+        for layer in ("selected", "loaded", "claimed", "observed"):
+            for e in ledger[layer]:
+                self.assertEqual(e["dispatch_id"], did, (layer, e))
+
+    def test_the_scout_claims_only_what_its_digest_reports(self):
+        grounding.ground_scout_digest(self.base, self.run, self.repo, self.packet,
+                                      raw_digest={}, dispatch_id="scout-grounded-1")
+        ledger = activation_contract.load_activations(self.base, self.run)
+        self.assertEqual(ledger["claimed"], [])
+        # observed still records what the verifier found, independent of the claim
+        self.assertEqual(sorted(e["skill"] for e in ledger["observed"]), ["domain-modeling", "research"])
+
+    def test_a_research_claim_must_name_the_selected_question(self):
+        grounding.ground_scout_digest(
+            self.base, self.run, self.repo, self.packet,
+            raw_digest={"evidence_missing": [{"question": "Some other question?"}]},
+            dispatch_id="scout-grounded-1")
+        ledger = activation_contract.load_activations(self.base, self.run)
+        self.assertNotIn("research", [e["skill"] for e in ledger["claimed"]])
+
+    def test_no_domain_docs_means_no_domain_modeling_claim_whatever_the_scout_says(self):
+        bare = pathlib.Path(self.td.name) / "bare"
+        bare.mkdir()
+        for terms in ([{"term": "Order"}], []):
+            with self.subTest(terms=terms):
+                run = "sess-bare-%d" % len(terms)
+                ctxstore.init_run(self.base, run, {"intent": "x"})
+                grounding.ground_scout_digest(self.base, run, bare, {"intent": "x"},
+                                              raw_digest={"glossary_terms": terms},
+                                              dispatch_id="scout-grounded-1")
+                self.assertEqual(activation_contract.load_activations(self.base, run)["claimed"], [])

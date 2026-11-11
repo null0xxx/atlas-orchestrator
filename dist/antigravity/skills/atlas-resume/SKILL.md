@@ -54,6 +54,7 @@ python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> -
 ```
 
    `<model>` is the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent). Never invent an id: a dispatch whose id you did not see returned is not recorded, and its result is not used.
+   This host records host dispatch ids: where the canonical text binds activation records to a dispatch (the scout dispatch id at GROUNDED, each review critic's at VERIFIED Step 3), pass the id you recorded here for that dispatch.
 
 
 # atlas-resume — on-disk run resumption (F1 / P11)

@@ -369,7 +369,10 @@ def bootstrap_section(profile: dict) -> str:
         "repository, with the environment line first:\n\n"
         "```\n" + record + "\n```\n\n"
         f"   `<model>` is {spec['dispatch_model']} Never invent an id: a dispatch whose id you "
-        "did not see returned is not recorded, and its result is not used.\n\n"
+        "did not see returned is not recorded, and its result is not used.\n"
+        "   This host records host dispatch ids: where the canonical text binds activation "
+        "records to a dispatch (the scout dispatch id at GROUNDED, each review critic's at "
+        "VERIFIED Step 3), pass the id you recorded here for that dispatch.\n\n"
     )
 
 

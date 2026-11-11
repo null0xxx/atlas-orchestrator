@@ -542,3 +542,250 @@ class TestCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFourLayersPerContractRow(unittest.TestCase):
+    """#28 B4 at run level: a fixture run through the real seams carries, for EVERY contract
+    row it reached at GROUNDED and VERIFIED, all four layers bound to the dispatch that served
+    the row -- the shape the B10 live-kit activation judge reads (`kit/b10.py`)."""
+
+    _INTENT = ("Fix add() in calc.py. external-fact question: in which CPython release did "
+               "bool become a subclass of int? verify_cmd: python3 -m unittest -q")
+
+    def setUp(self):
+        from scripts import grounding, review_axis
+        self.grounding, self.review_axis = grounding, review_axis
+        self.td = tempfile.TemporaryDirectory()
+        self.repo = pathlib.Path(self.td.name)
+        (self.repo / "GLOSSARY.md").write_text("**Adder**:\nThe add() function.\n", encoding="utf-8")
+        (self.repo / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+        self.base = str(self.repo / ".atlas")
+        prov = json.loads((pathlib.Path(__file__).resolve().parents[1] / "references"
+                           / "upstream-skills" / "provenance.json").read_text("utf-8"))
+        self.prov_files = {f["path"]: (f["sha256"], f["bytes"]) for f in prov["files"]}
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _run(self, host_ids: dict) -> tuple[str, dict]:
+        run = ctxstore.start_run(self.base, "sess-four", {
+            "intent": self._INTENT, "success_criteria": ["add(True, 1) raises TypeError"],
+            "scope_paths": ["calc.py"], "verify_cmd": "python3 -m unittest -q", "baseline_sha": ""})
+        for stage in ("INIT", "INTENT_CAPTURED"):
+            ctxstore.advance(self.base, run, stage)
+        ctxstore.advance(self.base, run, "TRIAGED", archetype="bugfix")
+        st = ctxstore.get_state(self.base, run)
+        q = st["external_fact_question"]
+        self.grounding.ground_scout_digest(
+            self.base, run, self.repo, st, dispatch_id=host_ids.get("context-scout", "scout-grounded-1"),
+            raw_digest={"glossary_terms": [{"term": "Adder"}],
+                        "evidence_missing": [{"question": q, "reason": "no web fetch"}]})
+        ctxstore.advance(self.base, run, "GROUNDED", agent="context-scout")
+        p = ctxstore.get_refine_passes(self.base, run)
+        for role, axis in (("correctness-critic", "spec"), ("code-quality-critic", "standards")):
+            self.review_axis.record_critic_dispatch(self.base, run, role, p, host="claude",
+                                                    host_dispatch_id=host_ids.get(role))
+            critic = {"axis": axis}
+            self.review_axis.record_critic_claim(self.base, run, role, p, critic)
+            self.review_axis.verify_critic_axis(critic, axis, self.review_axis.axis_dispatch_id(axis, p),
+                                                run, base_dir=self.base, role=role)
+        return run, ctxstore.get_state(self.base, run)
+
+    def _assert_four_layers(self, run: str, st: dict) -> None:
+        expected = activation_contract.get_contract_entries(
+            "GROUNDED", "context-scout", host="claude", target_files=["GLOSSARY.md", "calc.py"],
+            external_fact_question=st["external_fact_question"])
+        for role in ("correctness-critic", "code-quality-critic"):
+            expected += activation_contract.get_contract_entries("VERIFIED", role, host="claude")
+        self.assertEqual(sorted((e["skill"], e["role"]) for e in expected), [
+            ("code-review", "code-quality-critic"), ("code-review", "correctness-critic"),
+            ("domain-modeling", "context-scout"), ("research", "context-scout")])
+        ledger = activation_contract.load_activations(self.base, run)
+        for row in expected:
+            with self.subTest(skill=row["skill"], role=row["role"]):
+                (sel,) = [s for s in ledger["selected"] if (s["skill"], s["role"], s["stage"], s["status"])
+                          == (row["skill"], row["role"], row["stage"], "SELECTED")]
+                did = sel["dispatch_id"]
+                (ld,) = [x for x in ledger["loaded"] if x["skill"] == row["skill"] and x["dispatch_id"] == did]
+                self.assertEqual(ld["status"], "LOADED", ld.get("reason"))
+                self.assertTrue(ld["files"])
+                for f in ld["files"]:
+                    self.assertEqual((f["sha256"], f["bytes"]), self.prov_files[f["path"]], f["path"])
+                (cl,) = [c for c in ledger["claimed"] if c["skill"] == row["skill"] and c["dispatch_id"] == did]
+                self.assertEqual((cl["role"], cl["status"]), (row["role"], "CLAIMED"))
+                obs_id = sel.get("details", {}).get("axis_dispatch_id", did)
+                (ob,) = [o for o in ledger["observed"] if o["skill"] == row["skill"] and o["dispatch_id"] == obs_id]
+                self.assertEqual(ob["role"], row["role"])
+                self.assertIn(ob["status"], ("OBSERVED", "EVIDENCE_MISSING"))
+        for layer in ("selected", "loaded", "claimed", "observed"):
+            for e in ledger[layer]:
+                self.assertNotIn(e["dispatch_id"], ("d-scout", "pending", "render", ""), (layer, e))
+
+    def test_root_assigned_dispatch_ids_bind_all_four_layers(self):
+        run, st = self._run({})
+        self._assert_four_layers(run, st)
+
+    def test_host_dispatch_ids_bind_all_four_layers(self):
+        run, st = self._run({"context-scout": "1a2b3c4d-scout", "correctness-critic": "1a2b3c4d-spec",
+                             "code-quality-critic": "1a2b3c4d-std"})
+        self._assert_four_layers(run, st)
+        ledger = activation_contract.load_activations(self.base, run)
+        self.assertEqual(sorted({e["dispatch_id"] for e in ledger["loaded"]}),
+                         ["1a2b3c4d-scout", "1a2b3c4d-spec", "1a2b3c4d-std"])
+
+
+_SKILLS = {
+    "claude": "skills/atlas/SKILL.md",
+    "codex": "runtimes/codex/skill/atlas/SKILL.md",
+    "opencode": "runtimes/opencode/skill/atlas/SKILL.md",
+    "antigravity": "dist/antigravity/skills/atlas",  # SKILL.md + its per-stage references/
+}
+
+
+def _skill_text(root: pathlib.Path, rel: str) -> str:
+    path = root / rel
+    if path.is_dir():
+        files = [path / "SKILL.md"] + sorted((path / "references").glob("*.md"))
+        return "\n".join(f.read_text(encoding="utf-8") for f in files)
+    return path.read_text(encoding="utf-8")
+
+
+def _heredocs(text: str) -> list[str]:
+    """Every ``<<'PY'`` body, dedented (the extractor `tests/test_model_text_sinks.py` uses)."""
+    import textwrap
+    bodies, cur = [], None
+    for line in text.splitlines():
+        if cur is None:
+            if line.rstrip().endswith("<<'PY'"):
+                cur = []
+        elif line.strip() == "PY":
+            bodies.append(textwrap.dedent("\n".join(cur)))
+            cur = None
+        else:
+            cur.append(line)
+    return bodies
+
+
+class TestSkillBlocksRecordTheContract(unittest.TestCase):
+    """#28 gaps 1-3 at the CALL SITE: the shipped SKILL blocks themselves, executed, record
+    the four layers bound to the dispatch ids they are given (and refuse a missing one)."""
+
+    _ROOT = pathlib.Path(__file__).resolve().parents[1]
+    _SESSION = "sess-blocks"
+    _NEEDLES = {"grounded": "ground_scout_digest(", "dispatch": "record_critic_dispatch(",
+                "persist": "object_pairs_hook"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.blocks = {}
+        for host, rel in _SKILLS.items():
+            bodies = _heredocs(_skill_text(cls._ROOT, rel))
+            for key, needle in cls._NEEDLES.items():
+                found = [b for b in bodies if needle in b]
+                assert len(found) == 1, (host, key, len(found))
+                cls.blocks[(host, key)] = found[0]
+
+    def test_every_host_runs_the_same_recording_blocks(self):
+        for key in self._NEEDLES:
+            with self.subTest(block=key):
+                self.assertEqual({self.blocks[(h, key)] for h in _SKILLS}, {self.blocks[("claude", key)]})
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.target = pathlib.Path(self.td.name)
+        (self.target / "GLOSSARY.md").write_text("**Adder**:\nThe add() function.\n", encoding="utf-8")
+        self.base = str(self.target / ".atlas")
+        self.run = ctxstore.start_run(self.base, self._SESSION, {
+            "intent": TestFourLayersPerContractRow._INTENT, "success_criteria": ["c"],
+            "scope_paths": ["calc.py"], "verify_cmd": "true", "baseline_sha": ""})
+        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED"):
+            ctxstore.advance(self.base, self.run, stage)
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _exec(self, key: str, *argv: str, replace: tuple[str, str] | None = None):
+        import subprocess
+        import sys
+        body = self.blocks[("claude", key)].replace("$ATLAS_SESSION_ID", self._SESSION)
+        if replace:
+            self.assertIn(replace[0], body)
+            body = body.replace(*replace)
+        env = dict(os.environ, PYTHONPATH=str(self._ROOT), PYTHONSAFEPATH="1")
+        return subprocess.run([sys.executable, "-c", body, *argv], cwd=str(self.target),
+                              capture_output=True, text=True, timeout=60, env=env)
+
+    def _ledger(self) -> dict:
+        return activation_contract.load_activations(self.base, self.run)
+
+    def _scratch(self, name: str, obj) -> str:
+        path = self.target / name
+        path.write_text(json.dumps(obj), encoding="utf-8")
+        return str(path)
+
+    def test_the_grounded_block_refuses_a_missing_scout_dispatch_id(self):
+        for argv in ((), ("pending",)):
+            with self.subTest(argv=argv):
+                proc = self._exec("grounded", self._scratch("d.json", {}), *argv)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn("DISPATCH_ID_INVALID", proc.stdout)
+        self.assertEqual(self._ledger(), {"selected": [], "loaded": [], "claimed": [], "observed": []})
+
+    def test_the_dispatch_block_refuses_a_placeholder_host_id(self):
+        proc = self._exec("dispatch", "correctness-critic", "pending")
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("DISPATCH_ID_INVALID", proc.stdout)
+        self.assertEqual(self._ledger()["selected"], [])
+
+    def _run_blocks(self, ids: dict) -> None:
+        q = ctxstore.get_state(self.base, self.run)["external_fact_question"]
+        self.assertTrue(q)
+        digest = {"glossary_terms": [{"term": "Adder"}],
+                  "evidence_missing": [{"question": q, "reason": "no web fetch"}]}
+        proc = self._exec("grounded", self._scratch("digest.json", digest), ids.get("context-scout", "scout-grounded-1"))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for role, name, axis in (("correctness-critic", "critic_correctness.json", "spec"),
+                                 ("code-quality-critic", "critic_code_quality.json", "standards")):
+            proc = self._exec("dispatch", role, ids.get(role, "-"))
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("CRITIC_DISPATCH_RECORDED", proc.stdout)
+            from scripts import rubric
+            critic = {"axis": axis, "dimensions": {d: "yes" for d in rubric.DIMENSIONS},
+                      "defects": [], "verdict": "OK"}
+            proc = self._exec("persist", self._scratch("critic.raw.json", critic),
+                              replace=('NAME = "critic_correctness.json"', 'NAME = "%s"' % name))
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("PERSISTED " + name, proc.stdout)
+
+    def _assert_rows(self) -> None:
+        ledger = self._ledger()
+        expected = activation_contract.get_contract_entries(
+            "GROUNDED", "context-scout", host="claude", target_files=["GLOSSARY.md"],
+            external_fact_question=ctxstore.get_state(self.base, self.run)["external_fact_question"])
+        for role in ("correctness-critic", "code-quality-critic"):
+            expected += activation_contract.get_contract_entries("VERIFIED", role, host="claude")
+        self.assertEqual(len(expected), 4)
+        for row in expected:
+            with self.subTest(skill=row["skill"], role=row["role"]):
+                (sel,) = [s for s in ledger["selected"] if (s["skill"], s["role"], s["status"])
+                          == (row["skill"], row["role"], "SELECTED")]
+                did = sel["dispatch_id"]
+                (ld,) = [x for x in ledger["loaded"] if x["skill"] == row["skill"] and x["dispatch_id"] == did]
+                self.assertEqual(ld["status"], "LOADED", ld.get("reason"))
+                (_cl,) = [c for c in ledger["claimed"] if c["skill"] == row["skill"] and c["dispatch_id"] == did]
+                obs_id = sel.get("details", {}).get("axis_dispatch_id", did)
+                (ob,) = [o for o in ledger["observed"] if o["skill"] == row["skill"] and o["dispatch_id"] == obs_id]
+                self.assertIn(ob["status"], ("OBSERVED", "EVIDENCE_MISSING"))
+
+    def test_the_shipped_blocks_record_four_layers_on_root_assigned_ids(self):
+        self._run_blocks({})
+        self._assert_rows()
+        ids = {e["dispatch_id"] for layer in ("selected", "loaded", "claimed") for e in self._ledger()[layer]}
+        self.assertEqual(ids, {"scout-grounded-1", "critic-spec-pass-0", "critic-standards-pass-0"})
+
+    def test_the_shipped_blocks_record_four_layers_on_host_ids(self):
+        self._run_blocks({"context-scout": "conv-scout-1", "correctness-critic": "conv-spec-1",
+                          "code-quality-critic": "conv-std-1"})
+        self._assert_rows()
+        ids = {e["dispatch_id"] for layer in ("selected", "loaded", "claimed") for e in self._ledger()[layer]}
+        self.assertEqual(ids, {"conv-scout-1", "conv-spec-1", "conv-std-1"})

@@ -259,6 +259,144 @@ class TestCriticAxisVerification(unittest.TestCase):
         self.assertEqual(ledger["observed"][0]["status"], "AXIS_ABSENT")
 
 
+_PROVENANCE = pathlib.Path(__file__).resolve().parents[1] / "references" / "upstream-skills" / "provenance.json"
+
+
+class TestCriticDispatchRecording(unittest.TestCase):
+    """#28 gap 1: the root records code-review selected+loaded per axis critic dispatch."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.base = self.td.name
+        self.run = "test-run-axis-dispatch"
+        prov = json.loads(_PROVENANCE.read_text("utf-8"))
+        self.review_files = {f["path"]: f for f in prov["files"] if f["path"].startswith("code-review/")}
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _ledger(self):
+        return activation_contract.load_activations(self.base, self.run)
+
+    def test_axis_dispatch_ids_are_the_ones_the_axis_verifier_keys_on(self):
+        self.assertEqual(review_axis.axis_dispatch_id("spec", 0), "critic-spec-pass-0")
+        self.assertEqual(review_axis.axis_dispatch_id("standards", 2), "critic-standards-pass-2")
+        for bad_axis, bad_pass in (("security", 0), ("spec", -1), ("spec", True), ("spec", "0")):
+            with self.subTest(axis=bad_axis, p=bad_pass):
+                with self.assertRaises(ValueError):
+                    review_axis.axis_dispatch_id(bad_axis, bad_pass)
+
+    def test_each_axis_critic_records_selected_then_loaded_bound_to_its_dispatch(self):
+        for role, axis in (("correctness-critic", "spec"), ("code-quality-critic", "standards")):
+            rec = review_axis.record_critic_dispatch(self.base, self.run, role, 0, host="claude")
+            self.assertEqual(rec["dispatch_id"], f"critic-{axis}-pass-0")
+            self.assertEqual(rec["axis_dispatch_id"], f"critic-{axis}-pass-0")
+            self.assertEqual(rec["axis"], axis)
+        ledger = self._ledger()
+        sel = {e["role"]: e for e in ledger["selected"]}
+        self.assertEqual(sorted(sel), ["code-quality-critic", "correctness-critic"])
+        for role, axis in (("correctness-critic", "spec"), ("code-quality-critic", "standards")):
+            e = sel[role]
+            self.assertEqual((e["skill"], e["stage"], e["status"]), ("code-review", "VERIFIED", "SELECTED"))
+            self.assertEqual(e["dispatch_id"], f"critic-{axis}-pass-0")
+            self.assertEqual(e["details"]["axis"], axis)
+            self.assertEqual(e["details"]["axis_dispatch_id"], f"critic-{axis}-pass-0")
+        loaded = {e["dispatch_id"]: e for e in ledger["loaded"]}
+        self.assertEqual(sorted(loaded), ["critic-spec-pass-0", "critic-standards-pass-0"])
+        for did, e in loaded.items():
+            self.assertEqual((e["skill"], e["status"]), ("code-review", "LOADED"), e.get("reason"))
+            got = {f["path"]: (f["sha256"], f["bytes"]) for f in e["files"]}
+            self.assertEqual(got, {p: (f["sha256"], f["bytes"]) for p, f in self.review_files.items()})
+            self.assertEqual(e["details"]["axis_dispatch_id"], did)
+            self.assertEqual(e["details"]["injected"], False)
+
+    def test_a_host_dispatch_id_binds_the_records_and_keeps_the_axis_assignment(self):
+        rec = review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 1,
+                                                 host="antigravity", host_dispatch_id="6447da33-ab")
+        self.assertEqual((rec["dispatch_id"], rec["axis_dispatch_id"]),
+                         ("6447da33-ab", "critic-standards-pass-1"))
+        ledger = self._ledger()
+        for layer in ("selected", "loaded"):
+            (e,) = ledger[layer]
+            self.assertEqual(e["dispatch_id"], "6447da33-ab")
+            self.assertEqual(e["details"]["axis_dispatch_id"], "critic-standards-pass-1")
+
+    def test_an_invalid_dispatch_or_role_is_refused_and_writes_nothing(self):
+        for kwargs in ({"role": "correctness-critic", "host_dispatch_id": "pending"},
+                       {"role": "correctness-critic", "host_dispatch_id": "two words"},
+                       {"role": "correctness-critic", "host_dispatch_id": ""},
+                       {"role": "security-critic"},
+                       {"role": "elite-coder"}):
+            with self.subTest(**kwargs):
+                role = kwargs.pop("role")
+                with self.assertRaises(ValueError):
+                    review_axis.record_critic_dispatch(self.base, self.run, role, 0, host="claude", **kwargs)
+        self.assertFalse((pathlib.Path(self.base) / self.run / "activations.json").exists())
+
+    def test_a_corrupt_bundle_records_loaded_missing_and_never_raises(self):
+        bad = pathlib.Path(self.base) / "provenance.json"
+        bad.write_text("[]", encoding="utf-8")
+        rec = review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0,
+                                                 host="codex", provenance_path=bad)
+        self.assertEqual(rec["loaded_status"], "MISSING")
+        (e,) = self._ledger()["loaded"]
+        self.assertEqual((e["status"], e["dispatch_id"]), ("MISSING", "critic-spec-pass-0"))
+
+    def test_the_review_skill_text_never_reaches_the_ledger_or_the_return(self):
+        rec = review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude")
+        review = (_PROVENANCE.parent / "code-review" / "SKILL.md").read_text("utf-8")
+        marker = next(line for line in review.splitlines() if len(line) > 60)
+        blob = json.dumps([rec, self._ledger()], ensure_ascii=False)
+        self.assertNotIn(marker, blob)
+
+
+class TestCriticClaimRecording(unittest.TestCase):
+    """#28 gap 1: claimed is the axis the critic itself reported, bound to its dispatch."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.base = self.td.name
+        self.run = "test-run-axis-claim"
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_the_claim_is_the_reported_axis_on_the_recorded_dispatch(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0,
+                                           host="antigravity", host_dispatch_id="conv-1")
+        c = review_axis.record_critic_claim(self.base, self.run, "correctness-critic", 0, {"axis": "Spec"})
+        self.assertEqual(c["dispatch_id"], "conv-1")
+        (e,) = activation_contract.load_activations(self.base, self.run)["claimed"]
+        self.assertEqual((e["skill"], e["role"], e["stage"], e["status"], e["axis"]),
+                         ("code-review", "correctness-critic", "VERIFIED", "CLAIMED", "spec"))
+        self.assertEqual(e["dispatch_id"], "conv-1")
+        self.assertEqual(e["details"]["axis_dispatch_id"], "critic-spec-pass-0")
+
+    def test_a_wrong_axis_is_claimed_as_reported_and_never_observed(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        review_axis.record_critic_claim(self.base, self.run, "code-quality-critic", 0, {"axis": "spec"})
+        review_axis.verify_critic_axis({"axis": "spec"}, "standards", "critic-standards-pass-0", self.run,
+                                       base_dir=self.base, role="code-quality-critic")
+        ledger = activation_contract.load_activations(self.base, self.run)
+        self.assertEqual(ledger["claimed"][0]["axis"], "spec")
+        self.assertEqual(ledger["observed"][0]["status"], "EVIDENCE_MISMATCH")
+
+    def test_no_reported_axis_is_no_claim(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude")
+        for obj in ({}, {"axis": ""}, {"axis": 3}, "not-a-dict"):
+            with self.subTest(obj=obj):
+                self.assertIsNone(review_axis.record_critic_claim(self.base, self.run, "correctness-critic", 0, obj))
+        self.assertEqual(activation_contract.load_activations(self.base, self.run)["claimed"], [])
+
+    def test_a_claim_without_a_recorded_dispatch_is_refused_not_defaulted(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude")
+        # pass 1 was never recorded as dispatched; the standards critic was never recorded at all
+        self.assertIsNone(review_axis.record_critic_claim(self.base, self.run, "correctness-critic", 1, {"axis": "spec"}))
+        self.assertIsNone(review_axis.record_critic_claim(self.base, self.run, "code-quality-critic", 0,
+                                                          {"axis": "standards"}))
+        self.assertEqual(activation_contract.load_activations(self.base, self.run)["claimed"], [])
+
+
 class TestSchemaAndQualityFloor(unittest.TestCase):
     """Acceptance criterion 4: existing schema enforcement and dimension rules pass."""
 

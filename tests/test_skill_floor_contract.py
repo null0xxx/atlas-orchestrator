@@ -556,7 +556,11 @@ class TestEveryHeredocParses(unittest.TestCase):
         # existing block: its input is the coder's returned text, which arrives
         # as a PATH in argv (C1), and that write happens between the coder
         # return and the CODED dispatch marker.
-        self.assertEqual(len(bodies), 15)
+        # 16 with the #28 code-review dispatch recorder at VERIFIED Step 3. It cannot
+        # ride the Step-3.4 persist block: the spec has the root write `selected` and
+        # `loaded` AT DISPATCH, before the critic returns, and on a host that records
+        # host dispatch ids the id exists only once the host has returned it.
+        self.assertEqual(len(bodies), 16)
         for i, b in enumerate(bodies):
             with self.subTest(block=i):
                 ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")

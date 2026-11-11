@@ -55,6 +55,14 @@ _Avoid_: Symlinked run directory, newest-by-mtime selection
 **Run Owner**:
 The session recorded as `owner_session_id` in a run's `state.json`; a legacy run with no owner recorded owns itself.
 
+**External-Fact Question**:
+`state.json` `external_fact_question`: the question a request flags with the label `external-fact question:`, derived by one pure rule (`scripts/grounding.py` `external_fact_question`) when the packet freezes at TRIAGED, and frozen with it. `""` means the rule ran and found none. A non-empty value selects the GROUNDED `research` row; without web fetch it is recorded as `evidence_missing` naming the question.
+_Avoid_: A flag the orchestrator or a role writes, a keyword guess over the request
+
+**Dispatch Id**:
+The id an activation record is bound to: the host's own id for the role dispatch where the host returns one and the run records it (`dispatches.json`), otherwise the root-assigned id of that dispatch (`scout-grounded-<n>`, `critic-<axis>-pass-<n>`). A missing or placeholder id is refused, never defaulted (`activation_contract.require_dispatch_id`).
+_Avoid_: `pending`, a per-stage constant, an id invented after the fact
+
 **Final Status**:
 `state.json` `final_status`, written at OUTPUT: `VERIFIED` when `verdict.final_status()` returned `OK`, otherwise `UNVERIFIED`. Distinct from the `VERIFIED` stage name.
 

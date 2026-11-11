@@ -8,6 +8,29 @@ Implements:
    and recorded in activations.json.
 3. GROUNDED: context-scout receives research when an external-fact question is flagged; without a web tool,
    it records evidence_missing naming the question instead of fabricating findings.
+
+External-fact question (#28 "packet flags an external-fact question"). The flag is derived,
+never authored: :func:`external_fact_question` is a pure rule over the request text. The
+request flags a question with the label ``external-fact question:`` (case-insensitive,
+hyphen or space); the question is the text after the FIRST label, up to and including the
+first ``?``, or to the end of that line when there is none, whitespace collapsed and capped
+at :data:`MAX_EXTERNAL_FACT_QUESTION_CHARS`. The Run Ledger applies it to the intent as it
+stands when the packet freezes (TRIAGED) and persists it as the frozen packet field
+``external_fact_question`` -- ``""`` when the rule found no question, so "the rule ran and
+found none" never reads like "the rule never ran" (absent: a run frozen before this field
+existed). A caller-supplied value is overwritten by the rule at freeze and refused after it.
+
+Dispatch binding (#28 gap 3). Every GROUNDED record names the context-scout dispatch whose
+digest it describes. ``dispatch_id`` is a required keyword with no default; it is checked by
+``activation_contract.require_dispatch_id`` before anything is written, so a missing or
+placeholder id is refused (``TypeError``/``ValueError``) instead of being recorded under an
+invented one.
+
+Scout claims. ``claimed`` comes from the scout's own returned digest, only for rows that
+were SELECTED: ``domain-modeling`` when it returned glossary terms, ``research`` when it
+returned findings or an ``evidence_missing`` entry naming the selected question. A claim is
+never proof: ``observed`` is still the grounding verifier's own reading, and the digest's
+research findings are replaced by what the verifier allows (nothing, without web fetch).
 """
 from __future__ import annotations
 
@@ -20,7 +43,28 @@ from typing import Any
 from scripts import activation_contract, ctxstore, headless_gate
 
 _TERM_HEADER_RE = re.compile(r"^\*\*(.+?)\*\*:\s*(.*)$")
+_EXTERNAL_FACT_LABEL_RE = re.compile(r"external[- ]fact[ \t]+question[ \t]*:", re.IGNORECASE)
+MAX_EXTERNAL_FACT_QUESTION_CHARS = 500
 _AVOID_RE = re.compile(r"(?:_Avoid_:|Avoid:)\s*(.*)", re.IGNORECASE)
+
+
+# --------------------------------------------------------------------------- Seam 0: External-Fact Question Rule
+def external_fact_question(intent) -> str:
+    """The external-fact question the request flags, or ``""`` (pure; see module docstring)."""
+    if not isinstance(intent, str):
+        return ""
+    m = _EXTERNAL_FACT_LABEL_RE.search(intent)
+    if m is None:
+        return ""
+    rest = intent[m.end():]
+    rest = rest.split("\n", 1)[0]
+    mark = rest.find("?")
+    if mark != -1:
+        rest = rest[:mark + 1]
+    question = " ".join(rest.split())
+    if question == "?":
+        return ""
+    return question[:MAX_EXTERNAL_FACT_QUESTION_CHARS]
 
 
 # --------------------------------------------------------------------------- Seam 1: Domain Modeling & Glossary Extraction
@@ -133,9 +177,11 @@ def evaluate_domain_modeling(
     base: str,
     run_id: str,
     repo_root: pathlib.Path | str,
-    dispatch_id: str = "d-scout",
+    *,
+    dispatch_id: str,
 ) -> dict[str, Any]:
     """Evaluate domain-modeling contract row at GROUNDED and record activation."""
+    activation_contract.require_dispatch_id(dispatch_id)
     root = pathlib.Path(repo_root)
     domain_docs = find_domain_docs(root)
 
@@ -207,15 +253,7 @@ def evaluate_domain_modeling(
 
 
 # --------------------------------------------------------------------------- Seam 2: Research Evidence Handling
-def evaluate_research(
-    base: str,
-    run_id: str,
-    task_packet: dict[str, Any],
-    host_has_web: bool = False,
-    dispatch_id: str = "d-scout",
-    findings: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Evaluate research contract row under host capability constraints and record activation."""
+def _research_question(task_packet: dict[str, Any]) -> str | None:
     question = task_packet.get("external_fact_question")
     if not question:
         ext_facts = task_packet.get("external_facts")
@@ -223,6 +261,21 @@ def evaluate_research(
             question = str(ext_facts[0])
         elif isinstance(ext_facts, str) and ext_facts:
             question = ext_facts
+    return question or None
+
+
+def evaluate_research(
+    base: str,
+    run_id: str,
+    task_packet: dict[str, Any],
+    *,
+    dispatch_id: str,
+    host_has_web: bool = False,
+    findings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Evaluate research contract row under host capability constraints and record activation."""
+    activation_contract.require_dispatch_id(dispatch_id)
+    question = _research_question(task_packet)
 
     if not question:
         return {"triggered": False, "findings": [], "evidence_missing": []}
@@ -295,6 +348,37 @@ def evaluate_research(
             "findings": [],  # Nothing fabricated
             "evidence_missing": missing,
         }
+
+
+def _record_scout_claims(
+    base: str,
+    run_id: str,
+    raw: dict[str, Any],
+    dm_res: dict[str, Any],
+    res_res: dict[str, Any],
+    question: str | None,
+    dispatch_id: str,
+) -> None:
+    """Record ``claimed`` from the scout's own digest, for SELECTED rows only (advisory)."""
+    terms = raw.get("glossary_terms")
+    if dm_res.get("status") == "OBSERVED" and isinstance(terms, list) and terms:
+        activation_contract.record_activation(base, run_id, "claimed", {
+            "skill": "domain-modeling", "dispatch_id": dispatch_id, "role": "context-scout",
+            "stage": "GROUNDED", "status": "CLAIMED", "details": {"glossary_terms": len(terms)},
+        })
+    if not res_res.get("triggered") or not question:
+        return
+    found = raw.get("research_findings")
+    missing = raw.get("evidence_missing")
+    names_q = isinstance(missing, list) and any(
+        isinstance(x, dict) and x.get("question") == question for x in missing)
+    if (isinstance(found, list) and found) or names_q:
+        activation_contract.record_activation(base, run_id, "claimed", {
+            "skill": "research", "dispatch_id": dispatch_id, "role": "context-scout",
+            "stage": "GROUNDED", "status": "CLAIMED", "question": question,
+            "details": {"research_findings": len(found) if isinstance(found, list) else 0,
+                        "evidence_missing": bool(names_q)},
+        })
 
 
 # --------------------------------------------------------------------------- Seam 3: CLARIFY Grilling Protocol
@@ -396,13 +480,21 @@ def ground_scout_digest(
     raw_digest: dict[str, Any] | None = None,
     host: str = "antigravity",
     host_has_web: bool = False,
-    dispatch_id: str = "d-scout",
+    *,
+    dispatch_id: str,
 ) -> dict[str, Any]:
-    """Execute complete GROUNDED contract pipeline, enrich digest and persist context.json."""
+    """Execute complete GROUNDED contract pipeline, enrich digest and persist context.json.
+
+    ``dispatch_id`` is the context-scout dispatch that returned ``raw_digest``; the first
+    writer (``evaluate_domain_modeling``) refuses it before anything is written when it does
+    not name a dispatch.
+    """
+    raw = dict(raw_digest or {})
     dm_res = evaluate_domain_modeling(base, run_id, repo_root, dispatch_id=dispatch_id)
     res_res = evaluate_research(base, run_id, task_packet, host_has_web=host_has_web, dispatch_id=dispatch_id)
+    _record_scout_claims(base, run_id, raw, dm_res, res_res, _research_question(task_packet), dispatch_id)
 
-    digest = dict(raw_digest or {})
+    digest = dict(raw)
     digest.setdefault("repo_mode", "small")
     digest.setdefault("relevant_files", [])
     digest.setdefault("conventions", [])

@@ -373,6 +373,35 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    by dispatch identity (§2). The `Agent` tool exposes no `temperature` parameter (confirmed
    platform fact, §4) — the distinct adversarial framing already baked into each role file is what
    carries diversity across lenses, not a per-lens temperature.
+   **Record the `code-review` activation at dispatch** (#28) for each of the two axis critics —
+   `correctness-critic` (Spec) and `code-quality-critic` (Standards); the security critic has no
+   contract row. Run it right before you dispatch the wave; on a host whose bootstrap section
+   records host dispatch ids, right after the host returns that critic's id, passing the id as the
+   second argument in place of `-` (`-` means: no host id, the dispatch is
+   `critic-<axis>-pass-<n>`). It records `selected` and `loaded` (the bundled skill's
+   provenance-verified file hashes) bound to that dispatch. The upstream `code-review` text is
+   **not** injected into either critic packet: it describes both axes, and its two sub-agents
+   are these two dispatches, so each packet keeps only its own axis inputs from step 2:
+   ```
+   python3 - correctness-critic - <<'PY'
+   import json, os, sys
+   from scripts import ctxstore, review_axis
+   run = "$ATLAS_SESSION_ID"
+   st = ctxstore.get_state(".atlas", run)
+   host_id = None if sys.argv[2] == "-" else sys.argv[2]
+   try:
+       rec = review_axis.record_critic_dispatch(
+           ".atlas", run, sys.argv[1], ctxstore.get_refine_passes(".atlas", run),
+           host=os.environ.get("ATLAS_HOST", "antigravity"),
+           archetype=st.get("archetype", "feature"), host_dispatch_id=host_id)
+   except ValueError as exc:
+       print("DISPATCH_ID_INVALID: %s" % exc)
+       raise SystemExit(2)
+   print("CRITIC_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
+   PY
+   ```
+   Run it once with `correctness-critic` and once with `code-quality-critic`. On
+   `DISPATCH_ID_INVALID` nothing was recorded: re-run with the id the host returned.
 4. Each critic **RETURNS its `critic` JSON as its final message and WRITES NOTHING** (read-only
    `plan` — F2; the ROOT persists). A critic's judgment is validated **where it is produced,
    BEFORE persistence** (S4): parse with duplicate-key rejection, then
@@ -449,10 +478,13 @@ if errors:
 # earlier pass can never read as a fresh lens.
 p = ctxstore.get_refine_passes(".atlas", run)
 obj["pass"] = p
-if NAME == "critic_correctness.json":
-    review_axis.verify_critic_axis(obj, "spec", f"critic-spec-pass-{p}", run, role="correctness-critic")
-elif NAME == "critic_code_quality.json":
-    review_axis.verify_critic_axis(obj, "standards", f"critic-standards-pass-{p}", run, role="code-quality-critic")
+# #28: claimed = the axis this critic itself reported, on the dispatch recorded at
+# selection; observed = the axis verifier's check against the axis the root assigned.
+AXIS = {"critic_correctness.json": "spec", "critic_code_quality.json": "standards"}.get(NAME)
+if AXIS is not None:
+    role = review_axis.AXIS_ROLE[AXIS]
+    review_axis.record_critic_claim(".atlas", run, role, p, obj)
+    review_axis.verify_critic_axis(obj, AXIS, review_axis.axis_dispatch_id(AXIS, p), run, role=role)
 ctxstore.write_artifact(".atlas", run, NAME, obj)
 print("PERSISTED " + NAME)
 PY

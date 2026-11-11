@@ -47,6 +47,9 @@ MANDATORY_STAGES: tuple[str, ...] = tuple(
 
 FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
     "intent", "success_criteria", "scope_paths", "verify_cmd", "baseline_sha",
+    # Derived at the freeze from the frozen intent (``grounding.external_fact_question``,
+    # #28): it selects the GROUNDED ``research`` row, so it may not move after it either.
+    "external_fact_question",
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
 
@@ -669,6 +672,11 @@ class RunLedger:
         st["current_state"] = stage
         if framed_updates:
             st.update(framed_updates)
+        if stage == PACKET_FREEZE_STAGE:
+            # #28: the external-fact flag is DERIVED from the intent as it freezes, by
+            # one pure rule -- never authored by a caller, so a supplied value is replaced.
+            from scripts import grounding
+            st["external_fact_question"] = grounding.external_fact_question(st.get("intent"))
         st.setdefault("stages", {})[stage] = {"status": "done", "ts": _now()}
 
         # Canonical log.jsonl append

@@ -1,8 +1,9 @@
 ### GROUNDED
 - **Dispatch `context-scout`** via `Agent(subagent_type="atlas-orchestrator:context-scout", …)`: the
   runtime already auto-loaded `${ATLAS_PLUGIN_ROOT}/agents/context-scout.md` as this subagent's role, so the prompt
-  carries **only** the task packet (intent, repo root = cwd, `scope_paths`, and a max-files cap,
-  e.g. 40 for a small repo) — no role reference, no role body. The scout is
+  carries **only** the task packet (intent, repo root = cwd, `scope_paths`, a max-files cap,
+  e.g. 40 for a small repo, and — when `state.json`'s `external_fact_question` is non-empty — that
+  question, labelled as the external-fact question) — no role reference, no role body. The scout is
   **read-only and cannot write**, so it **returns a grounding digest as
   its final message** (shape in its role file: `relevant_files` / `conventions` / `constraints` /
   `entry_points` / `conflicts` / `untrusted_excerpts` / `index`) — **you persist it**.
@@ -12,10 +13,16 @@
   out of the target repo**, so it needs no subversion of anyone's judgment — a docstring in the
   reviewed code is enough. It therefore goes to disk as data (invariant 5): **`Write`** the
   scout's returned text verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-context.json` with the native
-  `Write` tool, then persist it **from that path**:
+  `Write` tool, then persist it **from that path**.
+  The second argument is the **scout dispatch id** — the dispatch whose digest this is:
+  `scout-grounded-1`, or `scout-grounded-2` for the one retry. A host whose bootstrap section
+  records host dispatch ids passes that recorded id instead. Every GROUNDED activation record
+  (`selected` / `loaded` / `claimed` / `observed` for `domain-modeling` and `research`) is bound
+  to it; a missing or placeholder id is refused (`DISPATCH_ID_INVALID`, nothing written — re-run
+  the block with the right id), never defaulted:
   ```
   # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
-  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" <<'PY'
+  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" scout-grounded-1 <<'PY'
   import json, pathlib, sys
   from scripts import ctxstore, validate, grounding
   try:
@@ -24,7 +31,15 @@
       print("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
       raise SystemExit(2)
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st, raw_digest=raw_digest)
+  # The scout is granted no web fetch on any shipped host, so a flagged external-fact
+  # question is recorded as evidence_missing naming it -- nothing is fabricated.
+  try:
+      digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st,
+                                             raw_digest=raw_digest, host_has_web=False,
+                                             dispatch_id=sys.argv[2] if len(sys.argv) > 2 else "")
+  except ValueError as exc:
+      print("DISPATCH_ID_INVALID: %s" % exc)
+      raise SystemExit(2)
   ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json", digest)
   # state-integrity backstop: the run STATE must still satisfy the `context` schema
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
@@ -91,6 +106,8 @@
     read must never block the machine.
   - **CODED (elite-coder packet) only:** a role receives strictly its own contract rows. They are
     **not** handed to any critic: the critic packet is exactly the four items enumerated at Step 3,
-    and that isolation (F6) is what buys anti-anchoring.
+    and that isolation (F6) is what buys anti-anchoring. The critics' own `code-review` row is
+    recorded at VERIFIED Step 3 (`selected`/`loaded` at dispatch) and Step 3.4 (`claimed`, then
+    `observed` by the axis verifier) without injecting its text.
 - → After the `GROUNDED` call returns, proceed immediately to the **PRE-CODE HUMAN GATE**.
 

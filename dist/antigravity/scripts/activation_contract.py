@@ -12,6 +12,15 @@ Four record layers:
 * ``observed``: deterministic verifier evidence (e.g. red-to-green differential).
 
 Artifact path: ``.atlas/<run_id>/activations.json``.
+
+Dispatch binding (#28 "Activation evidence"): every record names the dispatch that
+served its contract row. :func:`require_dispatch_id` is the one check the root-side
+writers (``grounding``, ``review_axis``) run before they write anything: a missing,
+placeholder (``pending``) or non-token id is refused with ``ValueError``, never
+replaced by a default. The id is the host's own id for the dispatch where the host
+returns one and the run records it (``dispatchlog``, Antigravity's ``conversationId``),
+otherwise the root-assigned id of that dispatch (``scout-grounded-<n>``,
+``critic-<axis>-pass-<n>``).
 """
 from __future__ import annotations
 
@@ -27,6 +36,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from scripts import ctxstore, safewrap, validate  # noqa: E402
+from scripts.dispatchlog import _ID_RE as _DISPATCH_ID_RE  # noqa: E402  (one token rule)
 
 _DEFAULT_REF_ROOT = _ROOT / "references" / "upstream-skills"
 _DEFAULT_PROVENANCE = _DEFAULT_REF_ROOT / "provenance.json"
@@ -39,6 +49,23 @@ _FENCE_OPEN_RE = re.compile(r"\A([`~])\1{2,}[ \t]*(.*)\Z")
 _FENCE_CLOSE_RE = re.compile(r"\A([`~])\1{2,}[ \t]*\Z")
 _KEY_LINE_RE = re.compile(r"\A([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*(.*)\Z")
 _STATUS_COMPLETE_RE = re.compile(r"\bSTATUS[ \t]*:[ \t]*COMPLETE\b", re.IGNORECASE)
+
+
+#: Ids that name no dispatch: a writer that receives one has not been told which dispatch it is.
+_PLACEHOLDER_DISPATCH_IDS = frozenset({"pending"})
+
+
+def require_dispatch_id(dispatch_id) -> str:
+    """Return ``dispatch_id`` if it names a dispatch; raise ``ValueError`` otherwise (pure).
+
+    A dispatch id is a single safe token (the ``dispatchlog`` rule) that is not a
+    placeholder. Refusal, never a default: a record bound to an invented id would
+    read as evidence about a dispatch that never happened.
+    """
+    if not isinstance(dispatch_id, str) or not _DISPATCH_ID_RE.match(dispatch_id) \
+            or dispatch_id.lower() in _PLACEHOLDER_DISPATCH_IDS:
+        raise ValueError("dispatch_id does not name a dispatch: %r" % (dispatch_id,))
+    return dispatch_id
 
 
 def _is_safe_relative_path(path_str: str) -> bool:

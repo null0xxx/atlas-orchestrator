@@ -485,14 +485,22 @@ refine-pass counter).
 - Classify the task (bugfix / feature / refactor / test) and confirm the target is a code tree.
   This is bookkeeping — no subagent, no pause.
 - `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","TRIAGED", archetype="<class>")`.
+- **External-fact flag (derived, #28).** That same TRIAGED call freezes the packet, and the Run
+  Ledger derives `external_fact_question` into `state.json` from the intent as it freezes, by one
+  deterministic rule (`scripts/grounding.py` `external_fact_question`): the request flags a question
+  with the label `external-fact question:`; the question is the text after the first label, up to
+  and including the first `?` (or the end of that line). No label: the field is `""`. You never
+  write or edit this field — the ledger refuses it after the freeze. A non-empty flag selects the
+  GROUNDED `research` row.
 - → After that call returns, proceed immediately to **GROUNDED**.
 
 ### GROUNDED
 - **Dispatch `context-scout`** via `task(subagent_type="context-scout",
   description="ground the run against the repo", prompt=<task packet ONLY>)`: opencode already
   auto-loaded its role file (from opencode's agent directory) as this subagent's system prompt, so the prompt
-  carries **only** the task packet (intent, repo root = cwd, `scope_paths`, and a max-files cap,
-  e.g. 40 for a small repo) — no role reference, no role body. The scout is
+  carries **only** the task packet (intent, repo root = cwd, `scope_paths`, a max-files cap,
+  e.g. 40 for a small repo, and — when `state.json`'s `external_fact_question` is non-empty — that
+  question, labelled as the external-fact question) — no role reference, no role body. The scout is
   **read-only and cannot write**, so it **returns a grounding digest as
   its final message** (shape in its role file: `relevant_files` / `conventions` / `constraints` /
   `entry_points` / `conflicts` / `untrusted_excerpts` / `index`) — **you persist it**.
@@ -502,10 +510,16 @@ refine-pass counter).
   out of the target repo**, so it needs no subversion of anyone's judgment — a docstring in the
   reviewed code is enough. It therefore goes to disk as data (invariant 5): **`Write`** the
   scout's returned text verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-context.json` with the native
-  `Write` tool, then persist it **from that path**:
+  `Write` tool, then persist it **from that path**.
+  The second argument is the **scout dispatch id** — the dispatch whose digest this is:
+  `scout-grounded-1`, or `scout-grounded-2` for the one retry. A host whose bootstrap section
+  records host dispatch ids passes that recorded id instead. Every GROUNDED activation record
+  (`selected` / `loaded` / `claimed` / `observed` for `domain-modeling` and `research`) is bound
+  to it; a missing or placeholder id is refused (`DISPATCH_ID_INVALID`, nothing written — re-run
+  the block with the right id), never defaulted:
   ```
   # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
-  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" <<'PY'
+  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" scout-grounded-1 <<'PY'
   import json, pathlib, sys
   from scripts import ctxstore, validate, grounding
   try:
@@ -514,7 +528,15 @@ refine-pass counter).
       print("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
       raise SystemExit(2)
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st, raw_digest=raw_digest)
+  # The scout is granted no web fetch on any shipped host, so a flagged external-fact
+  # question is recorded as evidence_missing naming it -- nothing is fabricated.
+  try:
+      digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st,
+                                             raw_digest=raw_digest, host_has_web=False,
+                                             dispatch_id=sys.argv[2] if len(sys.argv) > 2 else "")
+  except ValueError as exc:
+      print("DISPATCH_ID_INVALID: %s" % exc)
+      raise SystemExit(2)
   ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json", digest)
   # state-integrity backstop: the run STATE must still satisfy the `context` schema
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
@@ -581,7 +603,9 @@ refine-pass counter).
     read must never block the machine.
   - **CODED (elite-coder packet) only:** a role receives strictly its own contract rows. They are
     **not** handed to any critic: the critic packet is exactly the four items enumerated at Step 3,
-    and that isolation (F6) is what buys anti-anchoring.
+    and that isolation (F6) is what buys anti-anchoring. The critics' own `code-review` row is
+    recorded at VERIFIED Step 3 (`selected`/`loaded` at dispatch) and Step 3.4 (`claimed`, then
+    `observed` by the axis verifier) without injecting its text.
 - → After the `GROUNDED` call returns, proceed immediately to the **PRE-CODE HUMAN GATE**.
 
 ### PRE-CODE HUMAN GATE  (SAFE-1 / OPS-4 — before any mutation of a real tree)
@@ -1143,6 +1167,35 @@ lens 3, `subagent_type="security-critic"`):
    body: the role is already loaded by dispatch identity (§2). The `task` tool exposes no
    per-dispatch `temperature` — the distinct adversarial framing already baked into each role file
    is what carries diversity across lenses, not a per-lens temperature.
+   **Record the `code-review` activation at dispatch** (#28) for each of the two axis critics —
+   `correctness-critic` (Spec) and `code-quality-critic` (Standards); the security critic has no
+   contract row. Run it right before you dispatch the wave; on a host whose bootstrap section
+   records host dispatch ids, right after the host returns that critic's id, passing the id as the
+   second argument in place of `-` (`-` means: no host id, the dispatch is
+   `critic-<axis>-pass-<n>`). It records `selected` and `loaded` (the bundled skill's
+   provenance-verified file hashes) bound to that dispatch. The upstream `code-review` text is
+   **not** injected into either critic packet: it describes both axes, and its two sub-agents
+   are these two dispatches, so each packet keeps only its own axis inputs from step 2:
+   ```
+   python3 - correctness-critic - <<'PY'
+   import json, os, sys
+   from scripts import ctxstore, review_axis
+   run = "$ATLAS_SESSION_ID"
+   st = ctxstore.get_state(".atlas", run)
+   host_id = None if sys.argv[2] == "-" else sys.argv[2]
+   try:
+       rec = review_axis.record_critic_dispatch(
+           ".atlas", run, sys.argv[1], ctxstore.get_refine_passes(".atlas", run),
+           host=os.environ.get("ATLAS_HOST", "antigravity"),
+           archetype=st.get("archetype", "feature"), host_dispatch_id=host_id)
+   except ValueError as exc:
+       print("DISPATCH_ID_INVALID: %s" % exc)
+       raise SystemExit(2)
+   print("CRITIC_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
+   PY
+   ```
+   Run it once with `correctness-critic` and once with `code-quality-critic`. On
+   `DISPATCH_ID_INVALID` nothing was recorded: re-run with the id the host returned.
 4. Each critic **RETURNS its `critic` JSON as its final message and WRITES NOTHING** (read-only
    `plan` — F2; the ROOT persists). A critic's judgment is validated **where it is produced,
    BEFORE persistence** (S4): parse with duplicate-key rejection, then
@@ -1219,10 +1272,13 @@ if errors:
 # earlier pass can never read as a fresh lens.
 p = ctxstore.get_refine_passes(".atlas", run)
 obj["pass"] = p
-if NAME == "critic_correctness.json":
-    review_axis.verify_critic_axis(obj, "spec", f"critic-spec-pass-{p}", run, role="correctness-critic")
-elif NAME == "critic_code_quality.json":
-    review_axis.verify_critic_axis(obj, "standards", f"critic-standards-pass-{p}", run, role="code-quality-critic")
+# #28: claimed = the axis this critic itself reported, on the dispatch recorded at
+# selection; observed = the axis verifier's check against the axis the root assigned.
+AXIS = {"critic_correctness.json": "spec", "critic_code_quality.json": "standards"}.get(NAME)
+if AXIS is not None:
+    role = review_axis.AXIS_ROLE[AXIS]
+    review_axis.record_critic_claim(".atlas", run, role, p, obj)
+    review_axis.verify_critic_axis(obj, AXIS, review_axis.axis_dispatch_id(AXIS, p), run, role=role)
 ctxstore.write_artifact(".atlas", run, NAME, obj)
 print("PERSISTED " + NAME)
 PY

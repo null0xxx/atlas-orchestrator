@@ -11,6 +11,28 @@ Acceptance criteria:
 3. A repository without standards documents reviews against the baseline only and
    records that.
 4. Existing schema enforcement and dimension rules still pass.
+
+Four-layer evidence for ``code-review`` (#28 "Activation evidence", gap 1). The upstream
+skill's two parallel sub-agents ARE the two Atlas critic dispatches (the spec's role note),
+and its own orchestrating half is what this module does deterministically: assemble one
+packet per axis and check the axis that comes back. So the root records, per axis critic
+dispatch:
+
+* ``selected`` and ``loaded`` at dispatch (:func:`record_critic_dispatch`): the contract
+  row, and ``activation_contract.resolve_skill_load`` of the bundled skill with that
+  dispatch's id -- the provenance-verified record (file sha256/bytes) of the bytes this
+  module implements. ``details.injected`` is ``False`` by design: the upstream text
+  describes BOTH axes, so it never enters a critic packet (B10d, #54); each packet keeps
+  only its own axis inputs.
+* ``claimed`` from the critic's returned object (:func:`record_critic_claim`): the axis
+  the critic itself reported, bound to the dispatch recorded at selection. No reported
+  axis, or no recorded dispatch, is no claim -- never a defaulted one.
+* ``observed`` only from :func:`verify_critic_axis`, keyed on the root-assigned axis id
+  :func:`axis_dispatch_id` (``critic-<axis>-pass-<n>``).
+
+The dispatch id of the first three is the host's own id where the host returns one and
+the run records it (``dispatchlog``), otherwise the axis id; ``details.axis_dispatch_id``
+always carries the axis id, which joins all four layers.
 """
 from __future__ import annotations
 
@@ -24,6 +46,10 @@ if str(_ROOT) not in sys.path:
 from scripts import activation_contract, safewrap  # noqa: E402
 
 _MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
+
+#: The two review axes and the critic role the root assigns each one to (#28 "Critic contexts").
+AXIS_ROLE: dict[str, str] = {"spec": "correctness-critic", "standards": "code-quality-critic"}
+ROLE_AXIS: dict[str, str] = {r: a for a, r in AXIS_ROLE.items()}
 
 FOWLER_SMELL_BASELINE: tuple[dict[str, str], ...] = (
     {"name": "Mysterious Name", "fix": "rename it; if no honest name comes, the design's murky."},
@@ -237,3 +263,85 @@ def verify_critic_axis(
             "expected_axis": expected,
             "reported_axis": reported,
         }
+
+
+# --------------------------------------------------------------------------- Seam 4: Dispatch Activation Records
+def axis_dispatch_id(axis: str, pass_no: int) -> str:
+    """The root-assigned id of an axis critic dispatch, ``critic-<axis>-pass-<n>`` (pure)."""
+    if axis not in AXIS_ROLE:
+        raise ValueError("not a review axis: %r" % (axis,))
+    if not isinstance(pass_no, int) or isinstance(pass_no, bool) or pass_no < 0:
+        raise ValueError("refine pass must be a non-negative int: %r" % (pass_no,))
+    return f"critic-{axis}-pass-{pass_no}"
+
+
+def record_critic_dispatch(
+    base_dir: str,
+    run_id: str,
+    role: str,
+    pass_no: int,
+    *,
+    host: str,
+    archetype: str = "feature",
+    host_dispatch_id: str | None = None,
+    reference_root: pathlib.Path | None = None,
+    provenance_path: pathlib.Path | None = None,
+) -> dict:
+    """Record ``selected`` then ``loaded`` for one axis critic dispatch (see module docstring).
+
+    Refuses (``ValueError``, nothing written) a role that is not an axis critic and a
+    ``host_dispatch_id`` that does not name a dispatch. A bundle that fails provenance
+    records ``loaded: MISSING`` and returns normally (advisory, fail-open).
+    """
+    axis = ROLE_AXIS.get(role)
+    if axis is None:
+        raise ValueError("not a review-axis critic: %r" % (role,))
+    axis_id = axis_dispatch_id(axis, pass_no)
+    did = axis_id if host_dispatch_id is None else activation_contract.require_dispatch_id(host_dispatch_id)
+    rows = activation_contract.get_contract_entries("VERIFIED", role, archetype=archetype, host=host)
+    joined = {"axis": axis, "axis_dispatch_id": axis_id}
+    loaded_status = None
+    for row in rows:
+        activation_contract.record_activation(base_dir, run_id, "selected", {
+            "skill": row["skill"], "stage": row["stage"], "role": row["role"],
+            "trigger": row["trigger"], "status": row["status"], "dispatch_id": did,
+            "details": dict(joined),
+        })
+        if row["status"] != "SELECTED":
+            continue
+        rec = activation_contract.resolve_skill_load(
+            row["skill"], did, reference_root=reference_root, provenance_path=provenance_path)
+        rec["details"] = dict(joined, injected=False)
+        activation_contract.record_activation(base_dir, run_id, "loaded", rec)
+        loaded_status = rec["status"]
+    return {"dispatch_id": did, "axis_dispatch_id": axis_id, "axis": axis,
+            "skills": [r["skill"] for r in rows], "loaded_status": loaded_status}
+
+
+def record_critic_claim(base_dir: str, run_id: str, role: str, pass_no: int, critic_obj) -> dict | None:
+    """Record the axis the critic reported as ``claimed`` on its recorded dispatch.
+
+    Returns the claimed entry, or ``None`` (nothing written) when the critic reported no
+    axis or no ``selected`` record names this role's dispatch for ``pass_no``.
+    """
+    axis = ROLE_AXIS.get(role)
+    if axis is None:
+        raise ValueError("not a review-axis critic: %r" % (role,))
+    reported = critic_obj.get("axis") if isinstance(critic_obj, dict) else None
+    if not isinstance(reported, str) or not reported.strip():
+        return None
+    axis_id = axis_dispatch_id(axis, pass_no)
+    ledger = activation_contract.load_activations(base_dir, run_id)
+    bound = [e for e in ledger.get("selected", []) if isinstance(e, dict)
+             and e.get("skill") == "code-review" and e.get("role") == role
+             and isinstance(e.get("details"), dict) and e["details"].get("axis_dispatch_id") == axis_id]
+    if not bound:
+        return None
+    entry = {
+        "skill": "code-review", "stage": "VERIFIED", "role": role, "status": "CLAIMED",
+        "dispatch_id": bound[-1]["dispatch_id"], "axis": reported.strip().lower(),
+        "details": {"axis_dispatch_id": axis_id},
+    }
+    if not activation_contract.record_activation(base_dir, run_id, "claimed", entry):
+        return None
+    return entry

@@ -30,7 +30,8 @@
       "baseline_sha": "str"
     },
     "optional": {
-      "clarify_resolution": "str"
+      "clarify_resolution": "str",
+      "external_fact_question": "str"
     },
     "formats": {
       "baseline_sha": "([0-9a-fA-F]{7,40})?"
