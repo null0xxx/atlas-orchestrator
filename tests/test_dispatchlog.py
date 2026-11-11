@@ -37,8 +37,10 @@ class _Run(unittest.TestCase):
 
 class TestRecord(_Run):
     def test_record_appends_role_model_and_dispatch_id_to_the_active_run(self):
-        dispatchlog.record(self.base, self.session, "context-scout", "flash", "6447da33-01a9", "antigravity")
-        dispatchlog.record(self.base, self.session, "elite-coder", "pro", "77aa-01", "antigravity")
+        dispatchlog.record(self.base, self.session, "context-scout", "flash", "6447da33-01a9", "antigravity",
+                           assigned_id="scout-grounded-1")
+        dispatchlog.record(self.base, self.session, "elite-coder", "pro", "77aa-01", "antigravity",
+                           assigned_id="coder-pass-0")
         records = dispatchlog.load(self.base, self.session)
         self.assertEqual([(r["seq"], r["role"], r["model"], r["tier"], r["tier_source"],
                            r["model_id"], r["model_id_reason"], r["dispatch_id"], r["host"], r["stage"])
@@ -54,14 +56,15 @@ class TestRecord(_Run):
         for tier in dispatchlog.TIERS:
             with self.subTest(tier=tier), self.assertRaises(ValueError) as ctx:
                 dispatchlog.record(self.base, self.session, "context-scout", tier, "id-" + tier,
-                                   "antigravity", model_id=tier)
+                                   "antigravity", model_id=tier, assigned_id="scout-grounded-1")
             self.assertIn("not proof of concrete model execution", str(ctx.exception))
         with self.assertRaises(ValueError):
             dispatchlog.record(self.base, self.session, "context-scout", "flash", "id-c",
-                               "antigravity", model_id="gemini-2.5-flash")
+                               "antigravity", model_id="gemini-2.5-flash", assigned_id="scout-grounded-1")
         with self.assertRaises(ValueError):
             dispatchlog.record(self.base, self.session, "context-scout", "flash", "id-r",
-                               "antigravity", model_id="unavailable", model_id_reason="   ")
+                               "antigravity", model_id="unavailable", model_id_reason="   ",
+                               assigned_id="scout-grounded-1")
         self.assertEqual(dispatchlog.load(self.base, self.session), [])
 
     def test_no_records_reads_as_empty(self):
@@ -81,7 +84,8 @@ class TestRecord(_Run):
     def test_a_dispatch_id_is_recorded_once(self):
         dispatchlog.record(self.base, self.session, "planner", "pro", "id1", "antigravity")
         with self.assertRaises(ValueError):
-            dispatchlog.record(self.base, self.session, "security-critic", "pro", "id1", "antigravity")
+            dispatchlog.record(self.base, self.session, "security-critic", "pro", "id1", "antigravity",
+                               assigned_id="critic-security-pass-0")
         self.assertEqual(len(dispatchlog.load(self.base, self.session)), 1)
 
     def test_a_corrupt_record_file_fails_closed(self):
@@ -97,7 +101,8 @@ class TestCheck(unittest.TestCase):
         good = {"seq": 1, "role": "context-scout", "model": "flash", "tier": "flash",
                 "tier_source": "host-requested-tier", "model_id": "unavailable",
                 "model_id_reason": dispatchlog.ANTIGRAVITY_MODEL_ID_REASON,
-                "dispatch_id": "a", "host": "antigravity", "stage": "GROUNDED"}
+                "dispatch_id": "a", "host": "antigravity", "stage": "GROUNDED",
+                "assigned_id": "scout-grounded-1"}
         self.assertEqual(dispatchlog.check([good], required_roles=["context-scout"]), [])
         problems = dispatchlog.check([good, dict(good, seq=2), dict(good, seq=3, dispatch_id="b", model=""),
                                       dict(good, seq=4, dispatch_id="c", model_id="flash"),
@@ -119,7 +124,8 @@ class TestCli(_Run):
 
     def test_record_show_and_check(self):
         rc, out, err = self._main(["record", self.base, self.session, "--role", "context-scout",
-                                   "--model", "flash", "--dispatch-id", "abc-1", "--host", "antigravity"])
+                                   "--model", "flash", "--dispatch-id", "abc-1", "--host", "antigravity",
+                                   "--assigned-id", "scout-grounded-1"])
         self.assertEqual(rc, 0, err)
         self.assertIn("DISPATCH_RECORDED", out)
         rc, out, _ = self._main(["show", self.base, self.session])
@@ -157,9 +163,9 @@ class TestSourceAndAssignedId(_Run):
         self.assertEqual((e["source"], e["assigned_id"], e["dispatch_id"]), ("host", "coder-pass-0", "conv-77"))
 
     def test_the_default_source_is_host(self):
-        e = dispatchlog.record(self.base, self.session, "context-scout", "flash", "conv-1", "antigravity")
-        self.assertEqual(e["source"], "host")
-        self.assertNotIn("assigned_id", e)
+        e = dispatchlog.record(self.base, self.session, "context-scout", "flash", "conv-1", "antigravity",
+                               assigned_id="scout-grounded-1")
+        self.assertEqual((e["source"], e["assigned_id"]), ("host", "scout-grounded-1"))
 
     def test_root_assigned_ids_follow_the_role_rule(self):
         good = {"context-scout": "scout-grounded-2", "elite-coder": "coder-pass-1",
@@ -261,10 +267,22 @@ class TestSourceAndAssignedId(_Run):
                                    "--dispatch-id", "other-1", "--source", "root-assigned")[0], 2)
         self.assertEqual(dispatchlog.load(self.base, self.session), [])
 
+    def test_a_role_with_an_id_rule_is_never_recorded_without_its_assigned_id(self):
+        for role in ("context-scout", "elite-coder", "security-critic"):
+            with self.subTest(role=role):
+                with self.assertRaises(ValueError):
+                    dispatchlog.record(self.base, self.session, role, "flash", "conv-" + role, "antigravity")
+        self.assertEqual(dispatchlog.load(self.base, self.session), [])
+
     def test_check_flags_an_unknown_source(self):
-        e = dispatchlog.record(self.base, self.session, "context-scout", "flash", "conv-9", "antigravity")
+        e = dispatchlog.record(self.base, self.session, "context-scout", "flash", "conv-9", "antigravity",
+                               assigned_id="scout-grounded-1")
         self.assertEqual(dispatchlog.check([dict(e, source="guess")]),
                          ["record 1: unknown source 'guess'"])
+        legacy = {k: v for k, v in e.items() if k != "assigned_id"}
+        self.assertEqual(dispatchlog.check([legacy]), ["record 1: no assigned_id for context-scout"])
+        planner = dict(legacy, role="planner")
+        self.assertEqual(dispatchlog.check([planner]), [])
 
 
 if __name__ == "__main__":

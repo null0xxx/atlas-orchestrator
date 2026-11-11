@@ -21,10 +21,11 @@ found none" never reads like "the rule never ran" (absent: a run frozen before t
 existed). A caller-supplied value is overwritten by the rule at freeze and refused after it.
 
 Dispatch binding (#28 gap 3). Every GROUNDED record names the context-scout dispatch whose
-digest it describes. ``dispatch_id`` is a required keyword with no default; it is checked by
-``activation_contract.require_dispatch_id`` before anything is written, so a missing or
-placeholder id is refused (``TypeError``/``ValueError``) instead of being recorded under an
-invented one.
+digest it describes. ``dispatch_id`` is a required keyword with no default; it is resolved by
+``activation_contract.resolve_assigned_id`` before anything is written -- a root-assigned
+``scout-grounded-<n>`` stands for itself, a host id must already be in ``dispatches.json`` --
+so a missing, placeholder or unrecorded id is refused (``TypeError``/``ValueError``) instead of
+being recorded under an invented one. Every record carries ``details.assigned_id``.
 
 Scout claims. ``claimed`` comes from the scout's own returned digest, only for rows that
 were SELECTED: ``domain-modeling`` when it returned glossary terms, ``research`` when it
@@ -173,6 +174,12 @@ def extract_target_glossary(repo_root: pathlib.Path | str) -> list[dict[str, Any
     return sorted(merged.values(), key=lambda t: t["term"].lower())
 
 
+def _record(base: str, run_id: str, assigned: str, layer: str, entry: dict) -> bool:
+    """Record a GROUNDED scout activation joined to its root-assigned id (``details.assigned_id``)."""
+    return activation_contract.record_activation(
+        base, run_id, layer, dict(entry, details=dict(entry.get("details") or {}, assigned_id=assigned)))
+
+
 def evaluate_domain_modeling(
     base: str,
     run_id: str,
@@ -181,16 +188,17 @@ def evaluate_domain_modeling(
     dispatch_id: str,
 ) -> dict[str, Any]:
     """Evaluate domain-modeling contract row at GROUNDED and record activation."""
-    activation_contract.require_dispatch_id(dispatch_id)
+    assigned = activation_contract.resolve_assigned_id(base, run_id, "context-scout", dispatch_id)
     root = pathlib.Path(repo_root)
     domain_docs = find_domain_docs(root)
 
     if domain_docs:
         terms = extract_target_glossary(root)
         # Record selected
-        activation_contract.record_activation(
+        _record(
             base,
             run_id,
+            assigned,
             "selected",
             {
                 "skill": "domain-modeling",
@@ -203,12 +211,13 @@ def evaluate_domain_modeling(
         )
         # Record loaded
         load_rec = activation_contract.resolve_skill_load("domain-modeling", dispatch_id=dispatch_id)
-        activation_contract.record_activation(base, run_id, "loaded", load_rec)
+        _record(base, run_id, assigned, "loaded", load_rec)
 
         # Record observed
-        activation_contract.record_activation(
+        _record(
             base,
             run_id,
+            assigned,
             "observed",
             {
                 "skill": "domain-modeling",
@@ -222,9 +231,10 @@ def evaluate_domain_modeling(
         return {"status": "OBSERVED", "terms": terms}
     else:
         # Record skipped in selected & observed
-        activation_contract.record_activation(
+        _record(
             base,
             run_id,
+            assigned,
             "selected",
             {
                 "skill": "domain-modeling",
@@ -236,9 +246,10 @@ def evaluate_domain_modeling(
                 "trigger": "target contains domain documentation",
             },
         )
-        activation_contract.record_activation(
+        _record(
             base,
             run_id,
+            assigned,
             "observed",
             {
                 "skill": "domain-modeling",
@@ -274,16 +285,17 @@ def evaluate_research(
     findings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate research contract row under host capability constraints and record activation."""
-    activation_contract.require_dispatch_id(dispatch_id)
+    assigned = activation_contract.resolve_assigned_id(base, run_id, "context-scout", dispatch_id)
     question = _research_question(task_packet)
 
     if not question:
         return {"triggered": False, "findings": [], "evidence_missing": []}
 
     # Research is triggered
-    activation_contract.record_activation(
+    _record(
         base,
         run_id,
+        assigned,
         "selected",
         {
             "skill": "research",
@@ -296,13 +308,14 @@ def evaluate_research(
         },
     )
     load_rec = activation_contract.resolve_skill_load("research", dispatch_id=dispatch_id)
-    activation_contract.record_activation(base, run_id, "loaded", load_rec)
+    _record(base, run_id, assigned, "loaded", load_rec)
 
     if host_has_web:
         actual_findings = findings or []
-        activation_contract.record_activation(
+        _record(
             base,
             run_id,
+            assigned,
             "observed",
             {
                 "skill": "research",
@@ -328,9 +341,10 @@ def evaluate_research(
                 "reason": "web tool not available on host",
             }
         ]
-        activation_contract.record_activation(
+        _record(
             base,
             run_id,
+            assigned,
             "observed",
             {
                 "skill": "research",
@@ -360,9 +374,10 @@ def _record_scout_claims(
     dispatch_id: str,
 ) -> None:
     """Record ``claimed`` from the scout's own digest, for SELECTED rows only (advisory)."""
+    assigned = activation_contract.resolve_assigned_id(base, run_id, "context-scout", dispatch_id)
     terms = raw.get("glossary_terms")
     if dm_res.get("status") == "OBSERVED" and isinstance(terms, list) and terms:
-        activation_contract.record_activation(base, run_id, "claimed", {
+        _record(base, run_id, assigned, "claimed", {
             "skill": "domain-modeling", "dispatch_id": dispatch_id, "role": "context-scout",
             "stage": "GROUNDED", "status": "CLAIMED", "details": {"glossary_terms": len(terms)},
         })
@@ -373,7 +388,7 @@ def _record_scout_claims(
     names_q = isinstance(missing, list) and any(
         isinstance(x, dict) and x.get("question") == question for x in missing)
     if (isinstance(found, list) and found) or names_q:
-        activation_contract.record_activation(base, run_id, "claimed", {
+        _record(base, run_id, assigned, "claimed", {
             "skill": "research", "dispatch_id": dispatch_id, "role": "context-scout",
             "stage": "GROUNDED", "status": "CLAIMED", "question": question,
             "details": {"research_findings": len(found) if isinstance(found, list) else 0,

@@ -370,6 +370,14 @@ def record_activation(base: str, run_id: str, layer: str, entry: dict) -> bool:
     if errs:
         sys.stderr.write(f"activation_contract: invalid entry: {errs}\n")
         return False
+    # Every record carries the root-assigned id it joins (dispatches.json `assigned_id`).
+    # A writer that names none bound the record to a root-assigned id itself, so it is that id.
+    details = dict(entry.get("details") or {})
+    details.setdefault("assigned_id", entry["dispatch_id"])
+    if not isinstance(details["assigned_id"], str) or not _DISPATCH_ID_RE.match(details["assigned_id"]):
+        sys.stderr.write("activation_contract: invalid assigned_id: %r\n" % (details["assigned_id"],))
+        return False
+    entry = dict(entry, details=details)
 
     try:
         ledger = load_activations(base, run_id)
@@ -435,6 +443,23 @@ def record_dispatch_rows(base: str, run_id: str, stage: str, role: str, dispatch
     return loaded
 
 
+def resolve_assigned_id(base: str, run_id: str, role: str, dispatch_id: str) -> str:
+    """The root-assigned id a ``role`` dispatch joins (raises ``ValueError``).
+
+    A root-assigned id is its own; a host id must already be in ``dispatches.json`` for
+    that role, whose record names the ``assigned_id`` it stands for.
+    """
+    from scripts import dispatchlog
+    require_dispatch_id(dispatch_id)
+    if dispatchlog.assigned_id_ok(role, dispatch_id):
+        return dispatch_id
+    for rec in dispatchlog.load(base, run_id):
+        if rec.get("dispatch_id") == dispatch_id and rec.get("role") == role and rec.get("assigned_id"):
+            return rec["assigned_id"]
+    raise ValueError("dispatch %r of %s is neither root-assigned nor recorded in dispatches.json"
+                     % (dispatch_id, role))
+
+
 def recorded_dispatch_id(base: str, run_id: str, role: str, key: str, value: str) -> str | None:
     """The dispatch id of the latest ``selected`` record of ``role`` whose ``details[key]`` is ``value``."""
     hits = [e for e in load_activations(base, run_id).get("selected", []) if isinstance(e, dict)
@@ -472,6 +497,7 @@ def record_coder_claims(base: str, run_id: str, pass_no: int, report: str) -> li
     claims = extract_claims("elite-coder", report, did)
     for c in claims:
         c["stage"] = "CODED" if pass_no == 0 else "REFINE"
+        c["details"] = dict(c.get("details") or {}, assigned_id=coder_dispatch_id(pass_no))
         record_activation(base, run_id, "claimed", c)
     return claims
 

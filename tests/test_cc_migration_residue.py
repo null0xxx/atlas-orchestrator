@@ -287,7 +287,10 @@ class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
         for rel in ("dist/antigravity/scripts/contextgraph.py",
                     "dist/antigravity/hooks/init-env.sh",
                     "dist/antigravity/skills/atlas-resume/SKILL.md",
-                    "dist/antigravity/skills/atlas/references/01-claude-code-platform-facts.md"):
+                    "dist/antigravity/skills/atlas/references/01-claude-code-platform-facts.md",
+                    # moved from the caught list below (B10, #28): atlas-resume now splits on
+                    # Antigravity, and its stage files are verbatim slices of its exempt SKILL.md
+                    "dist/antigravity/skills/atlas-resume/references/01-x.md"):
             with self.subTest(rel=rel):
                 self.assertEqual(residue.find_residue_in_text(rel, self.TOKEN), [])
 
@@ -300,12 +303,14 @@ class TestGeneratedBundleCopiesInheritTheTokenExemption(unittest.TestCase):
                                             "ReadMediaFile(x)\n")
         self.assertEqual(len(hits), 1)
 
-    def test_a_non_atlas_split_or_skill_in_the_bundle_is_still_caught(self) -> None:
-        """Pins _ATLAS_SPLIT_PREFIX: only the atlas skill's stage files map to its SKILL.md."""
+    def test_a_non_exempt_split_or_skill_in_the_bundle_is_still_caught(self) -> None:
+        """Pins _SPLIT_RE: a stage file maps only to ITS OWN skill's SKILL.md, so the split of
+        a non-exempt skill stays caught, as does anything that is not a stage file."""
         for rel in ("dist/antigravity/skills/atlas-weave/SKILL.md",
                     "dist/antigravity/skills/atlas-weave/references/01-state-machine.md",
                     "dist/antigravity/skills/other/references/01-x.md",
-                    "dist/antigravity/skills/atlas-resume/references/01-x.md"):
+                    "dist/antigravity/skills/atlas-resume/references/sub/01-x.md",
+                    "dist/antigravity/skills/atlas-resume/notes/01-x.md"):
             with self.subTest(rel=rel):
                 self.assertEqual(len(residue.find_residue_in_text(rel, self.TOKEN)), 1)
 

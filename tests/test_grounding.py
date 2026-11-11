@@ -79,7 +79,7 @@ A registered user or enterprise purchasing items.
             ctxstore.init_run(base, run_id, {"intent": "test glossary"})
 
             res = grounding.evaluate_domain_modeling(
-                base=base, run_id=run_id, repo_root=repo, dispatch_id="d-dm-1"
+                base=base, run_id=run_id, repo_root=repo, dispatch_id="scout-grounded-1"
             )
             self.assertEqual(res["status"], "OBSERVED")
             self.assertEqual(len(res["terms"]), 1)
@@ -110,7 +110,7 @@ A registered user or enterprise purchasing items.
             ctxstore.init_run(base, run_id, {"intent": "test no glossary"})
 
             res = grounding.evaluate_domain_modeling(
-                base=base, run_id=run_id, repo_root=repo, dispatch_id="d-dm-2"
+                base=base, run_id=run_id, repo_root=repo, dispatch_id="scout-grounded-1"
             )
             self.assertEqual(res["status"], "SKIPPED")
             self.assertEqual(res["terms"], [])
@@ -136,7 +136,7 @@ class TestSeam2ResearchEvidence(unittest.TestCase):
             ctxstore.init_run(base, run_id, {"intent": "add helper"})
             res = grounding.evaluate_research(
                 base=base, run_id=run_id, task_packet={"intent": "add helper"}, host_has_web=False,
-                dispatch_id="d-res-none",
+                dispatch_id="scout-grounded-1",
             )
             self.assertFalse(res["triggered"])
 
@@ -156,7 +156,7 @@ class TestSeam2ResearchEvidence(unittest.TestCase):
                     "external_fact_question": "What is status of 418 in RFC 9110?",
                 },
                 host_has_web=True,
-                dispatch_id="d-res-web",
+                dispatch_id="scout-grounded-1",
                 findings=findings,
             )
             self.assertTrue(res["triggered"])
@@ -191,7 +191,7 @@ class TestSeam2ResearchEvidence(unittest.TestCase):
                     "external_fact_question": q,
                 },
                 host_has_web=False,
-                dispatch_id="d-res-noweb",
+                dispatch_id="scout-grounded-1",
             )
             self.assertTrue(res["triggered"])
             self.assertEqual(res["status"], "EVIDENCE_MISSING")
@@ -345,7 +345,7 @@ class TestSeam4GroundScoutDigest(unittest.TestCase):
                 raw_digest=raw_digest,
                 host="antigravity",
                 host_has_web=False,
-                dispatch_id="d-scout-full",
+                dispatch_id="scout-grounded-1",
             )
 
             # Check returned enriched digest
@@ -590,6 +590,9 @@ class TestScoutDispatchBinding(unittest.TestCase):
 
     def test_every_grounded_record_carries_the_scout_dispatch_id(self):
         did = "6447da33-0b1c-4e2f-9a77-5d1e0c3b2a10"
+        from scripts import dispatchlog
+        dispatchlog.record(self.base, self.run, "context-scout", "flash", did, "antigravity",
+                           source="host", assigned_id="scout-grounded-1")
         grounding.ground_scout_digest(
             self.base, self.run, self.repo, self.packet,
             raw_digest={"glossary_terms": [{"term": "Order"}],
@@ -604,6 +607,13 @@ class TestScoutDispatchBinding(unittest.TestCase):
         for layer in ("selected", "loaded", "claimed", "observed"):
             for e in ledger[layer]:
                 self.assertEqual(e["dispatch_id"], did, (layer, e))
+                self.assertEqual(e["details"]["assigned_id"], "scout-grounded-1", (layer, e))
+
+    def test_a_host_scout_id_not_in_dispatches_json_is_refused(self):
+        with self.assertRaises(ValueError):
+            grounding.ground_scout_digest(self.base, self.run, self.repo, self.packet, raw_digest={},
+                                          dispatch_id="conv-unrecorded")
+        self.assertFalse((self.repo / ".atlas" / self.run / "activations.json").exists())
 
     def test_the_scout_claims_only_what_its_digest_reports(self):
         grounding.ground_scout_digest(self.base, self.run, self.repo, self.packet,

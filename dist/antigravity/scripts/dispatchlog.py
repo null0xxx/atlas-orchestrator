@@ -36,10 +36,11 @@ Invariants:
   for the dispatch -- Antigravity's ``conversationId``; the default, as before) or
   ``"root-assigned"`` (the host returned none the root could see, so the id is the
   root's own, by one rule per role -- :func:`assigned_id_ok`: ``scout-grounded-<n>``,
-  ``coder-pass-<n>``, ``critic-<spec|standards|security>-pass-<n>``). A root-assigned
-  record's ``dispatch_id`` IS its ``assigned_id``; a host record may carry the
-  ``assigned_id`` it stands for, which is the id the run's activation records use when
-  they had to be written before the host returned its own (the join key).
+  ``coder-pass-<n>``, ``critic-<spec|standards|security>-pass-<n>``). Every record of a
+  role with such a rule carries ``assigned_id`` (refused otherwise): a root-assigned
+  record's ``dispatch_id`` IS it; a host record names the one it stands for. It is the
+  join key to every activation record's ``details.assigned_id``. The weave-only roles
+  (``planner``, ``integration-critic``) have no rule and are out of the B10 scope.
 - Every host records: the SKILL runs the same ``record`` command at every role
   dispatch. Without ``--model`` the CLI resolves the REQUESTED model from the shipped
   role definition (:func:`requested_model`) and records ``model_id: "unavailable"`` --
@@ -232,6 +233,8 @@ def record(base: str, key: str, role: str, model: str, dispatch_id: str, host: s
     """Validate and append one dispatch record to the run ``key`` resolves to."""
     if source not in SOURCES:
         raise ValueError("source must be one of %s, got %r" % (SOURCES, source))
+    if assigned_id is None and role in _ASSIGNED_RE:
+        raise ValueError("a %s dispatch must name the root-assigned id it joins (assigned_id)" % role)
     if assigned_id is not None and not assigned_id_ok(role, assigned_id):
         raise ValueError("assigned_id %r is not the root-assigned id form for %s" % (assigned_id, role))
     if source == "root-assigned" and assigned_id != dispatch_id:
@@ -280,6 +283,8 @@ def check(records: list[dict], required_roles=()) -> list[str]:
             reason = rec.get("model_id_reason")
             if not isinstance(reason, str) or not reason.strip():
                 problems.append("record %d: model_id is 'unavailable' without model_id_reason" % i)
+        if rec.get("role") in _ASSIGNED_RE and not rec.get("assigned_id"):
+            problems.append("record %d: no assigned_id for %s" % (i, rec.get("role")))
         if "source" in rec and rec["source"] not in SOURCES:
             problems.append("record %d: unknown source %r" % (i, rec["source"]))
         did = rec.get("dispatch_id")

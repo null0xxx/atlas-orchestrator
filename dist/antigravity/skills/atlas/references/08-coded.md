@@ -44,15 +44,6 @@
   **Record the coder's contract rows** below, which runs BEFORE this dispatch; inject each one the
   block names, rendered by `render_skill_injection` (SAFE-2 wrapped), as the **ACTIVE skill** —
   never widens `scope_paths`. A skill recorded `loaded: MISSING` goes out as its advisory gap note.
-- **Bugfix reproduction (`diagnosing-bugs` Phase 1, #28, #43):** on `archetype="bugfix"` runs, before coder execution:
-  the root performs `diagnosing-bugs` phase 1 in a disposable baseline worktree through the restricted runner
-  (`scripts/isolrun.py`) via `scripts/reproduction.py` and records `repro.json` (command, exit code, observed failure,
-  and isolation status) into `.atlas/<run_id>/repro.json` and the activation ledger under `observed`.
-  When the root runner cannot run, the coder fallback executes it in `review_root` and is recorded with `runner="coder"`.
-  If a failing loop cannot be produced, records an advisory `repro-missing`.
-  ```
-  python3 -c "import sys; from scripts import reproduction; reproduction.main(['--session', '$ATLAS_SESSION_ID', '--repo-root', '.'])" 2>/dev/null || true
-  ```
 - **Record the coder's contract rows (#28) — before the dispatch, once per CODED or REFINE pass.**
   One coder dispatch per pass: its id is `coder-pass-<n>` (`n` = the ledger's refine-pass count:
   `0` at CODED, `1` on the first REFINE re-dispatch), or, on a host whose bootstrap section records
@@ -80,6 +71,14 @@
   ```
   `skills` in the printed line are the ACTIVE skills to inject. On `DISPATCH_ID_INVALID` nothing
   was recorded: re-run with the id the host returned.
+- **Coder fallback for phase 1 (bugfix runs whose GROUNDED reproduction printed `REPRO-DEFERRED`
+  only).** The coder performs `diagnosing-bugs` phase 1 first, in its worktree: say so in its
+  packet, and right after the coder's contract rows are recorded for this pass, run the fallback
+  reproduction in `review_root`. It is recorded `observed` at stage CODED under that pass's coder
+  dispatch (it refuses, `REPRO-UNBOUND`, when no coder dispatch is recorded for the pass):
+  ```
+  python3 -m scripts.reproduction --session "$ATLAS_SESSION_ID" --repo-root . --no-root-runner || true
+  ```
 - **Record every role dispatch in `dispatches.json` (#28, every host).** Right after each dispatch
   call returns — the scout at GROUNDED (and its one retry), the coder at every CODED/REFINE pass,
   each of the three critics at VERIFIED — run, from the target repository, the `dispatchlog`

@@ -578,7 +578,7 @@ class TestArchetypeAndPhaseOneRows(unittest.TestCase):
             bug = pathlib.Path(td) / "bug.py"
             bug.write_text("raise SystemExit(1)\n", encoding="utf-8")
             reproduction.execute_reproduction_pipeline(
-                dict(st), session_id=run, repo_root=td, root_runner_available=False,
+                dict(st), session_id=run, repo_root=td, root_runner_available=True,
                 coder_worktree=td, base_dir=base, repro_cmd=["python3", str(bug)])
             activation_contract.record_coder_dispatch(base, run, 0, host="claude",
                                                       archetype=activation_contract.run_archetype(st))
@@ -586,8 +586,52 @@ class TestArchetypeAndPhaseOneRows(unittest.TestCase):
             sel = sorted((e["stage"], e["role"], e["skill"]) for e in ledger["selected"])
             self.assertEqual(sel, [("CODED", "elite-coder", "diagnosing-bugs"), ("CODED", "elite-coder", "tdd"),
                                    ("GROUNDED", "root", "diagnosing-bugs")])
-            (ph1,) = [e for e in ledger["loaded"] if e["dispatch_id"] == "repro-coder"]
+            (ph1,) = [e for e in ledger["loaded"] if e["dispatch_id"] == "repro-root"]
             self.assertEqual((ph1["skill"], ph1["status"]), ("diagnosing-bugs", "LOADED"))
+            (ob,) = [e for e in ledger["observed"] if e["skill"] == "diagnosing-bugs"]
+            self.assertEqual((ob["stage"], ob["role"], ob["dispatch_id"]), ("GROUNDED", "root", "repro-root"))
+
+
+class TestAssignedIdJoin(unittest.TestCase):
+    """Every activation record carries details.assigned_id, joining it to dispatches.json."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.base = self.td.name
+        self.run = ctxstore.start_run(self.base, "sess-join", {"intent": "x"})
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_a_record_without_an_assigned_id_is_bound_to_its_own_dispatch_id(self):
+        self.assertTrue(activation_contract.record_activation(
+            self.base, self.run, "observed", {"skill": "tdd", "dispatch_id": "differential", "status": "MISSING"}))
+        self.assertTrue(activation_contract.record_activation(
+            self.base, self.run, "claimed", {"skill": "tdd", "dispatch_id": "conv-1", "status": "CLAIMED",
+                                             "details": {"assigned_id": "coder-pass-0", "x": 1}}))
+        obs, clm = (activation_contract.load_activations(self.base, self.run)[k] for k in ("observed", "claimed"))
+        self.assertEqual(obs[0]["details"], {"assigned_id": "differential"})
+        self.assertEqual(clm[0]["details"], {"assigned_id": "coder-pass-0", "x": 1})
+
+    def test_a_malformed_assigned_id_is_refused(self):
+        for bad in ("", "two words", 3):
+            with self.subTest(bad=bad):
+                self.assertFalse(activation_contract.record_activation(
+                    self.base, self.run, "claimed", {"skill": "tdd", "dispatch_id": "conv-1", "status": "CLAIMED",
+                                                     "details": {"assigned_id": bad}}))
+        self.assertEqual(activation_contract.load_activations(self.base, self.run)["claimed"], [])
+
+    def test_resolve_assigned_id(self):
+        from scripts import dispatchlog
+        ra = activation_contract.resolve_assigned_id
+        self.assertEqual(ra(self.base, self.run, "context-scout", "scout-grounded-2"), "scout-grounded-2")
+        with self.assertRaises(ValueError):
+            ra(self.base, self.run, "context-scout", "conv-9")
+        dispatchlog.record(self.base, self.run, "context-scout", "flash", "conv-9", "antigravity",
+                           source="host", assigned_id="scout-grounded-1")
+        self.assertEqual(ra(self.base, self.run, "context-scout", "conv-9"), "scout-grounded-1")
+        with self.assertRaises(ValueError):  # recorded for another role
+            ra(self.base, self.run, "elite-coder", "conv-9")
 
 
 class TestCoderDispatchBinding(unittest.TestCase):
@@ -654,6 +698,8 @@ class TestCoderDispatchBinding(unittest.TestCase):
         self.assertEqual(sorted((c["skill"], c["dispatch_id"]) for c in c0),
                          [("diagnosing-bugs", "conv-c0"), ("tdd", "conv-c0")])
         self.assertEqual([(c["skill"], c["dispatch_id"]) for c in c1], [("tdd", "coder-pass-1")])
+        for c in c0:
+            self.assertEqual(c["details"]["assigned_id"], "coder-pass-0")
         self.assertEqual(len(self._ledger()["claimed"]), 3)
 
     def test_a_claim_for_an_unrecorded_pass_is_refused_not_defaulted(self):
@@ -700,6 +746,10 @@ class TestFourLayersPerContractRow(unittest.TestCase):
         ctxstore.advance(self.base, run, "TRIAGED", archetype="bugfix")
         st = ctxstore.get_state(self.base, run)
         q = st["external_fact_question"]
+        if "context-scout" in host_ids:
+            from scripts import dispatchlog
+            dispatchlog.record(self.base, run, "context-scout", "flash", host_ids["context-scout"],
+                               "antigravity", source="host", assigned_id="scout-grounded-1")
         self.grounding.ground_scout_digest(
             self.base, run, self.repo, st, dispatch_id=host_ids.get("context-scout", "scout-grounded-1"),
             raw_digest={"glossary_terms": [{"term": "Adder"}],
@@ -709,7 +759,7 @@ class TestFourLayersPerContractRow(unittest.TestCase):
         bug = self.repo / "bug.py"
         bug.write_text("raise SystemExit(1)\n", encoding="utf-8")
         reproduction.execute_reproduction_pipeline(
-            dict(st), session_id=run, repo_root=self.repo, root_runner_available=False,
+            dict(st), session_id=run, repo_root=self.repo, root_runner_available=True,
             coder_worktree=self.repo, base_dir=self.base, repro_cmd=["python3", str(bug)])
         report = "```activation-claim\nskill: diagnosing-bugs\n```\nSTATUS: COMPLETE\n"
         for p in (0, 1):  # CODED, then one REFINE re-dispatch
@@ -754,7 +804,7 @@ class TestFourLayersPerContractRow(unittest.TestCase):
             ("tdd", "CODED", "elite-coder"), ("tdd", "REFINE", "elite-coder")])
         ledger = activation_contract.load_activations(self.base, run)
         #: observed for the coder rows is written by a root verifier under its own id
-        verifier_ids = {"tdd": {"differential"}, "diagnosing-bugs": {"repro-root", "repro-coder"}}
+        verifier_ids = {"tdd": {"differential"}, "diagnosing-bugs": {"repro-root"}}
         for row in expected:
             with self.subTest(skill=row["skill"], stage=row["stage"], role=row["role"]):
                 sels = [s for s in ledger["selected"] if (s["skill"], s["role"], s["stage"], s["status"])
@@ -782,10 +832,14 @@ class TestFourLayersPerContractRow(unittest.TestCase):
                 self.assertIn(ob["status"], ("OBSERVED", "EVIDENCE_MISSING"))
         coder_ids = sorted({s["dispatch_id"] for s in ledger["selected"] if s["role"] == "elite-coder"})
         self.assertEqual(len(coder_ids), 2, coder_ids)
+        joins = {"scout-grounded-1", "coder-pass-0", "coder-pass-1", "critic-spec-pass-0",
+                 "critic-standards-pass-0", "critic-spec-pass-1", "critic-standards-pass-1",
+                 "differential", "repro-root"}
         for layer in ("selected", "loaded", "claimed", "observed"):
             for e in ledger[layer]:
                 self.assertNotIn(e["dispatch_id"], ("d-scout", "pending", "render", "coder-dispatch", ""),
                                  (layer, e))
+                self.assertIn(e["details"]["assigned_id"], joins, (layer, e))
 
     def test_root_assigned_dispatch_ids_bind_all_four_layers(self):
         run, st = self._run({})
@@ -797,7 +851,7 @@ class TestFourLayersPerContractRow(unittest.TestCase):
                              "elite-coder-refine": "1a2b3c4d-coder2"})
         self._assert_four_layers(run, st)
         ledger = activation_contract.load_activations(self.base, run)
-        self.assertEqual(sorted({e["dispatch_id"] for e in ledger["loaded"]} - {"repro-coder"}),
+        self.assertEqual(sorted({e["dispatch_id"] for e in ledger["loaded"]} - {"repro-root"}),
                          ["1a2b3c4d-coder", "1a2b3c4d-coder2", "1a2b3c4d-scout", "1a2b3c4d-spec",
                           "1a2b3c4d-std", "critic-spec-pass-1", "critic-standards-pass-1"])
 
@@ -865,16 +919,28 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
             m = re.search(r"-m scripts\.dispatchlog record .* --role ([a-z-]+) .*--assign$", line.strip())
             if m:
                 lines.setdefault(m.group(1), []).append(line.strip())
-            elif "reproduction.main(" in line:
-                lines.setdefault("reproduction", []).append(line.strip())
+            elif "-m scripts.reproduction" in line:
+                key = "reproduction-fallback" if "--no-root-runner" in line else "reproduction"
+                lines.setdefault(key, []).append(line.strip())
         return lines
 
     def test_every_host_records_every_role_dispatch(self):
         for host in _SKILLS:
             with self.subTest(host=host):
                 lines = self._shell_lines(host)
-                for role in self._ROLES:
+                for role in self._ROLES + ("reproduction", "reproduction-fallback"):
                     self.assertEqual(len(lines.get(role, [])), 1, (host, role, lines.get(role)))
+
+    def test_phase_one_runs_at_grounded_before_the_pre_code_gate(self):
+        text = _skill_text(self._ROOT, _SKILLS["claude"])
+        grounded = text.index("### GROUNDED")
+        gate = text.index("### PRE-CODE HUMAN GATE")
+        coded = text.index("### CODED")
+        root_line = next(ln for ln in text.splitlines() if "-m scripts.reproduction" in ln
+                         and "--no-root-runner" not in ln)
+        fallback = next(ln for ln in text.splitlines() if "--no-root-runner" in ln)
+        self.assertTrue(grounded < text.index(root_line) < gate)
+        self.assertTrue(coded < text.index(fallback))
 
     def test_every_host_runs_the_same_recording_blocks(self):
         for key in self._NEEDLES:
@@ -943,6 +1009,9 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
         self.assertTrue(q)
         digest = {"glossary_terms": [{"term": "Adder"}],
                   "evidence_missing": [{"question": q, "reason": "no web fetch"}]}
+        if "context-scout" in ids:  # the shipped scout record, host-id form, before the digest
+            self._sh(self._shell_lines("claude")["context-scout"][0]
+                     + " --dispatch-id %s --source host" % ids["context-scout"], self._SESSION)
         proc = self._exec("grounded", self._scratch("digest.json", digest), ids.get("context-scout", "scout-grounded-1"))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         for role, name, axis in (("correctness-critic", "critic_correctness.json", "spec"),
@@ -1082,7 +1151,7 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
             rows += activation_contract.get_contract_entries("VERIFIED", role, arch, host="claude")
         self.assertEqual(len(rows), 9)
         assigned = {r["assigned_id"] for r in records}
-        verifier = {"differential", "repro-root", "repro-coder"}
+        verifier = {"differential", "repro-root"}
         for row in rows:
             with self.subTest(skill=row["skill"], stage=row["stage"], role=row["role"]):
                 sels = [x for x in ledger["selected"] if (x["skill"], x["stage"], x["role"], x["status"])
@@ -1101,4 +1170,9 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
         for layer in ("selected", "loaded", "claimed", "observed"):
             for e in ledger[layer]:
                 self.assertIn(e["dispatch_id"], assigned | verifier, (layer, e))
+                self.assertIn(e["details"]["assigned_id"], assigned | verifier, (layer, e))
+        for r in records:
+            self.assertTrue(r["assigned_id"])
+        (ph1,) = [o for o in ledger["observed"] if o["skill"] == "diagnosing-bugs"]
+        self.assertEqual((ph1["stage"], ph1["role"], ph1["dispatch_id"]), ("GROUNDED", "root", "repro-root"))
 

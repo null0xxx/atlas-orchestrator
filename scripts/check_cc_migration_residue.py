@@ -186,9 +186,13 @@ _KIMI_TOKEN_EXEMPT_PREFIX = "tests/"
 
 
 #: A generated host bundle (``scripts/hostbundle.py``) copies exempt sources under
-#: ``dist/<host>/``; the atlas skill is split there into ``skills/atlas/references/*.md``.
+#: ``dist/<host>/``; a skill over the host's SKILL.md load limit is split there into
+#: ``skills/<name>/references/*.md`` stage files, each a verbatim slice of that skill's
+#: ``SKILL.md`` -- so a stage file stands for (and inherits the exemption of) exactly its
+#: own skill's SKILL.md, and nothing more (atlas-resume began splitting on Antigravity
+#: when the bootstrap preamble grew past its 24000-byte limit, B10 #28).
 _BUNDLE_PREFIX = "dist/"
-_ATLAS_SPLIT_PREFIX = "skills/atlas/references/"
+_SPLIT_RE = re.compile(r"skills/([a-z0-9-]+)/references/[^/]+\.md")
 
 
 #: The shared host templates (B8, ``scripts/hostbundle.py``) render the first-party
@@ -199,8 +203,8 @@ _TEMPLATE_RE = re.compile(r"references/host-sources/skills/([a-z0-9-]+)\.md\.tmp
 def _bundle_source(relpath: str) -> str:
     """Map a generated or template path back to the source it stands for (pure).
 
-    ``dist/<host>/<path>`` -> ``<path>``; a split atlas stage file
-    ``skills/atlas/references/<n>.md`` -> ``skills/atlas/SKILL.md``; a shared skill
+    ``dist/<host>/<path>`` -> ``<path>``; a split stage file
+    ``skills/<name>/references/<n>.md`` -> ``skills/<name>/SKILL.md``; a shared skill
     template ``references/host-sources/skills/<name>.md.tmpl`` ->
     ``skills/<name>/SKILL.md``. Any other path is returned unchanged. Only the
     KIMI-token exemption consults this mapping: every other pattern still scans
@@ -215,8 +219,9 @@ def _bundle_source(relpath: str) -> str:
     if len(parts) < 3:
         return relpath
     source = parts[2]
-    if source.startswith(_ATLAS_SPLIT_PREFIX):
-        return "skills/atlas/SKILL.md"
+    split = _SPLIT_RE.fullmatch(source)
+    if split:
+        return "skills/%s/SKILL.md" % split.group(1)
     return source
 
 

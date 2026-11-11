@@ -868,6 +868,22 @@ refine-pass counter).
     "from scripts import ctxevents, ctxstore; ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID'), 'tool_call', {'tool': 'Agent', 'stage': 'GROUNDED'})" \
     || true    # a failed marker only surfaces PARTIAL at OUTPUT; it never blocks the machine
   ```
+- **Bugfix reproduction — `diagnosing-bugs` phase 1, root runner (#28, #43).** After the scout
+  digest is persisted and before the PRE-CODE HUMAN GATE, so the human sees the reproduction
+  before approving any code. Run it on every run; it reads the frozen `archetype` and prints
+  `REPRO-NOT-APPLICABLE` (recording nothing) unless the run is a bugfix. On a bugfix run the root
+  reproduces in a disposable baseline worktree through the restricted runner (`scripts/isolrun.py`),
+  writes `repro.json` (command, exit code, observed failure, isolation status) and records the
+  phase-1 row `selected`, `loaded` and `observed` at stage GROUNDED. `REPRODUCED` and
+  `REPRO-MISSING` (no failing loop: an advisory `repro-missing`) are final; `REPRO-DEFERRED` means
+  the root runner could not run it, and the coder performs phase 1 at CODED instead:
+  ```
+<!-- atlas-host: claude opencode -->
+  python3 -m scripts.reproduction --session "$ATLAS_SESSION_ID" --repo-root . || true
+<!-- atlas-host: codex -->
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.reproduction --session "<run-id>" --repo-root . || true
+<!-- atlas-host-end -->
+  ```
 - **Contract-driven skill activation (replaces keyword ranking, #28, #41).** The data-driven
   activation contract (`scripts/activation_contract.py`) replaces keyword ranking. One seam
   returns, for the run state (its frozen `archetype`) and host capability profile, the skills to
@@ -896,7 +912,9 @@ refine-pass counter).
 ### PRE-CODE HUMAN GATE  (SAFE-1 / OPS-4 — before any mutation of a real tree)
 This is the one place you look *before* leaping. Synthesize a concise **change plan preview**
 inline from the frozen intent + `success_criteria` + the grounding digest: which files under
-`scope_paths` will change, the approach, and the `verify_cmd` that will judge it. A preview is
+`scope_paths` will change, the approach, and the `verify_cmd` that will judge it — and, on a bugfix
+run, the GROUNDED reproduction from `repro.json` (command, exit code and observed failure, or
+`repro-missing` / `deferred-to-coder`), so the change is approved against the failure it fixes. A preview is
 multi-line prose quoting file names and code, so it **cannot** live in a one-line Python literal
 <!-- atlas-host: claude opencode -->
 (invariant 5): **`Write`** it verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-plan.md` with the native
@@ -1073,15 +1091,6 @@ Then branch on the run mode:
   **Record the coder's contract rows** below, which runs BEFORE this dispatch; inject each one the
   block names, rendered by `render_skill_injection` (SAFE-2 wrapped), as the **ACTIVE skill** —
   never widens `scope_paths`. A skill recorded `loaded: MISSING` goes out as its advisory gap note.
-- **Bugfix reproduction (`diagnosing-bugs` Phase 1, #28, #43):** on `archetype="bugfix"` runs, before coder execution:
-  the root performs `diagnosing-bugs` phase 1 in a disposable baseline worktree through the restricted runner
-  (`scripts/isolrun.py`) via `scripts/reproduction.py` and records `repro.json` (command, exit code, observed failure,
-  and isolation status) into `.atlas/<run_id>/repro.json` and the activation ledger under `observed`.
-  When the root runner cannot run, the coder fallback executes it in `review_root` and is recorded with `runner="coder"`.
-  If a failing loop cannot be produced, records an advisory `repro-missing`.
-  ```
-  python3 -c "import sys; from scripts import reproduction; reproduction.main(['--session', '$ATLAS_SESSION_ID', '--repo-root', '.'])" 2>/dev/null || true
-  ```
 - **Record the coder's contract rows (#28) — before the dispatch, once per CODED or REFINE pass.**
   One coder dispatch per pass: its id is `coder-pass-<n>` (`n` = the ledger's refine-pass count:
   `0` at CODED, `1` on the first REFINE re-dispatch), or, on a host whose bootstrap section records
@@ -1113,6 +1122,18 @@ Then branch on the run mode:
   ```
   `skills` in the printed line are the ACTIVE skills to inject. On `DISPATCH_ID_INVALID` nothing
   was recorded: re-run with the id the host returned.
+- **Coder fallback for phase 1 (bugfix runs whose GROUNDED reproduction printed `REPRO-DEFERRED`
+  only).** The coder performs `diagnosing-bugs` phase 1 first, in its worktree: say so in its
+  packet, and right after the coder's contract rows are recorded for this pass, run the fallback
+  reproduction in `review_root`. It is recorded `observed` at stage CODED under that pass's coder
+  dispatch (it refuses, `REPRO-UNBOUND`, when no coder dispatch is recorded for the pass):
+  ```
+<!-- atlas-host: claude opencode -->
+  python3 -m scripts.reproduction --session "$ATLAS_SESSION_ID" --repo-root . --no-root-runner || true
+<!-- atlas-host: codex -->
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.reproduction --session "<run-id>" --repo-root . --no-root-runner || true
+<!-- atlas-host-end -->
+  ```
 - **Record every role dispatch in `dispatches.json` (#28, every host).** Right after each dispatch
   call returns — the scout at GROUNDED (and its one retry), the coder at every CODED/REFINE pass,
   each of the three critics at VERIFIED — run, from the target repository, the `dispatchlog`

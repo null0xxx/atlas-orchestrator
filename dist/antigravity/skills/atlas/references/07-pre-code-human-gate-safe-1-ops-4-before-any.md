@@ -1,7 +1,9 @@
 ### PRE-CODE HUMAN GATE  (SAFE-1 / OPS-4 — before any mutation of a real tree)
 This is the one place you look *before* leaping. Synthesize a concise **change plan preview**
 inline from the frozen intent + `success_criteria` + the grounding digest: which files under
-`scope_paths` will change, the approach, and the `verify_cmd` that will judge it. A preview is
+`scope_paths` will change, the approach, and the `verify_cmd` that will judge it — and, on a bugfix
+run, the GROUNDED reproduction from `repro.json` (command, exit code and observed failure, or
+`repro-missing` / `deferred-to-coder`), so the change is approved against the failure it fixes. A preview is
 multi-line prose quoting file names and code, so it **cannot** live in a one-line Python literal
 (invariant 5): **`Write`** it verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-plan.md` with the native
 `Write` tool, then persist it from that path:

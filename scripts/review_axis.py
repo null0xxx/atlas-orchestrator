@@ -298,7 +298,7 @@ def record_critic_dispatch(
         raise ValueError("not a review-axis critic: %r" % (role,))
     axis_id = axis_dispatch_id(axis, pass_no)
     did = axis_id if host_dispatch_id is None else host_dispatch_id  # checked by record_dispatch_rows
-    joined = {"axis": axis, "axis_dispatch_id": axis_id}
+    joined = {"axis": axis, "axis_dispatch_id": axis_id, "assigned_id": axis_id}
     loaded = activation_contract.record_dispatch_rows(
         base_dir, run_id, "VERIFIED", role, did, host=host, archetype=archetype, details=joined,
         loaded_details=dict(joined, injected=False),
@@ -331,7 +331,7 @@ def record_critic_claim(base_dir: str, run_id: str, role: str, pass_no: int, cri
     entry = {
         "skill": "code-review", "stage": "VERIFIED", "role": role, "status": "CLAIMED",
         "dispatch_id": bound[-1]["dispatch_id"], "axis": reported.strip().lower(),
-        "details": {"axis_dispatch_id": axis_id},
+        "details": {"axis_dispatch_id": axis_id, "assigned_id": axis_id},
     }
     if not activation_contract.record_activation(base_dir, run_id, "claimed", entry):
         return None

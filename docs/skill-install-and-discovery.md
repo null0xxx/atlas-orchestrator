@@ -182,3 +182,16 @@ trusted installation: the Codex plugin version root, or the resolved OpenCode ch
 
 These are validator and installer proofs in temporary homes; no live Codex or OpenCode
 inventory was captured for B9.
+
+## Dispatch records and their known limit
+
+Every role dispatch of a single-change `atlas` run is recorded in the run's `dispatches.json` on
+every host by `scripts/dispatchlog.py`: role, requested model, dispatch id, `source` (`host` when
+the host returned its own id, `root-assigned` otherwise) and the root-assigned `assigned_id`
+(`scout-grounded-<n>`, `coder-pass-<n>`, `critic-<spec|standards|security>-pass-<n>`) that joins the
+record to the run's activation records (`details.assigned_id` in `activations.json`).
+
+**Not covered: `atlas-weave`.** The weave's own `planner` and `integration-critic` dispatches are
+not recorded, and those roles have no root-assigned id rule, so `dispatchlog record --assign`
+refuses them. The B10 fixture runs are single-change `atlas` runs; covering the weave needs an id
+rule for those two roles and for the weave node key, and is tracked as a follow-up.

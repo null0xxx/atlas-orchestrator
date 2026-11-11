@@ -75,6 +75,18 @@
     "from scripts import ctxevents, ctxstore; ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID'), 'tool_call', {'tool': 'Agent', 'stage': 'GROUNDED'})" \
     || true    # a failed marker only surfaces PARTIAL at OUTPUT; it never blocks the machine
   ```
+- **Bugfix reproduction — `diagnosing-bugs` phase 1, root runner (#28, #43).** After the scout
+  digest is persisted and before the PRE-CODE HUMAN GATE, so the human sees the reproduction
+  before approving any code. Run it on every run; it reads the frozen `archetype` and prints
+  `REPRO-NOT-APPLICABLE` (recording nothing) unless the run is a bugfix. On a bugfix run the root
+  reproduces in a disposable baseline worktree through the restricted runner (`scripts/isolrun.py`),
+  writes `repro.json` (command, exit code, observed failure, isolation status) and records the
+  phase-1 row `selected`, `loaded` and `observed` at stage GROUNDED. `REPRODUCED` and
+  `REPRO-MISSING` (no failing loop: an advisory `repro-missing`) are final; `REPRO-DEFERRED` means
+  the root runner could not run it, and the coder performs phase 1 at CODED instead:
+  ```
+  python3 -m scripts.reproduction --session "$ATLAS_SESSION_ID" --repo-root . || true
+  ```
 - **Contract-driven skill activation (replaces keyword ranking, #28, #41).** The data-driven
   activation contract (`scripts/activation_contract.py`) replaces keyword ranking. One seam
   returns, for the run state (its frozen `archetype`) and host capability profile, the skills to

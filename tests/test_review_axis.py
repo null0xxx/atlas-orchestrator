@@ -371,6 +371,10 @@ class TestCriticClaimRecording(unittest.TestCase):
                          ("code-review", "correctness-critic", "VERIFIED", "CLAIMED", "spec"))
         self.assertEqual(e["dispatch_id"], "conv-1")
         self.assertEqual(e["details"]["axis_dispatch_id"], "critic-spec-pass-0")
+        self.assertEqual(e["details"]["assigned_id"], "critic-spec-pass-0")
+        for layer in ("selected", "loaded"):
+            (x,) = activation_contract.load_activations(self.base, self.run)[layer]
+            self.assertEqual(x["details"]["assigned_id"], "critic-spec-pass-0", layer)
 
     def test_a_wrong_axis_is_claimed_as_reported_and_never_observed(self):
         review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")

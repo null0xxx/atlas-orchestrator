@@ -5,10 +5,10 @@ restricted runner (scripts/isolrun.py), with root-first execution and coder
 fallback, capturing command, exit code, and observed failure into repro.json and
 the activation ledger.
 
-Activation records: the contract's phase-1 row (GROUNDED, root, bugfix) is recorded
-``selected`` + ``loaded`` on the runner that actually ran (``repro-root`` or, on the
-coder fallback, ``repro-coder``); the ``observed`` record keeps stage ``CODED`` -- the
-stage at which the SKILL runs phase 1, immediately before the coder dispatch.
+Stages, per the contract table: the root runner runs phase 1 at GROUNDED (after the
+scout digest, before the PRE-CODE HUMAN GATE) and records the phase-1 row ``selected``,
+``loaded`` and ``observed`` at GROUNDED on ``repro-root``. Only when it cannot run does
+the coder fallback run, at CODED, recorded ``observed`` under the coder's dispatch id.
 """
 from __future__ import annotations
 
@@ -193,165 +193,192 @@ def execute_reproduction_pipeline(
     repro_cmd: list[str] | str | None = None,
     disabled_primitives: object = (),
     deny_network: bool = True,
+    coder_dispatch_id: str | None = None,
+    coder_assigned_id: str | None = None,
 ) -> dict:
-    """Execute the full bugfix reproduction pipeline.
+    """Run diagnosing-bugs phase 1 on ONE runner, as the contract table assigns it.
 
-    1. Attempts reproduction with root runner in baseline worktree.
-    2. Falls back to coder runner in coder_worktree if root runner unavailable.
-    3. Persists repro.json artifact.
-    4. Records activation ledger entry under observed (OBSERVED on repro, MISSING on repro-missing).
+    * Root runner (``root_runner_available=True``, at GROUNDED): reproduces in a disposable
+      baseline worktree; records the phase-1 row ``selected`` + ``loaded`` and its
+      ``observed`` at stage GROUNDED on ``repro-root``. When the root runner cannot run,
+      nothing else is run: ``observed`` is ``MISSING`` (``root-runner-unavailable``),
+      ``repro.json`` says ``deferred-to-coder``, and the coder fallback follows at CODED.
+    * Coder fallback (``root_runner_available=False``, at CODED): reproduces in the coder's
+      worktree; ``observed`` is stage CODED, role elite-coder, under the coder's dispatch
+      (``coder_dispatch_id``, joined by ``coder_assigned_id`` = ``coder-pass-<n>``). Both
+      ids are required and checked before anything runs (``ValueError``). The coder's own
+      CODED row was recorded selected/loaded at its dispatch.
     """
     root = pathlib.Path(repo_root).resolve()
     base = pathlib.Path(base_dir).resolve()
     packet = task_packet or {}
 
-    # Determine command to run
+    if not root_runner_available:
+        activation_contract.require_dispatch_id(coder_dispatch_id)
+        if not isinstance(coder_assigned_id, str) or \
+                activation_contract.coder_dispatch_id(_coder_pass(coder_assigned_id)) != coder_assigned_id:
+            raise ValueError("coder fallback needs the coder's assigned id coder-pass-<n>, got %r"
+                             % (coder_assigned_id,))
+
     cmd_to_run = repro_cmd or packet.get("verify_cmd") or "make test"
     baseline_sha = packet.get("baseline_sha") or ""
-
-    runner = "root"
-    fallback = False
+    runner = "root" if root_runner_available else "coder"
     repro_res: dict | None = None
     wt_path: str | None = None
 
     try:
-        if root_runner_available:
-            # Create baseline worktree if git baseline is available
+        if runner == "root":
             if baseline_sha:
-                wt_path, wt_err = create_baseline_worktree(root, session_id, baseline_sha)
+                wt_path, _wt_err = create_baseline_worktree(root, session_id, baseline_sha)
             run_cwd = wt_path if wt_path else str(coder_worktree or root)
-
             try:
-                repro_res = run_reproduction(
-                    cmd_to_run,
-                    cwd=run_cwd,
-                    runner_type="root",
-                    deny_network=deny_network,
-                    disabled=disabled_primitives,
-                )
+                repro_res = run_reproduction(cmd_to_run, cwd=run_cwd, runner_type="root",
+                                             deny_network=deny_network, disabled=disabled_primitives)
             except Exception:
                 repro_res = None
-
-        # Fallback to coder runner if root runner was unavailable or threw runner exception
-        if repro_res is None or not root_runner_available:
-            runner = "coder"
-            fallback = True
-            run_cwd = str(coder_worktree or root)
-            repro_res = run_reproduction(
-                cmd_to_run,
-                cwd=run_cwd,
-                runner_type="coder",
-                deny_network=deny_network,
-                disabled=disabled_primitives,
-            )
+        else:
+            repro_res = run_reproduction(cmd_to_run, cwd=str(coder_worktree or root), runner_type="coder",
+                                         deny_network=deny_network, disabled=disabled_primitives)
     finally:
-        # Cleanup disposable baseline worktree
         if wt_path:
             cleanup_baseline_worktree(wt_path, root, session_id)
 
-    # Assemble repro artifact data
-    repro_data = {
-        "command": repro_res["command"],
-        "exit_code": repro_res["exit_code"],
-        "runner": runner,
-        "fallback": fallback,
-        "isolated": repro_res["isolated"],
-        "evidence_gap": repro_res["evidence_gap"],
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    }
-    if repro_res.get("is_reproduced"):
-        status = "reproduced"
-        repro_data["status"] = status
-        repro_data["observed_failure"] = repro_res["observed_failure"]
-        ledger_status = "OBSERVED"
-        ledger_reason = None
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if repro_res is None:
+        repro_data = {"command": cmd_to_run if isinstance(cmd_to_run, list) else [cmd_to_run],
+                      "runner": "root", "fallback": False, "status": "deferred-to-coder",
+                      "error": "root runner could not run", "isolated": False,
+                      "evidence_gap": "root runner could not run; the coder performs phase 1 at CODED",
+                      "timestamp": stamp}
+        ledger_status, ledger_reason = "MISSING", "root-runner-unavailable"
     else:
-        status = "repro-missing"
-        error_msg = "environmental error" if repro_res.get("is_environmental_error") else "command passed on baseline"
-        repro_data["status"] = status
-        repro_data["error"] = error_msg
-        ledger_status = "MISSING"
-        ledger_reason = "repro-missing"
+        repro_data = {
+            "command": repro_res["command"],
+            "exit_code": repro_res["exit_code"],
+            "runner": runner,
+            "fallback": runner == "coder",
+            "isolated": repro_res["isolated"],
+            "evidence_gap": repro_res["evidence_gap"],
+            "timestamp": stamp,
+        }
+        if repro_res.get("is_reproduced"):
+            repro_data["status"] = "reproduced"
+            repro_data["observed_failure"] = repro_res["observed_failure"]
+            ledger_status, ledger_reason = "OBSERVED", None
+        else:
+            repro_data["status"] = "repro-missing"
+            repro_data["error"] = ("environmental error" if repro_res.get("is_environmental_error")
+                                   else "command passed on baseline")
+            ledger_status, ledger_reason = "MISSING", "repro-missing"
 
-    # Persist repro.json artifact
     try:
         ctxstore.write_artifact(str(base), session_id, "repro.json", repro_data)
     except Exception:
         pass
 
-    role = "root" if runner == "root" else "elite-coder"
-    dispatch_id = "repro-root" if runner == "root" else "repro-coder"
+    if runner == "root":
+        stage, role, dispatch_id, assigned = "GROUNDED", "root", "repro-root", "repro-root"
+        # the contract's phase-1 row, on the runner that ran it, before its observed record
+        try:
+            activation_contract.record_dispatch_rows(
+                str(base), session_id, "GROUNDED", "root", dispatch_id,
+                host=os.environ.get("ATLAS_HOST", "antigravity"),
+                archetype=activation_contract.run_archetype(packet), details={"runner": runner})
+        except Exception:
+            pass
+    else:
+        stage, role, dispatch_id, assigned = "CODED", "elite-coder", coder_dispatch_id, coder_assigned_id
 
-    # The contract's phase-1 row (GROUNDED, root runner; bugfix only): selected + loaded on the
-    # runner that actually ran it, before its observed record. Advisory: never blocks.
-    try:
-        activation_contract.record_dispatch_rows(
-            str(base), session_id, "GROUNDED", "root", dispatch_id,
-            host=os.environ.get("ATLAS_HOST", "antigravity"),
-            archetype=activation_contract.run_archetype(packet), details={"runner": runner})
-    except Exception:
-        pass
-
-    # Record in activation ledger under observed layer
     entry = {
         "skill": "diagnosing-bugs",
-        "stage": "CODED",
+        "stage": stage,
         "role": role,
         "trigger": "bugfix reproduction",
         "dispatch_id": dispatch_id,
         "status": ledger_status,
-        "details": repro_data,
+        "details": dict(repro_data, assigned_id=assigned),
     }
     if ledger_reason:
         entry["reason"] = ledger_reason
-
     try:
         activation_contract.record_activation(str(base), session_id, "observed", entry)
     except Exception:
         pass
-
     return repro_data
+
+
+def _coder_pass(assigned_id: str) -> int:
+    tail = assigned_id.rsplit("-", 1)[-1]
+    if not assigned_id.startswith("coder-pass-") or not tail.isdigit():
+        raise ValueError("not a coder assigned id: %r" % (assigned_id,))
+    return int(tail)
 
 
 # --------------------------------------------------------------------------- CLI Entry Point
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for bugfix reproduction."""
+    """CLI: phase 1 on the root runner (GROUNDED) or, with ``--no-root-runner``, the coder
+    fallback (CODED). Prints REPRODUCED / REPRO-MISSING / REPRO-DEFERRED / REPRO-NOT-APPLICABLE."""
     parser = argparse.ArgumentParser(description="Bugfix reproduction through restricted runner (B4, #43)")
     parser.add_argument("--session", required=True, help="Session / run ID")
     parser.add_argument("--base-dir", default=".atlas", help="Atlas base directory")
     parser.add_argument("--repo-root", default=".", help="Repository root path")
-    parser.add_argument("--worktree", default=None, help="Coder worktree path for fallback")
+    parser.add_argument("--worktree", default=None,
+                        help="Coder worktree for the fallback (default: the run's review_root)")
     parser.add_argument("--cmd", default=None, help="Reproduction command string")
-    parser.add_argument("--no-root-runner", action="store_true", help="Force coder fallback")
+    parser.add_argument("--no-root-runner", action="store_true",
+                        help="the coder fallback at CODED, under this pass's coder dispatch")
     args = parser.parse_args(argv)
 
     try:
         state = ctxstore.get_state(args.base_dir, args.session)
     except Exception:
         state = {}
+    # a run frozen with another class is not a bugfix; a legacy run with none keeps the old default
+    archetype = state.get("archetype") or state.get("task_class") or "bugfix"
+    if archetype != "bugfix":
+        sys.stdout.write("REPRO-NOT-APPLICABLE: archetype %s\n" % archetype)
+        return 0
 
     packet = {
-        "archetype": state.get("archetype") or state.get("task_class") or "bugfix",
+        "archetype": "bugfix",
         "verify_cmd": args.cmd or state.get("verify_cmd") or "make test",
         "baseline_sha": state.get("baseline_sha") or "",
     }
+    kwargs: dict = {}
+    worktree = args.worktree or args.repo_root
+    if args.no_root_runner:
+        assigned = activation_contract.coder_dispatch_id(ctxstore.get_refine_passes(args.base_dir, args.session))
+        did = activation_contract.recorded_dispatch_id(args.base_dir, args.session, "elite-coder",
+                                                       "assigned_id", assigned)
+        if did is None:
+            sys.stderr.write("REPRO-UNBOUND: no coder dispatch recorded for %s\n" % assigned)
+            return 2
+        kwargs = {"coder_dispatch_id": did, "coder_assigned_id": assigned}
+        if args.worktree is None:
+            try:
+                worktree = ctxstore.read_artifact(args.base_dir, args.session, "review_root") or worktree
+            except Exception:
+                pass
 
     res = execute_reproduction_pipeline(
         packet,
         session_id=args.session,
         repo_root=args.repo_root,
         root_runner_available=not args.no_root_runner,
-        coder_worktree=args.worktree or args.repo_root,
+        coder_worktree=worktree,
         base_dir=args.base_dir,
         repro_cmd=args.cmd,
+        **kwargs,
     )
 
     if res.get("status") == "reproduced":
-        print(f"REPRODUCED: exit code {res.get('exit_code')} ({res.get('runner')})")
+        sys.stdout.write(f"REPRODUCED: exit code {res.get('exit_code')} ({res.get('runner')})\n")
         return 0
-    else:
-        print(f"REPRO-MISSING: {res.get('error')} ({res.get('runner')})")
+    if res.get("status") == "deferred-to-coder":
+        sys.stdout.write("REPRO-DEFERRED: the root runner could not run; the coder performs phase 1 at CODED\n")
         return 1
+    sys.stdout.write(f"REPRO-MISSING: {res.get('error')} ({res.get('runner')})\n")
+    return 1
 
 
 if __name__ == "__main__":

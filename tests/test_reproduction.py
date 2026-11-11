@@ -168,6 +168,8 @@ class TestReproductionSeam(unittest.TestCase):
                 coder_worktree=td,
                 base_dir=str(base),
                 repro_cmd=["python3", str(bug_script)],
+                coder_dispatch_id="coder-pass-0",
+                coder_assigned_id="coder-pass-0",
             )
 
             self.assertEqual(pipeline_res["status"], "reproduced")
@@ -185,7 +187,8 @@ class TestReproductionSeam(unittest.TestCase):
             self.assertEqual(len(observed), 1)
             entry = observed[0]
             self.assertEqual(entry["role"], "elite-coder")
-            self.assertEqual(entry["dispatch_id"], "repro-coder")
+            self.assertEqual(entry["dispatch_id"], "coder-pass-0")
+            self.assertEqual(entry["stage"], "CODED")
             self.assertEqual(entry["status"], "OBSERVED")
             self.assertTrue(entry["details"]["fallback"])
             self.assertEqual(entry["details"]["runner"], "coder")
@@ -304,6 +307,107 @@ class TestReproductionCli(unittest.TestCase):
                 "--cmd", "true",
             ])
             self.assertEqual(rc, 1)
+
+
+
+class TestPhaseOneAtGroundedFallbackAtCoded(unittest.TestCase):
+    """Spec table: phase 1 is the root runner's at GROUNDED; the coder fallback is CODED's,
+    under the coder's dispatch id."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.td.name)
+        self.base = str(self.root / ".atlas")
+        self.run = ctxstore.start_run(self.base, "sess-repro", {
+            "intent": "fix", "success_criteria": ["c"], "scope_paths": ["bug.py"],
+            "verify_cmd": "python3 bug.py", "baseline_sha": ""})
+        ctxstore.advance(self.base, self.run, "INTENT_CAPTURED")
+        ctxstore.advance(self.base, self.run, "TRIAGED", archetype="bugfix")
+        (self.root / "bug.py").write_text("import sys; sys.exit(1)\n", encoding="utf-8")
+        self.cmd = ["python3", str(self.root / "bug.py")]
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _ledger(self):
+        return activation_contract.load_activations(self.base, self.run)
+
+    def _pipeline(self, **kw):
+        return reproduction.execute_reproduction_pipeline(
+            {"archetype": "bugfix"}, session_id=self.run, repo_root=str(self.root),
+            coder_worktree=str(self.root), base_dir=self.base, repro_cmd=self.cmd, **kw)
+
+    def test_the_root_runner_records_all_three_layers_at_grounded(self):
+        res = self._pipeline(root_runner_available=True)
+        self.assertEqual(res["runner"], "root")
+        ledger = self._ledger()
+        for layer in ("selected", "loaded", "observed"):
+            (e,) = [x for x in ledger[layer] if x["skill"] == "diagnosing-bugs"]
+            self.assertEqual(e["dispatch_id"], "repro-root", layer)
+            self.assertEqual(e["details"]["assigned_id"], "repro-root", layer)
+            if layer != "loaded":
+                self.assertEqual((e["stage"], e["role"]), ("GROUNDED", "root"), layer)
+
+    def test_a_root_runner_that_cannot_run_defers_to_the_coder_and_runs_nothing_else(self):
+        calls = []
+
+        def boom(*a, **k):
+            calls.append(k.get("runner_type"))
+            raise RuntimeError("no runner")
+        orig = reproduction.run_reproduction
+        reproduction.run_reproduction = boom
+        try:
+            res = self._pipeline(root_runner_available=True)
+        finally:
+            reproduction.run_reproduction = orig
+        self.assertEqual(calls, ["root"])
+        self.assertEqual(res["status"], "deferred-to-coder")
+        self.assertEqual(ctxstore.read_artifact(self.base, self.run, "repro.json")["status"], "deferred-to-coder")
+        (ob,) = self._ledger()["observed"]
+        self.assertEqual((ob["stage"], ob["role"], ob["dispatch_id"], ob["status"], ob["reason"]),
+                         ("GROUNDED", "root", "repro-root", "MISSING", "root-runner-unavailable"))
+
+    def test_the_coder_fallback_is_recorded_at_coded_under_the_coder_dispatch(self):
+        res = self._pipeline(root_runner_available=False, coder_dispatch_id="conv-c1",
+                             coder_assigned_id="coder-pass-0")
+        self.assertEqual((res["runner"], res["status"]), ("coder", "reproduced"))
+        ledger = self._ledger()
+        (ob,) = ledger["observed"]
+        self.assertEqual((ob["stage"], ob["role"], ob["dispatch_id"], ob["details"]["assigned_id"]),
+                         ("CODED", "elite-coder", "conv-c1", "coder-pass-0"))
+        self.assertEqual(ledger["selected"], [])  # the coder's own CODED row is recorded at its dispatch
+
+    def test_the_coder_fallback_refuses_a_missing_or_malformed_coder_id(self):
+        for kw in ({}, {"coder_dispatch_id": "conv-c1"}, {"coder_assigned_id": "coder-pass-0"},
+                   {"coder_dispatch_id": "pending", "coder_assigned_id": "coder-pass-0"},
+                   {"coder_dispatch_id": "conv-c1", "coder_assigned_id": "scout-grounded-1"}):
+            with self.subTest(**kw):
+                with self.assertRaises(ValueError):
+                    self._pipeline(root_runner_available=False, **kw)
+        self.assertEqual(self._ledger()["observed"], [])
+
+    def test_the_cli_fallback_reads_the_coder_dispatch_from_the_ledger(self):
+        args = ["--session", self.run, "--base-dir", self.base, "--repo-root", str(self.root),
+                "--cmd", "python3 bug.py", "--no-root-runner", "--worktree", str(self.root)]
+        self.assertEqual(reproduction.main(args), 2)  # no coder dispatch recorded for this pass yet
+        self.assertEqual(self._ledger()["observed"], [])
+        activation_contract.record_coder_dispatch(self.base, self.run, 0, host="claude", archetype="bugfix")
+        self.assertEqual(reproduction.main(args), 0)
+        (ob,) = self._ledger()["observed"]
+        self.assertEqual((ob["stage"], ob["dispatch_id"], ob["details"]["assigned_id"]),
+                         ("CODED", "coder-pass-0", "coder-pass-0"))
+
+    def test_the_cli_is_not_applicable_on_a_non_bugfix_run(self):
+        run = ctxstore.start_run(self.base, "sess-feat", {
+            "intent": "add", "success_criteria": ["c"], "scope_paths": ["x"], "verify_cmd": "true",
+            "baseline_sha": ""})
+        ctxstore.advance(self.base, run, "INTENT_CAPTURED")
+        ctxstore.advance(self.base, run, "TRIAGED", archetype="feature")
+        self.assertEqual(reproduction.main(["--session", run, "--base-dir", self.base,
+                                            "--repo-root", str(self.root)]), 0)
+        self.assertEqual(activation_contract.load_activations(self.base, run)["observed"], [])
+        with self.assertRaises(FileNotFoundError):
+            ctxstore.read_artifact(self.base, run, "repro.json")
 
 
 if __name__ == "__main__":
