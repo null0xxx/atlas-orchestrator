@@ -136,5 +136,136 @@ class TestCli(_Run):
         self.assertIn("DISPATCH_INVALID", err)
 
 
+
+_PLUGIN = pathlib.Path(__file__).resolve().parents[1]
+
+
+class TestSourceAndAssignedId(_Run):
+    """B10 follow-up: every host records its dispatches; each record says where its id came from."""
+
+    def test_a_root_assigned_id_is_recorded_as_such(self):
+        e = dispatchlog.record(self.base, self.session, "context-scout", "sonnet", "scout-grounded-1", "claude",
+                               source="root-assigned", assigned_id="scout-grounded-1",
+                               tier_source="role-definition", model_id="unavailable",
+                               model_id_reason=dispatchlog.ROOT_MODEL_ID_REASON)
+        self.assertEqual((e["source"], e["assigned_id"], e["dispatch_id"]),
+                         ("root-assigned", "scout-grounded-1", "scout-grounded-1"))
+
+    def test_a_host_id_keeps_the_root_assigned_id_it_joins(self):
+        e = dispatchlog.record(self.base, self.session, "elite-coder", "pro", "conv-77", "antigravity",
+                               source="host", assigned_id="coder-pass-0")
+        self.assertEqual((e["source"], e["assigned_id"], e["dispatch_id"]), ("host", "coder-pass-0", "conv-77"))
+
+    def test_the_default_source_is_host(self):
+        e = dispatchlog.record(self.base, self.session, "context-scout", "flash", "conv-1", "antigravity")
+        self.assertEqual(e["source"], "host")
+        self.assertNotIn("assigned_id", e)
+
+    def test_root_assigned_ids_follow_the_role_rule(self):
+        good = {"context-scout": "scout-grounded-2", "elite-coder": "coder-pass-1",
+                "correctness-critic": "critic-spec-pass-0", "code-quality-critic": "critic-standards-pass-1",
+                "security-critic": "critic-security-pass-0"}
+        for role, did in good.items():
+            with self.subTest(role=role):
+                self.assertEqual(dispatchlog.assigned_id_ok(role, did), True)
+        bad = [("context-scout", "coder-pass-0"), ("elite-coder", "coder-pass-x"), ("planner", "planner-1"),
+               ("security-critic", "critic-spec-pass-0"), ("elite-coder", "pending")]
+        for role, did in bad:
+            with self.subTest(role=role, did=did):
+                self.assertFalse(dispatchlog.assigned_id_ok(role, did))
+                with self.assertRaises(ValueError):
+                    dispatchlog.record(self.base, self.session, role, "opus", did, "claude",
+                                       source="root-assigned", assigned_id=did)
+        self.assertEqual(dispatchlog.load(self.base, self.session), [])
+
+    def test_invalid_source_or_mismatched_ids_are_refused(self):
+        cases = [dict(source="guess", assigned_id="coder-pass-0"),
+                 dict(source="root-assigned", assigned_id="coder-pass-1"),  # differs from dispatch id
+                 dict(source="root-assigned"),                              # no assigned id
+                 dict(source="host", assigned_id="not a token")]
+        for kw in cases:
+            with self.subTest(**kw):
+                with self.assertRaises(ValueError):
+                    dispatchlog.record(self.base, self.session, "elite-coder", "opus", "coder-pass-0", "claude", **kw)
+        self.assertEqual(dispatchlog.load(self.base, self.session), [])
+
+    def test_the_requested_model_comes_from_the_shipped_role_definition(self):
+        self.assertEqual(dispatchlog.requested_model("claude", "context-scout", _PLUGIN), "sonnet")
+        self.assertEqual(dispatchlog.requested_model("claude", "elite-coder", _PLUGIN), "opus")
+        economy = json.loads((_PLUGIN / "runtimes" / "codex" / "economy.json").read_text("utf-8"))
+        self.assertEqual(dispatchlog.requested_model("codex", "elite-coder", _PLUGIN),
+                         economy["elite-coder"]["model"])
+        self.assertEqual(dispatchlog.requested_model("opencode", "elite-coder", _PLUGIN), "inherit")
+        self.assertEqual(dispatchlog.requested_model("antigravity", "context-scout",
+                                                     _PLUGIN / "dist" / "antigravity"), "flash")
+        with self.assertRaises(ValueError):
+            dispatchlog.requested_model("claude", "no-such-role", _PLUGIN)
+
+    def test_the_cli_resolves_the_requested_model_and_marks_it_unavailable_as_concrete(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = dispatchlog.main(["record", self.base, self.session, "--role", "elite-coder",
+                                   "--dispatch-id", "coder-pass-0", "--source", "root-assigned",
+                                   "--assigned-id", "coder-pass-0", "--host", "claude"])
+        self.assertEqual(rc, 0)
+        (e,) = dispatchlog.load(self.base, self.session)
+        self.assertEqual((e["model"], e["tier"], e["tier_source"], e["model_id"], e["source"]),
+                         ("opus", "opus", "role-definition", "unavailable", "root-assigned"))
+        self.assertEqual(e["model_id_reason"], dispatchlog.ROOT_MODEL_ID_REASON)
+        self.assertEqual(dispatchlog.check([e]), [])
+
+    def test_a_requested_model_is_never_recorded_as_the_concrete_one(self):
+        with self.assertRaises(ValueError):
+            dispatchlog.record(self.base, self.session, "elite-coder", "opus", "coder-pass-0", "claude",
+                               source="root-assigned", assigned_id="coder-pass-0",
+                               tier_source="role-definition", model_id="opus")
+        self.assertEqual(dispatchlog.load(self.base, self.session), [])
+
+    def _cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = dispatchlog.main(["record", self.base, self.session, *argv])
+        return rc, err.getvalue()
+
+    def test_assign_derives_the_root_assigned_id_from_the_run(self):
+        for argv in (["--role", "context-scout"], ["--role", "context-scout"], ["--role", "elite-coder"],
+                     ["--role", "correctness-critic"], ["--role", "code-quality-critic"],
+                     ["--role", "security-critic"]):
+            rc, err = self._cli(*argv, "--host", "claude", "--assign")
+            self.assertEqual(rc, 0, err)
+        ctxstore.advance(self.base, self.session, "REFINE")
+        self.assertEqual(self._cli("--role", "elite-coder", "--host", "claude", "--assign")[0], 0)
+        got = [(r["role"], r["dispatch_id"], r["source"], r["assigned_id"])
+               for r in dispatchlog.load(self.base, self.session)]
+        self.assertEqual(got, [
+            ("context-scout", "scout-grounded-1", "root-assigned", "scout-grounded-1"),
+            ("context-scout", "scout-grounded-2", "root-assigned", "scout-grounded-2"),
+            ("elite-coder", "coder-pass-0", "root-assigned", "coder-pass-0"),
+            ("correctness-critic", "critic-spec-pass-0", "root-assigned", "critic-spec-pass-0"),
+            ("code-quality-critic", "critic-standards-pass-0", "root-assigned", "critic-standards-pass-0"),
+            ("security-critic", "critic-security-pass-0", "root-assigned", "critic-security-pass-0"),
+            ("elite-coder", "coder-pass-1", "root-assigned", "coder-pass-1")])
+
+    def test_assign_with_a_host_id_records_both(self):
+        rc, err = self._cli("--role", "elite-coder", "--host", "antigravity", "--assign",
+                            "--dispatch-id", "conv-5", "--source", "host")
+        self.assertEqual(rc, 0, err)
+        (r,) = dispatchlog.load(self.base, self.session)
+        self.assertEqual((r["dispatch_id"], r["source"], r["assigned_id"], r["model"]),
+                         ("conv-5", "host", "coder-pass-0", "pro"))
+
+    def test_a_dispatch_id_is_required_without_assign_and_a_role_without_a_rule_cannot_assign(self):
+        self.assertEqual(self._cli("--role", "elite-coder", "--host", "claude")[0], 2)
+        self.assertEqual(self._cli("--role", "planner", "--host", "claude", "--assign")[0], 2)
+        self.assertEqual(self._cli("--role", "elite-coder", "--host", "claude", "--assign",
+                                   "--dispatch-id", "other-1", "--source", "root-assigned")[0], 2)
+        self.assertEqual(dispatchlog.load(self.base, self.session), [])
+
+    def test_check_flags_an_unknown_source(self):
+        e = dispatchlog.record(self.base, self.session, "context-scout", "flash", "conv-9", "antigravity")
+        self.assertEqual(dispatchlog.check([dict(e, source="guess")]),
+                         ["record 1: unknown source 'guess'"])
+
+
 if __name__ == "__main__":
     unittest.main()

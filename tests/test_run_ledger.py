@@ -385,3 +385,53 @@ class TestRunLedgerInstanceAPI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestArchetypeFrozenAtTriaged(unittest.TestCase):
+    """B10 follow-up: the TRIAGED archetype is persisted in state.json and frozen with the packet."""
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory()
+        self.base = self.td.name
+        RunLedger.init_run(self.base, "r-arch", dict(_PACKET))
+        RunLedger.transition(self.base, "r-arch", "INTENT_CAPTURED", enforce_fsm=False)
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def _state(self) -> dict:
+        return RunLedger.get_state(self.base, "r-arch")
+
+    def test_the_triaged_archetype_reaches_state(self):
+        for archetype in sorted(RunLedger.ARCHETYPES):
+            with self.subTest(archetype=archetype):
+                RunLedger.init_run(self.base, "r-" + archetype, dict(_PACKET))
+                RunLedger.transition(self.base, "r-" + archetype, PACKET_FREEZE_STAGE,
+                                     enforce_fsm=False, archetype=archetype)
+                self.assertEqual(RunLedger.get_state(self.base, "r-" + archetype)["archetype"], archetype)
+
+    def test_an_unknown_archetype_is_refused_and_nothing_freezes(self):
+        for bad in ("doc", "", "BUGFIX ", 3):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    RunLedger.transition(self.base, "r-arch", PACKET_FREEZE_STAGE,
+                                         enforce_fsm=False, archetype=bad)
+                with self.assertRaises(ValueError):
+                    RunLedger.transition(self.base, "r-arch", PACKET_FREEZE_STAGE,
+                                         enforce_fsm=False, updates={"archetype": bad})
+                self.assertNotIn(PACKET_FREEZE_STAGE, self._state().get("stages", {}))
+                self.assertNotIn("archetype", self._state())
+
+    def test_the_archetype_is_frozen_after_triaged(self):
+        RunLedger.transition(self.base, "r-arch", PACKET_FREEZE_STAGE, enforce_fsm=False, archetype="bugfix")
+        self.assertIn("archetype", FROZEN_PACKET_FIELDS)
+        with self.assertRaises(FrozenPacketError):
+            RunLedger.transition(self.base, "r-arch", "GROUNDED", enforce_fsm=False,
+                                 updates={"archetype": "feature"})
+        with self.assertRaises(FrozenPacketError):
+            RunLedger.transition(self.base, "r-arch", "GROUNDED", enforce_fsm=False, archetype="feature")
+        self.assertEqual(self._state()["archetype"], "bugfix")
+
+    def test_a_freeze_without_an_archetype_leaves_it_absent_not_guessed(self):
+        RunLedger.transition(self.base, "r-arch", PACKET_FREEZE_STAGE, enforce_fsm=False)
+        self.assertNotIn("archetype", self._state())

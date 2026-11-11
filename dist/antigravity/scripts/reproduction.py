@@ -4,10 +4,16 @@ Implements diagnosing-bugs phase 1 in a disposable baseline worktree through the
 restricted runner (scripts/isolrun.py), with root-first execution and coder
 fallback, capturing command, exit code, and observed failure into repro.json and
 the activation ledger.
+
+Activation records: the contract's phase-1 row (GROUNDED, root, bugfix) is recorded
+``selected`` + ``loaded`` on the runner that actually ran (``repro-root`` or, on the
+coder fallback, ``repro-coder``); the ``observed`` record keeps stage ``CODED`` -- the
+stage at which the SKILL runs phase 1, immediately before the coder dispatch.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import shlex
 import subprocess
@@ -273,9 +279,20 @@ def execute_reproduction_pipeline(
     except Exception:
         pass
 
-    # Record in activation ledger under observed layer
     role = "root" if runner == "root" else "elite-coder"
     dispatch_id = "repro-root" if runner == "root" else "repro-coder"
+
+    # The contract's phase-1 row (GROUNDED, root runner; bugfix only): selected + loaded on the
+    # runner that actually ran it, before its observed record. Advisory: never blocks.
+    try:
+        activation_contract.record_dispatch_rows(
+            str(base), session_id, "GROUNDED", "root", dispatch_id,
+            host=os.environ.get("ATLAS_HOST", "antigravity"),
+            archetype=activation_contract.run_archetype(packet), details={"runner": runner})
+    except Exception:
+        pass
+
+    # Record in activation ledger under observed layer
     entry = {
         "skill": "diagnosing-bugs",
         "stage": "CODED",

@@ -48,14 +48,14 @@ python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" ".atlas/ambigu
 
    Exit 3: the run stops at CLARIFY awaiting input; print the questions and the run id and END the run, changing nothing. Exit 0: continue to TRIAGED. Any other exit: stop and report the line verbatim. The ledger refuses to freeze a headless run that did not pass this gate.
 5. Dispatch call shape (measured): `invoke_subagent` with arguments `TypeName` (the role, e.g. `context-scout`), `Role` (a display name), `Prompt` (the task packet) and `Model` (the role's frontmatter model, e.g. `flash`). The call returns at once with `Created the following subagent:` and a `conversationId`: that id is the dispatch id. The role's answer arrives later as a message from that `conversationId`; wait for it, never re-dispatch to poll, and never treat a missing answer as a pass.
-6. Record every dispatch as soon as the host returns its id, from the target repository, with the environment line first:
+6. Record every dispatch as soon as the host returns its id, from the target repository, with the environment line first. This IS the canonical text's `scripts.dispatchlog record ... --assign` command at each dispatch site, with the host's id appended -- run it once per dispatch, never both forms:
 
 ```
-python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> --model <model> --dispatch-id <dispatch id> --host antigravity
+python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> --host antigravity --assign --dispatch-id <dispatch id> --source host
 ```
 
-   `<model>` is the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent). Never invent an id: a dispatch whose id you did not see returned is not recorded, and its result is not used.
-   This host records host dispatch ids: where the canonical text binds activation records to a dispatch (the scout dispatch id at GROUNDED, each review critic's at VERIFIED Step 3), pass the id you recorded here for that dispatch.
+   The recorded model is read from this bundle's own role definition, the same value as the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent). Never invent an id: a dispatch whose id you did not see returned is not recorded, and its result is not used.
+   This host records host dispatch ids: where the canonical text binds activation records to a dispatch (the scout dispatch id at GROUNDED, the coder's at every CODED/REFINE pass, each review critic's at VERIFIED Step 3), pass the id you recorded here for that dispatch.
 
 
 # atlas-weave — outer meta-machine (Claude Code plugin)

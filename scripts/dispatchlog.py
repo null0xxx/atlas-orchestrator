@@ -32,12 +32,26 @@ Invariants:
 - A record file that is not a JSON list of objects fails closed (``ValueError``)
   on read and on append.
 
+- ``source`` says where ``dispatch_id`` came from: ``"host"`` (the id the host returned
+  for the dispatch -- Antigravity's ``conversationId``; the default, as before) or
+  ``"root-assigned"`` (the host returned none the root could see, so the id is the
+  root's own, by one rule per role -- :func:`assigned_id_ok`: ``scout-grounded-<n>``,
+  ``coder-pass-<n>``, ``critic-<spec|standards|security>-pass-<n>``). A root-assigned
+  record's ``dispatch_id`` IS its ``assigned_id``; a host record may carry the
+  ``assigned_id`` it stands for, which is the id the run's activation records use when
+  they had to be written before the host returned its own (the join key).
+- Every host records: the SKILL runs the same ``record`` command at every role
+  dispatch. Without ``--model`` the CLI resolves the REQUESTED model from the shipped
+  role definition (:func:`requested_model`) and records ``model_id: "unavailable"`` --
+  the root sees what it asked for, never what the host resolved.
+
 The ledger (``log.jsonl``) is not touched: this is an artifact beside it, and
 recording is advisory evidence, never a gate input.
 
 CLI (stdlib only)::
 
     python3 -m scripts.dispatchlog record <base> <key> --role R --model M --dispatch-id D --host H
+    python3 -m scripts.dispatchlog record <base> <key> --role R --host H --assign [--dispatch-id D --source host]
     python3 -m scripts.dispatchlog show   <base> <key>
     python3 -m scripts.dispatchlog check  <base> <key> [--require ROLE ...]
 
@@ -70,7 +84,19 @@ TIERS = ("flash", "inherit", "pro")
 ANTIGRAVITY_TIER_SOURCE = "host-requested-tier"
 ANTIGRAVITY_MODEL_ID_REASON = "host exposes only requested tier, not resolved concrete model ID"
 FIELDS = ("seq", "role", "model", "tier", "tier_source", "model_id", "model_id_reason",
-          "dispatch_id", "host", "stage")
+          "dispatch_id", "host", "stage", "source")
+SOURCES = ("host", "root-assigned")
+ROOT_TIER_SOURCE = "role-definition"
+ROOT_MODEL_ID_REASON = ("the root sees only the model the role definition requests, not the "
+                        "model the host resolved")
+#: The root-assigned dispatch id rule, per role (the ids the activation records use).
+_ASSIGNED_RE = {
+    "context-scout": re.compile(r"\Ascout-grounded-[1-9][0-9]{0,3}\Z"),
+    "elite-coder": re.compile(r"\Acoder-pass-[0-9]{1,4}\Z"),
+    "correctness-critic": re.compile(r"\Acritic-spec-pass-[0-9]{1,4}\Z"),
+    "code-quality-critic": re.compile(r"\Acritic-standards-pass-[0-9]{1,4}\Z"),
+    "security-critic": re.compile(r"\Acritic-security-pass-[0-9]{1,4}\Z"),
+}
 _ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _MODEL_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9 ._:/()+-]{0,127}\Z")
 
@@ -94,7 +120,7 @@ def _validate(role: str, model: str, dispatch_id: str, host: str,
     if model_id in TIERS:
         raise ValueError("tier %r is not a concrete model_id; requesting a tier is not proof "
                          "of concrete model execution" % (model_id,))
-    if tier_source == ANTIGRAVITY_TIER_SOURCE and model_id != "unavailable":
+    if tier_source in (ANTIGRAVITY_TIER_SOURCE, ROOT_TIER_SOURCE) and model_id != "unavailable":
         raise ValueError("tier_source %r requires model_id 'unavailable', got %r"
                          % (tier_source, model_id))
     if model_id == "unavailable":
@@ -102,6 +128,88 @@ def _validate(role: str, model: str, dispatch_id: str, host: str,
             raise ValueError("model_id 'unavailable' requires a non-empty single-line model_id_reason")
     elif not isinstance(model_id_reason, str) or "\n" in model_id_reason:
         raise ValueError("model_id_reason must be a single-line string")
+
+
+def assigned_id_ok(role: str, assigned_id) -> bool:
+    """True iff ``assigned_id`` is the root-assigned dispatch id form for ``role`` (pure)."""
+    rx = _ASSIGNED_RE.get(role)
+    return bool(rx and isinstance(assigned_id, str) and rx.match(assigned_id))
+
+
+def _frontmatter_model(path: pathlib.Path) -> str | None:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if not text.startswith("---"):
+        # host-marker comments may precede the frontmatter in a rendered role file
+        idx = text.find("\n---")
+        if idx == -1:
+            return None
+        text = text[idx + 1:]
+    end = text.find("\n---", 3)
+    for line in text[3:end if end != -1 else None].splitlines():
+        if line.startswith("model:"):
+            return line.split(":", 1)[1].strip() or None
+    return None
+
+
+def requested_model(host: str, role: str, plugin_root: pathlib.Path | str = _PLUGIN_ROOT) -> str:
+    """The model the shipped role definition requests for ``role`` on ``host`` (raises ``ValueError``).
+
+    claude / antigravity: the role file's ``model:`` (``agents/<role>.md`` of that host's
+    plugin root); codex: ``runtimes/codex/economy.json``; opencode: role files name no
+    model, so the subagent inherits the session's -- ``"inherit"``.
+    """
+    if role not in ROLES:
+        raise ValueError("unknown role %r" % (role,))
+    root = pathlib.Path(plugin_root)
+    if host in ("claude", "antigravity"):
+        model = _frontmatter_model(root / "agents" / ("%s.md" % role))
+        if host == "antigravity" and model not in TIERS:
+            # a source checkout's agents/ carry the Claude names; the bundle maps them
+            try:
+                profile = json.loads((root / "references" / "host-profiles" / "antigravity.json")
+                                     .read_text(encoding="utf-8"))
+                model = profile["agents"]["model_map"].get(model)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                model = None
+    elif host == "codex":
+        try:
+            economy = json.loads((root / "runtimes" / "codex" / "economy.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            economy = {}
+        entry = economy.get(role) or economy.get("default") or {}
+        model = entry.get("model") if isinstance(entry, dict) else None
+    elif host == "opencode":
+        model = "inherit"
+    else:
+        raise ValueError("unknown host %r" % (host,))
+    if not isinstance(model, str) or not _MODEL_RE.match(model):
+        raise ValueError("no requested model for %s on %s" % (role, host))
+    return model
+
+
+#: The axis (or lens) a critic's root-assigned id names.
+_CRITIC_AXIS = {"correctness-critic": "spec", "code-quality-critic": "standards",
+                "security-critic": "security"}
+
+
+def next_assigned_id(base: str, key: str, role: str) -> str:
+    """The root-assigned id of ``role``'s next dispatch, derived from the run itself (raises ``ValueError``).
+
+    The coder and the critics are dispatched once per refine pass, so their id names the
+    ledger's refine-pass count; the scout is the run's n-th scout dispatch (one retry).
+    """
+    if role == "context-scout":
+        n = 1 + sum(1 for r in load(base, key) if r.get("role") == "context-scout")
+        return "scout-grounded-%d" % n
+    passes = ctxstore.get_refine_passes(base, key)
+    if role == "elite-coder":
+        return "coder-pass-%d" % passes
+    if role in _CRITIC_AXIS:
+        return "critic-%s-pass-%d" % (_CRITIC_AXIS[role], passes)
+    raise ValueError("no root-assigned dispatch id rule for role %r" % (role,))
 
 
 def load(base: str, key: str) -> list[dict]:
@@ -119,8 +227,16 @@ def load(base: str, key: str) -> list[dict]:
 
 def record(base: str, key: str, role: str, model: str, dispatch_id: str, host: str,
            *, tier: str | None = None, tier_source: str | None = None,
-           model_id: str | None = None, model_id_reason: str | None = None) -> dict:
+           model_id: str | None = None, model_id_reason: str | None = None,
+           source: str = "host", assigned_id: str | None = None) -> dict:
     """Validate and append one dispatch record to the run ``key`` resolves to."""
+    if source not in SOURCES:
+        raise ValueError("source must be one of %s, got %r" % (SOURCES, source))
+    if assigned_id is not None and not assigned_id_ok(role, assigned_id):
+        raise ValueError("assigned_id %r is not the root-assigned id form for %s" % (assigned_id, role))
+    if source == "root-assigned" and assigned_id != dispatch_id:
+        raise ValueError("a root-assigned dispatch_id must be its assigned_id (got %r / %r)"
+                         % (dispatch_id, assigned_id))
     resolved_tier = model if tier is None else tier
     is_tier_only = host == "antigravity" or resolved_tier in TIERS
     resolved_tier_source = (ANTIGRAVITY_TIER_SOURCE if is_tier_only else "host-declared") \
@@ -138,7 +254,9 @@ def record(base: str, key: str, role: str, model: str, dispatch_id: str, host: s
     entry = {"seq": len(records) + 1, "role": role, "model": model,
              "tier": resolved_tier, "tier_source": resolved_tier_source,
              "model_id": resolved_model_id, "model_id_reason": resolved_reason,
-             "dispatch_id": dispatch_id, "host": host, "stage": stage}
+             "dispatch_id": dispatch_id, "host": host, "stage": stage, "source": source}
+    if assigned_id is not None:
+        entry["assigned_id"] = assigned_id
     ctxstore.write_artifact_confined(base, key, ARTIFACT, records + [entry])
     return entry
 
@@ -162,6 +280,8 @@ def check(records: list[dict], required_roles=()) -> list[str]:
             reason = rec.get("model_id_reason")
             if not isinstance(reason, str) or not reason.strip():
                 problems.append("record %d: model_id is 'unavailable' without model_id_reason" % i)
+        if "source" in rec and rec["source"] not in SOURCES:
+            problems.append("record %d: unknown source %r" % (i, rec["source"]))
         did = rec.get("dispatch_id")
         if isinstance(did, str) and did:
             if did in seen:
@@ -186,8 +306,13 @@ def main(argv=None) -> int:
     r.add_argument("--tier-source", default=None)
     r.add_argument("--model-id", default=None)
     r.add_argument("--model-id-reason", default=None)
-    r.add_argument("--dispatch-id", required=True)
+    r.add_argument("--dispatch-id", default=None)
+    r.add_argument("--assign", action="store_true",
+                   help="derive the root-assigned id from the run; it is the dispatch id unless "
+                        "--dispatch-id names the host's own (--source host)")
     r.add_argument("--host", required=True)
+    r.add_argument("--source", default="host", choices=SOURCES)
+    r.add_argument("--assigned-id", default=None)
     for name in ("show", "check"):
         p = sub.add_parser(name)
         p.add_argument("base")
@@ -197,10 +322,29 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.cmd == "record":
-            model = args.model if args.model is not None else (args.tier or "")
-            entry = record(args.base, args.key, args.role, model, args.dispatch_id, args.host,
-                           tier=args.tier, tier_source=args.tier_source,
-                           model_id=args.model_id, model_id_reason=args.model_id_reason)
+            assigned, did, source = args.assigned_id, args.dispatch_id, args.source
+            if args.assign:
+                if assigned is not None:
+                    raise ValueError("--assign derives --assigned-id; pass one or the other")
+                assigned = next_assigned_id(args.base, args.key, args.role)
+                if did is None:
+                    did, source = assigned, "root-assigned"
+            if did is None:
+                raise ValueError("--dispatch-id is required without --assign")
+            extra = {}
+            if args.model is None and args.tier is None:
+                # the requested model, from the shipped role definition (never a guess)
+                model = requested_model(args.host, args.role)
+                if args.host != "antigravity":
+                    extra = {"tier_source": ROOT_TIER_SOURCE, "model_id": "unavailable",
+                             "model_id_reason": ROOT_MODEL_ID_REASON}
+            else:
+                model = args.model if args.model is not None else (args.tier or "")
+            entry = record(args.base, args.key, args.role, model, did, args.host,
+                           tier=args.tier, tier_source=extra.get("tier_source", args.tier_source),
+                           model_id=extra.get("model_id", args.model_id),
+                           model_id_reason=extra.get("model_id_reason", args.model_id_reason),
+                           source=source, assigned_id=assigned)
             sys.stdout.write("DISPATCH_RECORDED seq=%d\n" % entry["seq"])
             return 0
         records = load(args.base, args.key)

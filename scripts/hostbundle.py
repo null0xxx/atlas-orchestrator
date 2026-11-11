@@ -322,7 +322,7 @@ def bootstrap_section(profile: dict) -> str:
     host = spec["receipt_host"]
     record = (
         'python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role <role> '
-        f"--model <model> --dispatch-id <dispatch id> --host {host}"
+        f"--host {host} --assign --dispatch-id <dispatch id> --source host"
     )
     return (
         f"## {profile['display_name']} environment bootstrap -- do this before anything else\n\n"
@@ -366,13 +366,17 @@ def bootstrap_section(profile: dict) -> str:
         "not pass this gate.\n"
         f"5. Dispatch call shape (measured): {spec['dispatch_shape']}\n"
         "6. Record every dispatch as soon as the host returns its id, from the target "
-        "repository, with the environment line first:\n\n"
+        "repository, with the environment line first. This IS the canonical text's "
+        "`scripts.dispatchlog record ... --assign` command at each dispatch site, with the "
+        "host's id appended -- run it once per dispatch, never both forms:\n\n"
         "```\n" + record + "\n```\n\n"
-        f"   `<model>` is {spec['dispatch_model']} Never invent an id: a dispatch whose id you "
+        "   The recorded model is read from this bundle's own role definition, the same value as "
+        f"{spec['dispatch_model']} Never invent an id: a dispatch whose id you "
         "did not see returned is not recorded, and its result is not used.\n"
         "   This host records host dispatch ids: where the canonical text binds activation "
-        "records to a dispatch (the scout dispatch id at GROUNDED, each review critic's at "
-        "VERIFIED Step 3), pass the id you recorded here for that dispatch.\n\n"
+        "records to a dispatch (the scout dispatch id at GROUNDED, the coder's at every "
+        "CODED/REFINE pass, each review critic's at VERIFIED Step 3), pass the id you recorded "
+        "here for that dispatch.\n\n"
     )
 
 

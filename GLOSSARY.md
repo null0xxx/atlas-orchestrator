@@ -60,7 +60,7 @@ The session recorded as `owner_session_id` in a run's `state.json`; a legacy run
 _Avoid_: A flag the orchestrator or a role writes, a keyword guess over the request
 
 **Dispatch Id**:
-The id an activation record is bound to: the host's own id for the role dispatch where the host returns one and the run records it (`dispatches.json`), otherwise the root-assigned id of that dispatch (`scout-grounded-<n>`, `critic-<axis>-pass-<n>`). A missing or placeholder id is refused, never defaulted (`activation_contract.require_dispatch_id`).
+The id an activation record is bound to: the host's own id for the role dispatch where the host returns one and the run records it (`dispatches.json`), otherwise the root-assigned id of that dispatch (`scout-grounded-<n>`, `coder-pass-<n>`, `critic-<axis>-pass-<n>`, one per dispatch and refine pass). Every role dispatch on every host is recorded in `dispatches.json` with a `source` (`host` or `root-assigned`) and the root-assigned `assigned_id` it joins (`scripts/dispatchlog.py`). A missing or placeholder id is refused, never defaulted (`activation_contract.require_dispatch_id`).
 _Avoid_: `pending`, a per-stage constant, an id invented after the fact
 
 **Final Status**:

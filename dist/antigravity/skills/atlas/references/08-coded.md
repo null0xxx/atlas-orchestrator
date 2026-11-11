@@ -40,11 +40,10 @@
   Read it back with `ctxstore.read_artifact(".atlas","$ATLAS_SESSION_ID","review_root")`). **Cap the
   coder's scope** so one dispatch is unlikely to exceed the working timeout estimate (see Timeout
   handling). A REFINE re-dispatch reuses the **same** `review_root`, so every pass writes and is
-  verified against one tree. Resolve each contract skill selected for `elite-coder`
-  (`scripts/activation_contract.py` `resolve_skill_load`) with the assigned `dispatch_id`, and record
-  `loaded`. Inject the skill instructions rendered by `render_skill_injection` (SAFE-2 wrapped) as
-  the **ACTIVE skill** — never widens `scope_paths`. If missing or corrupt, record `loaded: MISSING`
-  and proceed without active skill instructions.
+  verified against one tree. The contract skills for this pass are recorded and named by
+  **Record the coder's contract rows** below, which runs BEFORE this dispatch; inject each one the
+  block names, rendered by `render_skill_injection` (SAFE-2 wrapped), as the **ACTIVE skill** —
+  never widens `scope_paths`. A skill recorded `loaded: MISSING` goes out as its advisory gap note.
 - **Bugfix reproduction (`diagnosing-bugs` Phase 1, #28, #43):** on `archetype="bugfix"` runs, before coder execution:
   the root performs `diagnosing-bugs` phase 1 in a disposable baseline worktree through the restricted runner
   (`scripts/isolrun.py`) via `scripts/reproduction.py` and records `repro.json` (command, exit code, observed failure,
@@ -53,6 +52,46 @@
   If a failing loop cannot be produced, records an advisory `repro-missing`.
   ```
   python3 -c "import sys; from scripts import reproduction; reproduction.main(['--session', '$ATLAS_SESSION_ID', '--repo-root', '.'])" 2>/dev/null || true
+  ```
+- **Record the coder's contract rows (#28) — before the dispatch, once per CODED or REFINE pass.**
+  One coder dispatch per pass: its id is `coder-pass-<n>` (`n` = the ledger's refine-pass count:
+  `0` at CODED, `1` on the first REFINE re-dispatch), or, on a host whose bootstrap section records
+  host dispatch ids, the id the host returned for this dispatch — then run the block right after
+  the host returns it, passing it in place of `-`. It records `selected` and `loaded` (file
+  hashes) for every row the contract selects for `elite-coder` at this pass (`CODED` rows at pass
+  0, `REFINE` rows after), from the run's frozen `archetype`:
+  ```
+  python3 - - <<'PY'
+  import json, os, sys
+  from scripts import activation_contract, ctxstore
+  run = "$ATLAS_SESSION_ID"
+  st = ctxstore.get_state(".atlas", run)
+  try:
+      rec = activation_contract.record_coder_dispatch(
+          ".atlas", run, ctxstore.get_refine_passes(".atlas", run),
+          host=os.environ.get("ATLAS_HOST", "antigravity"),
+          archetype=activation_contract.run_archetype(st),
+          host_dispatch_id=None if sys.argv[1] == "-" else sys.argv[1])
+  except ValueError as exc:
+      print("DISPATCH_ID_INVALID: %s" % exc)
+      raise SystemExit(2)
+  print("CODER_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
+  PY
+  ```
+  `skills` in the printed line are the ACTIVE skills to inject. On `DISPATCH_ID_INVALID` nothing
+  was recorded: re-run with the id the host returned.
+- **Record every role dispatch in `dispatches.json` (#28, every host).** Right after each dispatch
+  call returns — the scout at GROUNDED (and its one retry), the coder at every CODED/REFINE pass,
+  each of the three critics at VERIFIED — run, from the target repository, the `dispatchlog`
+  command shown at that dispatch site. `--assign` derives the root-assigned id
+  (`scout-grounded-<n>`, `coder-pass-<n>`, `critic-<spec|standards|security>-pass-<n>`) from the
+  run itself and records the role and the model its role definition requests. When the host's
+  dispatch result reports its own id for that dispatch, append `--dispatch-id` with that id and
+  `--source host` (the root-assigned id is still recorded beside it as `assigned_id`); otherwise
+  the record says `source: root-assigned`. Never invent a host id.
+  For the coder:
+  ```
+  python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role elite-coder --host "${ATLAS_HOST:-claude}" --assign
   ```
 - **GRAPH_LOOKUP — inject the current run-state graph as architectural-state DATA (HINT, never a gate).**
   Also assemble into the elite-coder packet the run's *current architectural state* — the
@@ -93,16 +132,16 @@
     ```
     python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
     import os, sys
-    from scripts import activation_contract, coder_telemetry
+    from scripts import activation_contract, coder_telemetry, ctxstore
     run = os.environ.get("ATLAS_SESSION_ID", "")
     coder_telemetry.main(["record", "--base", ".atlas",
                           "--run-id", run,
                           "--coder-output-file", sys.argv[1]])
     try:
         content = open(sys.argv[1], encoding="utf-8").read()
-        claims = activation_contract.extract_claims("elite-coder", content, dispatch_id="coder-dispatch")
-        for c in claims:
-            activation_contract.record_activation(".atlas", run, "claimed", c)
+        # bound to the coder dispatch recorded for THIS pass; nothing if none was recorded
+        activation_contract.record_coder_claims(
+            ".atlas", run, ctxstore.get_refine_passes(".atlas", run), content)
     except Exception:
         pass
     PY

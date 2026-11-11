@@ -50,6 +50,9 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
     # Derived at the freeze from the frozen intent (``grounding.external_fact_question``,
     # #28): it selects the GROUNDED ``research`` row, so it may not move after it either.
     "external_fact_question",
+    # The TRIAGED class (bugfix/feature/refactor/test): it selects the contract rows every
+    # later role is handed, so it is persisted at the freeze and may not move after it.
+    "archetype",
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
 
@@ -178,6 +181,11 @@ class RunLedger:
     """Encapsulates run directory creation, atomic persistence, FSM transitions, and SAFE-2 framing."""
 
     _ARCHIVED_RUNS: list[tuple[str, str]] = []
+
+    #: The four TRIAGED classes (the atlas SKILL's TRIAGED step). Anything else is refused at
+    #: the freeze rather than persisted, because a mistyped class silently changes which
+    #: contract rows the coder and the reproduction runner are handed.
+    ARCHETYPES: frozenset[str] = frozenset({"bugfix", "feature", "refactor", "test"})
 
     def __init__(self, base: str, run_id: str):
         self.base = str(base)
@@ -654,6 +662,17 @@ class RunLedger:
                         "cannot freeze packet before explicit grilling confirmation"
                     )
 
+        given = "archetype" in telemetry or "archetype" in (updates or {})
+        archetype = telemetry["archetype"] if "archetype" in telemetry else (updates or {}).get("archetype")
+        if stage == PACKET_FREEZE_STAGE and not cls.packet_is_frozen(st):
+            if given and archetype not in cls.ARCHETYPES:
+                raise ValueError("unknown archetype %r at %s (one of %s)"
+                                 % (archetype, stage, sorted(cls.ARCHETYPES)))
+        elif "archetype" in telemetry and cls.packet_is_frozen(st):
+            raise FrozenPacketError(
+                "refusing to re-classify the run at stage %r: archetype froze with the packet "
+                "at %s" % (stage, PACKET_FREEZE_STAGE))
+
         if updates and cls.packet_is_frozen(st):
             frozen = sorted(FROZEN_PACKET_FIELDS & set(updates))
             if frozen:
@@ -677,6 +696,8 @@ class RunLedger:
             # one pure rule -- never authored by a caller, so a supplied value is replaced.
             from scripts import grounding
             st["external_fact_question"] = grounding.external_fact_question(st.get("intent"))
+            if given:
+                st["archetype"] = archetype
         st.setdefault("stages", {})[stage] = {"status": "done", "ts": _now()}
 
         # Canonical log.jsonl append

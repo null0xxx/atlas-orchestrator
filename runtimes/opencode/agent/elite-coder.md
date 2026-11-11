@@ -92,6 +92,14 @@ cwd: <directory from which verify_cmd ran>
 exit_code: <integer exit code>
 ```
 
+For each ACTIVE skill your packet carried that you actually applied, add one **advisory**
+`activation-claim` fence naming it and what you did with it (for example `skill: diagnosing-bugs`).
+It is recorded as your claim only — never as proof; a skill you did not apply gets no fence:
+```activation-claim
+skill: <ACTIVE skill name>
+applied: <one line: what you did under it>
+```
+
 Include the list of files you changed, then end your response with **one final line**:
 `STATUS: COMPLETE` (verify_cmd passed) or `STATUS: INCOMPLETE` (with the blocking reason).
 

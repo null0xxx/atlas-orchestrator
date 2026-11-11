@@ -402,6 +402,14 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    ```
    Run it once with `correctness-critic` and once with `code-quality-critic`. On
    `DISPATCH_ID_INVALID` nothing was recorded: re-run with the id the host returned.
+   **Record each critic dispatch** in `dispatches.json` right after its dispatch call returns (all
+   three; see **Record every role dispatch** at CODED for the host-id form):
+   ```
+   python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role correctness-critic --host "${ATLAS_HOST:-claude}" --assign
+   python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-quality-critic --host "${ATLAS_HOST:-claude}" --assign
+   python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role security-critic --host "${ATLAS_HOST:-claude}" --assign
+   ```
+
 4. Each critic **RETURNS its `critic` JSON as its final message and WRITES NOTHING** (read-only
    `plan` — F2; the ROOT persists). A critic's judgment is validated **where it is produced,
    BEFORE persistence** (S4): parse with duplicate-key rejection, then

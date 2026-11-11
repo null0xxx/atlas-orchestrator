@@ -297,23 +297,14 @@ def record_critic_dispatch(
     if axis is None:
         raise ValueError("not a review-axis critic: %r" % (role,))
     axis_id = axis_dispatch_id(axis, pass_no)
-    did = axis_id if host_dispatch_id is None else activation_contract.require_dispatch_id(host_dispatch_id)
-    rows = activation_contract.get_contract_entries("VERIFIED", role, archetype=archetype, host=host)
+    did = axis_id if host_dispatch_id is None else host_dispatch_id  # checked by record_dispatch_rows
     joined = {"axis": axis, "axis_dispatch_id": axis_id}
-    loaded_status = None
-    for row in rows:
-        activation_contract.record_activation(base_dir, run_id, "selected", {
-            "skill": row["skill"], "stage": row["stage"], "role": row["role"],
-            "trigger": row["trigger"], "status": row["status"], "dispatch_id": did,
-            "details": dict(joined),
-        })
-        if row["status"] != "SELECTED":
-            continue
-        rec = activation_contract.resolve_skill_load(
-            row["skill"], did, reference_root=reference_root, provenance_path=provenance_path)
-        rec["details"] = dict(joined, injected=False)
-        activation_contract.record_activation(base_dir, run_id, "loaded", rec)
-        loaded_status = rec["status"]
+    loaded = activation_contract.record_dispatch_rows(
+        base_dir, run_id, "VERIFIED", role, did, host=host, archetype=archetype, details=joined,
+        loaded_details=dict(joined, injected=False),
+        reference_root=reference_root, provenance_path=provenance_path)
+    rows = activation_contract.get_contract_entries("VERIFIED", role, archetype=archetype, host=host)
+    loaded_status = loaded[-1]["status"] if loaded else None
     return {"dispatch_id": did, "axis_dispatch_id": axis_id, "axis": axis,
             "skills": [r["skill"] for r in rows], "loaded_status": loaded_status}
 

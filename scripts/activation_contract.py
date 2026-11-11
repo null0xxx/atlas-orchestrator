@@ -137,6 +137,18 @@ def get_contract_entries(
                 "status": "SELECTED",
             })
 
+    elif stage == "GROUNDED" and role == "root":
+        # diagnosing-bugs phase 1 (reproduction) is the root runner's, per the contract table;
+        # phases 2-6 are the coder's CODED row above.
+        if archetype == "bugfix":
+            entries.append({
+                "skill": "diagnosing-bugs",
+                "stage": stage,
+                "role": role,
+                "trigger": "bugfix reproduction (phase 1)",
+                "status": "SELECTED",
+            })
+
     elif stage == "GROUNDED" and role == "context-scout":
         # Scout in GROUNDED: domain-modeling and research
         if target_files is not None:
@@ -370,29 +382,139 @@ def record_activation(base: str, run_id: str, layer: str, entry: dict) -> bool:
         return False
 
 
+# --------------------------------------------------------------------------- Seam 3b: Dispatch Rows
+#: The four TRIAGED classes; the Run Ledger refuses any other at the freeze.
+ARCHETYPES = frozenset({"bugfix", "feature", "refactor", "test"})
+
+
+def run_archetype(state) -> str:
+    """The run's frozen ``archetype`` from ``state.json``; ``feature`` when absent or unknown (pure)."""
+    value = state.get("archetype") if isinstance(state, dict) else None
+    return value if isinstance(value, str) and value in ARCHETYPES else "feature"
+
+
+def _pass_no(pass_no) -> int:
+    if not isinstance(pass_no, int) or isinstance(pass_no, bool) or pass_no < 0:
+        raise ValueError("refine pass must be a non-negative int: %r" % (pass_no,))
+    return pass_no
+
+
+def coder_dispatch_id(pass_no: int) -> str:
+    """The root-assigned id of the coder dispatch of refine pass ``pass_no`` (pure)."""
+    return "coder-pass-%d" % _pass_no(pass_no)
+
+
+def record_dispatch_rows(base: str, run_id: str, stage: str, role: str, dispatch_id: str, *,
+                         host: str, archetype: str = "feature", details: dict | None = None,
+                         loaded_details: dict | None = None,
+                         reference_root: pathlib.Path | None = None,
+                         provenance_path: pathlib.Path | None = None) -> list[dict]:
+    """Record ``selected`` then ``loaded`` for every contract row of (stage, role) on one dispatch.
+
+    ``dispatch_id`` is refused (``ValueError``, nothing written) unless it names a dispatch.
+    Each SELECTED row's ``loaded`` is ``resolve_skill_load`` with that id (file hashes);
+    a bundle that fails provenance records ``loaded: MISSING`` and returns normally.
+    Returns the loaded records.
+    """
+    require_dispatch_id(dispatch_id)
+    loaded: list[dict] = []
+    for row in get_contract_entries(stage, role, archetype=archetype, host=host):
+        record_activation(base, run_id, "selected", {
+            "skill": row["skill"], "stage": row["stage"], "role": row["role"],
+            "trigger": row["trigger"], "status": row["status"], "dispatch_id": dispatch_id,
+            **({"details": dict(details)} if details else {}),
+        })
+        if row["status"] != "SELECTED":
+            continue
+        rec = resolve_skill_load(row["skill"], dispatch_id, reference_root=reference_root,
+                                 provenance_path=provenance_path)
+        if loaded_details:
+            rec["details"] = dict(loaded_details)
+        record_activation(base, run_id, "loaded", rec)
+        loaded.append(rec)
+    return loaded
+
+
+def recorded_dispatch_id(base: str, run_id: str, role: str, key: str, value: str) -> str | None:
+    """The dispatch id of the latest ``selected`` record of ``role`` whose ``details[key]`` is ``value``."""
+    hits = [e for e in load_activations(base, run_id).get("selected", []) if isinstance(e, dict)
+            and e.get("role") == role and isinstance(e.get("details"), dict)
+            and e["details"].get(key) == value]
+    return hits[-1].get("dispatch_id") if hits else None
+
+
+def record_coder_dispatch(base: str, run_id: str, pass_no: int, *, host: str, archetype: str = "feature",
+                          host_dispatch_id: str | None = None, **kwargs) -> dict:
+    """Record ``selected``/``loaded`` for the elite-coder rows of one CODED (pass 0) or REFINE pass.
+
+    One dispatch per pass: the host's id when it returns one, otherwise ``coder-pass-<n>``;
+    ``details.assigned_id`` always carries ``coder-pass-<n>``, which joins the claims.
+    """
+    assigned = coder_dispatch_id(pass_no)
+    did = assigned if host_dispatch_id is None else host_dispatch_id  # checked by record_dispatch_rows
+    stage = "CODED" if pass_no == 0 else "REFINE"
+    joined = {"assigned_id": assigned, "pass": pass_no}
+    loaded = record_dispatch_rows(base, run_id, stage, "elite-coder", did, host=host, archetype=archetype,
+                                  details=joined, loaded_details=joined, **kwargs)
+    return {"dispatch_id": did, "assigned_id": assigned, "stage": stage,
+            "skills": [r["skill"] for r in loaded], "loaded": [r["status"] for r in loaded]}
+
+
+def record_coder_claims(base: str, run_id: str, pass_no: int, report: str) -> list[dict] | None:
+    """Record the coder's claims for pass ``pass_no`` under the dispatch recorded for that pass.
+
+    ``None`` (nothing written) when no coder dispatch was recorded for the pass: a claim is
+    never bound to an id the root did not record.
+    """
+    did = recorded_dispatch_id(base, run_id, "elite-coder", "assigned_id", coder_dispatch_id(pass_no))
+    if did is None:
+        return None
+    claims = extract_claims("elite-coder", report, did)
+    for c in claims:
+        c["stage"] = "CODED" if pass_no == 0 else "REFINE"
+        record_activation(base, run_id, "claimed", c)
+    return claims
+
+
 # --------------------------------------------------------------------------- Seam 4: Claim Extractor
 def _extract_claim_fence_block(text: str) -> str | None:
     """Return the body of the first ```activation-claim fence, or None."""
+    bodies = _extract_claim_fence_blocks(text)
+    return bodies[0] if bodies else None
+
+
+def _extract_claim_fence_blocks(text: str) -> list[str]:
+    """Return the body of every closed ```activation-claim fence, in order."""
     lines = text.splitlines()
-    for i, raw in enumerate(lines):
-        stripped = raw.strip()
-        opened = _FENCE_OPEN_RE.match(stripped)
-        if opened is None:
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        body, nxt = _fence_at(lines, i)
+        if body is not None:
+            out.append(body)
+        i = nxt
+    return out
+
+
+def _fence_at(lines: list[str], i: int) -> tuple[str | None, int]:
+    """(body, next index) for an activation-claim fence opening at line ``i``; else (None, i + 1).
+
+    An unclosed claim fence ends the scan (next index = end), as the single-fence reader did.
+    """
+    stripped = lines[i].strip()
+    opened = _FENCE_OPEN_RE.match(stripped)
+    if opened is None or not opened.group(2).startswith("activation-claim"):
+        return None, i + 1
+    fence_char = opened.group(1)
+    open_len = len(stripped) - len(stripped.lstrip(fence_char))
+    for j in range(i + 1, len(lines)):
+        candidate = lines[j].strip()
+        closed = _FENCE_CLOSE_RE.match(candidate)
+        if closed is None or closed.group(1) != fence_char:
             continue
-        fence_char, info = opened.group(1), opened.group(2)
-        if not info.startswith("activation-claim"):
-            continue
-        open_len = len(stripped) - len(stripped.lstrip(fence_char))
-        for j in range(i + 1, len(lines)):
-            candidate = lines[j].strip()
-            closed = _FENCE_CLOSE_RE.match(candidate)
-            if closed is None or closed.group(1) != fence_char:
-                continue
-            close_len = len(candidate) - len(candidate.lstrip(fence_char))
-            if close_len >= open_len:
-                return "\n".join(lines[i + 1:j])
-        return None
-    return None
+        if len(candidate) - len(candidate.lstrip(fence_char)) >= open_len:
+            return "\n".join(lines[i + 1:j]), j + 1
+    return None, len(lines)
 
 
 def extract_claims(role: str, role_output: str | None, dispatch_id: str) -> list[dict]:
@@ -405,9 +527,8 @@ def extract_claims(role: str, role_output: str | None, dispatch_id: str) -> list
     text = role_output[:_MAX_TEXT_CHARS]
     claims: list[dict] = []
 
-    # 1. Look for explicit ```activation-claim fence
-    fence_body = _extract_claim_fence_block(text)
-    if fence_body:
+    # 1. Every explicit ```activation-claim fence claims its `skill:` (first fence per skill wins)
+    for fence_body in _extract_claim_fence_blocks(text):
         parsed: dict[str, str] = {}
         for line in fence_body.splitlines():
             line = line.strip()
@@ -417,7 +538,7 @@ def extract_claims(role: str, role_output: str | None, dispatch_id: str) -> list
             if m:
                 parsed[m.group(1)] = m.group(2).strip()
         skill = parsed.get("skill")
-        if skill:
+        if skill and skill not in {c["skill"] for c in claims}:
             claims.append({
                 "skill": skill,
                 "dispatch_id": dispatch_id,
@@ -425,11 +546,12 @@ def extract_claims(role: str, role_output: str | None, dispatch_id: str) -> list
                 "status": "CLAIMED",
                 "details": parsed,
             })
-            return claims
+    if claims and role != "elite-coder":
+        return claims
 
-    # 2. Fallbacks by role:
+    # 2. Fallbacks by role (the coder's COMPLETE status also claims tdd unless a fence did):
     if role == "elite-coder":
-        if _STATUS_COMPLETE_RE.search(text):
+        if _STATUS_COMPLETE_RE.search(text) and "tdd" not in {c["skill"] for c in claims}:
             claims.append({
                 "skill": "tdd",
                 "dispatch_id": dispatch_id,
