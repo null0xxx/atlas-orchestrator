@@ -1,0 +1,366 @@
+"""B10 (#49, #51-#54): the install-lifecycle acceptance harness, with FAKE host binaries.
+
+Real host CLIs are never started here: every tool on the harness PATH is a small
+script written by the test, and every HOME is a temporary directory. The harness's
+own guards are pinned through the same wrapper the live run uses:
+
+* the argv allowlist (:func:`host_acceptance.refusal`) refuses any model turn,
+  including one an installer would start on the harness's behalf;
+* the HOME guard refuses the operator's real home and anything outside the work dir;
+* every status a check can return -- PASS, FAIL, NOT_RUN, OWNER-VM -- is produced
+  by at least one test below from real subprocesses or a pure judge.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import pathlib
+import stat
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+from scripts import host_acceptance as ha
+
+THREE = ["atlas", "atlas-resume", "atlas-weave"]
+
+
+def _script(path: pathlib.Path, body: str) -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!%s\n%s" % (sys.executable, textwrap.dedent(body)))
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+class TestRefusal(unittest.TestCase):
+    def test_install_and_inventory_commands_are_allowed(self):
+        for argv in (["claude", "plugin", "marketplace", "add", "/x"],
+                     ["claude", "plugin", "install", "a@b"], ["claude", "plugin", "details", "a"],
+                     ["claude", "plugin", "list", "--json"], ["claude", "plugin", "update", "a@b"],
+                     ["codex", "plugin", "marketplace", "add", "/x"], ["codex", "plugin", "add", "a@b"],
+                     ["codex", "app-server", "--stdio"], ["codex", "--version"],
+                     ["opencode", "--standalone", "api", "skill.list"],
+                     ["opencode", "--standalone", "debug", "agents"],
+                     ["agy", "plugin", "install", "/x"], ["agy", "plugin", "list", "--json"],
+                     ["agy", "plugin", "validate", "/x", "--strict", "--json"], ["agy", "agents"],
+                     ["/abs/bin/agy", "--version"]):
+            self.assertIsNone(ha.refusal(argv), argv)
+
+    def test_every_model_turn_is_refused(self):
+        for argv in (["claude", "-p", "hi"], ["claude", "hi"], ["claude"],
+                     ["claude", "plugin", "install", "x", "-p", "hi"],
+                     ["codex", "exec", "hi"], ["codex", "e", "hi"], ["codex", "review"],
+                     ["codex", "app-server"], ["codex", "app-server", "--stdio", "x"],
+                     ["opencode", "run", "hi"], ["opencode", "--prompt", "x"],
+                     ["opencode", "--standalone", "api", "session.prompt"],
+                     ["agy", "-p", "hi"], ["agy", "--print", "hi"], ["agy", "plugin", "install", "x", "--prompt", "y"],
+                     ["agy", "acp"], ["bash", "-c", "agy -p hi"], []):
+            self.assertIsNotNone(ha.refusal(argv), argv)
+
+
+class TestSafeHome(unittest.TestCase):
+    def test_real_home_and_outside_work_are_refused(self):
+        with tempfile.TemporaryDirectory() as work:
+            work = pathlib.Path(work)
+            ha.safe_home(work / "homes" / "h", work)  # inside: fine
+            with self.assertRaises(ValueError):
+                ha.safe_home(pathlib.Path.home(), work)
+            with self.assertRaises(ValueError):
+                ha.safe_home(pathlib.Path(tempfile.gettempdir()) / "elsewhere", work)
+            with self.assertRaises(ValueError):
+                ha.safe_home(work, work)
+
+    def test_a_work_dir_containing_the_real_home_is_refused(self):
+        with self.assertRaises(ValueError):
+            ha.safe_home(pathlib.Path.home() / "x", pathlib.Path.home().parent)
+
+
+class TestPureCore(unittest.TestCase):
+    def test_redact_replaces_paths_and_secret_shapes(self):
+        text = "/w/homes/h/.codex at /w/x token=abc123 password: hunter2"
+        out = ha.redact(text, [("/w/homes/h", "$HOME"), ("/w", "$WORK")])
+        self.assertEqual(out, "$HOME/.codex at $WORK/x token=REDACTED password: REDACTED")
+
+    def test_trailing_json_after_host_output(self):
+        text = 'Added plugin x\nInstalled root: /y\n{\n  "a": {\n    "b": 1\n  }\n}\n'
+        self.assertEqual(ha.parse_trailing_json(text), {"a": {"b": 1}})
+        self.assertEqual(ha.parse_trailing_json('{\n  "a": 1\n}\n'), {"a": 1})
+        with self.assertRaises(ValueError):
+            ha.parse_trailing_json("no json here")
+
+    def test_claude_details_parse_and_count_check(self):
+        text = ("atlas-orchestrator 4.10.0\n\nComponent inventory\n"
+                "  Skills (3)  atlas, atlas-resume,\n              atlas-weave\n"
+                "  Agents (2)  a, b\n  Hooks (1)  X\n")
+        self.assertEqual(ha.parse_claude_details(text), {"skills": THREE, "agents": ["a", "b"]})
+        self.assertEqual(ha.parse_claude_details("x\n  Skills (0)\n  Agents (0)\n"),
+                         {"skills": [], "agents": []})
+        with self.assertRaises(ValueError):
+            ha.parse_claude_details("  Skills (4)  atlas, atlas-resume, atlas-weave\n")
+        with self.assertRaises(ValueError):
+            ha.parse_claude_details("no inventory\n")
+
+    def test_atlas_names_judge(self):
+        self.assertEqual(ha.judge_atlas_names(list(reversed(THREE)))[0], "PASS")
+        status, reason = ha.judge_atlas_names(THREE + ["atlas"])
+        self.assertEqual(status, "FAIL")
+        self.assertIn("duplicate", reason)
+        self.assertEqual(ha.judge_atlas_names(THREE + ["grilling"])[0], "FAIL")
+        self.assertEqual(ha.judge_atlas_names(THREE[:2])[0], "FAIL")
+        self.assertEqual(ha.judge_atlas_names([])[0], "FAIL")
+
+    def test_upstream_uniqueness_judge(self):
+        defs = [{"name": "tdd", "source": "up"}, {"name": "grilling", "source": "up"},
+                {"name": "atlas", "source": "atlas"}]
+        self.assertEqual(ha.judge_upstream_unique(defs, ["tdd", "grilling"])[0], "PASS")
+        status, reason, counts = ha.judge_upstream_unique(
+            defs + [{"name": "grilling", "source": "atlas"}], ["tdd", "grilling"])
+        self.assertEqual((status, counts["grilling"]), ("FAIL", 2))
+        self.assertIn("grilling", reason)
+        status, reason, counts = ha.judge_upstream_unique(defs, ["tdd", "grilling", "research"])
+        self.assertEqual((status, counts["research"]), ("FAIL", 0))
+
+    def test_tree_digest_and_diff(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "a").mkdir()
+            (root / "a" / "f").write_text("1")
+            (root / "l").symlink_to("a")
+            before = ha.tree_digests(root)
+            self.assertEqual(set(before), {"a", "a/f", "l"})
+            self.assertEqual(before["l"], "L:a")
+            (root / "a" / "f").write_text("2")
+            (root / "g").write_text("x")
+            after = ha.tree_digests(root)
+            self.assertEqual(ha.tree_diff(before, after), {"added": ["g"], "changed": ["a/f"], "removed": []})
+            self.assertNotEqual(ha.tree_sha256(before), ha.tree_sha256(after))
+            self.assertEqual(ha.tree_digests(root / "missing"), {})
+            self.assertEqual(set(ha.tree_digests(root, skip=("a",))), {"g", "l"})
+
+    def test_pinned_copy_judge(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            ref = root / "references" / "upstream-skills"
+            (ref / "tdd").mkdir(parents=True)
+            data = b"tdd body\n"
+            (ref / "tdd" / "SKILL.md").write_bytes(data)
+            prov = {"skills": [{"name": "tdd", "files": [{"path": "tdd/SKILL.md"}]}],
+                    "files": [{"path": "tdd/SKILL.md", "bytes": len(data),
+                               "sha256": hashlib.sha256(data).hexdigest()}]}
+            (ref / "provenance.json").write_text(json.dumps(prov))
+            pinned = (ref / "provenance.json").read_bytes()
+            self.assertEqual(ha.judge_pinned_copy(root, pinned)[0], "PASS")
+            (ref / "tdd" / "SKILL.md").write_bytes(b"edited\n")
+            status, reason, _ = ha.judge_pinned_copy(root, pinned)
+            self.assertEqual(status, "FAIL")
+            self.assertIn("tdd/SKILL.md", reason)
+            # A provenance file that differs from the pinned one is never self-certifying.
+            (ref / "tdd" / "SKILL.md").write_bytes(data)
+            (ref / "provenance.json").write_text(json.dumps(prov) + " ")
+            self.assertEqual(ha.judge_pinned_copy(root, pinned)[0], "FAIL")
+            self.assertEqual(ha.judge_pinned_copy(root / "nothing", pinned)[0], "FAIL")
+
+    def test_combine_is_worst_first(self):
+        self.assertEqual(ha.combine(["PASS", "PASS"]), "PASS")
+        self.assertEqual(ha.combine(["PASS", "NOT_RUN"]), "NOT_RUN")
+        self.assertEqual(ha.combine(["NOT_RUN", "FAIL", "PASS"]), "FAIL")
+        self.assertEqual(ha.combine([]), "NOT_RUN")
+
+    def test_check_rejects_unknown_status(self):
+        with self.assertRaises(ValueError):
+            ha.make_check("x", "codex", "upgrade", "MAYBE", "r")
+        check = ha.make_check("x", "codex", "upgrade", "PASS", "r")
+        self.assertEqual(sorted(check), ["commands", "criterion", "evidence", "host", "id", "reason", "status"])
+
+    def test_opencode_scan_emulation(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = pathlib.Path(d)
+            skill = home / ".config" / "opencode" / "skills" / "atlas"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("---\nname: atlas\ndescription: x\n---\nbody\n")
+            other = home / ".agents" / "skills" / "tdd"
+            other.mkdir(parents=True)
+            (other / "SKILL.md").write_text("---\nname: tdd\n---\n")
+            names = sorted(r["name"] for r in ha.opencode_scan(home, home / "proj"))
+            self.assertEqual(names, ["atlas", "tdd"])
+
+
+class _FakeHosts(unittest.TestCase):
+    """A work dir, a fake candidate source with a fake atlasctl, and fake host tools."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.work = pathlib.Path(self.tmp.name)
+        self.real = self.work / "real"
+        self.src = self.work / "src"
+        _script(self.src / "scripts" / "atlasctl.py", """
+            import json, os, pathlib, sys
+            args = sys.argv[1:]
+            home = pathlib.Path(args[args.index("--home") + 1])
+            marker = pathlib.Path(__file__).resolve().parents[2] / "fake_skills"
+            skills = (marker.read_text() if marker.is_file() else "atlas,atlas-resume,atlas-weave").split(",")
+            dest = home / ".gemini" / "config" / "plugins" / "atlas-orchestrator"
+            for s in skills:
+                (dest / "skills" / s).mkdir(parents=True, exist_ok=True)
+            print(json.dumps({"status": "installed", "prune": {"status": "ok", "removed": [], "unowned": []}}, indent=2))
+            """)
+
+    def tool(self, name, body):
+        return _script(self.real / name, body)
+
+    def ctx(self, tools):
+        return ha.Context(work=self.work, repo=self.work, candidate="c" * 40, baseline="b" * 40,
+                          candidate_src=self.src, baseline_src=self.src, tools=tools,
+                          python=sys.executable)
+
+
+class TestRunnerAndWrapper(_FakeHosts):
+    def test_command_record_and_nested_refusal_is_logged(self):
+        agy = self.tool("agy", "import sys; print('agy', *sys.argv[1:])\n")
+        ctx = self.ctx({"agy": str(agy)})
+        runner = ha.Runner(ctx, "t")
+        rec = runner.run(["agy", "--version"])
+        self.assertEqual(rec["exit"], 0)
+        self.assertEqual(rec["stdout_sha256"], hashlib.sha256(b"agy --version\n").hexdigest())
+        self.assertIn("agy --version", rec["excerpt"])
+        # The wrapper itself refuses a model turn, whoever asks for it (an installer,
+        # say): it is what every host command on the harness PATH resolves to.
+        refused = subprocess.run(["agy", "-p", "hello"], env=runner.env(), capture_output=True)
+        self.assertEqual(refused.returncode, ha.REFUSED_EXIT)
+        # The harness's own call is attributed once (to the harness); only what another
+        # program started through the wrapper is reported as nested.
+        nested = runner.nested()
+        self.assertEqual([n["exit"] for n in nested], [ha.REFUSED_EXIT])
+        self.assertTrue(nested[0]["refused"])
+        self.assertEqual(nested[0]["argv"], ["agy", "-p", "hello"])
+
+    def test_an_installer_touching_another_host_is_a_fail(self):
+        own = {"via": "wrapper", "argv": ["claude", "plugin", "update", "x"]}
+        other = {"via": "wrapper", "argv": ["codex", "plugin", "add", "atlas-orchestrator@atlas-orchestrator"]}
+        harness = {"via": "harness", "argv": ["codex", "--version"]}
+        self.assertEqual(ha._only_own_host([own, harness], "claude-code", "x")["status"], "PASS")
+        sub = ha._only_own_host([own, other], "claude-code", "rollback")
+        self.assertEqual(sub["status"], "FAIL")
+        self.assertIn("codex plugin add", sub["reason"])
+        self.assertEqual(ha._only_own_host([{"via": "wrapper", "argv": ["agy", "plugin", "list"]}],
+                                           "antigravity", "x")["status"], "PASS")
+
+    def test_the_harness_never_starts_a_refused_command(self):
+        ctx = self.ctx({})
+        with self.assertRaises(ValueError):
+            ha.Runner(ctx, "t").run(["claude", "-p", "x"])
+
+    def test_environment_is_minimal_and_home_scoped(self):
+        env_dump = self.tool("agy", "import json, os; print(json.dumps(dict(os.environ)))\n")
+        runner = ha.Runner(self.ctx({"agy": str(env_dump)}), "t")
+        rec = runner.run(["agy", "--version"])
+        env = json.loads(rec["raw_stdout"])
+        self.assertEqual(env["HOME"], str(runner.home))
+        self.assertTrue(env["PATH"].startswith(str(self.work / "bin") + ":"))
+        self.assertNotIn(".local/bin", env["PATH"])
+        self.assertTrue(str(runner.home).startswith(str(self.work)))
+        for key in env:
+            self.assertIn(key, ha.ENV_KEYS + ("ATLAS_ACCEPT_LOG", "ATLAS_ACCEPT_REAL", "PWD", "SHLVL", "_"), key)
+
+    def test_timeout_is_recorded(self):
+        slow = self.tool("agy", "import time; time.sleep(30)\n")
+        rec = ha.Runner(self.ctx({"agy": str(slow)}), "t").run(["agy", "--version"], timeout=1)
+        self.assertTrue(rec["timed_out"])
+        self.assertIsNone(rec["exit"])
+
+
+AGY_FAKE = """
+    import json, os, pathlib, sys
+    home = pathlib.Path(os.environ["HOME"])
+    args = sys.argv[1:]
+    if args[:2] == ["plugin", "list"]:
+        out = []
+        root = home / ".gemini" / "config" / "plugins"
+        for p in sorted(root.iterdir()) if root.is_dir() else []:
+            out.append({"name": p.name, "path": str(p),
+                        "skills": sorted(s.name for s in (p / "skills").iterdir())})
+        print(json.dumps(out))
+    elif args[:2] == ["plugin", "validate"]:
+        print(json.dumps({"findings": []}))
+    elif args == ["--version"]:
+        print("9.9.9")
+"""
+
+
+class TestCleanInstallStatuses(_FakeHosts):
+    def test_pass_with_exactly_three_skills(self):
+        ctx = self.ctx({"agy": str(self.tool("agy", AGY_FAKE))})
+        check = ha.check_clean_install(ctx, "antigravity")
+        self.assertEqual(check["status"], "PASS", check["reason"])
+        self.assertTrue(check["commands"])
+        for cmd in check["commands"]:
+            self.assertEqual(sorted(cmd), sorted(ha.COMMAND_KEYS))
+            self.assertNotIn(str(self.work), json.dumps(cmd))
+
+    def test_fail_with_an_extra_atlas_skill(self):
+        ctx = self.ctx({"agy": str(self.tool("agy", AGY_FAKE))})
+        (self.work / "fake_skills").write_text("atlas,atlas-resume,atlas-weave,grilling")
+        check = ha.check_clean_install(ctx, "antigravity")
+        self.assertEqual(check["status"], "FAIL")
+        self.assertIn("grilling", check["reason"])
+
+    def test_not_run_when_the_host_cli_is_absent(self):
+        check = ha.check_clean_install(self.ctx({}), "antigravity")
+        self.assertEqual(check["status"], "NOT_RUN")
+        self.assertIn("not installed", check["reason"])
+
+    def test_opencode_without_a_working_skill_inventory_is_not_run(self):
+        oc = self.tool("opencode", """
+            import json, sys
+            if "skill.list" in sys.argv: print(json.dumps({"data": []}))
+            elif "agents" in sys.argv: print("[]")
+            else: print("2.2.5")
+            """)
+        check = ha.check_clean_install(self.ctx({"opencode": str(oc)}), "opencode")
+        host = [s for s in check["evidence"]["subchecks"] if s["name"] == "host inventory"]
+        self.assertEqual(host[0]["status"], "NOT_RUN")
+        self.assertIn("control", host[0]["reason"])
+        # The fake installed nothing for OpenCode, so the emulated scan fails: the
+        # criterion is FAIL, never upgraded to PASS by the missing host half.
+        self.assertEqual(check["status"], "FAIL")
+
+
+class TestOwnerVmAndRecords(unittest.TestCase):
+    def test_fixture_checks_are_owner_vm(self):
+        checks = ha.owner_vm_checks("codex")
+        self.assertEqual([c["criterion"] for c in checks], [c for c, _ in ha.FIXTURES])
+        self.assertEqual({c["status"] for c in checks}, {"OWNER-VM"})
+
+    def test_record_and_matrix(self):
+        checks = [ha.make_check("codex/clean-install", "codex", "clean-install", "PASS", "ok"),
+                  ha.make_check("codex/upgrade/a", "codex", "upgrade", "PASS", "ok"),
+                  ha.make_check("codex/upgrade/b", "codex", "upgrade", "FAIL", "bad")] \
+            + ha.owner_vm_checks("codex")
+        record = ha.build_record("codex", "c" * 40, "b" * 40, {"codex": "1"}, checks)
+        self.assertEqual(record["criteria"]["upgrade"]["status"], "FAIL")
+        self.assertEqual(record["criteria"]["rollback"]["status"], "NOT_RUN")
+        self.assertEqual(record["criteria"]["fixture-scoped-task"]["status"], "OWNER-VM")
+        text = ha.render_matrix({"codex": record})
+        self.assertIn("[FAIL](codex.json)", text)
+        self.assertIn("c" * 40, text)
+        with self.assertRaises(ValueError):
+            ha.render_matrix({"codex": record, "opencode": dict(record, atlas_commit="d" * 40, host="opencode")})
+
+    def test_matrix_cli_regenerates_from_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d)
+            record = ha.build_record("codex", "c" * 40, "b" * 40, {}, ha.owner_vm_checks("codex"))
+            (out / "codex.json").write_text(json.dumps(record))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ha.main(["matrix", "--out", str(out)]), 0)
+            self.assertIn("OWNER-VM", (out / "matrix.md").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

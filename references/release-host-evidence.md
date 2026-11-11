@@ -187,3 +187,12 @@ by its tag is judged remotely only if the `vX.Y.Z` tag reaches the remote no lat
 operator; a forged file with consistent fields passes. What the gate does prove is that a
 support claim can no longer be made by editing prose, and that evidence cannot silently
 outlive a code change.
+
+## Four-host migration acceptance (B10)
+
+The install-lifecycle half of B10 (#49, B10a-d #51-#54) is a separate record set, not the A11
+release record above: `scripts/host_acceptance.py` installs, upgrades from v4.10.0, checks
+upstream coexistence and rolls back on each host's real CLI in temporary homes, without any
+agent run. Results: the [B10 acceptance matrix](host-evidence/acceptance/matrix.md), one JSON
+record per host beside it. The agent fixture runs are planned in
+[the B10 owner VM fixture runs](host-evidence/acceptance/owner-vm-runs.md).
