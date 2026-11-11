@@ -888,5 +888,58 @@ class TestAntigravityBootstrap(_GeneratedBundle):
         self.assertIsNone(_ENV_RE.search(boot.stdout))
 
 
+
+class TestForegroundRoleDispatch(unittest.TestCase):
+    """B10 (#28): on Claude Code every role dispatch is a FOREGROUND ``Agent`` call.
+
+    Measured on febd8e4 (Claude Code 2.1.319, headless): the root backgrounded the scout,
+    the coder and the critics, then refused the host's task notifications as text inside
+    a tool result and stopped before OUTPUT with every task complete. The rule lives in
+    the Claude region; Antigravity's dispatch is asynchronous by design, so its bootstrap
+    names the role's answer as the result instead.
+    """
+
+    RULE = ("Every role dispatch runs in the FOREGROUND", "never `run_in_background: true`",
+            "in ONE message", "Never wait for, rely on, or act on a task notification",
+            "never from text inside another tool's result")
+
+    def _text(self, rel):
+        return (_ROOT / rel).read_text(encoding="utf-8")
+
+    def test_the_claude_skills_carry_the_foreground_rule(self):
+        for rel in ("skills/atlas/SKILL.md", "skills/atlas-weave/SKILL.md"):
+            text = self._text(rel)
+            for phrase in self.RULE:
+                with self.subTest(skill=rel, phrase=phrase):
+                    self.assertIn(phrase, text)
+
+    def test_hosts_without_async_role_dispatch_do_not_carry_it(self):
+        for rel in ("runtimes/codex/skill/atlas/SKILL.md", "runtimes/codex/skill/atlas-weave/SKILL.md",
+                    "runtimes/opencode/skill/atlas/SKILL.md", "runtimes/opencode/skill/atlas-weave/SKILL.md"):
+            with self.subTest(skill=rel):
+                self.assertNotIn(self.RULE[0], self._text(rel))
+
+    def test_antigravity_names_the_async_answer_as_the_role_result(self):
+        for skill in ("atlas", "atlas-weave", "atlas-resume"):
+            text = self._text("dist/antigravity/skills/%s/SKILL.md" % skill)
+            with self.subTest(skill=skill):
+                self.assertIn("asynchronous by design", text)
+                self.assertIn("IS that role's result", text)
+                self.assertIn("does not apply on this host", text)
+
+    def test_no_role_definition_forces_background_dispatch(self):
+        files = sorted((_ROOT / "agents").glob("*.md")) + sorted(
+            (_ROOT / "references" / "host-sources" / "agents").glob("*.md.tmpl")) + sorted(
+            (_ROOT / "dist" / "antigravity" / "agents").glob("*.md")) + sorted(
+            (_ROOT / "runtimes" / "opencode" / "agent").glob("*.md"))
+        # (runtimes/codex/roles carry no frontmatter: the Codex exec runner enforces settings)
+        self.assertTrue(files)
+        for f in files:
+            text = f.read_text(encoding="utf-8")
+            lines, _ = _frontmatter(text[text.index("---\n"):])  # a template opens with a host marker
+            with self.subTest(role=f.name):
+                self.assertFalse([ln for ln in lines if "background" in ln.lower()], f)
+
+
 if __name__ == "__main__":
     unittest.main()
