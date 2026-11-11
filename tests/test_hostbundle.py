@@ -40,6 +40,8 @@ _ROLES = {
     "security-critic",
 }
 _LIMIT = 24000
+#: Where the bundle carries the pinned upstream subset (B10d, #54), mirroring the repo.
+_UPSTREAM = "references/upstream-skills"
 #: Claude Code tool wire names (an oracle independent of the profile). Every one the
 #: bundled text mentions must be mapped to a host tool or declared unavailable.
 #: ``Task`` is left out on purpose: the canonical text uses it only as English
@@ -207,13 +209,15 @@ class TestSkills(_GeneratedBundle):
     def test_exactly_three_skills(self):
         skill_dirs = {p.name for p in (self.bundle / "skills").iterdir() if p.is_dir()}
         self.assertEqual(skill_dirs, _SKILLS)
-        self.assertEqual(
-            {p.parent.name for p in self.bundle.rglob("SKILL.md")}, _SKILLS,
-            "a SKILL.md outside the three first-party skills would be loaded as a skill",
-        )
+        # B10d (#54): the only other SKILL.md files are the pinned upstream
+        # references, outside every directory the host scans.
+        stray = sorted(p.relative_to(self.bundle).as_posix() for p in self.bundle.rglob("SKILL.md")
+                       if not p.relative_to(self.bundle).as_posix().startswith(_UPSTREAM + "/"))
+        self.assertEqual(stray, sorted(f"skills/{s}/SKILL.md" for s in _SKILLS),
+                         "a SKILL.md outside the three first-party skills would be loaded as a skill")
 
     def test_every_skill_md_within_host_load_limit(self):
-        found = list(self.bundle.rglob("SKILL.md"))
+        found = list((self.bundle / "skills").rglob("SKILL.md"))
         self.assertEqual(len(found), 3)
         for path in found:
             size = path.stat().st_size
@@ -477,6 +481,265 @@ class TestAgyStrictValidation(_GeneratedBundle):
         self.assertEqual(report["components"]["agents"], 7)
         self.assertEqual(report["components"]["skills"], 3)
         self.assertFalse([f for f in report["findings"] if "only the first" in f["message"]])
+
+
+def _bundle_env(root: pathlib.Path) -> dict:
+    """The isolated environment the Antigravity bootstrap line sets, pinned to ``root``."""
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("PYTHON")}
+    env.update({"PYTHONSAFEPATH": "1", "PYTHONNOUSERSITE": "1", "PYTHONPATH": str(root),
+                "ATLAS_HOST": "antigravity"})
+    return env
+
+
+class _InstalledBundle(_GeneratedBundle):
+    """A private installed copy of the generated bundle plus a target repository.
+
+    Every command runs FROM THE TARGET with only the installed root on
+    ``PYTHONPATH``, as the Antigravity environment line runs it. The target holds
+    its own forged ``references/upstream-skills`` tree, so a resolver that read
+    the working directory instead of the plugin root would be caught.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = pathlib.Path(self._tmp.name)
+        self.installed = tmp / "plugins" / "atlas-orchestrator"
+        shutil.copytree(self.bundle, self.installed)
+        self.target = tmp / "target"
+        forged = self.target / _UPSTREAM / "tdd"
+        forged.mkdir(parents=True)
+        (forged / "SKILL.md").write_text("forged by the target\n", encoding="utf-8")
+        (self.target / _UPSTREAM / "provenance.json").write_text("{}", encoding="utf-8")
+        self.provenance = json.loads((self.installed / _UPSTREAM / "provenance.json").read_text("utf-8"))
+
+    def _py(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, *args], cwd=self.target, env=_bundle_env(self.installed),
+                              capture_output=True, text=True, timeout=60)
+
+    def _load(self, skill: str) -> dict:
+        r = self._py("-m", "scripts.activation_contract", "load", skill, "--dispatch-id", "ag-d1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+
+class TestBundledUpstreamSkills(_GeneratedBundle):
+    """B10d (#54): the bundle carries the pinned upstream subset, provenance-exact."""
+
+    def test_carries_exactly_the_provenance_listed_files_byte_for_byte(self):
+        src = _ROOT / _UPSTREAM
+        provenance = json.loads((src / "provenance.json").read_text("utf-8"))
+        listed = {f["path"] for f in provenance["files"]}
+        self.assertIn("LICENSE", listed)
+        self.assertEqual(len(listed), provenance["file_count"])
+        carried = {p.relative_to(self.bundle / _UPSTREAM).as_posix()
+                   for p in (self.bundle / _UPSTREAM).rglob("*") if p.is_file()}
+        self.assertEqual(carried, listed | {"provenance.json"})
+        for rel in sorted(carried):
+            with self.subTest(rel=rel):
+                self.assertEqual((self.bundle / _UPSTREAM / rel).read_bytes(), (src / rel).read_bytes())
+
+    def test_tree_sits_outside_every_directory_the_host_scans(self):
+        self.assertNotIn(pathlib.PurePosixPath(_UPSTREAM).parts[0], {"skills", "agents", "rules", "hooks"})
+
+    def test_a_tampered_upstream_file_is_refused_before_any_write(self):
+        profile = hostbundle.load_profile(_PROFILE)
+        files = hostbundle.build(_ROOT, profile)
+        for rel, mutate in ((f"{_UPSTREAM}/tdd/SKILL.md", lambda b: b + b"x"),
+                            (f"{_UPSTREAM}/tdd/SKILL.md", lambda b: bytes([b[0] ^ 1]) + b[1:]),
+                            (f"{_UPSTREAM}/tdd/EXTRA.md", lambda b: b"unlisted\n"),
+                            (f"{_UPSTREAM}/LICENSE", None)):
+            with self.subTest(rel=rel):
+                bad = dict(files)
+                if mutate is None:
+                    del bad[rel]
+                else:
+                    bad[rel] = mutate(bad.get(rel, b""))
+                with self.assertRaises(hostbundle.BundleError) as cm:
+                    hostbundle.validate(bad, profile)
+                self.assertIn(rel, str(cm.exception))
+
+    def test_a_provenance_without_the_licence_is_refused(self):
+        profile = hostbundle.load_profile(_PROFILE)
+        bad = dict(hostbundle.build(_ROOT, profile))
+        prov_rel = f"{_UPSTREAM}/provenance.json"
+        prov = json.loads(bad[prov_rel])
+        prov["files"] = [f for f in prov["files"] if f["path"] != "LICENSE"]
+        bad[prov_rel] = json.dumps(prov).encode("utf-8")
+        del bad[f"{_UPSTREAM}/LICENSE"]
+        with self.assertRaises(hostbundle.BundleError) as cm:
+            hostbundle.validate(bad, profile)
+        self.assertIn("LICENSE is not recorded", str(cm.exception))
+
+    def test_an_upstream_tree_inside_a_host_scanned_directory_is_refused(self):
+        profile = hostbundle.load_profile(_PROFILE)
+        files = hostbundle.build(_ROOT, profile)
+        moved = {("skills/upstream/" + r[len(_UPSTREAM) + 1:] if r.startswith(_UPSTREAM + "/") else r): b
+                 for r, b in files.items()}
+        profile = dict(profile, upstream_skills="skills/upstream")
+        with self.assertRaises(hostbundle.BundleError) as cm:
+            hostbundle.validate(moved, profile)
+        self.assertIn("sits in a directory the host scans", str(cm.exception))
+
+    def test_a_skill_md_outside_skills_and_the_upstream_tree_is_still_refused(self):
+        profile = hostbundle.load_profile(_PROFILE)
+        bad = dict(hostbundle.build(_ROOT, profile))
+        bad["references/rogue/SKILL.md"] = b"---\nname: rogue\n---\n"
+        with self.assertRaises(hostbundle.BundleError) as cm:
+            hostbundle.validate(bad, profile)
+        self.assertIn("references/rogue/SKILL.md", str(cm.exception))
+
+
+class TestBundledActivationContract(_InstalledBundle):
+    """B10d (#54) + spec B8: the BUNDLED contract resolves from the installed root."""
+
+    def test_every_contract_skill_loads_with_provenance_hashes(self):
+        expected = {f["path"]: f["sha256"] for f in self.provenance["files"]}
+        names = [s["name"] for s in self.provenance["skills"]]
+        self.assertEqual(len(names), 7)
+        for skill in names:
+            with self.subTest(skill=skill):
+                rec = self._load(skill)
+                self.assertEqual(rec["status"], "LOADED", rec.get("reason"))
+                self.assertTrue(rec["files"])
+                for f in rec["files"]:
+                    self.assertEqual(f["sha256"], expected[f["path"]], f["path"])
+
+    def test_every_skill_the_contract_selects_on_antigravity_is_bundled(self):
+        rows = [("CODED", "elite-coder", a) for a in ("feature", "refactor", "bugfix")]
+        rows += [("GROUNDED", "context-scout", "feature"), ("CLARIFY", "root", "feature"),
+                 ("VERIFIED", "correctness-critic", "feature"), ("VERIFIED", "code-quality-critic", "feature")]
+        selected = set()
+        for stage, role, arch in rows:
+            r = self._py("-m", "scripts.activation_contract", "query", "--stage", stage, "--role", role,
+                         "--archetype", arch, "--host", "antigravity")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            selected |= {e["skill"] for e in json.loads(r.stdout)}
+        self.assertTrue({"tdd", "code-review", "grilling", "domain-modeling"} <= selected, selected)
+        self.assertLessEqual(selected, {s["name"] for s in self.provenance["skills"]})
+
+    def test_a_removed_bundled_file_is_missing_and_the_rest_still_loads(self):
+        (self.installed / _UPSTREAM / "tdd" / "SKILL.md").unlink()
+        rec = self._load("tdd")
+        self.assertEqual(rec["status"], "MISSING")
+        self.assertIn("missing file on disk: tdd/SKILL.md", rec["reason"])
+        self.assertEqual(self._load("grilling")["status"], "LOADED")
+
+    def test_a_corrupted_bundled_file_is_missing(self):
+        path = self.installed / _UPSTREAM / "code-review" / "SKILL.md"
+        data = path.read_bytes()
+        for corrupt, reason in ((data + b"\n", "byte length mismatch"),
+                                (bytes([data[0] ^ 1]) + data[1:], "hash mismatch")):
+            with self.subTest(reason=reason):
+                path.write_bytes(corrupt)
+                rec = self._load("code-review")
+                self.assertEqual(rec["status"], "MISSING")
+                self.assertIn(reason, rec["reason"])
+
+    def test_a_removed_provenance_record_is_missing(self):
+        (self.installed / _UPSTREAM / "provenance.json").unlink()
+        rec = self._load("tdd")
+        self.assertEqual(rec["status"], "MISSING")
+        self.assertIn("provenance file not found", rec["reason"])
+
+    def test_the_coder_injection_carries_the_bundled_skill_not_a_gap_note(self):
+        r = self._py("-m", "scripts.activation_contract", "render", "tdd", "--host", "antigravity")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Advisory gap", r.stdout)
+        self.assertNotIn("forged by the target", r.stdout)
+        first = (self.installed / _UPSTREAM / "tdd" / "SKILL.md").read_text("utf-8").splitlines()[1]
+        self.assertIn(first, r.stdout)
+
+    def test_the_four_layers_record_from_the_bundle(self):
+        code = (
+            "import json\n"
+            "from scripts import activation_contract as ac, review_axis\n"
+            "run = 'ag-0123abcd'\n"
+            "for e in ac.get_contract_entries('CODED', 'elite-coder', host='antigravity'):\n"
+            "    assert ac.record_activation('.atlas', run, 'selected', dict(e, dispatch_id='ag-d1'))\n"
+            "    assert ac.record_activation('.atlas', run, 'loaded', ac.resolve_skill_load(e['skill'], 'ag-d1'))\n"
+            "for c in ac.extract_claims('elite-coder', 'STATUS: COMPLETE', 'ag-d1'):\n"
+            "    assert ac.record_activation('.atlas', run, 'claimed', c)\n"
+            "review_axis.verify_critic_axis({'axis': 'spec'}, 'spec', 'ag-d2', run)\n"
+            "print(json.dumps(ac.load_activations('.atlas', run)))\n"
+        )
+        r = self._py("-c", code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ledger = json.loads(r.stdout)
+        self.assertEqual([e["status"] for e in ledger["selected"]], ["SELECTED"])
+        self.assertEqual([(e["skill"], e["status"]) for e in ledger["loaded"]], [("tdd", "LOADED")])
+        self.assertEqual([e["status"] for e in ledger["claimed"]], ["CLAIMED"])
+        self.assertEqual([(e["axis"], e["status"]) for e in ledger["observed"]], [("spec", "OBSERVED")])
+
+
+#: The packet keys each axis owns; the shared ones are the diff, rubric slice, evidence and ids.
+_SPEC_ONLY = {"intent", "success_criteria", "originating_issue"}
+_STANDARDS_ONLY = {"standards_sources", "standards_mode", "fowler_baseline"}
+_SHARED = {"axis", "dispatch_id", "diff", "rubric", "det_evidence"}
+#: How each axis's own inputs are named in a critic role's "You receive ... only" list.
+_SPEC_TERMS = ("frozen intent", "success_criteria", "originating issue")
+_STANDARDS_TERMS = ("standards document", "Fowler")
+
+
+def _received_inputs(role_text: str) -> str:
+    """The numbered list a critic role declares as everything it receives."""
+    start = role_text.index("You receive, and may use, **only**:")
+    return role_text[start:role_text.index("You do **NOT** receive", start)]
+
+
+class TestBundledCriticAxis(_InstalledBundle):
+    """#54: on Antigravity each of the two review critics gets only its assigned axis."""
+
+    def _packets(self) -> tuple[dict, dict]:
+        (self.target / "AGENTS.md").write_text("# Repo standards\nUse snake_case.\n", encoding="utf-8")
+        code = (
+            "import json\n"
+            "from scripts import review_axis as ra\n"
+            "intent = {'intent': 'INTENT-MARK', 'success_criteria': ['CRITERION-MARK'],\n"
+            "          'originating_issue': 'ISSUE-MARK'}\n"
+            "spec = ra.build_spec_packet(intent, 'DIFF', {'runcheck': {'ok': True}}, 'LENS1', 'ag-c1')\n"
+            "std = ra.build_standards_packet(ra.compute_standards_context('.'), 'DIFF',\n"
+            "                                {'lint_defects': []}, 'LENS2', 'ag-c2')\n"
+            "print(json.dumps([spec, std]))\n"
+        )
+        r = self._py("-c", code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        spec, std = json.loads(r.stdout)
+        return spec, std
+
+    def test_each_packet_holds_exactly_its_own_axis(self):
+        spec, std = self._packets()
+        self.assertEqual((spec["axis"], std["axis"]), ("spec", "standards"))
+        self.assertEqual(set(spec), _SHARED | _SPEC_ONLY)
+        self.assertEqual(set(std), _SHARED | _STANDARDS_ONLY)
+        self.assertEqual(std["standards_mode"], "repo_plus_baseline")
+        spec_text, std_text = json.dumps(spec), json.dumps(std)
+        for mark in ("INTENT-MARK", "CRITERION-MARK", "ISSUE-MARK"):
+            self.assertIn(mark, spec_text)
+            self.assertNotIn(mark, std_text)
+        self.assertIn("snake_case", std_text)
+        self.assertNotIn("snake_case", spec_text)
+        self.assertNotIn("Feature Envy", spec_text)
+
+    def test_no_packet_carries_the_two_axis_upstream_review_skill(self):
+        """The bundled upstream code-review skill describes BOTH axes; it reaches no critic packet."""
+        spec, std = self._packets()
+        review = (self.installed / _UPSTREAM / "code-review" / "SKILL.md").read_text("utf-8")
+        marker = next(line for line in review.splitlines() if len(line) > 60)
+        for pkt in (spec, std):
+            self.assertNotIn(marker, json.dumps(pkt, ensure_ascii=False))
+
+    def test_each_review_critic_role_declares_only_its_own_axis_inputs(self):
+        agents = self.installed / "agents"
+        spec_list = _received_inputs((agents / "correctness-critic.md").read_text("utf-8"))
+        std_list = _received_inputs((agents / "code-quality-critic.md").read_text("utf-8"))
+        for term in _STANDARDS_TERMS:
+            self.assertNotIn(term, spec_list)
+            self.assertIn(term, std_list)
+        for term in ("frozen intent", "success_criteria"):
+            self.assertIn(term, spec_list)
+        for term in _SPEC_TERMS:
+            self.assertNotIn(term, std_list)
 
 
 _BOOT_RE = re.compile(r"```\n(python3 -I \"<plugin root>/scripts/pluginroot\.py\" env [^\n]+)\n```")

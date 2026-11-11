@@ -124,9 +124,19 @@ What it contains:
 - `scripts/`: the `ast`-computed import closure of every runtime module the
   bundled skills, agents, rules and hooks name; plus the data the runtime reads
   ([`references/rubric.md`](../dist/antigravity/references/rubric.md) and the
-  schemas). The pinned upstream skills under `references/upstream-skills/` are
-  not carried, so on this host the activation contract records them as
-  `loaded: MISSING` and the run continues with that gap reported.
+  schemas).
+- `references/upstream-skills/` (B10d, #54): the pinned Matt Pocock Skills
+  subset with its upstream `LICENSE` and `provenance.json`, at the same relative
+  path as in the repository, so the bundled `scripts/activation_contract.py`
+  resolves it from the installed plugin root with its one resolver. The profile
+  key `upstream_skills` names the tree; the generator carries exactly
+  `provenance.json` and the files it lists, and refuses a build in which any
+  carried file is unlisted, missing, or differs from its recorded sha256 or
+  byte count. The tree lies outside `skills/` and every other directory the host
+  scans, so it is never published as a skill (agy still reports `skills: 3`); its
+  upstream `SKILL.md` files are the only ones allowed outside `skills/<name>/`. A
+  removed or corrupted bundled file still resolves as `loaded: MISSING` and the
+  run continues with that gap reported (spec scenario B8).
 
 ## Native install and environment bootstrap (A7, #35)
 

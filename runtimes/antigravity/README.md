@@ -60,6 +60,18 @@ The core verification gate in `scripts/verdict.py` remains completely determinis
 
 No LLM evaluates pass/fail. The orchestrator advances to `OUTPUT` only when all lenses verify green.
 
+### Activation contract on this host (B10d, #54)
+
+The native bundle carries the pinned Matt Pocock Skills subset at `references/upstream-skills/`, the same
+relative path as in the repository, with its upstream `LICENSE` and `provenance.json`. So
+`scripts/activation_contract.py` resolves each contract skill from the installed plugin root as `LOADED`, with
+sha256 digests matching provenance, and a removed or corrupted bundled file as `loaded: MISSING` (the run
+continues with the gap reported). The tree sits outside `skills/`: agy still lists exactly `atlas`,
+`atlas-resume` and `atlas-weave`. The generator refuses a bundle whose carried tree departs from its own
+provenance. The two review critics get separate packets: the correctness critic only the Spec axis, the
+code-quality critic only the Standards axis (`scripts/review_axis.py`). Not yet evidenced: a full native run
+recording all four layers (selected, loaded, claimed, observed) on this host.
+
 ---
 
 ## 5. Installation (native `agy` plugin)

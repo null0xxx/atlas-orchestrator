@@ -30,12 +30,14 @@ import pathlib
 #: Where a skill package may live, as repo-relative patterns over the package
 #: directory itself; each ``*`` matches exactly one path segment
 #: (:func:`is_package_root`). First-party skills and their host copies, the
-#: generated host bundles, and the pinned upstream references.
+#: generated host bundles, and the pinned upstream references -- in the repository
+#: and as a bundle carries them at the same relative path (B10d, #54).
 PACKAGE_ROOTS: tuple[str, ...] = (
     "skills/*",
     "runtimes/*/skill/*",
     "dist/*/skills/*",
     "references/upstream-skills/*",
+    "dist/*/references/upstream-skills/*",
 )
 
 

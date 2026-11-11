@@ -60,7 +60,9 @@ version bump) installs a copy with three skills. Atlas never deletes a host's pl
 older cached versions stay until Claude Code removes them.
 
 **Antigravity** (`--hosts antigravity`) installs `dist/antigravity` natively with
-`agy plugin install`; that bundle never contained the catalogue. Details:
+`agy plugin install`; that bundle never contained the catalogue. Since B10d (#54) it carries
+the pinned upstream subset as internal references under `references/upstream-skills/`, outside
+the `skills/` directory agy scans, so agy still lists only the three Atlas skills. Details:
 [Atlas on Antigravity](../runtimes/antigravity/README.md#5-installation-native-agy-plugin).
 
 ## Migrating an install made before B9

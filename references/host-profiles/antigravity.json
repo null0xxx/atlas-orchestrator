@@ -125,5 +125,6 @@
     "Skill": "to use a skill, read its `SKILL.md` with `view_file`",
     "TodoWrite": "do not track TODOs; the on-disk run ledger is the progress record",
     "SendMessage": "there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead"
-  }
+  },
+  "upstream_skills": "references/upstream-skills"
 }

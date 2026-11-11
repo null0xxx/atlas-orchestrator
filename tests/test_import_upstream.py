@@ -140,14 +140,29 @@ class TestHostDiscoveryBoundary(unittest.TestCase):
                 f"Destination {dest_prefix} collides with scanned host prefix {prefix}",
             )
 
-    def test_antigravity_bundle_does_not_carry_upstream_skills(self):
-        """hostbundle.build for Antigravity emits zero files under upstream-skills."""
+    def test_antigravity_bundle_carries_upstream_skills_only_as_internal_references(self):
+        """hostbundle.build for Antigravity carries the pinned tree only at its repo path (B10d, #54).
+
+        Until B10d the bundle carried no upstream file at all; it now carries
+        exactly the verified tree, at ``references/upstream-skills/`` (outside the
+        host's ``skills/`` scan), and still never as a top-level skill.
+        """
         profile_path = _REPO_ROOT / "references" / "host-profiles" / "antigravity.json"
         profile = hostbundle.load_profile(profile_path)
         emitted_files = hostbundle.build(_REPO_ROOT, profile)
+        prefix = "references/upstream-skills/"
+        carried = {p[len(prefix):]: b for p, b in emitted_files.items() if p.startswith(prefix)}
+        tree = _REPO_ROOT / "references" / "upstream-skills"
+        self.assertEqual(import_upstream.verify_upstream(tree), [])
+        expected = {p.relative_to(tree).as_posix(): p.read_bytes() for p in tree.rglob("*") if p.is_file()}
+        self.assertEqual(carried, expected)
+        # The committed bundle copy passes the same verifier `make check-upstream-skills` runs.
+        self.assertEqual(import_upstream.verify_upstream(
+            _REPO_ROOT / "dist" / "antigravity" / "references" / "upstream-skills"), [])
 
         for path in emitted_files:
-            self.assertNotIn("upstream-skills", path)
+            if not path.startswith(prefix):
+                self.assertNotIn("upstream-skills", path)
             for skill in import_upstream.PINNED_SKILLS:
                 # Upstream skills must not be emitted as an Antigravity top-level skill
                 self.assertFalse(

@@ -25,6 +25,9 @@ THREE = {"atlas", "atlas-weave", "atlas-resume"}
 HOST_SKILL_ROOTS = ("skills", "runtimes/codex/skill", "runtimes/opencode/skill",
                     "runtimes/antigravity/skill", "dist/antigravity/skills")
 UPSTREAM = "references/upstream-skills"
+#: The pinned tree and the Antigravity bundle's copy of it at the same relative path
+#: (B10d, #54) -- internal references outside every host skill root.
+UPSTREAM_TREES = (UPSTREAM, "dist/antigravity/" + UPSTREAM)
 #: Files and trees that only served the removed catalogue.
 RETIRED = ("references/skill-registry.json", "references/skill-registry.md",
            "references/skills-manifest.json", "references/skill-overrides.json",
@@ -64,13 +67,15 @@ class TestNoOldCatalogueEntry(unittest.TestCase):
     def test_tracked_skill_packages_are_the_three_per_host_and_the_pinned_upstream_set(self):
         packages = {rel.rsplit("/", 1)[0] for rel in _tracked() if rel.rsplit("/", 1)[-1] == "SKILL.md"}
         expected = {"%s/%s" % (root, name) for root in HOST_SKILL_ROOTS for name in THREE}
-        expected |= {"%s/%s" % (UPSTREAM, name) for name in import_upstream.PINNED_SKILLS}
+        expected |= {"%s/%s" % (tree, name) for tree in UPSTREAM_TREES
+                     for name in import_upstream.PINNED_SKILLS}
         self.assertEqual(sorted(packages - expected), [], "unexpected skill package(s)")
         self.assertEqual(sorted(expected - packages), [], "missing skill package(s)")
 
     def test_no_old_catalogue_name_survives_as_a_shipped_directory(self):
         old = _old_catalogue_names()
-        offenders = sorted(rel for rel in _tracked() if not rel.startswith(UPSTREAM + "/")
+        offenders = sorted(rel for rel in _tracked()
+                           if not rel.startswith(tuple(tree + "/" for tree in UPSTREAM_TREES))
                            and any(part in old for part in rel.split("/")[:-1]))
         self.assertEqual(offenders, [])
 

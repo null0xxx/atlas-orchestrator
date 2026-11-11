@@ -46,6 +46,16 @@ INVARIANTS (each enforced by :func:`validate` before anything is written).
   skill preamble, every agent note and the generated always-on rules file,
   whose role table is read back from the generated agents. Rules are never
   copied from a hand-written source, so they cannot drift from the grants.
+* **Pinned upstream references.** When the profile names ``upstream_skills``
+  (a repository-relative tree, ``references/upstream-skills``), the bundle
+  carries that tree at the SAME relative path -- so
+  ``activation_contract.resolve_skill_load`` finds it from the installed root
+  with its one resolver -- and carries exactly ``provenance.json`` plus every
+  file it lists, each matching its recorded byte count and sha256: no unlisted
+  file, no missing one, never drifted bytes. The tree must lie outside every
+  directory the host scans (``agents``, ``hooks``, ``rules``, ``skills``), and
+  its upstream ``SKILL.md`` files are the only ones allowed outside
+  ``skills/<name>/`` (B10d, #54).
 * **Runtime.** ``scripts/`` carries exactly the import closure of the modules
   the bundled skills, agents, rules and hooks name, computed with ``ast``.
 * **Determinism.** Sorted, timestamp-free; two builds of one source tree are
@@ -62,6 +72,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import pathlib
@@ -95,6 +106,9 @@ _FROM_SCRIPTS_RE = re.compile(r"from[ \t]+scripts[ \t]+import[ \t]+([A-Za-z0-9_,
 _SCRIPTS_REF_RE = re.compile(r"\bscripts[./]([A-Za-z_][A-Za-z0-9_]*)")
 _HOOK_SCRIPT_RE = re.compile(r"(?:^|[\s./])(hooks/[A-Za-z0-9_.-]+\.sh)\b")
 _SLUG_MAX = 48
+#: Top-level bundle directories the host scans for components (skills, agents, rules, hooks).
+_HOST_SCANNED_DIRS = frozenset({"agents", "hooks", "rules", "skills"})
+_PROVENANCE = "provenance.json"
 
 
 class BundleError(Exception):
@@ -530,6 +544,63 @@ def _copies(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
     return out
 
 
+def _upstream(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
+    """The pinned upstream subset at its repository path: provenance + listed files (reader).
+
+    Only what ``provenance.json`` lists is read, so a stray file in the source
+    tree is never carried; :func:`validate` then proves every byte against it.
+    """
+    tree = profile.get("upstream_skills")
+    if not tree:
+        return {}
+    base = source_root / tree
+    try:
+        raw = (base / _PROVENANCE).read_bytes()
+        listed = [f["path"] for f in json.loads(raw)["files"]]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise BundleError(f"cannot read {tree}/{_PROVENANCE}: {exc}") from exc
+    out = {f"{tree}/{_PROVENANCE}": raw}
+    for rel in listed:
+        p = pathlib.PurePosixPath(rel)
+        if not isinstance(rel, str) or not rel or p.is_absolute() or ".." in p.parts:
+            raise BundleError(f"{tree}/{_PROVENANCE}: unsafe path {rel!r}")
+        try:
+            out[f"{tree}/{rel}"] = (base / rel).read_bytes()
+        except OSError as exc:
+            raise BundleError(f"missing upstream file {tree}/{rel}: {exc}") from exc
+    return out
+
+
+def _upstream_problems(files: dict[str, bytes], profile: dict) -> list[str]:
+    """Every way the carried upstream tree departs from its own provenance (pure)."""
+    tree = profile.get("upstream_skills")
+    if not tree:
+        return []
+    if pathlib.PurePosixPath(tree).parts[0] in _HOST_SCANNED_DIRS:
+        return [f"upstream_skills {tree!r} sits in a directory the host scans"]
+    prefix = f"{tree}/"
+    prov_rel = prefix + _PROVENANCE
+    if prov_rel not in files:
+        return [f"{prov_rel} missing"]
+    try:
+        entries = {f["path"]: f for f in json.loads(files[prov_rel])["files"]}
+    except (ValueError, KeyError, TypeError) as exc:
+        return [f"{prov_rel} unreadable: {exc}"]
+    problems: list[str] = []
+    if "LICENSE" not in entries:
+        problems.append(f"{prefix}LICENSE is not recorded in {prov_rel}")
+    carried = {r[len(prefix):] for r in files if r.startswith(prefix)} - {_PROVENANCE}
+    for rel in sorted(set(entries) - carried):
+        problems.append(f"{prefix}{rel} recorded in provenance but not carried")
+    for rel in sorted(carried - set(entries)):
+        problems.append(f"{prefix}{rel} carried but not recorded in provenance")
+    for rel in sorted(carried & set(entries)):
+        data, meta = files[prefix + rel], entries[rel]
+        if len(data) != meta.get("bytes") or hashlib.sha256(data).hexdigest() != meta.get("sha256"):
+            problems.append(f"{prefix}{rel} does not match its provenance sha256/bytes")
+    return problems
+
+
 def _seed_files(source_root: pathlib.Path, seeds: list[str]) -> list[pathlib.Path]:
     files: list[pathlib.Path] = []
     for seed in seeds:
@@ -645,7 +716,8 @@ def build(source_root: pathlib.Path, profile: dict) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     agents = _agents(source_root, profile)
     parts = [_manifest(source_root, profile), agents, _rules(profile, agents),
-             _copies(source_root, profile), _runtime(source_root, profile)]
+             _copies(source_root, profile), _runtime(source_root, profile),
+             _upstream(source_root, profile)]
     for name in profile["skills"]:
         parts.append(_skill(source_root, profile, name))
     for part in parts:
@@ -687,7 +759,9 @@ def validate(files: dict[str, bytes], profile: dict) -> None:
         if p.is_absolute() or ".." in p.parts or not rel:
             problems.append(f"unsafe path {rel!r}")
     limit = profile["skill_load_limit_bytes"]
-    skill_mds = sorted(r for r in files if pathlib.PurePosixPath(r).name == "SKILL.md")
+    upstream = profile.get("upstream_skills")
+    skill_mds = sorted(r for r in files if pathlib.PurePosixPath(r).name == "SKILL.md"
+                       and not (upstream and r.startswith(f"{upstream}/")))
     skill_names = [pathlib.PurePosixPath(r).parent.name for r in skill_mds]
     expected = sorted(profile["skills"])
     if sorted(skill_names) != expected or any(not r.startswith("skills/") or r.count("/") != 2 for r in skill_mds):
@@ -721,6 +795,7 @@ def validate(files: dict[str, bytes], profile: dict) -> None:
         problems.append(f"rules file {profile['rules_path']} missing")
     if profile["hooks_manifest"] not in files:
         problems.append(f"hooks manifest {profile['hooks_manifest']} missing")
+    problems += _upstream_problems(files, profile)
     if problems:
         raise BundleError("invalid bundle:\n  " + "\n  ".join(problems))
 

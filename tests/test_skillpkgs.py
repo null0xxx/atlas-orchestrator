@@ -73,7 +73,8 @@ class TestExemptionIsScopedToDeclaredPackageRoots(_TempTreeCase):
     def test_every_declared_root_is_exempt(self):
         for rel in ("skills/demo", "runtimes/codex/skill/demo", "runtimes/opencode/skill/demo",
                     "runtimes/antigravity/skill/demo", "dist/antigravity/skills/demo",
-                    "references/upstream-skills/demo"):
+                    "references/upstream-skills/demo",
+                    "dist/antigravity/references/upstream-skills/demo"):
             with self.subTest(rel=rel):
                 self.assertTrue(skillpkgs.is_package_root(rel))
                 self._touch(rel + "/SKILL.md")
@@ -82,7 +83,8 @@ class TestExemptionIsScopedToDeclaredPackageRoots(_TempTreeCase):
 
     def test_a_skill_md_elsewhere_exempts_nothing(self):
         for rel in ("docs/guide", "runtimes/codex/catalogue/demo", "references/demo",
-                    "skills/demo/nested", "references/upstream-skills"):
+                    "skills/demo/nested", "references/upstream-skills",
+                    "dist/antigravity/references/upstream-skills", "dist/antigravity/references/demo"):
             with self.subTest(rel=rel):
                 self.assertFalse(skillpkgs.is_package_root(rel))
         self._touch("docs/guide/SKILL.md")
@@ -101,6 +103,7 @@ class TestExemptionIsScopedToDeclaredPackageRoots(_TempTreeCase):
                           if not any(part.startswith(".") for part in path.relative_to(repo).parts))
         self.assertTrue(packages, "no package found: the scan is vacuous")
         self.assertIn("references/upstream-skills/tdd", packages)
+        self.assertIn("dist/antigravity/references/upstream-skills/tdd", packages)
         self.assertEqual([p for p in packages if not skillpkgs.is_package_root(p)], [])
 
 
