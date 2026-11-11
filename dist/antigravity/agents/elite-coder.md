@@ -33,6 +33,7 @@ Host vocabulary for the Claude Code names used below:
 - `Read` → `view_file`
 - `SendMessage` → no equivalent on this host: there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead
 - `Skill` → no equivalent on this host: to use a skill, read its `SKILL.md` with `view_file`
+- `TaskOutput` → no equivalent on this host: there is no background-task output tool; a role's result is the message from the `conversationId` your own `invoke_subagent` call returned (bootstrap item 5)
 - `TodoWrite` → no equivalent on this host: do not track TODOs; the on-disk run ledger is the progress record
 - `WebFetch` → `read_url_content`
 - `WebSearch` → `search_web`

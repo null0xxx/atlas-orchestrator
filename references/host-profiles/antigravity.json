@@ -124,7 +124,8 @@
     "BashOutput": "run the command in the foreground with `run_command` and wait for it to finish (there is no verified background-poll tool). A result you did not see finish is not available, and is never a pass",
     "Skill": "to use a skill, read its `SKILL.md` with `view_file`",
     "TodoWrite": "do not track TODOs; the on-disk run ledger is the progress record",
-    "SendMessage": "there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead"
+    "SendMessage": "there is no verified way to resume a subagent; re-dispatch a narrower task with `invoke_subagent` instead",
+    "TaskOutput": "there is no background-task output tool; a role's result is the message from the `conversationId` your own `invoke_subagent` call returned (bootstrap item 5)"
   },
   "upstream_skills": "references/upstream-skills"
 }

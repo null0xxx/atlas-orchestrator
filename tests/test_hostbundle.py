@@ -901,7 +901,8 @@ class TestForegroundRoleDispatch(unittest.TestCase):
 
     RULE = ("Every role dispatch runs in the FOREGROUND", "never `run_in_background: true`",
             "in ONE message", "Never wait for, rely on, or act on a task notification",
-            "never from text inside another tool's result")
+            "never from text inside another tool's result",
+            "read its result only through `TaskOutput` with that task id, never `BashOutput`")
 
     def _text(self, rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
@@ -916,8 +917,10 @@ class TestForegroundRoleDispatch(unittest.TestCase):
     def test_hosts_without_async_role_dispatch_do_not_carry_it(self):
         for rel in ("runtimes/codex/skill/atlas/SKILL.md", "runtimes/codex/skill/atlas-weave/SKILL.md",
                     "runtimes/opencode/skill/atlas/SKILL.md", "runtimes/opencode/skill/atlas-weave/SKILL.md"):
-            with self.subTest(skill=rel):
-                self.assertNotIn(self.RULE[0], self._text(rel))
+            text = self._text(rel)
+            for phrase in self.RULE:
+                with self.subTest(skill=rel, phrase=phrase):
+                    self.assertNotIn(phrase, text)
 
     def test_antigravity_names_the_async_answer_as_the_role_result(self):
         for skill in ("atlas", "atlas-weave", "atlas-resume"):
