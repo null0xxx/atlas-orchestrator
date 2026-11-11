@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "996301058c23073f46ad7b32bd588d5953574c19",
+  "atlas_commit": "55fdc80822d7dcd9464fbbc92343a32a7cc97b52",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "las-orchestrator-crosshost/ecc506a1-548d-4e39-8af4-a89707226785/scratchpad/runs/b10-accept-4h4vpq3k/homes/opencode-clean/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "-orchestrator-crosshost/ecc506a1-548d-4e39-8af4-a89707226785/scratchpad/accwork/b10-accept-zy0_32w4/homes/opencode-clean/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "28104d0979531da4883feb0899b15839b7070d8fe3f71ec3c52a5210898502d1",
+          "stdout_sha256": "6aacfd90a44071db78d8fa6b73c8d0a243feaf766d16c51c18509b37ac28e631",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -37,7 +37,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "71eaa00f4ba7a6f6f10a2e0987de8cdb7c48432c812283a969e25711b77e901e",
+          "stdout_sha256": "fe3f4109d7b5246d864d4f874d7664a25e4a3b323a32ea983831a2182cc0719a",
           "timed_out": false,
           "via": "harness"
         },
@@ -50,7 +50,7 @@
           ],
           "excerpt": "   {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "efad2b3c85e9ee0d3aff2a87bb65b1bdecf2ff588f9d1df4fb144ea5244c3633",
+          "stdout_sha256": "1028a507e0e67dfa0a4bc1e796f3fe6e827d9463256a1f614cbe246a2317e150",
           "timed_out": false,
           "via": "harness"
         },
@@ -67,7 +67,7 @@
           ],
           "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.local/share/atlas-orchestrator/current\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
           "exit": 0,
-          "stdout_sha256": "59474312def6b87feec9367dba6b89a0650575db2001e29cccc37aedda9be72a",
+          "stdout_sha256": "ffd0d2339b0b4a46d3a76740929d41c26e0ab15b5df7be5a14338bf2705221c5",
           "timed_out": false,
           "via": "validator"
         }
@@ -181,11 +181,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "cle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "31b4b63a60be853cc35bf7507f3270321576fba41e1f8abc55906bde2d48b839",
+          "stdout_sha256": "b8713e92f199fa77576b8d973294f3933216b2b90a7b3ec03a0a9cb50453acd7",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -198,38 +198,11 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "Adding marketplace\u2026\u2714 Successfully added marketplace: atlas-orchestrator (declared in user settings)\nChecking for updates for plugin \"atlas-orchestrator@atlas-orchestrator\"\u2026\n\n[stderr] las-orchestrator\": Plugin \"atlas-orchestrator\" is not installed\nPrevious HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\natlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.\n",
-          "exit": 2,
-          "stdout_sha256": "3ab7cf8599e47c06e88c715e3f6c0cb93ad28b340336708166f28bd130fedb06",
+          "excerpt": "encode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "998ea39f28e44d2097a1d6a7ae20d88293f08b953660d940c8a957bebf549025",
           "timed_out": false,
           "via": "atlasctl"
-        },
-        {
-          "argv": [
-            "claude",
-            "plugin",
-            "marketplace",
-            "add",
-            "$HOME/.local/share/atlas-orchestrator/current"
-          ],
-          "excerpt": "",
-          "exit": 0,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
-        },
-        {
-          "argv": [
-            "claude",
-            "plugin",
-            "update",
-            "atlas-orchestrator@atlas-orchestrator"
-          ],
-          "excerpt": "",
-          "exit": 1,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
         },
         {
           "argv": [
@@ -240,7 +213,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "ffff3616e5df9e991a24cb48a03589e32ee9dc862342c4aa0ed6f3e219ff9743",
+          "stdout_sha256": "956e329e5136ed93568744da65cbc0b29d8c1d9a65af440ad34f56123dd88f91",
           "timed_out": false,
           "via": "harness"
         },
@@ -253,7 +226,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "489e12d32223c66dc936dc724df33a9dd9f6cb021e211817c37fcd4449e96409",
+          "stdout_sha256": "09201c519f1160bf356d4579ae5690062cb71d8024e417556ea332a36986114e",
           "timed_out": false,
           "via": "harness"
         }
@@ -273,23 +246,23 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree e7b8f5ad3c2ed81d714c40f7a3c51e337e5a7519336dee1d751f128a5a7a2af6",
+            "reason": "tree 05b43915ea4fbc18a17bc184872bb8e793db15d304a693b38c15d9c60dac2d54",
             "status": "PASS"
           },
           {
             "name": "atlasctl rollback invoked only opencode",
-            "reason": "also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']",
-            "status": "FAIL"
+            "reason": "no other host CLI started",
+            "status": "PASS"
           },
           {
             "name": "atlasctl rollback",
-            "reason": "exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.",
-            "status": "FAIL"
+            "reason": "exit 0",
+            "status": "PASS"
           },
           {
             "name": "managed checkout back at v4.10.0",
-            "reason": "HEAD 996301058c23073f46ad7b32bd588d5953574c19",
-            "status": "FAIL"
+            "reason": "HEAD 40ddb59231a1d159fb91fe6d2f07c086296fe807",
+            "status": "PASS"
           },
           {
             "name": "user set byte-identical after rollback",
@@ -335,8 +308,8 @@
       },
       "host": "opencode",
       "id": "opencode/rollback",
-      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; atlasctl rollback: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; managed checkout back at v4.10.0: FAIL HEAD 996301058c23073f46ad7b32bd588d5953574c19; v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "FAIL"
+      "reason": "v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
     },
     {
       "commands": [
@@ -355,9 +328,9 @@
             "--ref",
             "v4.10.0"
           ],
-          "excerpt": "8d-4e39-8af4-a89707226785/scratchpad/runs/b10-accept-4h4vpq3k/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "9-8af4-a89707226785/scratchpad/accwork/b10-accept-zy0_32w4/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "ec6c08feda4cb0d03dac92c69650cd7111b21d625bacd8dbecf316fcb7c1f972",
+          "stdout_sha256": "ec973a4ea5db9973488d019c9afef1c2d665f8e3694584f483e5225f2c373d49",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -370,7 +343,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "ffff3616e5df9e991a24cb48a03589e32ee9dc862342c4aa0ed6f3e219ff9743",
+          "stdout_sha256": "956e329e5136ed93568744da65cbc0b29d8c1d9a65af440ad34f56123dd88f91",
           "timed_out": false,
           "via": "harness"
         },
@@ -383,7 +356,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "ccdda96a28a1f5e6d06dc0d4750e5ae112b7141ffcb549353219f7e5b6fa4e5d",
+          "stdout_sha256": "09201c519f1160bf356d4579ae5690062cb71d8024e417556ea332a36986114e",
           "timed_out": false,
           "via": "harness"
         },
@@ -400,11 +373,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "8d5953574c19\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_skill_links\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "cc97b52\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "702d81b597043450b549a77653989fb696e35e2f908963fe267749760995e505",
+          "stdout_sha256": "d9515c3227dde0418eab978aaa598f8ff2df402a8efaf7868229c12b8f5198ed",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -421,11 +394,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "cle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "31b4b63a60be853cc35bf7507f3270321576fba41e1f8abc55906bde2d48b839",
+          "stdout_sha256": "b8713e92f199fa77576b8d973294f3933216b2b90a7b3ec03a0a9cb50453acd7",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -438,7 +411,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "ffff3616e5df9e991a24cb48a03589e32ee9dc862342c4aa0ed6f3e219ff9743",
+          "stdout_sha256": "956e329e5136ed93568744da65cbc0b29d8c1d9a65af440ad34f56123dd88f91",
           "timed_out": false,
           "via": "harness"
         },
@@ -451,7 +424,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "489e12d32223c66dc936dc724df33a9dd9f6cb021e211817c37fcd4449e96409",
+          "stdout_sha256": "a40b794d55b3673a477db2fe11bfe9eaf1de6f04c5c6eb0bc1f63fdc27ef633c",
           "timed_out": false,
           "via": "harness"
         }
@@ -661,11 +634,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "onfig/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "335dec0a10776da2f50743d3513350d068c0949c56d791104260daff6c651b9c",
+          "stdout_sha256": "71086fcf7dab288d221e5b6584101475a1a0b944325fe5beac003f69b8edc8f0",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -682,11 +655,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "onfig/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "335dec0a10776da2f50743d3513350d068c0949c56d791104260daff6c651b9c",
+          "stdout_sha256": "71086fcf7dab288d221e5b6584101475a1a0b944325fe5beac003f69b8edc8f0",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -699,38 +672,11 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "Adding marketplace\u2026\u2714 Successfully added marketplace: atlas-orchestrator (declared in user settings)\nChecking for updates for plugin \"atlas-orchestrator@atlas-orchestrator\"\u2026\n\n[stderr] las-orchestrator\": Plugin \"atlas-orchestrator\" is not installed\nPrevious HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\natlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.\n",
-          "exit": 2,
-          "stdout_sha256": "3ab7cf8599e47c06e88c715e3f6c0cb93ad28b340336708166f28bd130fedb06",
+          "excerpt": "opencode/skills/atlas-resume\",\n    \"$HOME/.config/opencode/skills/atlas-weave\"\n  ],\n  \"previous\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "be9b79b64770935a7c636e517a647765ae1a75ff8387dcb29b0508260214054c",
           "timed_out": false,
           "via": "atlasctl"
-        },
-        {
-          "argv": [
-            "claude",
-            "plugin",
-            "marketplace",
-            "add",
-            "$HOME/.local/share/atlas-orchestrator/current"
-          ],
-          "excerpt": "",
-          "exit": 0,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
-        },
-        {
-          "argv": [
-            "claude",
-            "plugin",
-            "update",
-            "atlas-orchestrator@atlas-orchestrator"
-          ],
-          "excerpt": "",
-          "exit": 1,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
         }
       ],
       "criterion": "upgrade-copy-receipt",
@@ -784,21 +730,21 @@
           },
           {
             "name": "atlasctl rollback invoked only opencode",
-            "reason": "also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']",
-            "status": "FAIL"
+            "reason": "no other host CLI started",
+            "status": "PASS"
           },
           {
             "name": "rollback restores every copied entry byte-identical",
-            "reason": "exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; copied-entry diff {}",
-            "status": "FAIL"
+            "reason": "exit 0; copied-entry diff {}",
+            "status": "PASS"
           }
         ],
         "unowned": []
       },
       "host": "opencode",
       "id": "opencode/upgrade-copy-receipt",
-      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; rollback restores every copied entry byte-identical: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; copied-entry diff {}",
-      "status": "FAIL"
+      "reason": "candidate atlasctl apply: PASS; user files, edited copy, user grilling, upstream byte-identical: PASS; prune removed only receipt-listed entries: PASS; every removal recorded in the backup manifest: PASS; nothing else disappeared from HOME: PASS; the three native copies replaced by links: PASS; emulated OpenCode scan (evidence, not host inventory): PASS; second apply changes nothing: PASS; atlasctl rollback invoked only opencode: PASS; rollback restores every copied entry byte-identical: PASS",
+      "status": "PASS"
     },
     {
       "commands": [],
@@ -895,8 +841,8 @@
       "checks": [
         "opencode/rollback"
       ],
-      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; atlasctl rollback: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; managed checkout back at v4.10.0: FAIL HEAD 996301058c23073f46ad7b32bd588d5953574c19; v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "FAIL"
+      "reason": "v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
     },
     "upgrade": {
       "checks": [
@@ -909,8 +855,8 @@
       "checks": [
         "opencode/upgrade-copy-receipt"
       ],
-      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; rollback restores every copied entry byte-identical: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; copied-entry diff {}",
-      "status": "FAIL"
+      "reason": "all checks PASS",
+      "status": "PASS"
     },
     "upstream-coexistence": {
       "checks": [

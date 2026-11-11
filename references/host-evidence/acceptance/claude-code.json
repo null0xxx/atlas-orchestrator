@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "996301058c23073f46ad7b32bd588d5953574c19",
+  "atlas_commit": "55fdc80822d7dcd9464fbbc92343a32a7cc97b52",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "claude",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "/current\"\n      ],\n      [\n        \"claude\",\n        \"plugin\",\n        \"install\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "    \"claude\",\n        \"plugin\",\n        \"install\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"claude\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "35a6eb00fe85aad10eb8e1ed71d67e36f19e9e5e7b763ad6fd30345ab742448a",
+          "stdout_sha256": "00660a4df271c8d3f98ae1b0870eecb5c0721f3d699984bc6b41bb5b3e694bdd",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -62,9 +62,9 @@
             "list",
             "--json"
           ],
-          "excerpt": "tor/4.10.0\",\n    \"readFromFolder\": \"$HOME/.local/share/atlas-orchestrator/current\",\n    \"folderVersion\": \"4.10.0\",\n    \"installedAt\": \"2026-11-11T15:44:38.661Z\",\n    \"lastUpdated\": \"2026-11-11T15:44:38.661Z\",\n    \"projectEnabled\": false\n  }\n]\n",
+          "excerpt": "/4.10.0\",\n    \"readFromFolder\": \"$HOME/.local/share/atlas-orchestrator/current\",\n    \"folderVersion\": \"4.10.0\",\n    \"installedAt\": \"2026-11-11T18:21:54.902Z\",\n    \"lastUpdated\": \"2026-11-11T18:21:54.902Z\",\n    \"projectEnabled\": false\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "620b1974821c6ef9e4b9c42036fa40188f2ef78c4ac9646419112814bcb6fe32",
+          "stdout_sha256": "1af88c093dcd4eb7d287b4efe2bb44cf0bb2da041e2e19431ece2fb88c242a4c",
           "timed_out": false,
           "via": "harness"
         },
@@ -75,9 +75,9 @@
             "details",
             "atlas-orchestrator"
           ],
-          "excerpt": "0      ~1.8k\n  planner                    ~40       ~660\n  integration-critic         ~70      ~1.7k\n  elite-coder                ~70        ~2k\n  correctness-critic         ~80      ~1.8k\n  context-scout              ~80      ~1.2k\n  code-quality-critic        ~70      ~1.7k\n\n  On-invoke cost is paid each time a skill or agent fires.\n  Token counts are estimates and may differ from actual usage.\n",
+          "excerpt": "0      ~1.8k\n  planner                    ~40       ~660\n  integration-critic         ~70      ~1.7k\n  elite-coder                ~70      ~2.1k\n  correctness-critic         ~80      ~1.8k\n  context-scout              ~80      ~1.2k\n  code-quality-critic        ~70      ~1.8k\n\n  On-invoke cost is paid each time a skill or agent fires.\n  Token counts are estimates and may differ from actual usage.\n",
           "exit": 0,
-          "stdout_sha256": "716a22141ac394f9fd5ef2955a96a0b09d68dfc8db8b2e4ef5a273f297fccaec",
+          "stdout_sha256": "72e24fa56df811f074809f65fc80eb179088ced799ad1984635c24d55d9f8887",
           "timed_out": false,
           "via": "harness"
         }
@@ -196,11 +196,11 @@
             "--hosts",
             "claude",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "laude\",\n        \"plugin\",\n        \"update\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "   \"update\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"claude\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "75fd8a9c9e03f7c5f75ce5af59058d492048aa70c5dfedd76034c01d5144e957",
+          "stdout_sha256": "d5e645d9477030e99b5c30da967bea4d493f9495d95028ceaa40512c1a1ee7eb",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -240,9 +240,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "ode/skills/atlas-resume\",\n    \"$HOME/.config/opencode/skills/atlas-weave\"\n  ],\n  \"previous\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] /runs/b10-accept-4h4vpq3k/homes/claude-code-lifecycle/.codex\"))\nWARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "code-lifecycle/.local/share/atlas-orchestrator/current\"\n      ],\n      [\n        \"claude\",\n        \"plugin\",\n        \"update\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"claude\"\n  ],\n  \"links\": [],\n  \"previous\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "8865c0bc565278f6fd392b0d9b1751c0a3a4b09241ae8122123bbe9d75652841",
+          "stdout_sha256": "5f4ff76900a635e9929c5bd01c2807b9884539b825b4b66a07a9955649e2bd77",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -275,41 +275,14 @@
         },
         {
           "argv": [
-            "codex",
-            "plugin",
-            "marketplace",
-            "add",
-            "$HOME/.local/share/atlas-orchestrator/current"
-          ],
-          "excerpt": "",
-          "exit": 0,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
-        },
-        {
-          "argv": [
-            "codex",
-            "plugin",
-            "add",
-            "atlas-orchestrator@atlas-orchestrator"
-          ],
-          "excerpt": "",
-          "exit": 0,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
-        },
-        {
-          "argv": [
             "claude",
             "plugin",
             "list",
             "--json"
           ],
-          "excerpt": "/mattpocock-skills-local/mattpocock-skills/1.3.2\",\n    \"readFromFolder\": \"$WORK/upstream/mattpocock-skills\",\n    \"folderVersion\": \"1.3.2\",\n    \"installedAt\": \"2026-11-11T15:44:42.310Z\",\n    \"lastUpdated\": \"2026-11-11T15:44:42.310Z\",\n    \"projectEnabled\": false\n  }\n]\n",
+          "excerpt": "ttpocock-skills-local/mattpocock-skills/1.3.2\",\n    \"readFromFolder\": \"$WORK/upstream/mattpocock-skills\",\n    \"folderVersion\": \"1.3.2\",\n    \"installedAt\": \"2026-11-11T18:21:58.449Z\",\n    \"lastUpdated\": \"2026-11-11T18:21:58.449Z\",\n    \"projectEnabled\": false\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "8afb8331edb5e059e93b9fef5eeb3852f86e73d50441e8849b0aa1f4d1df1cef",
+          "stdout_sha256": "5440423833bc87eb747ce890c7f6bd11e60e40ea64d9c061da04d5010d7b81fe",
           "timed_out": false,
           "via": "harness"
         },
@@ -320,9 +293,9 @@
             "details",
             "atlas-orchestrator"
           ],
-          "excerpt": " ~1.1k\n  code-quality-critic                  ~70      ~1.7k\n  security-critic                      ~70      ~1.8k\n  planner                              ~40       ~660\n  integration-critic                   ~70      ~1.7k\n  elite-coder                          ~70        ~2k\n\n  On-invoke cost is paid each time a skill or agent fires.\n  Token counts are estimates and may differ from actual usage.\n",
+          "excerpt": " ~1.8k\n  context-scout                        ~80      ~1.1k\n  code-quality-critic                  ~70      ~1.7k\n  security-critic                      ~70      ~1.8k\n  planner                              ~40       ~660\n  integration-critic                   ~70      ~1.7k\n\n  On-invoke cost is paid each time a skill or agent fires.\n  Token counts are estimates and may differ from actual usage.\n",
           "exit": 0,
-          "stdout_sha256": "5822675503df732e3a46c50defbe2145db88627fb6a0919f955afd9fd06daf15",
+          "stdout_sha256": "fa691cd2a74767a2ec60c336de4af65abe4374d69d4944d31f48a8cfb758c741",
           "timed_out": false,
           "via": "harness"
         },
@@ -355,13 +328,13 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree 98d74c81b6e1ee343fa409219f150eacc9a0e03306c5169d2646acde9b3b63fc",
+            "reason": "tree cc940339e0f61b56708a485cfeb84235877350d5a8fe7269ca490baa51efbb5c",
             "status": "PASS"
           },
           {
             "name": "atlasctl rollback invoked only claude",
-            "reason": "also ran: ['codex plugin add atlas-orchestrator@atlas-orchestrator', 'codex plugin marketplace add']",
-            "status": "FAIL"
+            "reason": "no other host CLI started",
+            "status": "PASS"
           },
           {
             "name": "atlasctl rollback",
@@ -417,8 +390,8 @@
       },
       "host": "claude-code",
       "id": "claude-code/rollback",
-      "reason": "atlasctl rollback invoked only claude: FAIL also ran: ['codex plugin add atlas-orchestrator@atlas-orchestrator', 'codex plugin marketplace add']",
-      "status": "FAIL"
+      "reason": "second apply invoked only claude: PASS; second apply exit 0: PASS; second apply changes nothing (HOME sha256 tree): PASS; atlasctl rollback invoked only claude: PASS; atlasctl rollback: PASS; managed checkout back at v4.10.0: PASS; user set byte-identical after rollback: PASS; every pre-upgrade HOME entry restored: PASS; v4.10.0 Atlas inventory restored: PASS",
+      "status": "PASS"
     },
     {
       "commands": [
@@ -437,9 +410,9 @@
             "--ref",
             "v4.10.0"
           ],
-          "excerpt": "Projects-atlas-orchestrator-crosshost/ecc506a1-548d-4e39-8af4-a89707226785/scratchpad/runs/b10-accept-4h4vpq3k/homes/claude-code-lifecycle/.local/share/atlas-orchestrator/current\"\n      ],\n      [\n        \"claude\",\n        \"plugin\",\n        \"install\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"links\": [],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "jects-atlas-orchestrator-crosshost/ecc506a1-548d-4e39-8af4-a89707226785/scratchpad/accwork/b10-accept-zy0_32w4/homes/claude-code-lifecycle/.local/share/atlas-orchestrator/current\"\n      ],\n      [\n        \"claude\",\n        \"plugin\",\n        \"install\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"links\": [],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "8f5faee20838283aa017c86b9fa82d28aa8423dc7d9ed5345d2d4f8b424a99d3",
+          "stdout_sha256": "05ed0b5d439d66de52b4c65ea02d069690e681c59ea7d4ecfac4dc5c7f6d52d8",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -504,9 +477,9 @@
             "list",
             "--json"
           ],
-          "excerpt": "/mattpocock-skills-local/mattpocock-skills/1.3.2\",\n    \"readFromFolder\": \"$WORK/upstream/mattpocock-skills\",\n    \"folderVersion\": \"1.3.2\",\n    \"installedAt\": \"2026-11-11T15:44:42.310Z\",\n    \"lastUpdated\": \"2026-11-11T15:44:42.310Z\",\n    \"projectEnabled\": false\n  }\n]\n",
+          "excerpt": "ttpocock-skills-local/mattpocock-skills/1.3.2\",\n    \"readFromFolder\": \"$WORK/upstream/mattpocock-skills\",\n    \"folderVersion\": \"1.3.2\",\n    \"installedAt\": \"2026-11-11T18:21:58.449Z\",\n    \"lastUpdated\": \"2026-11-11T18:21:58.449Z\",\n    \"projectEnabled\": false\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "8afb8331edb5e059e93b9fef5eeb3852f86e73d50441e8849b0aa1f4d1df1cef",
+          "stdout_sha256": "5440423833bc87eb747ce890c7f6bd11e60e40ea64d9c061da04d5010d7b81fe",
           "timed_out": false,
           "via": "harness"
         },
@@ -549,11 +522,11 @@
             "--hosts",
             "claude",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "8d5953574c19\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_skill_links\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "cc97b52\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "650ea1c09f408ec808ad7e24bf0ee255fbf3ebb505bb4265ca1a78ba08dd118d",
+          "stdout_sha256": "96a0c38131d4adc80cf04e8afd86747c2a20abc9bcbb3029f0cf21b0e6bd0dac",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -570,11 +543,11 @@
             "--hosts",
             "claude",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "laude\",\n        \"plugin\",\n        \"update\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "   \"update\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"claude\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "75fd8a9c9e03f7c5f75ce5af59058d492048aa70c5dfedd76034c01d5144e957",
+          "stdout_sha256": "d5e645d9477030e99b5c30da967bea4d493f9495d95028ceaa40512c1a1ee7eb",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -612,9 +585,9 @@
             "list",
             "--json"
           ],
-          "excerpt": "/mattpocock-skills-local/mattpocock-skills/1.3.2\",\n    \"readFromFolder\": \"$WORK/upstream/mattpocock-skills\",\n    \"folderVersion\": \"1.3.2\",\n    \"installedAt\": \"2026-11-11T15:44:42.310Z\",\n    \"lastUpdated\": \"2026-11-11T15:44:42.310Z\",\n    \"projectEnabled\": false\n  }\n]\n",
+          "excerpt": "ttpocock-skills-local/mattpocock-skills/1.3.2\",\n    \"readFromFolder\": \"$WORK/upstream/mattpocock-skills\",\n    \"folderVersion\": \"1.3.2\",\n    \"installedAt\": \"2026-11-11T18:21:58.449Z\",\n    \"lastUpdated\": \"2026-11-11T18:21:58.449Z\",\n    \"projectEnabled\": false\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "8afb8331edb5e059e93b9fef5eeb3852f86e73d50441e8849b0aa1f4d1df1cef",
+          "stdout_sha256": "5440423833bc87eb747ce890c7f6bd11e60e40ea64d9c061da04d5010d7b81fe",
           "timed_out": false,
           "via": "harness"
         },
@@ -625,9 +598,9 @@
             "details",
             "atlas-orchestrator"
           ],
-          "excerpt": "0      ~1.8k\n  context-scout              ~80      ~1.2k\n  code-quality-critic        ~70      ~1.7k\n  security-critic            ~70      ~1.8k\n  planner                    ~40       ~660\n  integration-critic         ~70      ~1.7k\n  elite-coder                ~70        ~2k\n\n  On-invoke cost is paid each time a skill or agent fires.\n  Token counts are estimates and may differ from actual usage.\n",
+          "excerpt": "0      ~2.1k\n  correctness-critic         ~80      ~1.8k\n  context-scout              ~80      ~1.2k\n  code-quality-critic        ~70      ~1.8k\n  security-critic            ~70      ~1.8k\n  planner                    ~40       ~660\n  integration-critic         ~70      ~1.7k\n\n  On-invoke cost is paid each time a skill or agent fires.\n  Token counts are estimates and may differ from actual usage.\n",
           "exit": 0,
-          "stdout_sha256": "ca4ac7fee84c3a9ee5304d92b3b4bef25977b1421ae3ddbd165a0c7bc1502c19",
+          "stdout_sha256": "c0bbf01c79924660be74038f136099c32e35ac8c7c546b23fdd15239872cf0e0",
           "timed_out": false,
           "via": "harness"
         },
@@ -675,7 +648,7 @@
         "protected_diff": {},
         "protected_trees": {
           ".claude/CLAUDE.md": "b3a90cc08326e791171881884ff5ba24dc7b6675a4c8530c89fb3762c45e07df",
-          ".claude/settings.json": "16ea08d3039a9ba2a0b2553e9405365cdc9dfa3514a91806b392043e7e38d733",
+          ".claude/settings.json": "274b6662cc9e6aea57dd046fa188a2d8c616fadde7179ad7c72d50bb74406736",
           ".claude/skills/user-custom/SKILL.md": "6723d940179162ebe04133bd8140e6f8aefc4a226256cda2bbc9b2cfcbcb2a4e",
           "upstream:installed": "2187ff0bf1a0b4f138147382c0e98a6e6ed49a8b6975f53c1cfe20409479b7af",
           "upstream:source": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc"
@@ -698,7 +671,7 @@
           },
           {
             "name": "user files, settings and upstream plugin byte-identical",
-            "reason": "5 protected trees, sha256 8c66533c291bba6dbd3c83013e1f76b6805642a591eb5ebf4fa5ea853794fdaa",
+            "reason": "5 protected trees, sha256 cc2654c7a7c3c2b9265e845071a7d0e1bcb568c5cdea83644290212e3f2191db",
             "status": "PASS"
           },
           {
@@ -817,8 +790,8 @@
       "checks": [
         "claude-code/rollback"
       ],
-      "reason": "atlasctl rollback invoked only claude: FAIL also ran: ['codex plugin add atlas-orchestrator@atlas-orchestrator', 'codex plugin marketplace add']",
-      "status": "FAIL"
+      "reason": "all checks PASS",
+      "status": "PASS"
     },
     "upgrade": {
       "checks": [

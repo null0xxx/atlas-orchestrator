@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "996301058c23073f46ad7b32bd588d5953574c19",
+  "atlas_commit": "55fdc80822d7dcd9464fbbc92343a32a7cc97b52",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "n/.local/share/atlas-orchestrator/current\",\n  \"current\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "rrent\",\n  \"current\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "9188292a0de31f09cf197c23508f603b5cf4ba8262d340373a7dd1cf24a42798",
+          "stdout_sha256": "0bcdea99b90f9d15655ecece6c965a32f63a4416b16308e445cba15b3bcb4516",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -63,7 +63,7 @@
           ],
           "excerpt": "fig/plugins/atlas-orchestrator\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"agents\": [\n      \"code-quality-critic\",\n      \"context-scout\",\n      \"correctness-critic\",\n      \"elite-coder\",\n      \"integration-critic\",\n      \"planner\",\n      \"security-critic\"\n    ],\n    \"rules\": [\n      \"AGENTS.md\"\n    ],\n    \"hooks\": [\n      \"atlas-orchestrator\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "938b1f0e5d3c0c506c8a712de0a37db53282d8dfba5bfb4379511c2d558adf49",
+          "stdout_sha256": "675133c45c43c95c2919aa12ee41e3712b7fc1eaff830ebba40442e79260fb58",
           "timed_out": false,
           "via": "harness"
         },
@@ -78,7 +78,7 @@
           ],
           "excerpt": " false,\n  \"components\": {\n    \"agents\": 7,\n    \"hooks\": 1,\n    \"mcpServers\": 0,\n    \"rules\": 1,\n    \"sidecars\": 0,\n    \"skills\": 3\n  },\n  \"findings\": [\n    {\n      \"severity\": \"note\",\n      \"file\": \".antigravity-plugin/plugin.json\",\n      \"message\": \"no logo: the plugin shows a generic icon. Add \\\"logo\\\": \\\"assets/logo.svg\\\" (a .png, .svg, .jpg, .jpeg or .webp file inside the plugin)\"\n    }\n  ]\n}\n",
           "exit": 0,
-          "stdout_sha256": "47972d74776ef5bbd8a61e0c6b49c831adc69e44b59d807f5b28c21720c77b79",
+          "stdout_sha256": "af15a9e00d9bce6a452803b86212bcc6e261b13f03f4e26caf324539d35d2eb5",
           "timed_out": false,
           "via": "harness"
         }
@@ -196,11 +196,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "ent\",\n  \"current\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "464fbbc92343a32a7cc97b52\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "3afa12ba5273dfbdb53680f62c7ff05e2d46358e330637a242778b05cec424fe",
+          "stdout_sha256": "e049241caf34a0a1a4834cf108ef03f77a954c7ced086c8306b9822f92cacdfe",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -226,35 +226,21 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "Adding marketplace\u2026\u2714 Successfully added marketplace: atlas-orchestrator (declared in user settings)\nChecking for updates for plugin \"atlas-orchestrator@atlas-orchestrator\"\u2026\n\n[stderr] las-orchestrator\": Plugin \"atlas-orchestrator\" is not installed\nPrevious HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\natlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.\n",
-          "exit": 2,
-          "stdout_sha256": "3ab7cf8599e47c06e88c715e3f6c0cb93ad28b340336708166f28bd130fedb06",
+          "excerpt": " ],\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "c80a6bcf09eca90fc98e79f26a6937830a25f845841aa270a227518638ec4fc5",
           "timed_out": false,
           "via": "atlasctl"
         },
         {
           "argv": [
-            "claude",
+            "agy",
             "plugin",
-            "marketplace",
-            "add",
-            "$HOME/.local/share/atlas-orchestrator/current"
+            "uninstall",
+            "atlas-orchestrator"
           ],
           "excerpt": "",
           "exit": 0,
-          "stdout_sha256": null,
-          "timed_out": false,
-          "via": "wrapper"
-        },
-        {
-          "argv": [
-            "claude",
-            "plugin",
-            "update",
-            "atlas-orchestrator@atlas-orchestrator"
-          ],
-          "excerpt": "",
-          "exit": 1,
           "stdout_sha256": null,
           "timed_out": false,
           "via": "wrapper"
@@ -266,9 +252,9 @@
             "list",
             "--json"
           ],
-          "excerpt": "ty\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
+          "excerpt": ",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "5c2258f0a34fe5636f6f698b4daaf0460db3f9083a0477d9ab09fc7d7b515443",
+          "stdout_sha256": "6bd67573226c18e15ea9a24b300adda7eb851b204fda59e2fab3ddeeb51afef5",
           "timed_out": false,
           "via": "harness"
         }
@@ -288,23 +274,23 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree c99bc5044c6408f110bbf7519b1013b29f7540421701f7214e9a4ef8c4f60d80",
+            "reason": "tree e8cfe25b1e7961b79bba20d267de439f18dba06c92e2a80aaa49639147623200",
             "status": "PASS"
           },
           {
             "name": "atlasctl rollback invoked only agy",
-            "reason": "also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']",
-            "status": "FAIL"
+            "reason": "no other host CLI started",
+            "status": "PASS"
           },
           {
             "name": "atlasctl rollback",
-            "reason": "exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.",
-            "status": "FAIL"
+            "reason": "exit 0",
+            "status": "PASS"
           },
           {
             "name": "managed checkout back at v4.10.0",
-            "reason": "HEAD 996301058c23073f46ad7b32bd588d5953574c19",
-            "status": "FAIL"
+            "reason": "HEAD 40ddb59231a1d159fb91fe6d2f07c086296fe807",
+            "status": "PASS"
           },
           {
             "name": "user set byte-identical after rollback",
@@ -318,8 +304,8 @@
           },
           {
             "name": "v4.10.0 Atlas inventory restored",
-            "reason": "3 definitions, 119 before the upgrade",
-            "status": "FAIL"
+            "reason": "119 definitions, 119 before the upgrade",
+            "status": "PASS"
           }
         ],
         "volatile_excluded": [
@@ -350,8 +336,8 @@
       },
       "host": "antigravity",
       "id": "antigravity/rollback",
-      "reason": "atlasctl rollback invoked only agy: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; atlasctl rollback: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; managed checkout back at v4.10.0: FAIL HEAD 996301058c23073f46ad7b32bd588d5953574c19; v4.10.0 Atlas inventory restored: FAIL 3 definitions, 119 before the upgrade",
-      "status": "FAIL"
+      "reason": "second apply invoked only agy: PASS; second apply exit 0: PASS; second apply changes nothing (HOME sha256 tree): PASS; atlasctl rollback invoked only agy: PASS; atlasctl rollback: PASS; managed checkout back at v4.10.0: PASS; user set byte-identical after rollback: PASS; every pre-upgrade HOME entry restored: PASS; v4.10.0 Atlas inventory restored: PASS",
+      "status": "PASS"
     },
     {
       "commands": [
@@ -370,9 +356,9 @@
             "--ref",
             "v4.10.0"
           ],
-          "excerpt": "urrent\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "ent\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "2b5e58cecf6f8d17d5f51aa4b4cf75fd393f9f3e5f00bff749c15410b7bb104b",
+          "stdout_sha256": "926074fb3f707708032693227c1ae580024326103876cd5aa0357a28d0321bec",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -385,7 +371,7 @@
           ],
           "excerpt": "  [ok]    mattpocock-skills\n          \u2714 skills      : 7 installed (code-review, codebase-design, diagnosing-bugs, domain-modeling, grilling, research, tdd)\n          Installed to $HOME/.gemini/config/plugins/mattpocock-skills\n",
           "exit": 0,
-          "stdout_sha256": "1cb2eb61dd9c58bbad5241dbc1a6a644b007ea5472a7fbb370cb66bbc83b0cff",
+          "stdout_sha256": "8bea469279e29bda160c93e5dafe209e48416331179caff0bf47b66fb31d266c",
           "timed_out": false,
           "via": "harness"
         },
@@ -396,9 +382,9 @@
             "list",
             "--json"
           ],
-          "excerpt": "ty\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
+          "excerpt": ",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "cf35228a7fef01e6acb171e23ea3c832a06f9e4ff53409839a35b17eb9849ea2",
+          "stdout_sha256": "6bd67573226c18e15ea9a24b300adda7eb851b204fda59e2fab3ddeeb51afef5",
           "timed_out": false,
           "via": "harness"
         },
@@ -415,11 +401,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "8d5953574c19\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_skill_links\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "cc97b52\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "58b30f5f4df3b6ff92f4bdea234b0a0a44ac92512285c4f34869bdeff3f08470",
+          "stdout_sha256": "f99965b8f3d48b02a33bfb905b7b52dbfd3388817e5c7bb03f69a0006d91730e",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -436,11 +422,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "996301058c23073f46ad7b32bd588d5953574c19"
+            "55fdc80822d7dcd9464fbbc92343a32a7cc97b52"
           ],
-          "excerpt": "ent\",\n  \"current\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "excerpt": "464fbbc92343a32a7cc97b52\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"55fdc80822d7dcd9464fbbc92343a32a7cc97b52\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 55fdc80 fix(b10): declared id rules in one place; close the 2d94a24 review findings (#28, #51-#54)\n",
           "exit": 0,
-          "stdout_sha256": "5e07e7b0afd00dbff562f4642539ab9dd86acac948320e9a30a24519bc47f8a3",
+          "stdout_sha256": "87097b14f5dd8eb281b40c5014b2bec25f88809408154bc9a2fcd18eabe93a52",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -477,9 +463,9 @@
             "list",
             "--json"
           ],
-          "excerpt": "ty\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
+          "excerpt": ",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "5c2258f0a34fe5636f6f698b4daaf0460db3f9083a0477d9ab09fc7d7b515443",
+          "stdout_sha256": "2c44335d7af754b83dfebaf2baa7690a55e48b62434cca1dc75803f222bd171a",
           "timed_out": false,
           "via": "harness"
         }
@@ -603,6 +589,8 @@
         "owner_vm": "that an Atlas RUN loads this pinned copy with matching hashes needs an agent run: OWNER-VM",
         "pinned": [
           {
+            "files_checked": 15,
+            "installed_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684",
             "installed_root": "$HOME/.gemini/config/plugins/atlas-orchestrator",
             "pinned_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684"
           }
@@ -615,15 +603,15 @@
           },
           {
             "name": "pinned upstream copy in $HOME/.gemini/config/plugins/atlas-orchestrator (static)",
-            "reason": "installed copy has no references/upstream-skills/provenance.json",
-            "status": "FAIL"
+            "reason": "15 pinned files match provenance.json",
+            "status": "PASS"
           }
         ]
       },
       "host": "antigravity",
       "id": "antigravity/upstream-coexistence",
-      "reason": "pinned upstream copy in $HOME/.gemini/config/plugins/atlas-orchestrator (static): FAIL installed copy has no references/upstream-skills/provenance.json",
-      "status": "FAIL"
+      "reason": "one definition per upstream name (host inventory): PASS; pinned upstream copy in $HOME/.gemini/config/plugins/atlas-orchestrator (static): PASS",
+      "status": "PASS"
     }
   ],
   "criteria": {
@@ -666,8 +654,8 @@
       "checks": [
         "antigravity/rollback"
       ],
-      "reason": "atlasctl rollback invoked only agy: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; atlasctl rollback: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; managed checkout back at v4.10.0: FAIL HEAD 996301058c23073f46ad7b32bd588d5953574c19; v4.10.0 Atlas inventory restored: FAIL 3 definitions, 119 before the upgrade",
-      "status": "FAIL"
+      "reason": "all checks PASS",
+      "status": "PASS"
     },
     "upgrade": {
       "checks": [
@@ -680,8 +668,8 @@
       "checks": [
         "antigravity/upstream-coexistence"
       ],
-      "reason": "pinned upstream copy in $HOME/.gemini/config/plugins/atlas-orchestrator (static): FAIL installed copy has no references/upstream-skills/provenance.json",
-      "status": "FAIL"
+      "reason": "all checks PASS",
+      "status": "PASS"
     }
   },
   "environment": {
