@@ -19,6 +19,14 @@ A headless run has no human to ask, so an open question has two possible outcome
 
 Pure core: ``evaluate``. Ledger I/O: ``stop``, ``answer``, ``status``. The gate is a
 policy over what the ORCHESTRATOR classified; it never reads target content itself.
+
+Activation record (B10, #28). Every headless run that reaches CLARIFY owes the activation
+contract's CLARIFY/root row -- ``grilling`` SKIPPED by the headless stop rule. ``stop``
+records it (``record_headless_clarify_skip``) under the declared root id ``clarify-root``,
+as a ``selected`` row built from ``activation_contract.get_contract_entries`` (so the writer
+cannot drift from the contract) plus the gate's own ``observed`` reading. It is written
+BEFORE the status flips and is idempotent: a second stop of the same run (a new question
+after ``answer``) never duplicates it. A ``proceed`` never reaches CLARIFY and records none.
 """
 from __future__ import annotations
 
@@ -30,7 +38,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:  # CLI shim: `python3 scripts/headless_gate.py ...`
     sys.path.insert(0, str(_ROOT))
 
-from scripts import ctxstore  # noqa: E402
+from scripts import activation_contract, ctxstore, dispatchlog  # noqa: E402
 
 _OPEN_STAGES = frozenset({"INIT", "INTENT_CAPTURED", "CLARIFY"})
 _RESERVED = frozenset({"scope-paths", "success-criteria", "verify-cmd"})
@@ -98,11 +106,34 @@ def _write(base: str, key: str, name: str, data) -> None:
     ctxstore.write_artifact_atomic(base, key, name, json.dumps(data, sort_keys=True, indent=2))
 
 
+def record_headless_clarify_skip(base: str, key: str) -> bool:
+    """Record the contract's headless CLARIFY/root ``grilling`` SKIPPED row once; True on success.
+
+    The ``selected`` row is the contract row itself plus ``dispatch_id: clarify-root``;
+    the ``observed`` row is this gate's reading of it (skill, id, role, stage, status,
+    reason). A layer that already holds the row is left alone (idempotent).
+    """
+    did = dispatchlog.CLARIFY_ROOT_ID
+    ok = True
+    for row in activation_contract.get_contract_entries("CLARIFY", "root", interactive=False):
+        selected = dict(row, dispatch_id=did)
+        observed = {k: selected[k] for k in ("skill", "dispatch_id", "role", "stage", "status", "reason")
+                    if k in selected}
+        ledger = activation_contract.load_activations(base, key)
+        for layer, entry in (("selected", selected), ("observed", observed)):
+            if any(isinstance(e, dict) and all(e.get(k) == v for k, v in entry.items())
+                   for e in ledger.get(layer, [])):
+                continue
+            ok = activation_contract.record_activation(base, key, layer, entry) and ok
+    return ok
+
+
 def stop(base: str, key: str, decision: dict) -> None:
     """Persist a stop: CLARIFY with ``awaiting_input`` and ``questions.json``.
 
-    The artifacts are written atomically FIRST and the status LAST, so a crash in
-    between never leaves a run marked as awaiting input without its questions.
+    The artifacts -- and the contract's ``grilling`` SKIPPED activation record -- are
+    written FIRST and the status LAST, so a crash or a refused record in between never
+    leaves a run marked as awaiting input without its questions or its record.
     """
     if decision.get("decision") != "stop" or not decision.get("questions"):
         raise ValueError("only a stop decision with questions can be persisted as a stop")
@@ -110,6 +141,8 @@ def stop(base: str, key: str, decision: dict) -> None:
     _write(base, key, "questions.json", {"questions": decision["questions"]})
     _write(base, key, "assumptions.json", decision.get("assumptions", []))
     _write(base, key, "headless_gate.json", {"decision": "stop"})
+    if not record_headless_clarify_skip(base, key):
+        raise ValueError("could not record the headless CLARIFY grilling SKIPPED activation")
     ctxstore.advance(base, key, "CLARIFY", updates={"clarify_status": AWAITING})
 
 

@@ -17,8 +17,9 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
-from scripts import ctxstore, headless_gate, resume
+from scripts import activation_contract, ctxstore, headless_gate, resume
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -376,6 +377,89 @@ class TestCli(_Run):
         self.assertEqual(rc, 0)
         self.assertEqual(ctxstore.get_state(self.base, "s")["current_state"], "INTENT_CAPTURED")
         self.assertEqual(ctxstore.read_artifact(self.base, "s", "assumptions.json")[0]["assumed"], "n")
+
+
+class TestStopRecordsTheContractRow(_Run):
+    """B10 (#28): the headless CLARIFY stop records the contract's grilling SKIPPED row.
+
+    Measured on candidate 55fdc80: a live headless run stopped at CLARIFY through
+    ``headless_gate check`` and left no ``activations.json`` at all, although the
+    contract makes that row mandatory for every headless run reaching CLARIFY.
+    """
+
+    _KEYS = ("skill", "stage", "role", "trigger", "status", "reason")
+
+    def _check(self, ambiguities):
+        tmp = pathlib.Path(self._tmp.name)
+        (tmp / "amb.json").write_text(json.dumps(ambiguities))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = headless_gate.main(["check", self.base, "s", str(tmp / "amb.json")])
+        return rc, err.getvalue()
+
+    def _ledger(self):
+        return activation_contract.load_activations(self.base, self.run_id)
+
+    def _grilling(self, layer):
+        return [e for e in self._ledger()[layer] if e.get("skill") == "grilling"]
+
+    def test_a_stop_records_the_contract_row_under_clarify_root(self):
+        rc, err = self._check([{"id": "q1", "category": "scope", "question": "which?"}])
+        self.assertEqual(rc, 3, err)
+        self.assertTrue((pathlib.Path(self.base) / self.run_id / "activations.json").is_file())
+        (row,) = self._grilling("selected")
+        self.assertEqual((row["dispatch_id"], row["role"], row["stage"], row["status"]),
+                         ("clarify-root", "root", "CLARIFY", "SKIPPED"))
+        self.assertEqual(row["details"]["assigned_id"], "clarify-root")
+        (contract,) = activation_contract.get_contract_entries("CLARIFY", "root", interactive=False)
+        self.assertEqual({k: row.get(k) for k in self._KEYS}, {k: contract.get(k) for k in self._KEYS})
+        (obs,) = self._grilling("observed")
+        self.assertEqual((obs["dispatch_id"], obs["role"], obs["stage"], obs["status"]),
+                         ("clarify-root", "root", "CLARIFY", "SKIPPED"))
+        self.assertEqual(obs["reason"], contract["reason"])
+        self.assertEqual((self._grilling("loaded"), self._grilling("claimed")), ([], []))
+
+    def test_a_proceed_decision_writes_no_grilling_row(self):
+        rc, err = self._check([])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self._grilling("selected") + self._grilling("observed"), [])
+
+    def test_resume_and_a_second_stop_never_duplicate_the_row(self):
+        self.assertEqual(self._check([{"id": "q1", "category": "scope", "question": "?"}])[0], 3)
+        headless_gate.answer(self.base, self.run_id, {"q1": "numbers.py"})
+        self.assertEqual(self._check([{"id": "q1", "category": "scope", "question": "?"}])[0], 0)
+        self.assertEqual(self._check([{"id": "q1", "category": "scope", "question": "?"},
+                                      {"id": "q2", "category": "acceptance", "question": "?"}])[0], 3)
+        self.assertEqual(len(self._grilling("selected")), 1)
+        self.assertEqual(len(self._grilling("observed")), 1)
+
+    def test_the_grounding_headless_branch_records_the_row_once(self):
+        from scripts import grounding
+        res = grounding.evaluate_clarify(self.base, "s", _packet(), is_interactive=False, has_ambiguity=True,
+                                         ambiguities=[{"id": "q1", "category": "scope", "question": "?"}])
+        self.assertEqual(res["decision"], "stop")
+        self.assertEqual(len(self._grilling("selected")), 1)
+        self.assertEqual(len(self._grilling("observed")), 1)
+
+    def test_the_record_lands_before_the_status_flips(self):
+        seen = {}
+        real = ctxstore.advance
+
+        def spy(base, key, stage, *a, **kw):
+            if (kw.get("updates") or {}).get("clarify_status") == headless_gate.AWAITING:
+                seen["rows"] = len(self._grilling("selected"))
+            return real(base, key, stage, *a, **kw)
+
+        with mock.patch.object(ctxstore, "advance", spy):
+            self.assertEqual(self._check([{"id": "q1", "category": "scope", "question": "?"}])[0], 3)
+        self.assertEqual(seen, {"rows": 1})
+
+    def test_a_failed_record_leaves_the_run_not_awaiting_input(self):
+        with mock.patch.object(activation_contract, "record_activation", return_value=False):
+            rc, err = self._check([{"id": "q1", "category": "scope", "question": "?"}])
+        self.assertEqual(rc, 2)
+        self.assertIn("grilling", err)
+        self.assertEqual(headless_gate.status(self.base, "s"), "none")
 
 
 class TestSkillsWireTheGate(unittest.TestCase):

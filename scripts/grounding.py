@@ -445,34 +445,10 @@ def evaluate_clarify(
             "injection": injection,
         }
     else:
-        # Headless session -> grilling is skipped; A4 stop rule applies
-        activation_contract.record_activation(
-            base,
-            run_id,
-            "selected",
-            {
-                "skill": "grilling",
-                "dispatch_id": dispatch_id,
-                "role": "root",
-                "stage": "CLARIFY",
-                "status": "SKIPPED",
-                "reason": "headless execution requires A4 stop rule",
-                "trigger": "headless stop rule",
-            },
-        )
-        activation_contract.record_activation(
-            base,
-            run_id,
-            "observed",
-            {
-                "skill": "grilling",
-                "dispatch_id": dispatch_id,
-                "role": "root",
-                "stage": "CLARIFY",
-                "status": "SKIPPED",
-                "reason": "headless execution requires A4 stop rule",
-            },
-        )
+        # Headless session -> grilling is skipped; A4 stop rule applies. The record is
+        # headless_gate's own (one writer, built from the contract; idempotent with stop()).
+        if not headless_gate.record_headless_clarify_skip(base, run_id):
+            raise ValueError("could not record the headless CLARIFY grilling SKIPPED activation")
 
         gate_res = headless_gate.evaluate(task_packet, ambiguities or [])
         if gate_res.get("decision") == "stop":

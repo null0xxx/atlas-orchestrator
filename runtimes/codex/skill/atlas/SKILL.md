@@ -312,7 +312,8 @@ refine-pass counter).
     python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "/tmp/atlas-<run-id>-ambiguities.json"
     ```
     - **Exit 3 (stop):** the run is now at CLARIFY with `clarify_status: awaiting_input` and a
-      `questions.json` artifact. Print the questions and the run id, state that nothing was changed
+      `questions.json` artifact, and the gate itself has recorded the contract's CLARIFY row
+      (`grilling` SKIPPED, `clarify-root`) in `activations.json` -- do not record it again. Print the questions and the run id, state that nothing was changed
       and no worktree exists, and END the run here — do not advance to TRIAGED. Scope, acceptance
       behaviour, required permissions and a missing verification command are never assumed.
       `/atlas-resume` continues this same run once `scripts.headless_gate answer` has recorded the
