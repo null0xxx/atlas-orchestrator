@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -485,7 +486,7 @@ class TestAgyStrictValidation(_GeneratedBundle):
 
 def _bundle_env(root: pathlib.Path) -> dict:
     """The isolated environment the Antigravity bootstrap line sets, pinned to ``root``."""
-    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("PYTHON")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
     env.update({"PYTHONSAFEPATH": "1", "PYTHONNOUSERSITE": "1", "PYTHONPATH": str(root),
                 "ATLAS_HOST": "antigravity"})
     return env
@@ -776,7 +777,7 @@ class TestAntigravityBootstrap(_GeneratedBundle):
         return m.group(1)
 
     def _env(self):
-        env = {k: v for k, v in __import__("os").environ.items()
+        env = {k: v for k, v in os.environ.items()
                if not k.startswith("PYTHON") and k not in ("XDG_DATA_HOME", "ANTIGRAVITY_CONVERSATION_ID")}
         env["XDG_DATA_HOME"] = str(self.data)
         return env

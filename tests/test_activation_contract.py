@@ -377,6 +377,34 @@ class TestRenderInjection(unittest.TestCase):
             self.assertIn("nonexistent-skill", output)
             self.assertNotIn("<<<ATLAS-UNTRUSTED-DATA", output)
 
+    def _copy_tree(self, tmp: str) -> pathlib.Path:
+        root = pathlib.Path(tmp) / "upstream-skills"
+        shutil.copytree(activation_contract._DEFAULT_REF_ROOT, root)
+        return root
+
+    def test_render_of_a_hash_drifted_skill_is_a_gap_not_the_bytes(self):
+        """A same-length corruption fails provenance; the coder must get the gap note."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_tree(tmp)
+            skill = root / "tdd" / "SKILL.md"
+            data = bytearray(skill.read_bytes())
+            data[10] ^= 0x01
+            skill.write_bytes(bytes(data))
+            output = activation_contract.render_skill_injection(
+                "tdd", host="antigravity", role="elite-coder", reference_root=root,
+                provenance_path=root / "provenance.json")
+            self.assertIn("Advisory gap:", output)
+            self.assertIn("hash mismatch", output)
+            self.assertNotIn("<<<ATLAS-UNTRUSTED-DATA", output)
+
+    def test_render_of_an_intact_copied_tree_still_injects(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_tree(tmp)
+            output = activation_contract.render_skill_injection(
+                "tdd", host="antigravity", role="elite-coder", reference_root=root,
+                provenance_path=root / "provenance.json")
+            self.assertIn("<<<ATLAS-UNTRUSTED-DATA", output)
+
     def test_render_traversal_rejected(self):
         output = activation_contract.render_skill_injection(
             "../../evil", host="antigravity", role="elite-coder"

@@ -442,8 +442,15 @@ def render_skill_injection(
     host: str = "antigravity",
     role: str = "elite-coder",
     reference_root: pathlib.Path | None = None,
+    provenance_path: pathlib.Path | None = None,
 ) -> str:
-    """Render the skill instructions wrapped in SAFE-2 untrusted data, or advisory gap notice."""
+    """Render the skill instructions wrapped in SAFE-2 untrusted data, or advisory gap notice.
+
+    The bytes injected are exactly the bytes :func:`resolve_skill_load` verifies
+    against provenance: a skill that does not resolve as LOADED (missing file,
+    length or hash drift, absent provenance) yields the gap notice, never its
+    unverified text. ``provenance_path`` defaults as in :func:`resolve_skill_load`.
+    """
     if not _is_safe_relative_path(skill_name):
         return (
             f"> [!NOTE]\n"
@@ -458,6 +465,16 @@ def render_skill_injection(
         return (
             f"> [!NOTE]\n"
             f"> Advisory gap: upstream skill {skill_name!r} could not be loaded from disk.\n"
+            f"> Proceed with your implementation according to frozen intent and success criteria.\n"
+        )
+
+    loaded = resolve_skill_load(skill_name, "render", reference_root=ref_root,
+                                provenance_path=provenance_path)
+    if loaded.get("status") != "LOADED":
+        return (
+            f"> [!NOTE]\n"
+            f"> Advisory gap: upstream skill {skill_name!r} failed provenance verification: "
+            f"{loaded.get('reason', 'unverified')}.\n"
             f"> Proceed with your implementation according to frozen intent and success criteria.\n"
         )
 
