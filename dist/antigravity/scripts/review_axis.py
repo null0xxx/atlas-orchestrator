@@ -313,8 +313,11 @@ def current_axis_dispatch_id(base_dir: str, run_id: str, axis: str, pass_no: int
 
     The retry id only when BOTH stores hold the retry -- its ``dispatches.json`` record and
     its ``selected`` rows -- otherwise the original id: an activation is never bound to a
-    dispatch with no record.
+    dispatch with no record. Only the two review axes have one: any other axis (the
+    security critic has none) is refused with ``ValueError``.
     """
+    if axis not in AXIS_ROLE:
+        raise ValueError("not a review axis: %r" % (axis,))
     role = AXIS_ROLE[axis]
     retry = axis_dispatch_id(axis, pass_no, retry=True)
     if (retry in _selected_axis_ids(base_dir, run_id, role)

@@ -635,6 +635,13 @@ class TestCriticRetryBinding(unittest.TestCase):
         self.assertEqual((ob["dispatch_id"], ob["details"]["assigned_id"], ob["status"]),
                          ("critic-standards-pass-0-retry-1", "critic-standards-pass-0-retry-1", "OBSERVED"))
 
+    def test_a_non_axis_critic_is_refused_with_a_value_error(self):
+        # security never claims or verifies an axis; a bare KeyError would escape the CLI blocks
+        for axis in ("security", "", "Spec"):
+            with self.subTest(axis=axis), self.assertRaises(ValueError) as cm:
+                review_axis.current_axis_dispatch_id(self.base, self.run, axis, 0)
+            self.assertIn("not a review axis", str(cm.exception))
+
     def test_a_retried_artifact_carries_the_pass_stamp_so_critic_stale_is_unchanged(self):
         # the retry is within pass p, so its artifact is stamped p and is fresh at p; an
         # artifact from an earlier pass is still stale, retry or not
@@ -663,6 +670,8 @@ class TestSkillsRecordTheRedispatch(unittest.TestCase):
                 self.assertIn("critic-<axis>-pass-<n>-retry-1", text)
                 self.assertIn("review_axis.current_axis_dispatch_id(", text)
                 self.assertNotIn("review_axis.axis_dispatch_id(AXIS, p)", text)
+                self.assertIn("security critic has no axis", text)
+                self.assertIn("run only the record that is missing", text)
                 first = text.index("this `dispatchlog` record comes FIRST")
                 self.assertLess(text.index("--assign --retry"), first)
                 self.assertLess(first, text.index("third argument\n`retry`", first))
