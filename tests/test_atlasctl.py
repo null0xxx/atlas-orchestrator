@@ -76,20 +76,29 @@ class TestAtlasCtl(unittest.TestCase):
   self.assertTrue((self.home/'.config/opencode/agent/elite-coder.md').is_symlink())
   self.assertIn(['codex','plugin','marketplace','add',str(self.checkout)],self.commands)
   self.assertIn(['codex','plugin','add',atlasctl.PLUGIN],self.commands)
-  for runtime_dir in (self.home/'.codex/skills',self.home/'.config/opencode/skills'):
-   # B9 (#48): exactly the three Atlas skills, never the retired grilling overrides.
-   self.assertEqual(sorted(p.name for p in runtime_dir.iterdir()),sorted(atlasctl.SKILLS))
-   for skill in atlasctl.SKILLS:
-    self.assertTrue((runtime_dir/skill).is_symlink())
+  runtime_dir=self.home/'.config/opencode/skills'
+  # B9 (#48): exactly the three Atlas skills, never the retired grilling overrides.
+  self.assertEqual(sorted(p.name for p in runtime_dir.iterdir()),sorted(atlasctl.SKILLS))
+  for skill in atlasctl.SKILLS:
+   self.assertTrue((runtime_dir/skill).is_symlink())
+  # B10 fix: Codex gets its skills from the native plugin only, never from links.
+  self.assertFalse((self.home/'.codex/skills').exists())
   (self.repo/'new.txt').write_text('updated'); new=self.commit('update')
   second=atlasctl.apply(self.home,'main')
   self.assertEqual(second['current'],new); self.assertEqual(second['previous'],first['current'])
   self.assertIn(['claude','plugin','update',atlasctl.PLUGIN],self.commands)
   rolled=atlasctl.rollback(self.home); self.assertEqual(rolled['current'],first['current']); self.assertEqual(self.head(),first['current'])
  def test_existing_user_skill_is_never_replaced(self):
-  p=self.home/'.codex/skills/atlas'; p.parent.mkdir(parents=True); p.write_text('user')
+  p=self.home/'.config/opencode/skills/atlas'; p.parent.mkdir(parents=True); p.write_text('user')
   with self.assertRaisesRegex(ValueError,'overwrite'): atlasctl.apply(self.home,'main')
   self.assertEqual(p.read_text(),'user'); self.assertEqual(self.commands,[])
+ def test_a_same_named_codex_user_skill_is_neither_replaced_nor_a_conflict(self):
+  # B10 fix: Atlas links nothing into ~/.codex/skills, so the user's own `atlas`
+  # there is not in the way; it is kept byte-identical and the plugin is installed.
+  p=self.home/'.codex/skills/atlas/SKILL.md'; p.parent.mkdir(parents=True); p.write_text('user')
+  atlasctl.apply(self.home,'main',hosts=('codex',))
+  self.assertEqual(p.read_text(),'user'); self.assertFalse(p.parent.is_symlink())
+  self.assertIn(['codex','plugin','add',atlasctl.PLUGIN],self.commands)
  def test_existing_legacy_atlas_native_link_is_adopted_without_rewrite(self):
   legacy=self.base/'old-atlas'/'runtimes'/'opencode'/'skill'/'atlas'; legacy.mkdir(parents=True)
   (legacy/'SKILL.md').write_text('legacy')
@@ -100,7 +109,7 @@ class TestAtlasCtl(unittest.TestCase):
   self.assertEqual(destination.resolve(),legacy.resolve())
  def test_symlinked_host_parent_is_refused_before_checkout_mutation(self):
   outside=self.base/'outside'; outside.mkdir()
-  target=self.home/'.codex'; target.symlink_to(outside,target_is_directory=True)
+  target=self.home/'.config'; target.symlink_to(outside,target_is_directory=True)
   with self.assertRaisesRegex(ValueError,'unowned parent'):
    atlasctl.apply(self.home,'main')
   self.assertFalse(self.checkout.exists())
@@ -119,7 +128,7 @@ class TestAtlasCtl(unittest.TestCase):
   atlasctl.apply(self.home,'main'); old=self.head()
   state=Path(atlasctl.paths(self.home)['state']); original=state.read_bytes()
   settings=self.home/'.claude/settings.json'; settings.parent.mkdir(); settings.write_text('user settings')
-  codex_config=self.home/'.codex/config.toml'; codex_config.write_text('user codex config')
+  codex_config=self.home/'.codex/config.toml'; codex_config.parent.mkdir(exist_ok=True); codex_config.write_text('user codex config')
   p=self.repo/'runtimes/opencode/agent/security-critic.md'; p.write_text('new role'); self.commit('new role')
   def failure(args,home):
    self.assertEqual(json.loads(state.read_text())['status'],'installing')
@@ -150,8 +159,11 @@ class TestAtlasCtl(unittest.TestCase):
   self.host_patch.stop()
   with mock.patch.object(atlasctl.subprocess,'run') as run: atlasctl._host_run(['claude','plugin','install','fixture'],self.home)
   self.assertEqual(run.call_args.kwargs['env']['CLAUDE_CONFIG_DIR'],str(self.home/'.claude'))
+  self.assertFalse((self.home/'.codex').exists())
   with mock.patch.object(atlasctl.subprocess,'run') as run: atlasctl._host_run(['codex','plugin','add','fixture'],self.home)
   self.assertEqual(run.call_args.kwargs['env']['CODEX_HOME'],str(self.home/'.codex'))
+  # Codex refuses a CODEX_HOME that does not exist; no Atlas link creates it any more.
+  self.assertTrue((self.home/'.codex').is_dir())
   self.host_patch.start()
  def test_state_write_is_atomic_on_replace_failure(self):
   state=self.base/'install.json'; state.write_text('old')

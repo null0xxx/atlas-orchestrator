@@ -200,7 +200,100 @@ class _MigrationFixture(unittest.TestCase):
         return _snapshot(self.home, skip=(self.data,))
 
 
-class TestRealLinkInstallMigration(_MigrationFixture):
+class _AtomicRollback:
+    """B10 fix, defect 2: a failed rollback leaves the install exactly as it was.
+
+    The harness measured both shapes going wrong: on the copy-receipt home every copy
+    came back and the candidate's links went to the backup as ``conflict-*`` while the
+    receipt and HEAD still named the candidate; on the link home 119 old catalogue
+    links came back pointing into a checkout that no longer has the catalogue. Here a
+    failure is injected at each step of the rollback after Git moved, one after
+    another in the SAME home -- each must restore the before-rollback state exactly,
+    so the next starts from it -- and then a plain retry must succeed.
+    """
+
+    HOSTS: tuple[str, ...] = ()
+    INJECT: tuple[str, ...] = ("prune-restore-midway", "validate-links", "install-links",
+                               "host-run", "final-write")
+
+    def installed_state(self):
+        backups = self.data / "backups"
+        new = (lambda key: key.endswith("-install.json") or key.endswith("rollback-journal.jsonl"))
+        return {"home": _snapshot(self.home, skip=(self.data,)),
+                "backups": {k: v for k, v in _snapshot(backups).items()
+                            if not new(k.rsplit(os.sep, 1)[-1])},
+                "receipt": self.state.read_bytes(),
+                "head": _git("rev-parse", "HEAD", cwd=self.checkout, text=True).strip()}
+
+    def injected(self, point):
+        if point == "prune-restore-midway":
+            real, calls = atlasctl._RollbackJournal.move, []
+
+            def move(journal, source, destination):
+                calls.append(source)
+                if len(calls) == 5:
+                    raise OSError("injected: failure on the fifth restore move")
+                return real(journal, source, destination)
+            return mock.patch.object(atlasctl._RollbackJournal, "move", move)
+        if point == "validate-links":
+            return mock.patch.object(atlasctl, "_validate_links",
+                                     side_effect=ValueError("injected: validate"))
+        if point == "install-links":
+            return mock.patch.object(atlasctl, "_install_links",
+                                     side_effect=OSError("injected: link"))
+        if point == "host-run":
+            return mock.patch.object(atlasctl, "_host_run", side_effect=subprocess.CalledProcessError(
+                1, ["claude", "plugin", "update"]))
+        if point == "final-write":
+            real_write, writes = atlasctl._write_json, []
+
+            def write(path, value):
+                writes.append(value)
+                if len(writes) == 2:  # 1: the rolling-back journal; 2: the final receipt
+                    raise OSError("injected: final receipt write")
+                return real_write(path, value)
+            return mock.patch.object(atlasctl, "_write_json", write)
+        raise AssertionError(point)
+
+    def assert_each_failure_restores_then_retry_succeeds(self):
+        atlasctl.apply(self.home, "main", hosts=self.HOSTS)
+        before = self.installed_state()
+        for point in self.INJECT:
+            with self.subTest(point=point):
+                with self.injected(point):
+                    with self.assertRaisesRegex(Exception, "injected|returned non-zero"):
+                        atlasctl.rollback(self.home)
+                after = self.installed_state()
+                for key in before:
+                    self.assertEqual(before[key], after[key], "%s: %s changed" % (point, key))
+                self.assertEqual(json.loads(self.state.read_text())["status"], "installed")
+        return atlasctl.rollback(self.home)
+
+    def assert_a_killed_rollback_is_undone_by_reconcile(self):
+        atlasctl.apply(self.home, "main", hosts=self.HOSTS)
+        before = self.installed_state()
+        # KeyboardInterrupt is not an Exception: the in-process handler does not run,
+        # exactly as after a SIGKILL. The journal is all that is left.
+        with mock.patch.object(atlasctl, "_install_links", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                atlasctl.rollback(self.home)
+        journal = json.loads(self.state.read_text())
+        self.assertEqual(journal["status"], "rolling-back")
+        path = pathlib.Path(journal["rollback_journal"])
+        self.assertTrue(atlasctl._read_journal(path))  # the prune restore ran and was journalled
+        self.assertNotEqual(self.installed_state()["home"], before["home"])
+        # The undo half of the reconcile alone returns the host to the before state.
+        atlasctl._undo_journal(path)
+        self.assertEqual(self.installed_state()["home"], before["home"])
+        self.assertEqual(self.installed_state()["backups"], before["backups"])
+        self.assertEqual(atlasctl._read_journal(path), [])  # every change marked undone
+        atlasctl._undo_journal(path)  # a second run changes nothing
+        self.assertEqual(self.installed_state()["home"], before["home"])
+        # And the next rollback reconciles (Git back, receipt back) and completes.
+        return atlasctl.rollback(self.home)
+
+
+class TestRealLinkInstallMigration(_AtomicRollback, _MigrationFixture):
     """Codex and OpenCode links made by the pre-B9 installer itself."""
 
     def setUp(self):
@@ -239,9 +332,9 @@ class TestRealLinkInstallMigration(_MigrationFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def catalogue_links(self) -> set[str]:
-        """The old receipt's links that only the catalogue or a retired override served."""
-        keep = {str(self.codex / "skills" / n) for n in THREE}
-        keep |= {str(self.opencode / "skills" / n) for n in THREE}
+        """The old receipt's links that this release no longer makes: the catalogue, the
+        retired overrides and (B10 fix) the three Codex links the plugin now replaces."""
+        keep = {str(self.opencode / "skills" / n) for n in THREE}
         keep |= {l for l in self.old_links if "/agent/" in l}
         return self.old_links - keep
 
@@ -254,7 +347,7 @@ class TestRealLinkInstallMigration(_MigrationFixture):
         self.assertEqual(len(opencode_links), 114 + 5)
         codex_links = {l for l in self.old_links if l.startswith(str(self.codex))}
         self.assertEqual(len(codex_links), 5)
-        self.assertEqual(len(self.catalogue_links()), 114 + 2 + 2)
+        self.assertEqual(len(self.catalogue_links()), 114 + 2 + 2 + 3)
 
     def test_apply_prunes_exactly_the_atlas_owned_catalogue_links_into_a_backup(self):
         before = {p: os.readlink(p) for p in self.catalogue_links()
@@ -274,15 +367,17 @@ class TestRealLinkInstallMigration(_MigrationFixture):
         for original, target in before.items():
             self.assertFalse(os.path.lexists(original), original)
             self.assertEqual(os.readlink(recorded[original]), target)
-        # What is left in each host is the three Atlas skills plus the user's own.
+        # What is left: in OpenCode the three Atlas links plus the user's own; in Codex
+        # only the user's own -- the plugin carries the three (B10 fix: one definition).
         self.assertEqual(sorted(p.name for p in (self.codex / "skills").iterdir()),
-                         sorted([*THREE, "user-custom"]))
+                         ["user-custom"])
+        for name in THREE:
+            self.assertIn(str(self.codex / "skills" / name), prune["removed"])
         self.assertEqual(sorted(p.name for p in (self.opencode / "skills").iterdir()),
                          sorted([*THREE, "code-mentor", "user-custom"]))
-        for host_dir in (self.codex / "skills", self.opencode / "skills"):
-            for name in THREE:
-                link = host_dir / name
-                self.assertTrue(link.is_symlink() and link.resolve().is_relative_to(self.checkout))
+        for name in THREE:
+            link = self.opencode / "skills" / name
+            self.assertTrue(link.is_symlink() and link.resolve().is_relative_to(self.checkout))
         # User skills, the user's replacement, settings and the upstream plugin are byte-identical.
         after = self.user_snapshot()
         for path, digest in self.user_before.items():
@@ -314,6 +409,44 @@ class TestRealLinkInstallMigration(_MigrationFixture):
         # And the migration can be redone from the rolled-back state.
         again = atlasctl.apply(self.home, "main", hosts=("codex", "opencode"))
         self.assertEqual(set(again["prune"]["removed"]), set(before))
+
+    HOSTS = ("codex", "opencode")
+
+    def assert_old_links_back(self, state):
+        self.assertEqual(state["current"], self.old_sha)
+        for original in self.catalogue_links():
+            if original == str(self.opencode / "skills" / "code-mentor"):
+                continue
+            self.assertTrue(pathlib.Path(original).is_symlink(), original)
+            self.assertEqual(os.readlink(original), self.receipt_targets[original])
+            self.assertTrue(pathlib.Path(original).resolve().is_dir(), original)
+
+    @property
+    def receipt_targets(self):
+        return self.__dict__.setdefault("_targets", {})
+
+    def remember_targets(self):
+        self.receipt_targets.update({p: os.readlink(p) for p in self.catalogue_links()
+                                     if pathlib.Path(p).is_symlink()})
+
+    def test_a_failed_rollback_at_any_step_leaves_the_install_as_it_was(self):
+        self.remember_targets()
+        self.assert_old_links_back(self.assert_each_failure_restores_then_retry_succeeds())
+
+    def test_a_killed_rollback_is_undone_by_reconcile_and_then_completes(self):
+        self.remember_targets()
+        self.assert_old_links_back(self.assert_a_killed_rollback_is_undone_by_reconcile())
+
+    def test_an_apply_after_a_killed_rollback_finishes_it_first(self):
+        self.remember_targets()
+        atlasctl.apply(self.home, "main", hosts=self.HOSTS)
+        with mock.patch.object(atlasctl, "_install_links", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                atlasctl.rollback(self.home)
+        again = atlasctl.apply(self.home, "main", hosts=self.HOSTS)
+        self.assertEqual(again["previous"], self.old_sha)  # the rollback was finished first
+        self.assertEqual(set(again["prune"]["removed"]),
+                         self.catalogue_links() - {str(self.opencode / "skills" / "code-mentor")})
 
     def test_missing_receipt_removes_nothing_lists_the_paths_and_exits_unowned(self):
         self.state.unlink()
@@ -360,7 +493,7 @@ class TestRealLinkInstallMigration(_MigrationFixture):
             self.assertEqual(snapshot.get(path), value, path)
 
 
-class TestRealCopyInstallMigration(_MigrationFixture):
+class TestRealCopyInstallMigration(_AtomicRollback, _MigrationFixture):
     """OpenCode copies made by the out-of-repository copy installer, with its receipt."""
 
     def setUp(self):
@@ -489,6 +622,33 @@ class TestRealCopyInstallMigration(_MigrationFixture):
             self.assertEqual(after.get(path), digest, path)
         again = atlasctl.apply(self.home, "main", hosts=("opencode",))
         self.assertEqual(set(again["prune"]["removed"]), set(before))
+
+    HOSTS = ("opencode",)
+    # OpenCode has no native command: there is no host-run step to fail.
+    INJECT = tuple(p for p in _AtomicRollback.INJECT if p != "host-run")
+
+    def copies_before(self):
+        return {path: _snapshot(pathlib.Path(path)) if pathlib.Path(path).is_dir() else
+                hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+                for path in self.copied - {str(self.edited)}}
+
+    def assert_copies_back(self, state, before):
+        self.assertEqual(state["current"], self.old_sha)
+        for path, value in before.items():
+            p = pathlib.Path(path)
+            self.assertFalse(p.is_symlink(), path)
+            if p.is_dir():
+                self.assertEqual(sorted(_snapshot(p).values()), sorted(value.values()), path)
+            else:
+                self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), value, path)
+
+    def test_a_failed_rollback_at_any_step_leaves_the_install_as_it_was(self):
+        before = self.copies_before()
+        self.assert_copies_back(self.assert_each_failure_restores_then_retry_succeeds(), before)
+
+    def test_a_killed_rollback_is_undone_by_reconcile_and_then_completes(self):
+        before = self.copies_before()
+        self.assert_copies_back(self.assert_a_killed_rollback_is_undone_by_reconcile(), before)
 
     def test_suspicious_copy_receipt_removes_nothing_and_exits_unowned(self):
         for label, mutate in (

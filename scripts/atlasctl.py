@@ -26,6 +26,14 @@ backup hold), never from how far an earlier run got, so they are idempotent and
 safe after a crash. A restore that set anything aside or did not finish is kept
 in the install receipt under ``antigravity_recovery`` (on top of the receipt that
 is true for the restored HEAD), and the next ``apply``/``rollback`` finishes it.
+
+B10 installer fixes. Codex is installed through its native plugin ONLY (no
+``~/.codex/skills`` links: with both, Codex listed every Atlas skill twice). The
+install receipt records the hosts an apply covered (``hosts``) and ``rollback`` acts
+on those alone. A rollback journals every move, link and unlink before making it
+(``_RollbackJournal``) and undoes them all if any later step fails, so it either
+completes or leaves the install exactly as it was; an interrupted one is undone and
+retried by the next ``apply``/``rollback`` (``_reconcile``).
 """
 from __future__ import annotations
 
@@ -74,9 +82,13 @@ def paths(home: Path) -> dict[str, str]:
 
 def _link_specs(home: Path, checkout: Path, workspace: Path | None = None) -> dict[str, list[tuple[Path, Path]]]:
     specs = {
-        "codex": [(checkout / "runtimes" / "codex" / "skill" / skill,
-                   home / ".codex" / "skills" / skill) for skill in SKILLS
-                  if (checkout / "runtimes" / "codex" / "skill" / skill).exists()],
+        # Codex (B10 fix): the native plugin (`codex plugin add`, below) is the ONE route.
+        # It copies the whole checkout into ~/.codex/plugins/cache/... and lists each skill
+        # as `atlas-orchestrator:<name>` with its pluginId; it re-copies on every `plugin
+        # add`, even at an unchanged version (measured, codex-cli 0.167.0-alpha.4.1). Links
+        # in ~/.codex/skills/ made every Atlas skill appear a second time (pluginId null),
+        # so none are made; an older install's links are pruned under ownership proof.
+        "codex": [],
         "opencode": [
             (source, home / ".config" / "opencode" / "agent" / source.name)
             for source in sorted((checkout / "runtimes" / "opencode" / "agent").glob("*.md"))
@@ -122,7 +134,7 @@ def _skill_summary(checkout: Path) -> dict[str, int]:
     shipped = {host: sorted(skill for skill in SKILLS
                             if (checkout / "runtimes" / host / "skill" / skill / "SKILL.md").is_file())
                for host in ("codex", "opencode")}
-    return {"codex_skill_links": len(shipped["codex"]),
+    return {"codex_plugin_skills": len(shipped["codex"]),
             "opencode_skill_links": len(shipped["opencode"]),
             "skills": shipped["opencode"]}
 
@@ -147,7 +159,7 @@ def _plan_source(home: Path, ref: str, repository: str,
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         detail = getattr(exc, "stderr", None) or str(exc)
         return None, {"state": "deferred", "reason": str(detail).strip(),
-                      "codex_skill_links": "unknown", "opencode_skill_links": "unknown",
+                      "codex_plugin_skills": "unknown", "opencode_skill_links": "unknown",
                       "skills": "unknown"}
 
 
@@ -242,6 +254,9 @@ def _host_run(args: list[str], home: Path) -> None:
     env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"))
     if args[0] == "codex":
         env["CODEX_HOME"] = str(home / ".codex")
+        # Codex refuses a CODEX_HOME that does not exist (measured, 0.167), and since
+        # the B10 fix Atlas makes no link that would have created it.
+        (home / ".codex").mkdir(parents=True, exist_ok=True)
     subprocess.run(args, check=True, env=env)
 
 
@@ -662,7 +677,13 @@ def _prune_execute(home: Path, selected: tuple[str, ...], new_dest_strs: set[str
     return record
 
 
-def _prune_restore(prune_record: dict[str, object] | None) -> list[str]:
+def _prune_restore(prune_record: dict[str, object] | None, move=None) -> list[str]:
+    """Put the entries a prune step moved back where they were; return their paths.
+
+    ``move`` performs every rename (default ``_move``); rollback passes its journal's
+    ``move`` so each rename is recorded BEFORE it happens and can be undone.
+    """
+    move = move or _move
     if not isinstance(prune_record, dict) or not prune_record.get("backup"):
         return []
     backup_dir = Path(str(prune_record["backup"]))
@@ -694,10 +715,126 @@ def _prune_restore(prune_record: dict[str, object] | None) -> list[str]:
             while aside.exists() or aside.is_symlink():
                 aside = backup_dir / f"conflict-{cnt}-{orig.name}"
                 cnt += 1
-            _move(orig, aside)
-        _move(backup, orig)
+            move(orig, aside)
+        move(backup, orig)
         restored.append(str(orig))
     return restored
+
+
+class _RollbackJournal:
+    """Append-only record of every filesystem change one rollback makes (B10 fix).
+
+    Each entry is written and fsync'd BEFORE its change, so after a failure or a
+    SIGKILL the journal lists every change that may have happened, and
+    :func:`_undo_journal` returns the filesystem to its pre-rollback state from it.
+    Three kinds: ``move`` (a rename, never a delete), ``link`` (a symlink this rollback
+    created) and ``unlink`` (a symlink this rollback removed, with its target so it can
+    be re-made). An ``undone`` entry, written AFTER an undo step, names the entry it
+    reversed, so an undo that is itself interrupted resumes where it stopped. Its path
+    is named in the ``rolling-back`` install receipt.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def record(self, entry: dict[str, object]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "a+b") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            if size:
+                handle.seek(size - 1)
+                if handle.read(1) != b"\n":
+                    # A write a crash cut short (its change never ran): drop the torn
+                    # tail first, so it cannot run into this entry's line.
+                    handle.seek(0)
+                    handle.truncate(handle.read().rfind(b"\n") + 1)
+            handle.write((json.dumps(entry, sort_keys=True) + "\n").encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def move(self, source: Path, destination: Path) -> None:
+        self.record({"op": "move", "from": str(source), "to": str(destination)})
+        _move(source, destination)
+
+    def link(self, destination: Path, source: Path) -> None:
+        self.record({"op": "link", "path": str(destination), "target": str(source)})
+        destination.symlink_to(source, target_is_directory=source.is_dir())
+
+    def unlink(self, destination: Path) -> None:
+        self.record({"op": "unlink", "path": str(destination),
+                     "target": os.readlink(destination)})
+        destination.unlink()
+
+
+_JOURNAL_KEYS = {"move": ("from", "to"), "link": ("path", "target"),
+                 "unlink": ("path", "target")}
+
+
+def _read_journal(path: Path) -> list[tuple[int, dict[str, str]]]:
+    """The journal's changes not yet undone, as ``(index, entry)`` in write order.
+
+    Every entry ends with a newline, written last, so a tail without one is a write
+    the crash cut short (its change never ran) and is dropped; any complete line
+    that is not an entry is refused, and nothing is undone."""
+    try:
+        text = path.read_bytes().decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return []
+    lines = text.split("\n")[:-1]  # the last piece is "" or a torn tail
+    changes: list[tuple[int, dict[str, str]]] = []
+    undone: set[int] = set()
+    for number, line in enumerate(lines, 1):
+        try:
+            entry = json.loads(line)
+            op = entry.get("op") if isinstance(entry, dict) else None
+            if op == "undone" and isinstance(entry.get("index"), int):
+                undone.add(entry["index"])
+                continue
+            keys = _JOURNAL_KEYS.get(op)
+            if keys is None or not all(isinstance(entry.get(key), str) for key in keys):
+                raise ValueError("not a journal entry")
+        except ValueError:
+            raise ValueError("rollback journal %s is unreadable at line %d; nothing was undone"
+                             % (path, number)) from None
+        changes.append((number, entry))
+    return [(index, entry) for index, entry in changes if index not in undone]
+
+
+def _undo_journal(path: Path) -> None:
+    """Undo the journalled changes, newest first, each decided from the FILESYSTEM.
+
+    Resumable: every reversed change is marked ``undone`` in the journal, and the one
+    in flight when a crash hit is recognised from the filesystem (already reversed, or
+    never made), so running this again finishes the job. Nothing is deleted except a
+    symlink this same rollback created. A state that matches neither side stops the
+    undo with ``ValueError`` before anything older is touched; the journal is kept.
+    """
+    journal = _RollbackJournal(path)
+    for index, entry in reversed(_read_journal(path)):
+        op = entry["op"]
+        if op == "move":
+            source, destination = Path(entry["from"]), Path(entry["to"])
+            there, back = os.path.lexists(destination), os.path.lexists(source)
+            if there and not back:
+                source.parent.mkdir(parents=True, exist_ok=True)
+                _move(destination, source)
+            elif not (back and not there):  # back-and-not-there: never made, or reversed
+                raise ValueError("cannot undo the move of %s to %s: %s; nothing older was "
+                                 "undone" % (source, destination,
+                                             "both exist" if there else "neither exists"))
+        else:
+            link, target = Path(entry["path"]), entry["target"]
+            is_ours = link.is_symlink() and os.readlink(link) == target
+            if op == "link" and is_ours:
+                link.unlink()
+            elif op == "link" and os.path.lexists(link):
+                raise ValueError("cannot undo the link %s: it no longer points to %s"
+                                 % (link, target))
+            elif op == "unlink" and not os.path.lexists(link):
+                link.symlink_to(target)
+            elif op == "unlink" and not is_ours:
+                raise ValueError("cannot re-make the link %s: the path is occupied" % link)
+        journal.record({"op": "undone", "index": index})
 
 
 def _antigravity_prepare(home: Path, checkout: Path, preflight: dict[str, object],
@@ -972,6 +1109,16 @@ def _reconcile(home: Path, workspace: Path | None = None,
             raise ValueError("an interrupted rollback left %s without its pre-rollback copy "
                              "(%s); restore it from the backups directory"
                              % (state_path, state.get("rollback_from")))
+        # B10 fix: first return to the PRE-rollback state -- undo every journalled move
+        # and link, and put Git back where the rollback found it -- then run the rollback
+        # again from there. A journal that cannot be undone raises and stays in place.
+        journal = state.get("rollback_journal")
+        if isinstance(journal, str):
+            _undo_journal(Path(journal))
+        head = state.get("rollback_head")
+        checkout = Path(paths(home)["checkout"])
+        if isinstance(head, str) and (checkout / ".git").exists():
+            _run(["git", "-C", str(checkout), "checkout", "--detach", head])
         _write_json(state_path, pre)
         return rollback(home, workspace=workspace)
     record = state.get("antigravity_recovery")
@@ -1148,14 +1295,19 @@ def _backup_state(state_path: Path, backups: Path) -> str | None:
     return str(backup)
 
 
-def _install_links(specs: dict[str, list[tuple[Path, Path]]], installed: list[str] | None = None) -> list[str]:
+def _install_links(specs: dict[str, list[tuple[Path, Path]]], installed: list[str] | None = None,
+                   link=None) -> list[str]:
+    """Create each missing link; ``link(destination, source)`` makes it (rollback journals)."""
     installed = installed if installed is not None else []
     for entries in specs.values():
         for source, destination in entries:
             if _is_managed_link(destination, source) or _is_adoptable_atlas_link(destination, source):
                 continue
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.symlink_to(source, target_is_directory=source.is_dir())
+            if link is None:
+                destination.symlink_to(source, target_is_directory=source.is_dir())
+            else:
+                link(destination, source)
             installed.append(str(destination))
     return installed
 
@@ -1329,9 +1481,24 @@ def apply(home: Path, ref: str, repository: str | None = None,
     unchanged = _noop_apply(home, ref, selected, workspace, adopt)
     if unchanged is not None:
         # Nothing of ours changes; the native host CLIs still get their update call.
+        commands = _host_commands(checkout, update=True)
         for host in selected:
-            for command in _host_commands(checkout, update=True)[host]:
+            for command in commands[host]:
                 _host_run(command, home)
+        try:
+            recorded: tuple[str, ...] = _recorded_hosts(unchanged)
+        except ValueError:
+            recorded = ()
+        added = [host for host in selected if host not in recorded]
+        if added:
+            # A host whose install needs no Atlas file (Codex since the B10 fix) makes
+            # this a no-op, but the receipt must still name it, or a later rollback
+            # would skip that host's commands. Only the receipt is rewritten.
+            recorded_commands = unchanged.get("host_commands")
+            unchanged = dict(unchanged, hosts=list(recorded) + added, host_commands=dict(
+                recorded_commands if isinstance(recorded_commands, dict) else {},
+                **{host: commands[host] for host in added}))
+            _write_json(state_path, unchanged)
         return unchanged
     installed: list[str] = []
     root_receipt = _root_receipt_path(home)
@@ -1393,7 +1560,8 @@ def apply(home: Path, ref: str, repository: str | None = None,
         commands = {host: commands for host, commands in _host_commands(
             checkout, update=original_state[state_path] is not None).items() if host in selected}
         state.update({"checkout": str(checkout), "previous": previous, "current": current,
-            "ref": ref, "backup": backup, "links": installed, "host_commands": commands, "status": "installing",
+            "ref": ref, "backup": backup, "links": installed, "host_commands": commands,
+            "hosts": list(selected), "status": "installing",
             "receipt_format": RECEIPT_FORMAT, "prune": prune_record})
         # Resolved recovery records are NOT carried forward: once a later apply
         # succeeds they are history (the copy under backups/ keeps them). An
@@ -1466,15 +1634,40 @@ def apply(home: Path, ref: str, repository: str | None = None,
         raise
 
 
+def _recorded_hosts(state: dict[str, object]) -> tuple[str, ...]:
+    """The hosts the last apply covered: ``hosts`` (B10 fix), else ``host_commands``' keys.
+
+    Every receipt atlasctl ever wrote carries ``host_commands`` keyed by the selected
+    hosts, so an older receipt still names them. One that names neither is refused
+    before anything moves: rolling back hosts nobody installed is the defect.
+    """
+    hosts = state.get("hosts")
+    if not isinstance(hosts, list):
+        commands = state.get("host_commands")
+        hosts = list(commands) if isinstance(commands, dict) else None
+    if hosts is None or not all(isinstance(host, str) for host in hosts):
+        raise ValueError("install.json records no installed hosts (neither `hosts` nor "
+                         "`host_commands`); refusing to roll back")
+    return _selected_hosts(tuple(hosts))
+
+
 def rollback(home: Path, workspace: Path | None = None,
              abandon: bool = False) -> dict[str, object]:
-    """Restore the prior Git revision; links retain their safe managed targets.
+    """Restore the prior Git revision for the hosts the last apply covered.
 
-    If an apply or rollback was interrupted, finishing THAT is the rollback: its
-    result is returned and nothing further is undone (``_reconcile``). Journal
-    order (NEW-D): the pre-rollback receipt is copied to the backups and a
+    Only the hosts the install receipt records are touched (B10 fix): their links and
+    their native update commands; a host that was never installed is not run, so its
+    CLI need not exist. If an apply or rollback was interrupted, finishing THAT is the
+    rollback: its result is returned and nothing further is undone (``_reconcile``).
+    Journal order (NEW-D): the pre-rollback receipt is copied to the backups and a
     ``rolling-back`` journal pointing at it is written before Git moves, so the
     receipt and HEAD can never be left disagreeing.
+
+    Atomic (B10 fix): every move, link and unlink is first written to a
+    ``_RollbackJournal``. A failure undoes all of them, newest first, and puts Git, the
+    host settings and the receipt back, so the install is exactly as before the
+    rollback and nothing is deleted. If the undo itself cannot finish, the
+    ``rolling-back`` receipt is kept and the next ``apply``/``rollback`` finishes it.
     """
     state_path = Path(paths(home)["state"])
     resumed = _reconcile(home, workspace, abandon)
@@ -1485,6 +1678,7 @@ def rollback(home: Path, workspace: Path | None = None,
                          % state_path)
     text = state_path.read_text(encoding="utf-8")
     state, pre_state = json.loads(text), json.loads(text)
+    hosts = _recorded_hosts(state)
     previous = state.get("previous")
     agy = state.get("antigravity")
     if (isinstance(agy, dict) and agy.get("action") in _AGY_MUTATING and agy.get("carried_forward")
@@ -1508,22 +1702,28 @@ def rollback(home: Path, workspace: Path | None = None,
     snapshot = _host_snapshot(home)
     # Links introduced by the last update must disappear when rolling back to
     # a revision where their adapter source did not yet exist.
-    introduced = {destination: source for entries in _link_specs(home, checkout, workspace).values()
+    introduced = {destination: source
+                  for host, entries in _link_specs(home, checkout, workspace).items() if host in hosts
                   for source, destination in entries if str(destination) in state.get("links", [])
                   and _is_managed_link(destination, source)}
     removed: dict[Path, Path] = {}
     installed: list[str] = []
     journalled = False
+    journal: _RollbackJournal | None = None
     try:
-        rollback_from = _backup_state(state_path, Path(paths(home)["backups"]))
-        _write_json(state_path, dict(pre_state, status="rolling-back", rollback_from=rollback_from))
+        backups = Path(paths(home)["backups"])
+        rollback_from = _backup_state(state_path, backups)
+        journal = _RollbackJournal(_antigravity_backup_dir(backups, "rollback-journal.jsonl"))
+        _write_json(state_path, dict(pre_state, status="rolling-back", rollback_from=rollback_from,
+                                     rollback_head=head_before, rollback_journal=str(journal.path)))
         journalled = True
         _run(["git", "-C", str(checkout), "checkout", "--detach", str(previous)])
         restored_paths: list[str] = []
         if isinstance(state.get("prune"), dict):
-            restored_paths = _prune_restore(state["prune"])
+            restored_paths = _prune_restore(state["prune"], move=journal.move)
         restored_set = set(restored_paths)
-        specs = _link_specs(home, checkout, workspace)
+        specs = {host: pairs for host, pairs in _link_specs(home, checkout, workspace).items()
+                 if host in hosts}
         filtered_specs = {}
         for host, pairs in specs.items():
             filtered_pairs = []
@@ -1533,13 +1733,14 @@ def rollback(home: Path, workspace: Path | None = None,
                 filtered_pairs.append((source, destination))
             filtered_specs[host] = filtered_pairs
         _validate_links(filtered_specs, home, workspace)
-        _install_links(filtered_specs, installed)
-        for host_commands in _host_commands(checkout, update=True).values():
-            for command in host_commands:
+        _install_links(filtered_specs, installed, link=journal.link)
+        commands = _host_commands(checkout, update=True)
+        for host in hosts:
+            for command in commands[host]:
                 _host_run(command, home)
         for destination, source in introduced.items():
             if not source.exists() and _is_managed_link(destination, source):
-                destination.unlink()
+                journal.unlink(destination)
                 removed[destination] = source
         state["current"], state["previous"] = previous, old
         restored_symlinks = [p for p in restored_paths if Path(p).is_symlink()]
@@ -1554,14 +1755,20 @@ def rollback(home: Path, workspace: Path | None = None,
         _write_json(state_path, state)
         return state
     except Exception as exc:
-        for entries in _link_specs(home, checkout, workspace).values():
-            for source, destination in entries:
-                if str(destination) in installed and _is_managed_link(destination, source):
-                    destination.unlink()
+        undo_error: Exception | None = None
+        if journal is not None:
+            try:
+                _undo_journal(journal.path)
+            except (OSError, ValueError) as err:
+                undo_error = err
         _run(["git", "-C", str(checkout), "checkout", "--detach", head_before])
-        for destination, source in removed.items():
-            destination.symlink_to(source, target_is_directory=source.is_dir())
         _restore_files(snapshot)
+        if undo_error is not None:
+            # The `rolling-back` receipt (with rollback_head and the journal) stays:
+            # the next apply or rollback finishes the undo, then retries (_reconcile).
+            raise ValueError("rollback failed (%s) and its changes could not all be undone: "
+                             "%s; the journal %s is kept and the next apply or rollback "
+                             "finishes undoing it" % (exc, undo_error, journal.path)) from exc
         if isinstance(exc, AntigravityRestoreError) and isinstance(agy, dict):
             # The pre-rollback receipt is true for head_before; add the restore
             # record so nothing moved is lost.

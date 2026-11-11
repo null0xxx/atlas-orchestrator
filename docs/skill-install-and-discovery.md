@@ -48,12 +48,32 @@ scopes the checkout, host settings and commands to that home; `--repo PATH_OR_UR
 the Git source; `--hosts codex opencode` selects hosts (all three by default). Installation
 makes no model call.
 
-The managed checkout is `~/.local/share/atlas-orchestrator/current`. Codex gets links in
-`~/.codex/skills/` plus its native plugin registration; OpenCode gets links in
+The managed checkout is `~/.local/share/atlas-orchestrator/current`. Codex gets its native
+plugin registration only (`codex plugin marketplace add` + `codex plugin add`); OpenCode gets links in
 `~/.config/opencode/skills/` and `~/.config/opencode/agent/`, and the checkout is registered
 as its trusted plugin root. Conflicting user files, unsafe parent symlinks and dirty
 checkouts are refused. Handled failures restore the prior revision, newly created links,
 pruned entries and saved host settings.
+
+**Codex: one route.** `codex plugin add` copies the whole checkout into
+`~/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/<version>/` and lists each skill as
+`atlas-orchestrator:<name>` with the Atlas `pluginId`; it re-copies on every `plugin add`, even
+at an unchanged version (measured, codex-cli 0.167.0-alpha.4.1 in a temporary `CODEX_HOME`), so
+`apply` and `rollback` both reach Codex through it. Releases up to v4.10.0 ALSO linked
+`~/.codex/skills/{atlas,atlas-weave,atlas-resume}` into the managed checkout, and Codex then listed
+every Atlas skill twice (once more with `pluginId: null`). Atlas makes no Codex link any more;
+an `apply` over such an install moves the three links into the prune backup under ownership
+proof, like any other obsolete link, and a same-named skill of your own in `~/.codex/skills/` is
+left alone. `rollback` restores them with the rest of the prune backup.
+
+**Rollback scope and atomicity.** The install receipt records the hosts the apply covered
+(`hosts`); `rollback` links, and runs the native update commands of, those hosts only, so a
+host that was never installed needs no CLI. Every move, link and unlink a rollback makes is
+first written to a rollback journal under `backups/`. If any step fails, the journal is undone
+newest first and Git, the host settings and the receipt are put back: the install is exactly as
+it was before the rollback, and nothing is deleted. If the rollback is killed, or its undo cannot
+finish, the receipt stays `rolling-back`; the next `apply` or `rollback` finishes the undo, then
+runs the rollback again.
 
 **Claude Code.** The plugin root itself shrinks: the next `claude plugin update` (after a
 version bump) installs a copy with three skills. Atlas never deletes a host's plugin cache;
@@ -86,11 +106,13 @@ into a recorded backup under `~/.local/share/atlas-orchestrator/backups/<stamp>-
   `HEAD`, a recorded path outside the host roots): nothing is removed. `plan` lists every
   such path as unowned with its reason, and `apply` exits 3 after installing what does not
   conflict; a path that blocks a new link fails the apply with the reason named.
-- `rollback` restores every pruned entry and the previous revision; a second `apply` at the
-  same revision changes nothing.
+- `rollback` restores every pruned entry and the previous revision, for the hosts the last
+  apply covered; a second `apply` at the same revision changes nothing.
 
 `tests/test_atlasctl_catalogue_migration.py` exercises all of this against the real pre-B9
-install shape, made by the pre-B9 installer itself, in temporary homes.
+install shape, made by the pre-B9 installer itself, in temporary homes, including a failure
+injected at every rollback step; `tests/test_atlasctl_rollback.py` pins the host scope and the
+rollback journal.
 
 ## Local development
 
@@ -139,8 +161,12 @@ first proves the shipped tree (exactly the three directories under `runtimes/<ho
 and a Codex manifest naming only that directory), then requires exactly the three Atlas
 names, each enabled, distinct, and located at its exact artifact inside the trusted
 installed root. It **rejects any extra Atlas-owned name**: a skill carried by the Atlas Codex
-plugin, or located inside the trusted root, whose name is not one of the three (an old
-catalogue entry, `grill-me`, or a bundled upstream reference a host somehow found). A
+plugin, or located inside an Atlas root, whose name is not one of the three (an old
+catalogue entry, `grill-me`, or a bundled upstream reference a host somehow found). It also
+**rejects a name two Atlas-owned records share**, and on Codex any Atlas-owned record the plugin
+does not carry. The Atlas roots are the trusted installed root, this checkout, the managed
+checkout `~/.local/share/atlas-orchestrator/current` and each `--atlas-root`, so a
+`~/.codex/skills/atlas` link into the managed checkout beside the plugin fails as a duplicate. A
 same-named skill located elsewhere is yours and is ignored. Pass `--installed-root` from your
 trusted installation: the Codex plugin version root, or the resolved OpenCode checkout.
 

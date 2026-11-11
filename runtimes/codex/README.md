@@ -5,6 +5,14 @@ and [resume skill](skill/atlas-resume/SKILL.md) retain the shared deterministic
 Python core. Codex bindings use the available shell execution/polling tools and
 an isolated exec runner; they never rely on persistent exports or native role sandbox overrides.
 
+Codex loads these skills from the native plugin alone: `codex plugin marketplace add
+<checkout>` then `codex plugin add atlas-orchestrator@atlas-orchestrator` (what `atlasctl apply`
+runs) copies the checkout into `~/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/<version>/`
+and lists `atlas-orchestrator:atlas`, `atlas-orchestrator:atlas-weave` and
+`atlas-orchestrator:atlas-resume` once each. Do not also link them into `~/.codex/skills/`:
+Codex then lists each a second time (measured, codex-cli 0.167). Details:
+[skill install and discovery](../../docs/skill-install-and-discovery.md).
+
 Resolve the plugin root from the loaded skill path, then launch every shared
 Python program through the codex_roles core bootstrap. It isolates imports on
 every call. Role mode reads a packet file, invokes the installed Codex CLI, and

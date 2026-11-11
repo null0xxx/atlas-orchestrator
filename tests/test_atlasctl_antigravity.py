@@ -387,7 +387,7 @@ class TestUnownedPaths(_AgyFixture):
         plan = atlasctl.plan(self.home, "main", hosts=("antigravity",))
         self.assertEqual(plan["hosts"]["antigravity"]["native"][kind], [str(self.dest)])
         code, out, err = self.run_main("apply", "--home", str(self.home), "--ref", "main",
-                                       "--repo", str(self.repo), "--hosts", "antigravity", "codex")
+                                       "--repo", str(self.repo), "--hosts", "antigravity", "opencode")
         self.assertNotEqual(code, 0)
         result = json.loads(out)
         self.assertEqual(result["antigravity"][kind], [str(self.dest)])
@@ -395,7 +395,7 @@ class TestUnownedPaths(_AgyFixture):
         self.assertNotIn(["plugin", "install"], [c[:2] for c in self.agy_calls()])
         # Non-conflicting installation proceeded.
         self.assertEqual(result["status"], "installed")
-        self.assertTrue((self.home / ".codex" / "skills" / "atlas").is_symlink())
+        self.assertTrue((self.home / ".config" / "opencode" / "skills" / "atlas").is_symlink())
         self.assertIn(str(self.dest), err)
         return result
 
@@ -433,7 +433,9 @@ class TestUnownedPaths(_AgyFixture):
         # ANY fully valid receipt; `receipt_format` is data only. An unlisted link at
         # any OTHER spelling stays unowned (tests/test_ownership.py).
         self.v490_install()
-        atlasctl.apply(self.home, "main", hosts=("codex",))
+        # OpenCode, not Codex: since the B10 fix a Codex-only apply at an unchanged
+        # revision links nothing and is a no-op that keeps the v4.9.0 receipt.
+        atlasctl.apply(self.home, "main", hosts=("opencode",))
         self.assertIn("receipt_format", json.loads(self.state.read_text()))
         self.assertNotIn(str(self.dest), json.loads(self.state.read_text())["links"])
         native = atlasctl._antigravity_preflight(self.home)
@@ -839,9 +841,9 @@ class TestGuards(_AgyFixture):
         self.v490_install()
         self.add_bundle()
         atlasctl.apply(self.home, "main", hosts=("antigravity",))
-        # Not a no-op (codex links are new), so the unchanged Antigravity record is
+        # Not a no-op (opencode links are new), so the unchanged Antigravity record is
         # CARRIED FORWARD with the pre-migration revision.
-        second = atlasctl.apply(self.home, "main", hosts=("antigravity", "codex"))
+        second = atlasctl.apply(self.home, "main", hosts=("antigravity", "opencode"))
         self.assertTrue(second["antigravity"]["carried_forward"])
         state = atlasctl.rollback(self.home)
         self.assertTrue(self.dest.is_symlink())
@@ -852,6 +854,26 @@ class TestGuards(_AgyFixture):
         self.assertEqual(head, self.v490_head)
         self.assertEqual(state["current"], self.v490_head)
 
+
+class TestRollbackHostScope(_AgyFixture):
+    """B10 fix, defect 1: an Antigravity-only install rolls back Antigravity alone.
+
+    Before the fix rollback also ran ``claude plugin marketplace add``/``update`` and
+    the Codex commands, so on a home without Claude Code it exited 2.
+    """
+
+    def test_an_antigravity_only_rollback_runs_no_other_host(self):
+        self.v490_install()
+        self.add_bundle()
+        atlasctl.apply(self.home, "main", hosts=("antigravity",))
+        self.assertEqual(json.loads(self.state.read_text())["hosts"], ["antigravity"])
+        self.other_commands.clear()
+        code, out, err = self.run_main("rollback", "--home", str(self.home))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.other_commands, [])
+        self.assertTrue(self.dest.is_symlink())
+        self.assertFalse((self.home / ".codex").exists())
+        self.assertFalse((self.home / ".config" / "opencode").exists())
 
 class TestWorkspace(_AgyFixture):
     def test_s3_workspace_link_is_created_and_kept_across_apply_and_rollback(self):

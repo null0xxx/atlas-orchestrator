@@ -15,10 +15,17 @@ The validator therefore holds two contracts:
 2. A saved native inventory (:func:`validate_inventory`): exactly the three names,
    each enabled, distinct and located at its exact artifact inside the trusted
    installed root -- and NO other Atlas-owned name. A record is Atlas-owned when the
-   Atlas Codex plugin carries it or its location resolves inside the trusted installed
-   root; such a record with any other name is rejected as an unexpected Atlas identity.
-   A same-named skill located elsewhere (the user's own, or a separately installed
-   upstream plugin) is not Atlas's and is ignored.
+   Atlas Codex plugin carries it or its location resolves inside an Atlas root: the
+   trusted installed root, the authoritative checkout, the managed checkout
+   ``~/.local/share/atlas-orchestrator/current`` and any ``--atlas-root``. Such a
+   record with any other name is rejected as an unexpected Atlas identity, and a name
+   that two Atlas-owned records share is rejected as a duplicate (B10 fix: atlasctl
+   linked ``~/.codex/skills/atlas`` into the managed checkout AND installed the plugin,
+   so Codex listed every Atlas skill twice while this validator, which looked only at
+   the plugin cache, passed). On Codex an Atlas-owned record the plugin does not carry
+   is refused as well: the plugin is the one route. A same-named skill located
+   elsewhere (the user's own, or a separately installed upstream plugin) is not
+   Atlas's and is ignored.
 
 Proof boundary: the validator judges the JSON it is given and the files under the
 root the caller names; it does not fetch an inventory (``codex_list`` does, read-only)
@@ -27,6 +34,7 @@ and cannot see a skill a host failed to report.
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -124,6 +132,32 @@ def _inside_trusted_root(location, trusted: Path) -> bool:
         return False
 
 
+def _inside_any(location, roots: tuple[Path, ...]) -> bool:
+    return any(_inside_trusted_root(location, root) for root in roots)
+
+
+def default_atlas_roots(reference_root: Path = ROOT) -> tuple[Path, ...]:
+    """Where an Atlas-made skill can live besides the trusted installed root.
+
+    The authoritative checkout and the managed checkout atlasctl installs from
+    (``~/.local/share/atlas-orchestrator/current``): a link into either resolves there.
+    Only existing roots are returned, resolved."""
+    roots = []
+    for root in (reference_root, Path.home() / ".local" / "share" / "atlas-orchestrator" / "current"):
+        try:
+            roots.append(root.resolve(strict=True))
+        except (OSError, RuntimeError):
+            continue
+    return tuple(dict.fromkeys(roots))
+
+
+def _atlas_name(name):
+    """``atlas-orchestrator:atlas`` -> ``atlas``; Codex prefixes plugin skills this way."""
+    if isinstance(name, str) and name.startswith("atlas-orchestrator:"):
+        return name.split(":", 1)[1]
+    return name
+
+
 def _codex_rows(value) -> list[dict]:
     if isinstance(value, list):
         responses = [item for item in value if isinstance(item, dict)
@@ -140,10 +174,17 @@ def _codex_rows(value) -> list[dict]:
 
 
 def validate_inventory(value, host: str, installed_root: Path = ROOT,
-                       reference_root: Path = ROOT) -> dict:
-    """Validate enabled, distinct identities, their owned artifact paths, and no extras."""
+                       reference_root: Path = ROOT,
+                       atlas_roots: tuple[Path, ...] | None = None) -> dict:
+    """Validate enabled, distinct identities, their owned artifact paths, and no extras.
+
+    ``atlas_roots`` are the roots besides ``installed_root`` that make a record
+    Atlas-owned; ``None`` means :func:`default_atlas_roots`.
+    """
     identities = expected_identities(reference_root, host)
     trusted = _validate_installed_root(installed_root, reference_root, host, identities)
+    roots = (trusted,) + tuple(default_atlas_roots(reference_root) if atlas_roots is None
+                               else (Path(root).resolve() for root in atlas_roots))
     rows = _codex_rows(value) if host == "codex" else [{"cwd": "opencode", "errors": [], "skills": value}]
     reports = []
     cwds = set()
@@ -155,28 +196,37 @@ def validate_inventory(value, host: str, installed_root: Path = ROOT,
             raise ValueError("host reported skill errors: %s" % row.get("errors"))
         if not isinstance(row.get("skills"), list):
             raise ValueError("missing skill records")
-        seen = set()
+        owned = []
         for skill in row["skills"]:
             name = skill.get("name")
             location = skill.get("path") if host == "codex" else skill.get("location")
-            if host == "codex" and skill.get("pluginId") == CODEX_PLUGIN_ID:
+            via_plugin = host == "codex" and skill.get("pluginId") == CODEX_PLUGIN_ID
+            if via_plugin:
                 if not isinstance(name, str) or not name.startswith("atlas-orchestrator:"):
                     raise ValueError("invalid Atlas plugin identity: %s" % name)
-                name = name.split(":", 1)[1]
-                if name not in identities:
-                    raise ValueError("unexpected Atlas identity: %s" % name)
-                if skill.get("enabled") is not True:
-                    raise ValueError("disabled or missing enabled state: %s" % name)
-            elif host == "codex" or name not in identities:
-                # Not carried by the Atlas plugin (Codex) or not an Atlas name
-                # (OpenCode): Atlas-owned only if it lives inside the trusted root.
-                if _inside_trusted_root(location, trusted):
-                    raise ValueError("unexpected Atlas identity: %s (at %s)" % (name, location))
+            elif (host == "codex" or name not in identities) and not _inside_any(location, roots):
                 continue  # built-in, user, or separately installed upstream skill
-            elif "enabled" in skill and skill["enabled"] is not True:
+            if host == "codex":
+                name = _atlas_name(name)
+            if name not in identities:
+                raise ValueError("unexpected Atlas identity: %s (at %s)" % (name, location))
+            owned.append((name, skill, location, via_plugin))
+        counts = collections.Counter(name for name, _, _, _ in owned)
+        duplicated = sorted(name for name, count in counts.items() if count > 1)
+        if duplicated:
+            raise ValueError("duplicate Atlas identity: %s (%d definitions from Atlas-owned "
+                             "sources: %s)" % (", ".join(duplicated), sum(counts[n] for n in duplicated),
+                                               ", ".join(str(loc) for n, _, loc, _ in owned
+                                                         if n in duplicated)))
+        seen = set()
+        for name, skill, location, via_plugin in owned:
+            if host == "codex" and not via_plugin:
+                raise ValueError("Atlas identity %s at %s is not carried by the Atlas Codex "
+                                 "plugin; the plugin is the one route" % (name, location))
+            if host == "codex" and skill.get("enabled") is not True:
+                raise ValueError("disabled or missing enabled state: %s" % name)
+            if host == "opencode" and "enabled" in skill and skill["enabled"] is not True:
                 raise ValueError("disabled OpenCode identity: %s" % name)
-            if name in seen:
-                raise ValueError("duplicate skill identity: %s" % name)
             seen.add(name)
             if not isinstance(location, str) or not Path(location).is_absolute():
                 raise ValueError("invalid skill location: %s" % name)
@@ -241,9 +291,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", type=Path, required=True, help="saved native inventory JSON")
     parser.add_argument("--installed-root", type=Path, default=ROOT,
                         help="explicit trusted Atlas checkout/plugin cache root; defaults to this checkout")
+    parser.add_argument("--atlas-root", type=Path, action="append", default=[],
+                        help="another root whose skills are Atlas's (repeatable); added to "
+                             "this checkout and ~/.local/share/atlas-orchestrator/current")
     args = parser.parse_args(argv)
     value = json.loads(args.input.read_text(encoding="utf-8"))
-    result = validate_inventory(value, args.host, args.installed_root)
+    roots = default_atlas_roots() + tuple(root.resolve() for root in args.atlas_root)
+    result = validate_inventory(value, args.host, args.installed_root, atlas_roots=roots)
     sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
     return 0
 

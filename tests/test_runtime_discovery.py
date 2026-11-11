@@ -10,7 +10,9 @@ not Atlas's and is ignored, never rejected.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
 import shutil
 import subprocess
@@ -18,6 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from scripts import runtime_discovery as discovery
 
@@ -161,6 +164,99 @@ class TestExtraAtlasOwnedNameIsRejected(_Fixture):
         self.assertEqual(manifest["skills"], ["./runtimes/codex/skill/"])
 
 
+class TestDuplicatedAtlasRoute(_Fixture):
+    """B10 fix, defect 3: each Atlas skill must reach Codex exactly once.
+
+    v4.10.0's atlasctl linked ``~/.codex/skills/<name>`` into the managed checkout AND
+    installed the Codex plugin. Codex 0.167 then listed ``atlas-orchestrator:atlas``
+    twice -- once with the Atlas ``pluginId``, once with ``pluginId: null`` from the
+    link -- and this validator passed, because it judged only records inside the
+    plugin cache. This is that inventory's shape.
+    """
+
+    def managed_checkout(self, home: Path) -> Path:
+        checkout = home / ".local" / "share" / "atlas-orchestrator" / "current"
+        for name in THREE:
+            source = discovery.ROOT / "runtimes" / "codex" / "skill" / name
+            shutil.copytree(source, checkout / "runtimes" / "codex" / "skill" / name)
+        return checkout
+
+    def duplicated(self, home: Path, checkout: Path):
+        value = self.fixture("codex")
+        for name in THREE:
+            link = home / ".codex" / "skills" / name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(checkout / "runtimes" / "codex" / "skill" / name, target_is_directory=True)
+            self.records(value, "codex").append(
+                {"name": "atlas-orchestrator:" + name, "pluginId": None, "scope": "user",
+                 "enabled": True, "path": str(link / "SKILL.md")})
+        return value
+
+    def test_a_link_into_the_managed_checkout_beside_the_plugin_is_a_duplicate(self):
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            checkout = self.managed_checkout(home)
+            value = self.duplicated(home, checkout)
+            with self.assertRaisesRegex(ValueError, "duplicate Atlas identity: atlas, atlas-resume, "
+                                        "atlas-weave \\(6 definitions"):
+                discovery.validate_inventory(value, "codex", atlas_roots=(checkout,))
+
+    def test_the_managed_checkout_of_the_home_is_an_atlas_root_by_default(self):
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            checkout = self.managed_checkout(home)
+            value = self.duplicated(home, checkout)
+            with mock.patch.object(discovery.Path, "home", return_value=home):
+                self.assertIn(checkout.resolve(), discovery.default_atlas_roots())
+                with self.assertRaisesRegex(ValueError, "duplicate Atlas identity"):
+                    discovery.validate_inventory(value, "codex")
+            # Without that root the link is invisible -- the pre-fix false pass.
+            self.assertEqual(discovery.validate_inventory(value, "codex", atlas_roots=())["entries"], 3)
+
+    def test_the_cli_accepts_extra_atlas_roots(self):
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work) / "home"
+            checkout = self.managed_checkout(home)
+            saved = Path(work) / "inventory.json"
+            saved.write_text(json.dumps(self.duplicated(home, checkout)))
+            argv = ["codex", "--input", str(saved), "--installed-root", str(discovery.ROOT)]
+            with mock.patch.object(discovery.Path, "home", return_value=Path(work) / "elsewhere"):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(discovery.main(argv), 0)
+                with self.assertRaisesRegex(ValueError, "duplicate Atlas identity"):
+                    discovery.main(argv + ["--atlas-root", str(checkout)])
+
+    def test_an_atlas_link_without_the_plugin_is_refused_on_codex(self):
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            checkout = self.managed_checkout(home)
+            value = self.duplicated(home, checkout)
+            skills = self.records(value, "codex")
+            skills[:] = [r for r in skills if r["pluginId"] is None]
+            with self.assertRaisesRegex(ValueError, "not carried by the Atlas Codex plugin"):
+                discovery.validate_inventory(value, "codex", atlas_roots=(checkout,))
+
+    def test_a_same_named_user_skill_elsewhere_is_still_not_atlas(self):
+        with tempfile.TemporaryDirectory() as work:
+            mine = Path(work) / "mine" / "atlas" / "SKILL.md"
+            mine.parent.mkdir(parents=True)
+            mine.write_text("my own atlas\n")
+            value = self.fixture("codex")
+            self.records(value, "codex").append(
+                {"name": "atlas", "pluginId": None, "scope": "user", "enabled": True,
+                 "path": str(mine)})
+            report = discovery.validate_inventory(value, "codex", atlas_roots=(Path(work) / "managed",))
+            self.assertEqual(report["entries"], 3)
+
+    def test_opencode_twice_from_atlas_roots_is_a_duplicate(self):
+        with tempfile.TemporaryDirectory() as work:
+            link = Path(work) / "atlas"
+            link.symlink_to(discovery.ROOT / "runtimes/opencode/skill/atlas", target_is_directory=True)
+            value = self.fixture("opencode")
+            value.append({"name": "atlas", "location": str(link / "SKILL.md")})
+            with self.assertRaisesRegex(ValueError, "duplicate Atlas identity: atlas \\(2"):
+                discovery.validate_inventory(value, "opencode")
+
 class TestInventoryShape(_Fixture):
     def test_missing_name_fails(self):
         names = discovery.expected_names()
@@ -176,7 +272,7 @@ class TestInventoryShape(_Fixture):
                 discovery.validate_inventory(value, host)
             value = self.fixture(host)
             self.records(value, host).append(dict(self.records(value, host)[0]))
-            with self.assertRaisesRegex(ValueError, "duplicate skill"):
+            with self.assertRaisesRegex(ValueError, "duplicate Atlas identity"):
                 discovery.validate_inventory(value, host)
             value = self.fixture(host)
             self.records(value, host).pop()
