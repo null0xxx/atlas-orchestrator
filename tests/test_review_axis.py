@@ -6,7 +6,7 @@ import pathlib
 import tempfile
 import unittest
 
-from scripts import activation_contract, quality, review_axis, rubric, validate
+from scripts import activation_contract, floorsynth, quality, review_axis, rubric, validate
 
 
 class TestStandardsContext(unittest.TestCase):
@@ -481,6 +481,118 @@ class TestGateInvariance(unittest.TestCase):
         }
         result = verdict.gate(critic_dict, gate_results)
         self.assertEqual(result, "OK")
+
+
+
+class TestCriticRetryBinding(unittest.TestCase):
+    """B10 (#28): a sanctioned critic re-dispatch binds its own rows; the original's stay as they are."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        self.base = self.td.name
+        self.run = "test-run-axis-retry"
+
+    def _ledger(self):
+        return activation_contract.load_activations(self.base, self.run)
+
+    def test_the_retry_axis_id(self):
+        self.assertEqual(review_axis.axis_dispatch_id("standards", 0, retry=True),
+                         "critic-standards-pass-0-retry-1")
+        self.assertEqual(review_axis.axis_dispatch_id("spec", 2, retry=True), "critic-spec-pass-2-retry-1")
+
+    def test_a_retry_binds_selected_and_loaded_to_the_retry_id(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        original = {k: list(v) for k, v in self._ledger().items()}
+        rec = review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
+                                                 retry=True)
+        self.assertEqual((rec["dispatch_id"], rec["axis_dispatch_id"]),
+                         ("critic-standards-pass-0-retry-1", "critic-standards-pass-0-retry-1"))
+        ledger = self._ledger()
+        for layer in ("selected", "loaded"):
+            with self.subTest(layer=layer):
+                self.assertEqual(ledger[layer][:len(original[layer])], original[layer])  # history kept
+                (r,) = ledger[layer][len(original[layer]):]
+                self.assertEqual(r["dispatch_id"], "critic-standards-pass-0-retry-1")
+                self.assertEqual(r["details"]["assigned_id"], "critic-standards-pass-0-retry-1")
+                self.assertEqual(r["details"]["axis_dispatch_id"], "critic-standards-pass-0-retry-1")
+        self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
+                         "critic-standards-pass-0-retry-1")
+
+    def test_a_host_id_retry_keeps_the_host_id_and_joins_the_retry_id(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude",
+                                           host_dispatch_id="h-1")
+        review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude",
+                                           host_dispatch_id="h-2", retry=True)
+        r = self._ledger()["selected"][-1]
+        self.assertEqual((r["dispatch_id"], r["details"]["assigned_id"]), ("h-2", "critic-spec-pass-0-retry-1"))
+
+    def test_a_retry_without_an_original_or_a_second_retry_is_refused(self):
+        with self.assertRaises(ValueError):
+            review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
+                                               retry=True)
+        self.assertEqual(self._ledger()["selected"], [])
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude", retry=True)
+        before = self._ledger()
+        with self.assertRaises(ValueError):
+            review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
+                                               retry=True)
+        with self.assertRaises(ValueError):  # the original of pass 1 does not exist
+            review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 1, host="claude",
+                                               retry=True)
+        self.assertEqual(self._ledger(), before)
+
+    def test_the_retried_artifact_is_claimed_and_verified_under_the_retry_id(self):
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
+                         "critic-standards-pass-0")
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude", retry=True)
+        obj = {"axis": "standards", "pass": 0}
+        c = review_axis.record_critic_claim(self.base, self.run, "code-quality-critic", 0, obj)
+        self.assertEqual(c["details"]["assigned_id"], "critic-standards-pass-0-retry-1")
+        self.assertEqual(c["dispatch_id"], "critic-standards-pass-0-retry-1")
+        aid = review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0)
+        res = review_axis.verify_critic_axis(obj, "standards", aid, self.run, base_dir=self.base,
+                                             role="code-quality-critic")
+        self.assertTrue(res["ok"])
+        (ob,) = self._ledger()["observed"]
+        self.assertEqual((ob["dispatch_id"], ob["details"]["assigned_id"], ob["status"]),
+                         ("critic-standards-pass-0-retry-1", "critic-standards-pass-0-retry-1", "OBSERVED"))
+
+    def test_a_retried_artifact_carries_the_pass_stamp_so_critic_stale_is_unchanged(self):
+        # the retry is within pass p, so its artifact is stamped p and is fresh at p; an
+        # artifact from an earlier pass is still stale, retry or not
+        fresh = {"critic_code_quality.json": {"pass": 1}}
+        self.assertEqual(floorsynth.critics_stale_defects(fresh, 1), [])
+        self.assertEqual([d["id"] for d in floorsynth.critics_stale_defects(fresh, 2)],
+                         ["critic-stale:code-quality"])
+
+
+
+class TestSkillsRecordTheRedispatch(unittest.TestCase):
+    """Every host's atlas SKILL records the sanctioned critic re-dispatch and verifies under its id."""
+
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+    def _texts(self):
+        for rel in ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md",
+                    "runtimes/opencode/skill/atlas/SKILL.md"):
+            yield rel, (self.ROOT / rel).read_text(encoding="utf-8")
+        ag = self.ROOT / "dist" / "antigravity" / "skills" / "atlas"
+        yield "antigravity", "\n".join(f.read_text(encoding="utf-8") for f in sorted(ag.rglob("*.md")))
+
+    def test_every_host_records_the_retry_and_verifies_under_the_current_id(self):
+        for rel, text in self._texts():
+            with self.subTest(host=rel):
+                self.assertIn("--assign --retry", text)
+                self.assertIn("critic-<axis>-pass-<n>-retry-1", text)
+                self.assertIn("review_axis.current_axis_dispatch_id(", text)
+                self.assertNotIn("review_axis.axis_dispatch_id(AXIS, p)", text)
+                for trigger in ("`critics_loaded` is not `3/3`", "`schema_errors` is non-empty",
+                                "`dimension-dissent:<lens>`", "`critic-stale:<lens>` defect"):
+                    i = text.index(trigger)
+                    self.assertIn("sanctioned", text[i:i + 300], trigger)
 
 
 if __name__ == "__main__":

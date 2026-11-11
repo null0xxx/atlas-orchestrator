@@ -36,7 +36,8 @@ Invariants:
   for the dispatch -- Antigravity's ``conversationId``; the default, as before) or
   ``"root-assigned"`` (the host returned none the root could see, so the id is the
   root's own, by one rule per role -- :func:`assigned_id_ok`: ``scout-grounded-<n>``,
-  ``coder-pass-<n>``, ``critic-<spec|standards|security>-pass-<n>``). Every record of a
+  ``coder-pass-<n>``, ``critic-<spec|standards|security>-pass-<n>``, and for the one sanctioned
+  critic re-dispatch of a pass ``critic-<axis>-pass-<n>-retry-1``). Every record of a
   role with such a rule carries ``assigned_id`` (refused otherwise): a root-assigned
   record's ``dispatch_id`` IS it; a host record names the one it stands for. It is the
   join key to every activation record's ``details.assigned_id``. The weave-only roles
@@ -45,6 +46,13 @@ Invariants:
   dispatch. Without ``--model`` the CLI resolves the REQUESTED model from the shipped
   role definition (:func:`requested_model`) and records ``model_id: "unavailable"`` --
   the root sees what it asked for, never what the host resolved.
+- A critic re-dispatch (the SKILL sanctions exactly ONE per critic per pass) is its own
+  dispatch with its own record, ``assigned_id`` = :func:`critic_retry_id` of the original
+  (``record --assign --retry``, or ``--assigned-id`` in that form). It is refused
+  (``ValueError``, nothing written) unless a record of the same role already joins the
+  original id, and when one already joins the retry id: ``-retry-1`` is exact. The
+  original's record is never touched. A judge binds the retry record to the next host call
+  of that role after the call the original stands for.
 
 The ledger (``log.jsonl``) is not touched: this is an artifact beside it, and
 recording is advisory evidence, never a gate input.
@@ -53,6 +61,7 @@ CLI (stdlib only)::
 
     python3 -m scripts.dispatchlog record <base> <key> --role R --model M --dispatch-id D --host H
     python3 -m scripts.dispatchlog record <base> <key> --role R --host H --assign [--dispatch-id D --source host]
+    python3 -m scripts.dispatchlog record <base> <key> --role <critic> --host H --assign --retry [...]
     python3 -m scripts.dispatchlog show   <base> <key>
     python3 -m scripts.dispatchlog check  <base> <key> [--require ROLE ...]
 
@@ -108,15 +117,38 @@ _PASS = r"(?:0|[1-9][0-9]{0,3})"
 MAX_PASS = 9999
 _CODER_PASS_RE = re.compile(r"\Acoder-pass-(" + _PASS + r")\Z")
 
+#: The one sanctioned critic re-dispatch of a pass: exactly one, so the suffix is exact.
+RETRY_SUFFIX = "-retry-1"
+_CRITIC_ID_RE = re.compile(r"\A(critic-(?:spec|standards|security)-pass-" + _PASS + r")(-retry-1)?\Z")
+
+
+def _critic_rule(axis: str):
+    return re.compile(r"\Acritic-" + axis + r"-pass-" + _PASS + r"(?:-retry-1)?\Z")
+
+
 #: The root-assigned dispatch id rule, per role (the ids the activation records use).
 _ASSIGNED_RE = {
     "context-scout": re.compile(r"\Ascout-grounded-[1-9][0-9]{0,3}\Z"),
     "elite-coder": _CODER_PASS_RE,
-    "correctness-critic": re.compile(r"\Acritic-spec-pass-" + _PASS + r"\Z"),
-    "code-quality-critic": re.compile(r"\Acritic-standards-pass-" + _PASS + r"\Z"),
-    "security-critic": re.compile(r"\Acritic-security-pass-" + _PASS + r"\Z"),
+    "correctness-critic": _critic_rule("spec"),
+    "code-quality-critic": _critic_rule("standards"),
+    "security-critic": _critic_rule("security"),
 }
 ID_RULE_ROLES = frozenset(_ASSIGNED_RE)
+
+
+def critic_retry_id(original: str) -> str:
+    """The id of the one sanctioned re-dispatch of the critic dispatch ``original`` (pure; raises ``ValueError``)."""
+    m = _CRITIC_ID_RE.match(original) if isinstance(original, str) else None
+    if m is None or m.group(2):
+        raise ValueError("not an original critic dispatch id: %r" % (original,))
+    return original + RETRY_SUFFIX
+
+
+def retry_original(assigned_id) -> str | None:
+    """The original critic id a ``-retry-1`` id re-dispatches, or ``None`` when it is no retry id (pure)."""
+    m = _CRITIC_ID_RE.match(assigned_id) if isinstance(assigned_id, str) else None
+    return m.group(1) if m and m.group(2) else None
 
 
 def is_dispatch_token(value) -> bool:
@@ -243,12 +275,17 @@ _CRITIC_AXIS = {"correctness-critic": "spec", "code-quality-critic": "standards"
                 "security-critic": "security"}
 
 
-def next_assigned_id(base: str, key: str, role: str) -> str:
+def next_assigned_id(base: str, key: str, role: str, retry: bool = False) -> str:
     """The root-assigned id of ``role``'s next dispatch, derived from the run itself (raises ``ValueError``).
 
     The coder and the critics are dispatched once per refine pass, so their id names the
     ledger's refine-pass count; the scout is the run's n-th scout dispatch (one retry).
+    ``retry`` names the one sanctioned re-dispatch of a critic in the current pass.
     """
+    if retry:
+        if role not in _CRITIC_AXIS:
+            raise ValueError("only a critic has a sanctioned re-dispatch id, not %r" % (role,))
+        return critic_retry_id(next_assigned_id(base, key, role))
     if role == "context-scout":
         n = 1 + sum(1 for r in load(base, key) if r.get("role") == "context-scout")
         return "scout-grounded-%d" % n
@@ -300,6 +337,14 @@ def record(base: str, key: str, role: str, model: str, dispatch_id: str, host: s
     records = load(base, key)
     if any(r.get("dispatch_id") == dispatch_id for r in records):
         raise ValueError("dispatch_id %r is already recorded" % (dispatch_id,))
+    original = retry_original(assigned_id)
+    if original is not None:
+        joins = [r.get("assigned_id") for r in records if r.get("role") == role]
+        if original not in joins:
+            raise ValueError("retry %r has no original %s record joining %r" % (assigned_id, role, original))
+        if assigned_id in joins:
+            raise ValueError("retry %r is already recorded: one re-dispatch per critic per pass"
+                             % (assigned_id,))
     stage = ctxstore.get_state(base, key).get("current_state") or ""
     entry = {"seq": len(records) + 1, "role": role, "model": model,
              "tier": resolved_tier, "tier_source": resolved_tier_source,
@@ -362,6 +407,8 @@ def main(argv=None) -> int:
     r.add_argument("--assign", action="store_true",
                    help="derive the root-assigned id from the run; it is the dispatch id unless "
                         "--dispatch-id names the host's own (--source host)")
+    r.add_argument("--retry", action="store_true",
+                   help="with --assign: the one sanctioned re-dispatch of a critic in this pass")
     r.add_argument("--host", required=True)
     r.add_argument("--source", default="host", choices=SOURCES)
     r.add_argument("--assigned-id", default=None)
@@ -375,10 +422,12 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "record":
             assigned, did, source = args.assigned_id, args.dispatch_id, args.source
+            if args.retry and not args.assign:
+                raise ValueError("--retry derives the retry id and needs --assign")
             if args.assign:
                 if assigned is not None:
                     raise ValueError("--assign derives --assigned-id; pass one or the other")
-                assigned = next_assigned_id(args.base, args.key, args.role)
+                assigned = next_assigned_id(args.base, args.key, args.role, retry=args.retry)
                 if did is None:
                     did, source = assigned, "root-assigned"
             if did is None:

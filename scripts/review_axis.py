@@ -33,6 +33,15 @@ dispatch:
 The dispatch id of the first three is the host's own id where the host returns one and
 the run records it (``dispatchlog``), otherwise the axis id; ``details.axis_dispatch_id``
 always carries the axis id, which joins all four layers.
+
+Re-dispatch (B10, #28). The SKILL sanctions ONE re-dispatch of a critic per pass. It is a
+dispatch of its own: ``record_critic_dispatch(..., retry=True)`` records its ``selected`` and
+``loaded`` under ``axis_dispatch_id(axis, p, retry=True)`` (``critic-<axis>-pass-<n>-retry-1``,
+``dispatchlog.critic_retry_id``), refused unless the original's rows exist and no retry's do;
+the original's rows are never rewritten. :func:`current_axis_dispatch_id` is the id the
+persisted artifact belongs to -- the retry once one is recorded -- and ``claimed``/``observed``
+key on it. The artifact's pass stamp stays the pass number: a retry is inside pass ``p``,
+so ``critic-stale`` is unchanged.
 """
 from __future__ import annotations
 
@@ -43,7 +52,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import activation_contract, safewrap  # noqa: E402
+from scripts import activation_contract, dispatchlog, safewrap  # noqa: E402
 
 _MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
 
@@ -268,13 +277,32 @@ def verify_critic_axis(
 
 
 # --------------------------------------------------------------------------- Seam 4: Dispatch Activation Records
-def axis_dispatch_id(axis: str, pass_no: int) -> str:
-    """The root-assigned id of an axis critic dispatch, ``critic-<axis>-pass-<n>`` (pure)."""
+def axis_dispatch_id(axis: str, pass_no: int, retry: bool = False) -> str:
+    """The root-assigned id of an axis critic dispatch, ``critic-<axis>-pass-<n>`` (pure).
+
+    ``retry`` names the pass's one sanctioned re-dispatch, ``critic-<axis>-pass-<n>-retry-1``.
+    """
     if axis not in AXIS_ROLE:
         raise ValueError("not a review axis: %r" % (axis,))
     if not isinstance(pass_no, int) or isinstance(pass_no, bool) or pass_no < 0:
         raise ValueError("refine pass must be a non-negative int: %r" % (pass_no,))
-    return f"critic-{axis}-pass-{pass_no}"
+    original = f"critic-{axis}-pass-{pass_no}"
+    return dispatchlog.critic_retry_id(original) if retry else original
+
+
+def _selected_axis_ids(base_dir: str, run_id: str, role: str) -> list:
+    return [e["details"].get("axis_dispatch_id")
+            for e in activation_contract.load_activations(base_dir, run_id).get("selected", [])
+            if isinstance(e, dict) and e.get("skill") == "code-review" and e.get("role") == role
+            and isinstance(e.get("details"), dict)]
+
+
+def current_axis_dispatch_id(base_dir: str, run_id: str, axis: str, pass_no: int) -> str:
+    """The axis id the critic artifact of ``pass_no`` belongs to: the retry once its rows exist."""
+    retry = axis_dispatch_id(axis, pass_no, retry=True)
+    if retry in _selected_axis_ids(base_dir, run_id, AXIS_ROLE[axis]):
+        return retry
+    return axis_dispatch_id(axis, pass_no)
 
 
 def record_critic_dispatch(
@@ -288,17 +316,26 @@ def record_critic_dispatch(
     host_dispatch_id: str | None = None,
     reference_root: pathlib.Path | None = None,
     provenance_path: pathlib.Path | None = None,
+    retry: bool = False,
 ) -> dict:
     """Record ``selected`` then ``loaded`` for one axis critic dispatch (see module docstring).
 
     Refuses (``ValueError``, nothing written) a role that is not an axis critic and a
     ``host_dispatch_id`` that does not name a dispatch. A bundle that fails provenance
-    records ``loaded: MISSING`` and returns normally (advisory, fail-open).
+    records ``loaded: MISSING`` and returns normally (advisory, fail-open). ``retry``
+    records the pass's one sanctioned re-dispatch under its own id; it is refused unless
+    the original's rows exist and no retry's do.
     """
     axis = ROLE_AXIS.get(role)
     if axis is None:
         raise ValueError("not a review-axis critic: %r" % (role,))
-    axis_id = axis_dispatch_id(axis, pass_no)
+    axis_id = axis_dispatch_id(axis, pass_no, retry=retry)
+    if retry:
+        recorded = _selected_axis_ids(base_dir, run_id, role)
+        if axis_dispatch_id(axis, pass_no) not in recorded:
+            raise ValueError("retry %r has no original %s dispatch recorded" % (axis_id, role))
+        if axis_id in recorded:
+            raise ValueError("retry %r is already recorded: one re-dispatch per critic per pass" % (axis_id,))
     did = axis_id if host_dispatch_id is None else host_dispatch_id  # checked by record_dispatch_rows
     joined = {"axis": axis, "axis_dispatch_id": axis_id, "assigned_id": axis_id}
     loaded = activation_contract.record_dispatch_rows(
@@ -323,7 +360,7 @@ def record_critic_claim(base_dir: str, run_id: str, role: str, pass_no: int, cri
     reported = critic_obj.get("axis") if isinstance(critic_obj, dict) else None
     if not isinstance(reported, str) or not reported.strip():
         return None
-    axis_id = axis_dispatch_id(axis, pass_no)
+    axis_id = current_axis_dispatch_id(base_dir, run_id, axis, pass_no)
     ledger = activation_contract.load_activations(base_dir, run_id)
     bound = [e for e in ledger.get("selected", []) if isinstance(e, dict)
              and e.get("skill") == "code-review" and e.get("role") == role

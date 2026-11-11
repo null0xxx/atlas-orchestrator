@@ -1160,11 +1160,12 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    run = "$ATLAS_SESSION_ID"
    st = ctxstore.get_state(".atlas", run)
    host_id = None if sys.argv[2] == "-" else sys.argv[2]
+   retry = sys.argv[3:] == ["retry"]    # the one sanctioned re-dispatch (Step 3.4)
    try:
        rec = review_axis.record_critic_dispatch(
            ".atlas", run, sys.argv[1], ctxstore.get_refine_passes(".atlas", run),
            host=os.environ.get("ATLAS_HOST", "antigravity"),
-           archetype=st.get("archetype", "feature"), host_dispatch_id=host_id)
+           archetype=st.get("archetype", "feature"), host_dispatch_id=host_id, retry=retry)
    except ValueError as exc:
        print("DISPATCH_ID_INVALID: %s" % exc)
        raise SystemExit(2)
@@ -1263,7 +1264,9 @@ AXIS = {"critic_correctness.json": "spec", "critic_code_quality.json": "standard
 if AXIS is not None:
     role = review_axis.AXIS_ROLE[AXIS]
     review_axis.record_critic_claim(".atlas", run, role, p, obj)
-    review_axis.verify_critic_axis(obj, AXIS, review_axis.axis_dispatch_id(AXIS, p), run, role=role)
+    # the retry id once a sanctioned re-dispatch is recorded, else critic-<axis>-pass-<p>
+    aid = review_axis.current_axis_dispatch_id(".atlas", run, AXIS, p)
+    review_axis.verify_critic_axis(obj, AXIS, aid, run, role=role)
 ctxstore.write_artifact(".atlas", run, NAME, obj)
 print("PERSISTED " + NAME)
 PY
@@ -1279,6 +1282,24 @@ a missing artifact is not a clean lens — Step 4+5 synthesizes the blocking
 `critic-missing:<lens>` CRITICAL and the run degrades to `⚠️ UNVERIFIED` rather than
 adopting a judgment the schema rejected. Never persist invalid JSON to "refresh" an older
 artifact (that would arm the stale-artifact hole, not close it).
+
+**Record every sanctioned critic re-dispatch under its own id** (#28). A re-dispatch is a
+dispatch of its own, never a reuse of the rejected call's record: each critic gets at most
+**one** per pass, and its id is `critic-<axis>-pass-<n>-retry-1` (`<axis>` = `spec` /
+`standards` / `security`). Right after the re-dispatch call returns, before Step 3.4 persists
+its output, record it in `dispatches.json` with `--retry` (with `--dispatch-id <host id>
+--source host` on a host whose bootstrap section records host dispatch ids), e.g. for the
+code-quality critic:
+```
+python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-quality-critic --host "${ATLAS_HOST:-claude}" --assign --retry
+```
+For `correctness-critic` / `code-quality-critic`, also run the `code-review` activation block of
+Step 3 with a third argument `retry` (e.g. `code-quality-critic - retry`, or the host id in place
+of `-`): it binds the retry's `selected`/`loaded` rows to the retry id and leaves the original's
+rows as they are. Step 3.4 then claims and verifies the re-dispatched output under the retry id
+(`review_axis.current_axis_dispatch_id`) and stamps it with the current pass, as always. A second
+re-dispatch, or a retry with no original record, is refused (`DISPATCH_INVALID` /
+`DISPATCH_ID_INVALID`, nothing written) — the pass has no third call.
 
 **Step 4 + 5 — Merge (PURE) → enforce schema on the merged shape → Gate (PURE)** the full PASS bar:
 ```
@@ -1380,28 +1401,28 @@ print(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
                   "critics_loaded": "%d/3" % len(loaded_critics), "blocking": blocking}))
 PY
 ```
-If `critics_loaded` is not `3/3`, re-dispatch the missing critic(s) **once** (Step 3) and re-run
-this block. This is a decision, not a pause — **do not end your turn**. If a critic is still
+If `critics_loaded` is not `3/3`, re-dispatch the missing critic(s) **once** (Step 3; record it as
+a sanctioned critic re-dispatch, Step 3.4) and re-run this block. This is a decision, not a pause — **do not end your turn**. If a critic is still
 missing after one retry, the synthesized `critic-missing:<lens>` CRITICAL keeps
 `merged_critic.json` blocking and the run degrades to `⚠️ UNVERIFIED`.
 
-If `schema_errors` is non-empty, re-dispatch the offending critic **once** quoting the exact errors +
-the required shape; still malformed → the synthesized `SCHEMA` CRITICAL keeps `merged_critic.json`
+If `schema_errors` is non-empty, re-dispatch the offending critic **once** (recorded as a sanctioned
+critic re-dispatch, Step 3.4) quoting the exact errors + the required shape; still malformed → the synthesized `SCHEMA` CRITICAL keeps `merged_critic.json`
 blocking, so the run degrades to `⚠️ UNVERIFIED` rather than presenting a false ✅. Because
 `merged_critic.json` now carries every deterministic gate() failure (runcheck, lint, reqcoverage,
 pathcheck, docs-naming, schema), the downstream steps that read **only** the merged critic stay
 consistent with `gate()`.
 
 If `blocking` carries a `dimension-dissent:<lens>` defect, re-dispatch **that** critic **once**
-(Step 3), instructing it to articulate the dissent as a blocking defect with evidence **or** change
+(Step 3; recorded as a sanctioned critic re-dispatch, Step 3.4), instructing it to articulate the dissent as a blocking defect with evidence **or** change
 the dimension verdict to `yes`, then re-run this block. This happens BEFORE the REFINE? decision —
 the dissent defect is orchestrator-facing (its `fix` is never a coder task), so the REFINE loop
 must not burn a coder pass on it. If the dissent persists after one re-dispatch, the synthesized
 HIGH keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNVERIFIED`: a dissent
 without a blocking defect is never read as a clean lens.
 
-If `blocking` carries a `critic-stale:<lens>` defect, re-dispatch **that** critic **once** (Step 3)
-and re-run this block — its artifact was stamped for an earlier refine pass and never reviewed
+If `blocking` carries a `critic-stale:<lens>` defect, re-dispatch **that** critic **once** (Step 3;
+recorded as a sanctioned critic re-dispatch, Step 3.4) and re-run this block — its artifact was stamped for an earlier refine pass and never reviewed
 this tree; the re-dispatch stamps it for the current pass. If it persists, the synthesized
 CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNVERIFIED`.
 

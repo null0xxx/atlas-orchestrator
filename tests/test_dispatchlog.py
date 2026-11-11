@@ -354,5 +354,111 @@ class TestDeclaredIdRules(unittest.TestCase):
         self.assertEqual(dispatchlog.requested_model("claude", "elite-coder", root), "opus")
 
 
+
+class TestCriticRetryId(_Run):
+    """B10 (#28): the one sanctioned critic re-dispatch is recorded under its own declared id.
+
+    Measured on candidate 55fdc80: a rejected code-quality-critic was re-dispatched once, as
+    the SKILL sanctions, but dispatches.json held only the rejected call's record.
+    """
+
+    CRITICS = (("correctness-critic", "spec"), ("code-quality-critic", "standards"),
+               ("security-critic", "security"))
+
+    def _main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = dispatchlog.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _record(self, role, *extra):
+        return self._main(["record", self.base, self.session, "--role", role, "--host", "claude", *extra])
+
+    def test_the_retry_id_form_is_declared_for_every_critic_and_nothing_else(self):
+        for role, axis in self.CRITICS:
+            with self.subTest(role=role):
+                self.assertEqual(dispatchlog.critic_retry_id("critic-%s-pass-3" % axis),
+                                 "critic-%s-pass-3-retry-1" % axis)
+                self.assertTrue(dispatchlog.assigned_id_ok(role, "critic-%s-pass-0-retry-1" % axis))
+                self.assertTrue(dispatchlog.is_declared_id("critic-%s-pass-0-retry-1" % axis))
+                self.assertEqual(dispatchlog.retry_original("critic-%s-pass-0-retry-1" % axis),
+                                 "critic-%s-pass-0" % axis)
+                self.assertIsNone(dispatchlog.retry_original("critic-%s-pass-0" % axis))
+        for role, did in (("code-quality-critic", "critic-standards-pass-0-retry-2"),
+                          ("code-quality-critic", "critic-standards-pass-0-retry-0"),
+                          ("code-quality-critic", "critic-standards-pass-0-retry"),
+                          ("code-quality-critic", "critic-standards-pass-0-retry-1-retry-1"),
+                          ("code-quality-critic", "critic-spec-pass-0-retry-1"),
+                          ("elite-coder", "coder-pass-0-retry-1"),
+                          ("context-scout", "scout-grounded-1-retry-1")):
+            with self.subTest(did=did):
+                self.assertFalse(dispatchlog.assigned_id_ok(role, did))
+        for bad in ("coder-pass-0", "critic-standards-pass-0-retry-1", "nope"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                dispatchlog.critic_retry_id(bad)
+
+    def test_assign_retry_records_the_redispatch_under_its_own_id(self):
+        self.assertEqual(self._record("code-quality-critic", "--assign")[0], 0)
+        (original,) = dispatchlog.load(self.base, self.session)
+        rc, out, err = self._record("code-quality-critic", "--assign", "--retry")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("DISPATCH_RECORDED seq=2", out)
+        first, retry = dispatchlog.load(self.base, self.session)
+        self.assertEqual(first, original)  # history is never rewritten
+        self.assertEqual((retry["role"], retry["dispatch_id"], retry["assigned_id"], retry["source"]),
+                         ("code-quality-critic", "critic-standards-pass-0-retry-1",
+                          "critic-standards-pass-0-retry-1", "root-assigned"))
+        self.assertEqual(dispatchlog.check(dispatchlog.load(self.base, self.session)), [])
+
+    def test_a_host_id_retry_names_the_retry_id_it_joins(self):
+        self.assertEqual(self._record("security-critic", "--assign", "--dispatch-id", "h-1",
+                                      "--source", "host")[0], 0)
+        rc, _, err = self._record("security-critic", "--assign", "--retry", "--dispatch-id", "a329dd76b7b5016a5",
+                                  "--source", "host")
+        self.assertEqual(rc, 0, err)
+        retry = dispatchlog.load(self.base, self.session)[-1]
+        self.assertEqual((retry["dispatch_id"], retry["assigned_id"], retry["source"]),
+                         ("a329dd76b7b5016a5", "critic-security-pass-0-retry-1", "host"))
+
+    def test_an_explicit_retry_assigned_id_follows_the_same_rule(self):
+        self.assertEqual(self._record("correctness-critic", "--assign")[0], 0)
+        rc, _, err = self._record("correctness-critic", "--dispatch-id", "h-9",
+                                  "--assigned-id", "critic-spec-pass-0-retry-1")
+        self.assertEqual(rc, 0, err)
+        rc, _, err = self._record("correctness-critic", "--dispatch-id", "h-10",
+                                  "--assigned-id", "critic-spec-pass-0-retry-1")
+        self.assertEqual(rc, 2)
+        self.assertIn("retry", err)
+        self.assertEqual(len(dispatchlog.load(self.base, self.session)), 2)
+
+    def test_a_second_retry_is_refused_and_writes_nothing(self):
+        self._record("code-quality-critic", "--assign")
+        self.assertEqual(self._record("code-quality-critic", "--assign", "--retry")[0], 0)
+        before = dispatchlog.load(self.base, self.session)
+        for extra in (("--assign", "--retry"), ("--assign", "--retry", "--dispatch-id", "h-2", "--source", "host")):
+            with self.subTest(extra=extra):
+                rc, _, err = self._record("code-quality-critic", *extra)
+                self.assertEqual(rc, 2)
+                self.assertIn("DISPATCH_INVALID", err)
+        self.assertEqual(dispatchlog.load(self.base, self.session), before)
+
+    def test_a_retry_without_an_original_of_that_role_and_pass_is_refused(self):
+        rc, _, err = self._record("code-quality-critic", "--assign", "--retry")
+        self.assertEqual(rc, 2)
+        self.assertIn("no original", err)
+        self._record("correctness-critic", "--assign")  # another role's original does not count
+        self.assertEqual(self._record("code-quality-critic", "--assign", "--retry")[0], 2)
+        with self.assertRaises(ValueError):
+            dispatchlog.record(self.base, self.session, "code-quality-critic", "opus",
+                               "critic-standards-pass-0-retry-1", "claude", source="root-assigned",
+                               assigned_id="critic-standards-pass-0-retry-1")
+        self.assertEqual([r["role"] for r in dispatchlog.load(self.base, self.session)], ["correctness-critic"])
+
+    def test_retry_needs_assign_and_a_critic(self):
+        self._record("elite-coder", "--assign")
+        self.assertEqual(self._record("elite-coder", "--assign", "--retry")[0], 2)
+        self.assertEqual(self._record("code-quality-critic", "--retry", "--dispatch-id", "h-1")[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
