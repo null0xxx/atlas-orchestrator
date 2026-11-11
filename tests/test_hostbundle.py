@@ -656,12 +656,14 @@ class TestBundledActivationContract(_InstalledBundle):
             "import json\n"
             "from scripts import activation_contract as ac, review_axis\n"
             "run = 'ag-0123abcd'\n"
+            "j = {'assigned_id': 'coder-pass-0'}\n"
             "for e in ac.get_contract_entries('CODED', 'elite-coder', host='antigravity'):\n"
-            "    assert ac.record_activation('.atlas', run, 'selected', dict(e, dispatch_id='ag-d1'))\n"
-            "    assert ac.record_activation('.atlas', run, 'loaded', ac.resolve_skill_load(e['skill'], 'ag-d1'))\n"
+            "    assert ac.record_activation('.atlas', run, 'selected', dict(e, dispatch_id='ag-d1', details=j))\n"
+            "    assert ac.record_activation('.atlas', run, 'loaded',\n"
+            "                                dict(ac.resolve_skill_load(e['skill'], 'ag-d1'), details=j))\n"
             "for c in ac.extract_claims('elite-coder', 'STATUS: COMPLETE', 'ag-d1'):\n"
-            "    assert ac.record_activation('.atlas', run, 'claimed', c)\n"
-            "review_axis.verify_critic_axis({'axis': 'spec'}, 'spec', 'ag-d2', run)\n"
+            "    assert ac.record_activation('.atlas', run, 'claimed', dict(c, details=j))\n"
+            "review_axis.verify_critic_axis({'axis': 'spec'}, 'spec', 'critic-spec-pass-0', run)\n"
             "print(json.dumps(ac.load_activations('.atlas', run)))\n"
         )
         r = self._py("-c", code)

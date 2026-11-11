@@ -16,7 +16,7 @@ Artifact path: ``.atlas/<run_id>/activations.json``.
 Dispatch binding (#28 "Activation evidence"): every record names the dispatch that
 served its contract row. :func:`require_dispatch_id` is the one check the root-side
 writers (``grounding``, ``review_axis``) run before they write anything: a missing,
-placeholder (``pending``) or non-token id is refused with ``ValueError``, never
+placeholder (``pending``, ``none``, ...) or non-token id is refused with ``ValueError``, never
 replaced by a default. The id is the host's own id for the dispatch where the host
 returns one and the run records it (``dispatchlog``, Antigravity's ``conversationId``),
 otherwise the root-assigned id of that dispatch (``scout-grounded-<n>``,
@@ -36,7 +36,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from scripts import ctxstore, safewrap, validate  # noqa: E402
-from scripts.dispatchlog import _ID_RE as _DISPATCH_ID_RE  # noqa: E402  (one token rule)
+from scripts import dispatchlog  # noqa: E402  (the one place id rules are declared)
+from scripts.run_ledger import RunLedger  # noqa: E402  (the one archetype set)
 
 _DEFAULT_REF_ROOT = _ROOT / "references" / "upstream-skills"
 _DEFAULT_PROVENANCE = _DEFAULT_REF_ROOT / "provenance.json"
@@ -51,19 +52,15 @@ _KEY_LINE_RE = re.compile(r"\A([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*(.*)\Z")
 _STATUS_COMPLETE_RE = re.compile(r"\bSTATUS[ \t]*:[ \t]*COMPLETE\b", re.IGNORECASE)
 
 
-#: Ids that name no dispatch: a writer that receives one has not been told which dispatch it is.
-_PLACEHOLDER_DISPATCH_IDS = frozenset({"pending"})
-
-
 def require_dispatch_id(dispatch_id) -> str:
     """Return ``dispatch_id`` if it names a dispatch; raise ``ValueError`` otherwise (pure).
 
-    A dispatch id is a single safe token (the ``dispatchlog`` rule) that is not a
-    placeholder. Refusal, never a default: a record bound to an invented id would
-    read as evidence about a dispatch that never happened.
+    A dispatch id is a single safe token that is not a placeholder (``pending``, ``none``,
+    ``null``, ``unknown``, ``tbd``, any case) -- ``dispatchlog.is_dispatch_token``. Refusal,
+    never a default: a record bound to an invented id would read as evidence about a
+    dispatch that never happened.
     """
-    if not isinstance(dispatch_id, str) or not _DISPATCH_ID_RE.match(dispatch_id) \
-            or dispatch_id.lower() in _PLACEHOLDER_DISPATCH_IDS:
+    if not dispatchlog.is_dispatch_token(dispatch_id):
         raise ValueError("dispatch_id does not name a dispatch: %r" % (dispatch_id,))
     return dispatch_id
 
@@ -349,6 +346,33 @@ def load_activations(base: str, run_id: str) -> dict:
     return default_ledger
 
 
+def _joined_details(entry: dict) -> dict | None:
+    """``entry['details']`` with its declared ``assigned_id`` (the join key), or ``None`` (refused).
+
+    * A role with a root-assigned id rule (``dispatchlog.ID_RULE_ROLES``) must name its
+      ``assigned_id`` explicitly, in that role's form.
+    * Only the declared root-owned ids (``dispatchlog.ROOT_OWNED_IDS``: ``clarify-root``,
+      ``repro-root``, ``differential``) default it -- to themselves, since a root activity
+      is no role dispatch. A ``root`` record names a root-owned id.
+    * A record with no role (``loaded``) names a declared id of either kind.
+    """
+    details = dict(entry.get("details") or {})
+    did, role = entry.get("dispatch_id"), entry.get("role")
+    if "assigned_id" not in details and did in dispatchlog.ROOT_OWNED_IDS:
+        details["assigned_id"] = did
+    assigned = details.get("assigned_id")
+    if role in dispatchlog.ID_RULE_ROLES:
+        ok = dispatchlog.assigned_id_ok(role, assigned)
+    elif role == "root":
+        ok = assigned in dispatchlog.ROOT_OWNED_IDS
+    else:
+        ok = dispatchlog.is_declared_id(assigned)
+    if not ok:
+        sys.stderr.write("activation_contract: undeclared assigned_id %r for role %r\n" % (assigned, role))
+        return None
+    return details
+
+
 def record_activation(base: str, run_id: str, layer: str, entry: dict) -> bool:
     """Append entry to the specified layer in activations.json fail-open.
 
@@ -370,14 +394,10 @@ def record_activation(base: str, run_id: str, layer: str, entry: dict) -> bool:
     if errs:
         sys.stderr.write(f"activation_contract: invalid entry: {errs}\n")
         return False
-    # Every record carries the root-assigned id it joins (dispatches.json `assigned_id`).
-    # A writer that names none bound the record to a root-assigned id itself, so it is that id.
-    details = dict(entry.get("details") or {})
-    details.setdefault("assigned_id", entry["dispatch_id"])
-    if not isinstance(details["assigned_id"], str) or not _DISPATCH_ID_RE.match(details["assigned_id"]):
-        sys.stderr.write("activation_contract: invalid assigned_id: %r\n" % (details["assigned_id"],))
+    joined = _joined_details(entry)
+    if joined is None:
         return False
-    entry = dict(entry, details=details)
+    entry = dict(entry, details=joined)
 
     try:
         ledger = load_activations(base, run_id)
@@ -391,8 +411,8 @@ def record_activation(base: str, run_id: str, layer: str, entry: dict) -> bool:
 
 
 # --------------------------------------------------------------------------- Seam 3b: Dispatch Rows
-#: The four TRIAGED classes; the Run Ledger refuses any other at the freeze.
-ARCHETYPES = frozenset({"bugfix", "feature", "refactor", "test"})
+#: The four TRIAGED classes -- the Run Ledger's own set, which refuses any other at the freeze.
+ARCHETYPES = RunLedger.ARCHETYPES
 
 
 def run_archetype(state) -> str:
@@ -401,15 +421,9 @@ def run_archetype(state) -> str:
     return value if isinstance(value, str) and value in ARCHETYPES else "feature"
 
 
-def _pass_no(pass_no) -> int:
-    if not isinstance(pass_no, int) or isinstance(pass_no, bool) or pass_no < 0:
-        raise ValueError("refine pass must be a non-negative int: %r" % (pass_no,))
-    return pass_no
-
-
 def coder_dispatch_id(pass_no: int) -> str:
-    """The root-assigned id of the coder dispatch of refine pass ``pass_no`` (pure)."""
-    return "coder-pass-%d" % _pass_no(pass_no)
+    """The root-assigned id of the coder dispatch of refine pass ``pass_no`` (``dispatchlog``'s rule)."""
+    return dispatchlog.coder_pass_id(pass_no)
 
 
 def record_dispatch_rows(base: str, run_id: str, stage: str, role: str, dispatch_id: str, *,
@@ -449,7 +463,6 @@ def resolve_assigned_id(base: str, run_id: str, role: str, dispatch_id: str) -> 
     A root-assigned id is its own; a host id must already be in ``dispatches.json`` for
     that role, whose record names the ``assigned_id`` it stands for.
     """
-    from scripts import dispatchlog
     require_dispatch_id(dispatch_id)
     if dispatchlog.assigned_id_ok(role, dispatch_id):
         return dispatch_id

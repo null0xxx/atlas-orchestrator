@@ -221,6 +221,8 @@ def verify_critic_axis(
         "role": default_role,
         "trigger": f"{expected} review axis",
         "dispatch_id": str(dispatch_id),
+        # the axis verifier keys on the root-assigned axis id; it is also the join key
+        "details": {"assigned_id": str(dispatch_id)},
     }
 
     if not isinstance(critic_obj, dict):

@@ -195,3 +195,10 @@ record to the run's activation records (`details.assigned_id` in `activations.js
 not recorded, and those roles have no root-assigned id rule, so `dispatchlog record --assign`
 refuses them. The B10 fixture runs are single-change `atlas` runs; covering the weave needs an id
 rule for those two roles and for the weave node key, and is tracked as a follow-up.
+
+**Known residual: the coder fallback on Antigravity.** When the root runner cannot run
+`diagnosing-bugs` phase 1 at GROUNDED, the coder fallback runs it at CODED, right after the
+coder's contract rows are recorded for that pass. On Antigravity those rows can only be recorded
+once `invoke_subagent` has returned the coder's id, and the coder starts at once — so the fallback
+reproduction may run in `review_root` after the coder has already begun editing it, and its result
+may then not describe the baseline. The root-runner path at GROUNDED is unaffected.

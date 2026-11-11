@@ -231,9 +231,10 @@ class TestRecorderAndLedger(unittest.TestCase):
             "skill": "tdd",
             "stage": "CODED",
             "role": "elite-coder",
-            "dispatch_id": "d-100",
+            "dispatch_id": "coder-pass-0",
             "trigger": "feature default",
             "status": "SELECTED",
+            "details": {"assigned_id": "coder-pass-0"},
         }
         res1 = activation_contract.record_activation(
             self.base, self.run_id, "selected", sel_entry
@@ -242,8 +243,9 @@ class TestRecorderAndLedger(unittest.TestCase):
 
         load_entry = {
             "skill": "tdd",
-            "dispatch_id": "d-100",
+            "dispatch_id": "coder-pass-0",
             "status": "LOADED",
+            "details": {"assigned_id": "coder-pass-0"},
             "path": "references/upstream-skills/tdd",
             "files": [{"path": "tdd/SKILL.md", "sha256": "aaa", "bytes": 10}],
         }
@@ -254,9 +256,10 @@ class TestRecorderAndLedger(unittest.TestCase):
 
         claim_entry = {
             "skill": "tdd",
-            "dispatch_id": "d-100",
+            "dispatch_id": "coder-pass-0",
             "role": "elite-coder",
             "status": "CLAIMED",
+            "details": {"assigned_id": "coder-pass-0"},
         }
         res3 = activation_contract.record_activation(
             self.base, self.run_id, "claimed", claim_entry
@@ -425,8 +428,9 @@ class TestGateInvariance(unittest.TestCase):
         # Record valid activations on run_clean
         activation_contract.record_activation(
             self.base, self.run_clean, "selected",
-            {"skill": "tdd", "dispatch_id": "d-1", "status": "SELECTED"}
+            {"skill": "tdd", "dispatch_id": "differential", "status": "SELECTED"}
         )
+        assert activation_contract.load_activations(self.base, self.run_clean)["selected"], "populated ledger"
         # Record corrupt/garbage file on run_corrupt
         corrupt_path = pathlib.Path(ctxstore.run_dir(self.base, self.run_corrupt)) / "activations.json"
         corrupt_path.write_text("{bad json: 123", encoding="utf-8")
@@ -503,7 +507,8 @@ class TestCli(unittest.TestCase):
         self.assertEqual(data["status"], "MISSING")
 
     def test_cli_record_and_show(self):
-        entry_json = json.dumps({"skill": "tdd", "dispatch_id": "d-cli-2", "status": "SELECTED"})
+        entry_json = json.dumps({"skill": "tdd", "dispatch_id": "coder-pass-0", "status": "SELECTED",
+                                 "role": "elite-coder", "details": {"assigned_id": "coder-pass-0"}})
         rc = activation_contract.main(["record", self.base, self.run_id, "--layer", "selected", "--data", entry_json])
         self.assertEqual(rc, 0)
 
@@ -539,9 +544,6 @@ class TestCli(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("Atlas note:", buf.getvalue())
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TestArchetypeAndPhaseOneRows(unittest.TestCase):
@@ -1176,3 +1178,67 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
         (ph1,) = [o for o in ledger["observed"] if o["skill"] == "diagnosing-bugs"]
         self.assertEqual((ph1["stage"], ph1["role"], ph1["dispatch_id"]), ("GROUNDED", "root", "repro-root"))
 
+
+class TestDeclaredIdsAtTheRecorder(unittest.TestCase):
+    """Review follow-up: a record names a declared id; only root-owned ids default their join."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.base = self.td.name
+        self.run = ctxstore.start_run(self.base, "sess-decl", {"intent": "x"})
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def _rec(self, layer, entry):
+        return activation_contract.record_activation(self.base, self.run, layer, entry)
+
+    def test_a_role_with_an_id_rule_needs_an_explicit_conforming_assigned_id(self):
+        base = {"skill": "tdd", "stage": "CODED", "role": "elite-coder", "status": "SELECTED"}
+        self.assertFalse(self._rec("selected", dict(base, dispatch_id="coder-pass-0")))
+        self.assertFalse(self._rec("selected", dict(base, dispatch_id="conv-1",
+                                                    details={"assigned_id": "critic-spec-pass-0"})))
+        self.assertTrue(self._rec("selected", dict(base, dispatch_id="conv-1",
+                                                   details={"assigned_id": "coder-pass-0"})))
+        self.assertEqual(len(activation_contract.load_activations(self.base, self.run)["selected"]), 1)
+
+    def test_only_the_declared_root_owned_ids_default_their_assigned_id(self):
+        for did in ("clarify-root", "repro-root", "differential"):
+            with self.subTest(did=did):
+                self.assertTrue(self._rec("observed", {"skill": "tdd", "role": "root", "dispatch_id": did,
+                                                       "status": "MISSING"}))
+        for did in ("d-clarify", "repro-coder", "conv-9"):
+            with self.subTest(did=did):
+                self.assertFalse(self._rec("observed", {"skill": "tdd", "role": "root", "dispatch_id": did,
+                                                        "status": "MISSING"}))
+        ob = activation_contract.load_activations(self.base, self.run)["observed"]
+        self.assertEqual([e["details"]["assigned_id"] for e in ob], ["clarify-root", "repro-root", "differential"])
+
+    def test_a_root_record_cannot_claim_a_role_dispatch_and_a_loaded_record_must_name_a_declared_id(self):
+        self.assertFalse(self._rec("observed", {"skill": "tdd", "role": "root", "dispatch_id": "conv-1",
+                                                "status": "MISSING", "details": {"assigned_id": "coder-pass-0"}}))
+        self.assertFalse(self._rec("loaded", {"skill": "tdd", "dispatch_id": "conv-1", "status": "LOADED"}))
+        self.assertFalse(self._rec("loaded", {"skill": "tdd", "dispatch_id": "conv-1", "status": "LOADED",
+                                              "details": {"assigned_id": "conv-1"}}))
+        self.assertTrue(self._rec("loaded", {"skill": "tdd", "dispatch_id": "conv-1", "status": "LOADED",
+                                             "details": {"assigned_id": "coder-pass-1"}}))
+
+    def test_placeholders_are_refused_case_insensitively(self):
+        for bad in ("pending", "Pending", "none", "NONE", "null", "unknown", "TBD", "tbd", ""):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                activation_contract.require_dispatch_id(bad)
+
+    def test_one_archetype_set_and_one_coder_pass_rule(self):
+        from scripts import dispatchlog, reproduction
+        from scripts.run_ledger import RunLedger
+        self.assertIs(activation_contract.ARCHETYPES, RunLedger.ARCHETYPES)
+        with self.assertRaises(ValueError):
+            activation_contract.coder_dispatch_id(10000)
+        with self.assertRaises(ValueError):
+            reproduction._coder_pass("coder-pass-10000")
+        self.assertEqual(activation_contract.coder_dispatch_id(9999), dispatchlog.coder_pass_id(9999))
+        self.assertEqual(reproduction._coder_pass("coder-pass-9999"), 9999)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -230,7 +230,7 @@ class TestSeam3ClarifyGrilling(unittest.TestCase):
                 task_packet={"intent": "ambiguous request"},
                 is_interactive=True,
                 has_ambiguity=True,
-                dispatch_id="d-clar-int",
+                dispatch_id="clarify-root",
                 host="antigravity",
             )
             self.assertEqual(res["decision"], "grill")
@@ -275,7 +275,7 @@ class TestSeam3ClarifyGrilling(unittest.TestCase):
                 is_interactive=False,
                 has_ambiguity=True,
                 ambiguities=ambiguities,
-                dispatch_id="d-clar-hl",
+                dispatch_id="clarify-root",
                 host="antigravity",
             )
             # Headless stop rule must trigger stop
@@ -306,10 +306,34 @@ class TestSeam3ClarifyGrilling(unittest.TestCase):
                 task_packet={"intent": "clear task"},
                 is_interactive=True,
                 has_ambiguity=False,
-                dispatch_id="d-clar-clear",
+                dispatch_id="clarify-root",
             )
             self.assertEqual(res["decision"], "proceed")
             self.assertEqual(res["status"], "CLEAR")
+
+
+class TestClarifyIdIsDeclared(unittest.TestCase):
+    """Review follow-up: CLARIFY grilling records only under the declared root-owned id."""
+
+    def test_an_undeclared_clarify_id_is_refused_before_anything_is_written(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = str(pathlib.Path(td) / ".atlas")
+            ctxstore.init_run(base, "sess-clar-id", {"intent": "x"})
+            # a placeholder names no dispatch at all; a real token that is not the declared id is
+            # a different finding -- the two are reported apart (engineering rule 2.7)
+            for bad, why in (("pending", "does not name a dispatch"), ("None", "does not name a dispatch"),
+                             ("", "does not name a dispatch"), ("d-clarify", "declared root id"),
+                             ("coder-pass-0", "declared root id")):
+                with self.subTest(bad=bad), self.assertRaises(ValueError) as cm:
+                    grounding.evaluate_clarify(base, "sess-clar-id", {"intent": "x"}, is_interactive=True,
+                                               has_ambiguity=True, dispatch_id=bad)
+                self.assertIn(why, str(cm.exception))
+            self.assertFalse((pathlib.Path(base) / "sess-clar-id" / "activations.json").exists())
+            res = grounding.evaluate_clarify(base, "sess-clar-id", {"intent": "x"}, is_interactive=True,
+                                             has_ambiguity=True)
+            self.assertEqual(res["decision"], "grill")
+            ledger = activation_contract.load_activations(base, "sess-clar-id")
+            self.assertEqual({e["dispatch_id"] for e in ledger["selected"] + ledger["loaded"]}, {"clarify-root"})
 
 
 class TestSeam4GroundScoutDigest(unittest.TestCase):

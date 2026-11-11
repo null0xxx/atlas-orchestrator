@@ -73,7 +73,7 @@ _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_PLUGIN_ROOT) not in sys.path:  # CLI shim: `python3 scripts/dispatchlog.py ...`
     sys.path.insert(0, str(_PLUGIN_ROOT))
 
-from scripts import ctxstore  # noqa: E402  (path shim precedes this import)
+from scripts import ctxstore, frontmatter  # noqa: E402  (path shim precedes this import)
 
 ARTIFACT = "dispatches.json"
 ROLES = (
@@ -90,14 +90,63 @@ SOURCES = ("host", "root-assigned")
 ROOT_TIER_SOURCE = "role-definition"
 ROOT_MODEL_ID_REASON = ("the root sees only the model the role definition requests, not the "
                         "model the host resolved")
+# ---------------------------------------------------------------------- declared id rules
+# The ONE place every dispatch/activation id rule is declared; activation_contract,
+# grounding, review_axis and reproduction all ask this module.
+
+#: Values that name no dispatch (compared case-insensitively). Empty fails the token rule.
+PLACEHOLDER_IDS = frozenset({"pending", "none", "null", "unknown", "tbd"})
+
+#: The root's own activities: they are no role dispatch, so their id IS their join key.
+#: clarify-root = CLARIFY grilling (root), repro-root = diagnosing-bugs phase 1 (root runner),
+#: differential = the red/green verifier (redgreen).
+CLARIFY_ROOT_ID, REPRO_ROOT_ID, DIFFERENTIAL_ID = "clarify-root", "repro-root", "differential"
+ROOT_OWNED_IDS = frozenset({CLARIFY_ROOT_ID, REPRO_ROOT_ID, DIFFERENTIAL_ID})
+
+#: A refine pass number: 0..9999, no leading zero (one rule for every per-pass id).
+_PASS = r"(?:0|[1-9][0-9]{0,3})"
+MAX_PASS = 9999
+_CODER_PASS_RE = re.compile(r"\Acoder-pass-(" + _PASS + r")\Z")
+
 #: The root-assigned dispatch id rule, per role (the ids the activation records use).
 _ASSIGNED_RE = {
     "context-scout": re.compile(r"\Ascout-grounded-[1-9][0-9]{0,3}\Z"),
-    "elite-coder": re.compile(r"\Acoder-pass-[0-9]{1,4}\Z"),
-    "correctness-critic": re.compile(r"\Acritic-spec-pass-[0-9]{1,4}\Z"),
-    "code-quality-critic": re.compile(r"\Acritic-standards-pass-[0-9]{1,4}\Z"),
-    "security-critic": re.compile(r"\Acritic-security-pass-[0-9]{1,4}\Z"),
+    "elite-coder": _CODER_PASS_RE,
+    "correctness-critic": re.compile(r"\Acritic-spec-pass-" + _PASS + r"\Z"),
+    "code-quality-critic": re.compile(r"\Acritic-standards-pass-" + _PASS + r"\Z"),
+    "security-critic": re.compile(r"\Acritic-security-pass-" + _PASS + r"\Z"),
 }
+ID_RULE_ROLES = frozenset(_ASSIGNED_RE)
+
+
+def is_dispatch_token(value) -> bool:
+    """True iff ``value`` is a single safe token that names a dispatch (not a placeholder)."""
+    return isinstance(value, str) and bool(_ID_RE.match(value)) and value.lower() not in PLACEHOLDER_IDS
+
+
+def is_declared_id(value) -> bool:
+    """True iff ``value`` is a root-owned id or conforms to some role's root-assigned rule."""
+    return isinstance(value, str) and (value in ROOT_OWNED_IDS
+                                       or any(rx.match(value) for rx in _ASSIGNED_RE.values()))
+
+
+def _check_pass(pass_no) -> int:
+    if not isinstance(pass_no, int) or isinstance(pass_no, bool) or not 0 <= pass_no <= MAX_PASS:
+        raise ValueError("refine pass must be an int in 0..%d: %r" % (MAX_PASS, pass_no))
+    return pass_no
+
+
+def coder_pass_id(pass_no: int) -> str:
+    """The root-assigned coder dispatch id of refine pass ``pass_no`` (pure)."""
+    return "coder-pass-%d" % _check_pass(pass_no)
+
+
+def coder_pass_of(assigned_id) -> int:
+    """The refine pass a ``coder-pass-<n>`` id names (raises ``ValueError``)."""
+    m = _CODER_PASS_RE.match(assigned_id) if isinstance(assigned_id, str) else None
+    if m is None:
+        raise ValueError("not a coder dispatch id: %r" % (assigned_id,))
+    return int(m.group(1))
 _ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _MODEL_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9 ._:/()+-]{0,127}\Z")
 
@@ -108,8 +157,8 @@ def _validate(role: str, model: str, dispatch_id: str, host: str,
         raise ValueError("unknown role %r" % (role,))
     if host not in HOSTS:
         raise ValueError("unknown host %r" % (host,))
-    if not isinstance(dispatch_id, str) or not _ID_RE.match(dispatch_id):
-        raise ValueError("dispatch_id is not a single safe token: %r" % (dispatch_id,))
+    if not is_dispatch_token(dispatch_id):
+        raise ValueError("dispatch_id is not a single safe token naming a dispatch: %r" % (dispatch_id,))
     if not isinstance(model, str) or not _MODEL_RE.match(model):
         raise ValueError("model is not a single printable name: %r" % (model,))
     if not isinstance(tier, str) or not _MODEL_RE.match(tier):
@@ -137,22 +186,20 @@ def assigned_id_ok(role: str, assigned_id) -> bool:
     return bool(rx and isinstance(assigned_id, str) and rx.match(assigned_id))
 
 
-def _frontmatter_model(path: pathlib.Path) -> str | None:
+def _frontmatter_model(path: pathlib.Path) -> str:
+    """The ``model:`` of a role file's YAML frontmatter, strictly (raises ``ValueError``).
+
+    The file must open with a complete frontmatter fence (``scripts/frontmatter.py``, the one
+    canonical primitive): no closing ``---``, text before the fence, or a ``model:`` only in
+    the body all fail closed -- a role definition that cannot be read names no model.
+    """
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    if not text.startswith("---"):
-        # host-marker comments may precede the frontmatter in a rendered role file
-        idx = text.find("\n---")
-        if idx == -1:
-            return None
-        text = text[idx + 1:]
-    end = text.find("\n---", 3)
-    for line in text[3:end if end != -1 else None].splitlines():
-        if line.startswith("model:"):
-            return line.split(":", 1)[1].strip() or None
-    return None
+    except OSError as exc:
+        raise ValueError("unreadable role definition %s: %s" % (path, exc)) from exc
+    # parse_fields raises ValueError without a complete leading fence; an absent or empty
+    # model is refused by requested_model's own model-name check.
+    return frontmatter.parse_fields(text).get("model", "").strip()
 
 
 def requested_model(host: str, role: str, plugin_root: pathlib.Path | str = _PLUGIN_ROOT) -> str:
@@ -205,9 +252,9 @@ def next_assigned_id(base: str, key: str, role: str) -> str:
     if role == "context-scout":
         n = 1 + sum(1 for r in load(base, key) if r.get("role") == "context-scout")
         return "scout-grounded-%d" % n
-    passes = ctxstore.get_refine_passes(base, key)
+    passes = _check_pass(ctxstore.get_refine_passes(base, key))
     if role == "elite-coder":
-        return "coder-pass-%d" % passes
+        return coder_pass_id(passes)
     if role in _CRITIC_AXIS:
         return "critic-%s-pass-%d" % (_CRITIC_AXIS[role], passes)
     raise ValueError("no root-assigned dispatch id rule for role %r" % (role,))

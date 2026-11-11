@@ -41,7 +41,7 @@ import pathlib
 import re
 from typing import Any
 
-from scripts import activation_contract, ctxstore, headless_gate
+from scripts import activation_contract, ctxstore, dispatchlog, headless_gate
 
 _TERM_HEADER_RE = re.compile(r"^\*\*(.+?)\*\*:\s*(.*)$")
 _EXTERNAL_FACT_LABEL_RE = re.compile(r"external[- ]fact[ \t]+question[ \t]*:", re.IGNORECASE)
@@ -404,10 +404,18 @@ def evaluate_clarify(
     is_interactive: bool = True,
     has_ambiguity: bool = False,
     ambiguities: list[dict[str, Any]] | None = None,
-    dispatch_id: str = "d-clarify",
+    dispatch_id: str = "clarify-root",
     host: str = "antigravity",
 ) -> dict[str, Any]:
-    """Evaluate CLARIFY stage activation for interactive grilling vs headless stop rule."""
+    """Evaluate CLARIFY stage activation for interactive grilling vs headless stop rule.
+
+    CLARIFY is the root's own activity, so its records use the declared root-owned id
+    ``clarify-root``; any other id is refused (``ValueError``) before anything is written.
+    """
+    activation_contract.require_dispatch_id(dispatch_id)
+    if dispatch_id != dispatchlog.CLARIFY_ROOT_ID:
+        raise ValueError("CLARIFY grilling records under the declared root id 'clarify-root', not %r"
+                         % (dispatch_id,))
     if not has_ambiguity:
         return {"decision": "proceed", "status": "CLEAR"}
 

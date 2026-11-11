@@ -24,7 +24,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import activation_contract, ctxstore, isolrun  # noqa: E402
+from scripts import activation_contract, ctxstore, dispatchlog, isolrun  # noqa: E402
 
 _ENVIRONMENTAL_EXIT_CODES: frozenset[int] = frozenset({
     isolrun.EXIT_NOT_ISOLATED,  # 97
@@ -215,10 +215,7 @@ def execute_reproduction_pipeline(
 
     if not root_runner_available:
         activation_contract.require_dispatch_id(coder_dispatch_id)
-        if not isinstance(coder_assigned_id, str) or \
-                activation_contract.coder_dispatch_id(_coder_pass(coder_assigned_id)) != coder_assigned_id:
-            raise ValueError("coder fallback needs the coder's assigned id coder-pass-<n>, got %r"
-                             % (coder_assigned_id,))
+        _coder_pass(coder_assigned_id)  # coder-pass-<n>, or ValueError
 
     cmd_to_run = repro_cmd or packet.get("verify_cmd") or "make test"
     baseline_sha = packet.get("baseline_sha") or ""
@@ -277,15 +274,13 @@ def execute_reproduction_pipeline(
         pass
 
     if runner == "root":
-        stage, role, dispatch_id, assigned = "GROUNDED", "root", "repro-root", "repro-root"
+        stage, role = "GROUNDED", "root"
+        dispatch_id = assigned = dispatchlog.REPRO_ROOT_ID
         # the contract's phase-1 row, on the runner that ran it, before its observed record
-        try:
-            activation_contract.record_dispatch_rows(
-                str(base), session_id, "GROUNDED", "root", dispatch_id,
-                host=os.environ.get("ATLAS_HOST", "antigravity"),
-                archetype=activation_contract.run_archetype(packet), details={"runner": runner})
-        except Exception:
-            pass
+        activation_contract.record_dispatch_rows(
+            str(base), session_id, "GROUNDED", "root", dispatch_id,
+            host=os.environ.get("ATLAS_HOST", "antigravity"),
+            archetype=activation_contract.run_archetype(packet), details={"runner": runner})
     else:
         stage, role, dispatch_id, assigned = "CODED", "elite-coder", coder_dispatch_id, coder_assigned_id
 
@@ -308,10 +303,8 @@ def execute_reproduction_pipeline(
 
 
 def _coder_pass(assigned_id: str) -> int:
-    tail = assigned_id.rsplit("-", 1)[-1]
-    if not assigned_id.startswith("coder-pass-") or not tail.isdigit():
-        raise ValueError("not a coder assigned id: %r" % (assigned_id,))
-    return int(tail)
+    """The pass a coder assigned id names -- ``dispatchlog``'s one coder-pass rule."""
+    return dispatchlog.coder_pass_of(assigned_id)
 
 
 # --------------------------------------------------------------------------- CLI Entry Point

@@ -285,5 +285,74 @@ class TestSourceAndAssignedId(_Run):
         self.assertEqual(dispatchlog.check([planner]), [])
 
 
+
+class TestDeclaredIdRules(unittest.TestCase):
+    """One declared place for every id rule: tokens, placeholders, root-owned ids, coder passes."""
+
+    def test_the_public_dispatch_token_predicate(self):
+        for ok in ("conv-1", "6447da33-01a9", "a", "coder-pass-0", "x:y.z_1"):
+            with self.subTest(ok=ok):
+                self.assertTrue(dispatchlog.is_dispatch_token(ok))
+        for bad in ("", " ", "two words", "-lead", "../x", "x" * 129, None, 7,
+                    "pending", "PENDING", "none", "None", "null", "NULL", "unknown", "Unknown", "tbd", "TBD"):
+            with self.subTest(bad=bad):
+                self.assertFalse(dispatchlog.is_dispatch_token(bad))
+
+    def test_a_placeholder_is_never_recorded_as_a_dispatch(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = os.path.join(tmp.name, ".atlas")
+        ctxstore.start_run(base, "ag-0123abcd", dict(_PACKET))
+        for bad in ("None", "TBD", "unknown"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                dispatchlog.record(base, "ag-0123abcd", "planner", "pro", bad, "antigravity")
+        self.assertEqual(dispatchlog.load(base, "ag-0123abcd"), [])
+
+    def test_the_root_owned_ids_are_declared_here(self):
+        self.assertEqual(dispatchlog.ROOT_OWNED_IDS, frozenset({"clarify-root", "repro-root", "differential"}))
+        for rid in dispatchlog.ROOT_OWNED_IDS:
+            self.assertTrue(dispatchlog.is_declared_id(rid))
+        for role, did in (("elite-coder", "coder-pass-3"), ("context-scout", "scout-grounded-1")):
+            self.assertTrue(dispatchlog.is_declared_id(did))
+        for bad in ("d-clarify", "repro-coder", "conv-1", "coder-pass-x"):
+            with self.subTest(bad=bad):
+                self.assertFalse(dispatchlog.is_declared_id(bad))
+
+    def test_one_coder_pass_rule_with_one_set_of_bounds(self):
+        self.assertEqual(dispatchlog.coder_pass_id(0), "coder-pass-0")
+        self.assertEqual(dispatchlog.coder_pass_id(9999), "coder-pass-9999")
+        self.assertEqual(dispatchlog.coder_pass_of("coder-pass-42"), 42)
+        for bad in (-1, 10000, True, "1", None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                dispatchlog.coder_pass_id(bad)
+        for bad in ("coder-pass-10000", "coder-pass-01", "coder-pass-", "coder-pass-1x", "critic-spec-pass-1"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    dispatchlog.coder_pass_of(bad)
+                self.assertFalse(dispatchlog.assigned_id_ok("elite-coder", bad))
+        self.assertTrue(dispatchlog.assigned_id_ok("elite-coder", "coder-pass-9999"))
+
+    def test_the_role_definition_parse_is_strict(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        (root / "agents").mkdir()
+        cases = {
+            "no closing fence": "---\nname: elite-coder\nmodel: opus\n",
+            "no frontmatter": "model: opus\n",
+            "text before the fence": "intro\n---\nmodel: opus\n---\n",
+            "model only in the body": "---\nname: elite-coder\n---\nmodel: opus\n",
+            "empty model": "---\nmodel:\n---\n",
+        }
+        for why, text in cases.items():
+            with self.subTest(why=why):
+                (root / "agents" / "elite-coder.md").write_text(text, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    dispatchlog.requested_model("claude", "elite-coder", root)
+        (root / "agents" / "elite-coder.md").write_text("---\nname: elite-coder\nmodel: opus\n---\nbody\n",
+                                                        encoding="utf-8")
+        self.assertEqual(dispatchlog.requested_model("claude", "elite-coder", root), "opus")
+
+
 if __name__ == "__main__":
     unittest.main()

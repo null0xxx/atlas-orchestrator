@@ -24,7 +24,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import activation_contract, ctxstore, isolrun, langfloor, presnap, reproduction, runsignal  # noqa: E402
+from scripts import activation_contract, ctxstore, dispatchlog, isolrun, langfloor, presnap, reproduction, runsignal  # noqa: E402
 
 _ENVIRONMENTAL_EXIT_CODES: frozenset[int] = frozenset({
     isolrun.EXIT_NOT_ISOLATED,  # 97
@@ -617,7 +617,7 @@ def execute_differential_pipeline(
                 "observed",
                 {
                     "skill": "tdd",
-                    "dispatch_id": "differential",
+                    "dispatch_id": dispatchlog.DIFFERENTIAL_ID,
                     "role": "root",
                     "status": "OBSERVED",
                     "details": {
@@ -637,7 +637,7 @@ def execute_differential_pipeline(
                 "observed",
                 {
                     "skill": "tests-ran",
-                    "dispatch_id": "differential",
+                    "dispatch_id": dispatchlog.DIFFERENTIAL_ID,
                     "role": "root",
                     "status": "OBSERVED",
                     "details": {
@@ -658,7 +658,7 @@ def execute_differential_pipeline(
                 "observed",
                 {
                     "skill": "tdd",
-                    "dispatch_id": "differential",
+                    "dispatch_id": dispatchlog.DIFFERENTIAL_ID,
                     "role": "root",
                     "status": "MISSING",
                     "reason": reason or status,
