@@ -441,6 +441,25 @@ class TestStopRecordsTheContractRow(_Run):
         self.assertEqual(len(self._grilling("selected")), 1)
         self.assertEqual(len(self._grilling("observed")), 1)
 
+    def test_a_grounding_headless_proceed_writes_no_grilling_row(self):
+        # Contract rows are owed only for stages the run reached; a proceed never reaches CLARIFY.
+        from scripts import grounding
+        res = grounding.evaluate_clarify(self.base, "s", _packet(), is_interactive=False, has_ambiguity=True,
+                                         ambiguities=[{"id": "a1", "category": "naming", "question": "?",
+                                                       "recommendation": "n"}])
+        self.assertEqual(res["decision"], "proceed")
+        self.assertEqual(self._grilling("selected") + self._grilling("observed"), [])
+        self.assertEqual(ctxstore.get_state(self.base, "s")["current_state"], "INTENT_CAPTURED")
+
+    def test_an_empty_contract_fails_closed(self):
+        with mock.patch.object(activation_contract, "get_contract_entries", return_value=[]):
+            self.assertFalse(headless_gate.record_headless_clarify_skip(self.base, "s"))
+            rc, err = self._check([{"id": "q1", "category": "scope", "question": "?"}])
+        self.assertEqual(rc, 2)
+        self.assertIn("grilling", err)
+        self.assertEqual(headless_gate.status(self.base, "s"), "none")
+        self.assertEqual(self._grilling("selected"), [])
+
     def test_the_record_lands_before_the_status_flips(self):
         seen = {}
         real = ctxstore.advance
@@ -460,6 +479,16 @@ class TestStopRecordsTheContractRow(_Run):
         self.assertEqual(rc, 2)
         self.assertIn("grilling", err)
         self.assertEqual(headless_gate.status(self.base, "s"), "none")
+        # What a refused record leaves behind: the artifacts written before it stay, the
+        # status never flips, so the run is still open and a retry overwrites them.
+        self.assertEqual([q["id"] for q in ctxstore.read_artifact(self.base, "s", "questions.json")["questions"]],
+                         ["q1"])
+        self.assertEqual(ctxstore.get_state(self.base, "s")["current_state"], "INTENT_CAPTURED")
+        rc, err = self._check([{"id": "q2", "category": "scope", "question": "?"}])
+        self.assertEqual(rc, 3, err)
+        self.assertEqual([q["id"] for q in ctxstore.read_artifact(self.base, "s", "questions.json")["questions"]],
+                         ["q2"])
+        self.assertEqual(len(self._grilling("selected")), 1)
 
 
 class TestSkillsWireTheGate(unittest.TestCase):

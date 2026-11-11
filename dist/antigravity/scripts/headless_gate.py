@@ -111,11 +111,16 @@ def record_headless_clarify_skip(base: str, key: str) -> bool:
 
     The ``selected`` row is the contract row itself plus ``dispatch_id: clarify-root``;
     the ``observed`` row is this gate's reading of it (skill, id, role, stage, status,
-    reason). A layer that already holds the row is left alone (idempotent).
+    reason). A layer that already holds the row is left alone (idempotent). An empty
+    contract (no row to record) returns False -- fail closed, nothing written.
     """
     did = dispatchlog.CLARIFY_ROOT_ID
+    rows = activation_contract.get_contract_entries("CLARIFY", "root", interactive=False)
+    if not rows:  # fail closed: a contract with no row to record is never a successful record
+        sys.stderr.write("headless_gate: the contract yields no CLARIFY/root grilling row\n")
+        return False
     ok = True
-    for row in activation_contract.get_contract_entries("CLARIFY", "root", interactive=False):
+    for row in rows:
         selected = dict(row, dispatch_id=did)
         observed = {k: selected[k] for k in ("skill", "dispatch_id", "role", "stage", "status", "reason")
                     if k in selected}
