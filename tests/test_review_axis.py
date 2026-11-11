@@ -6,7 +6,8 @@ import pathlib
 import tempfile
 import unittest
 
-from scripts import activation_contract, floorsynth, quality, review_axis, rubric, validate
+from scripts import (activation_contract, ctxstore, dispatchlog, floorsynth, quality, review_axis,
+                     rubric, validate)
 
 
 class TestStandardsContext(unittest.TestCase):
@@ -485,16 +486,40 @@ class TestGateInvariance(unittest.TestCase):
 
 
 class TestCriticRetryBinding(unittest.TestCase):
-    """B10 (#28): a sanctioned critic re-dispatch binds its own rows; the original's stay as they are."""
+    """B10 (#28): a sanctioned critic re-dispatch binds its own rows; the original's stay as they are.
+
+    The retry is bound only when BOTH stores hold it: ``dispatches.json`` first (the
+    dispatch record), then its activation rows -- never an activation from an unrecorded
+    dispatch. A pass records at most one original and one retry per critic.
+    """
+
+    _PACKET = {"intent": "x", "success_criteria": ["y"], "scope_paths": ["a.py"],
+               "verify_cmd": "python3 -m unittest", "baseline_sha": "", "invocation_form": "headless"}
 
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
         self.addCleanup(self.td.cleanup)
         self.base = self.td.name
-        self.run = "test-run-axis-retry"
+        self.run = "ag-retry01"
+        ctxstore.start_run(self.base, self.run, dict(self._PACKET))
+        ctxstore.advance(self.base, self.run, "INIT")
 
     def _ledger(self):
         return activation_contract.load_activations(self.base, self.run)
+
+    def _dispatch(self, role, assigned, host_id=None):
+        if host_id is None:
+            return dispatchlog.record(self.base, self.run, role, "opus", assigned, "claude",
+                                      source="root-assigned", assigned_id=assigned,
+                                      tier_source="role-definition", model_id="unavailable",
+                                      model_id_reason=dispatchlog.ROOT_MODEL_ID_REASON)
+        return dispatchlog.record(self.base, self.run, role, "opus", host_id, "claude", assigned_id=assigned)
+
+    def _original_and_retry(self, role="code-quality-critic", axis="standards", **kw):
+        self._dispatch(role, "critic-%s-pass-0" % axis)
+        review_axis.record_critic_dispatch(self.base, self.run, role, 0, host="claude")
+        self._dispatch(role, "critic-%s-pass-0-retry-1" % axis)
+        return review_axis.record_critic_dispatch(self.base, self.run, role, 0, host="claude", retry=True, **kw)
 
     def test_the_retry_axis_id(self):
         self.assertEqual(review_axis.axis_dispatch_id("standards", 0, retry=True),
@@ -502,8 +527,10 @@ class TestCriticRetryBinding(unittest.TestCase):
         self.assertEqual(review_axis.axis_dispatch_id("spec", 2, retry=True), "critic-spec-pass-2-retry-1")
 
     def test_a_retry_binds_selected_and_loaded_to_the_retry_id(self):
+        self._dispatch("code-quality-critic", "critic-standards-pass-0")
         review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
         original = {k: list(v) for k, v in self._ledger().items()}
+        self._dispatch("code-quality-critic", "critic-standards-pass-0-retry-1")
         rec = review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
                                                  retry=True)
         self.assertEqual((rec["dispatch_id"], rec["axis_dispatch_id"]),
@@ -520,19 +547,23 @@ class TestCriticRetryBinding(unittest.TestCase):
                          "critic-standards-pass-0-retry-1")
 
     def test_a_host_id_retry_keeps_the_host_id_and_joins_the_retry_id(self):
+        self._dispatch("correctness-critic", "critic-spec-pass-0", host_id="h-1")
         review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude",
                                            host_dispatch_id="h-1")
+        self._dispatch("correctness-critic", "critic-spec-pass-0-retry-1", host_id="h-2")
         review_axis.record_critic_dispatch(self.base, self.run, "correctness-critic", 0, host="claude",
                                            host_dispatch_id="h-2", retry=True)
         r = self._ledger()["selected"][-1]
         self.assertEqual((r["dispatch_id"], r["details"]["assigned_id"]), ("h-2", "critic-spec-pass-0-retry-1"))
 
     def test_a_retry_without_an_original_or_a_second_retry_is_refused(self):
-        with self.assertRaises(ValueError):
+        self._dispatch("code-quality-critic", "critic-standards-pass-0")
+        with self.assertRaises(ValueError):  # no original activation rows yet
             review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
                                                retry=True)
         self.assertEqual(self._ledger()["selected"], [])
         review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        self._dispatch("code-quality-critic", "critic-standards-pass-0-retry-1")
         review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude", retry=True)
         before = self._ledger()
         with self.assertRaises(ValueError):
@@ -543,10 +574,54 @@ class TestCriticRetryBinding(unittest.TestCase):
                                                retry=True)
         self.assertEqual(self._ledger(), before)
 
+    def test_a_second_original_for_the_same_pass_is_refused(self):
+        # MAJOR-1: a third call framed as the original must not slip past the retry cap
+        self._original_and_retry()
+        before = self._ledger()
+        for host_id in (None, "h-3"):
+            with self.subTest(host_id=host_id), self.assertRaises(ValueError):
+                review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
+                                                   host_dispatch_id=host_id)
+        self.assertEqual(self._ledger(), before)
+        # the next pass is a different id and stays allowed
+        rec = review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 1, host="claude")
+        self.assertEqual(rec["axis_dispatch_id"], "critic-standards-pass-1")
+
+    def test_retry_rows_need_the_retry_dispatch_record_first(self):
+        # MAJOR-2, one way: activation rows for a retry with no dispatches.json record are refused
+        self._dispatch("code-quality-critic", "critic-standards-pass-0")
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        before = self._ledger()
+        with self.assertRaises(ValueError) as cm:
+            review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude",
+                                               retry=True)
+        self.assertIn("dispatches.json", str(cm.exception))
+        self.assertEqual(self._ledger(), before)
+        self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
+                         "critic-standards-pass-0")
+
+    def test_the_current_id_is_the_retry_only_when_both_stores_hold_it(self):
+        # MAJOR-2, the other way: a retry dispatch record alone (no activation rows) binds nothing
+        self._dispatch("code-quality-critic", "critic-standards-pass-0")
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
+        self._dispatch("code-quality-critic", "critic-standards-pass-0-retry-1")
+        self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
+                         "critic-standards-pass-0")
+        # and activation rows alone (dispatch record removed behind the writer's back) bind nothing either
+        review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude", retry=True)
+        self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
+                         "critic-standards-pass-0-retry-1")
+        ctxstore.write_artifact_confined(self.base, self.run, dispatchlog.ARTIFACT,
+                                         dispatchlog.load(self.base, self.run)[:1])
+        self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
+                         "critic-standards-pass-0")
+
     def test_the_retried_artifact_is_claimed_and_verified_under_the_retry_id(self):
+        self._dispatch("code-quality-critic", "critic-standards-pass-0")
         review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude")
         self.assertEqual(review_axis.current_axis_dispatch_id(self.base, self.run, "standards", 0),
                          "critic-standards-pass-0")
+        self._dispatch("code-quality-critic", "critic-standards-pass-0-retry-1")
         review_axis.record_critic_dispatch(self.base, self.run, "code-quality-critic", 0, host="claude", retry=True)
         obj = {"axis": "standards", "pass": 0}
         c = review_axis.record_critic_claim(self.base, self.run, "code-quality-critic", 0, obj)
@@ -569,7 +644,6 @@ class TestCriticRetryBinding(unittest.TestCase):
                          ["critic-stale:code-quality"])
 
 
-
 class TestSkillsRecordTheRedispatch(unittest.TestCase):
     """Every host's atlas SKILL records the sanctioned critic re-dispatch and verifies under its id."""
 
@@ -589,6 +663,9 @@ class TestSkillsRecordTheRedispatch(unittest.TestCase):
                 self.assertIn("critic-<axis>-pass-<n>-retry-1", text)
                 self.assertIn("review_axis.current_axis_dispatch_id(", text)
                 self.assertNotIn("review_axis.axis_dispatch_id(AXIS, p)", text)
+                first = text.index("this `dispatchlog` record comes FIRST")
+                self.assertLess(text.index("--assign --retry"), first)
+                self.assertLess(first, text.index("third argument\n`retry`", first))
                 for trigger in ("`critics_loaded` is not `3/3`", "`schema_errors` is non-empty",
                                 "`dimension-dissent:<lens>`", "`critic-stale:<lens>` defect"):
                     i = text.index(trigger)

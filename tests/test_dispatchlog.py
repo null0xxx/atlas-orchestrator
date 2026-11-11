@@ -454,6 +454,45 @@ class TestCriticRetryId(_Run):
                                assigned_id="critic-standards-pass-0-retry-1")
         self.assertEqual([r["role"] for r in dispatchlog.load(self.base, self.session)], ["correctness-critic"])
 
+    def test_a_third_call_framed_as_the_original_is_refused(self):
+        # MAJOR-1: h-1/pass-0, h-2/retry-1, then h-3/pass-0 must not be recorded
+        self.assertEqual(self._record("code-quality-critic", "--dispatch-id", "h-1",
+                                      "--assigned-id", "critic-standards-pass-0")[0], 0)
+        self.assertEqual(self._record("code-quality-critic", "--dispatch-id", "h-2",
+                                      "--assigned-id", "critic-standards-pass-0-retry-1")[0], 0)
+        before = dispatchlog.load(self.base, self.session)
+        for extra in (("--dispatch-id", "h-3", "--assigned-id", "critic-standards-pass-0"),
+                      ("--assign", "--dispatch-id", "h-4", "--source", "host")):
+            with self.subTest(extra=extra):
+                rc, _, err = self._record("code-quality-critic", *extra)
+                self.assertEqual(rc, 2)
+                self.assertIn("already recorded", err)
+        with self.assertRaises(ValueError):  # root-assigned: the id itself is the duplicate
+            dispatchlog.record(self.base, self.session, "code-quality-critic", "opus",
+                               "critic-standards-pass-0", "claude", source="root-assigned",
+                               assigned_id="critic-standards-pass-0")
+        self.assertEqual(dispatchlog.load(self.base, self.session), before)
+
+    def test_a_second_root_assigned_original_is_refused_before_any_retry(self):
+        self.assertEqual(self._record("security-critic", "--assign")[0], 0)
+        rc, _, err = self._record("security-critic", "--assign", "--dispatch-id", "h-5", "--source", "host")
+        self.assertEqual(rc, 2)
+        self.assertIn("already recorded", err)
+        self.assertEqual(len(dispatchlog.load(self.base, self.session)), 1)
+
+    def test_the_same_critic_in_the_next_pass_is_a_new_id(self):
+        self.assertEqual(self._record("code-quality-critic", "--dispatch-id", "h-1",
+                                      "--assigned-id", "critic-standards-pass-0")[0], 0)
+        self.assertEqual(self._record("code-quality-critic", "--dispatch-id", "h-2",
+                                      "--assigned-id", "critic-standards-pass-1")[0], 0)
+
+    def test_coder_and_scout_ids_keep_their_prior_uniqueness(self):
+        # not tightened: a coder pass may still carry a narrower re-dispatch under a host id
+        self.assertEqual(self._record("elite-coder", "--dispatch-id", "c-1", "--assigned-id", "coder-pass-0")[0], 0)
+        self.assertEqual(self._record("elite-coder", "--dispatch-id", "c-2", "--assigned-id", "coder-pass-0")[0], 0)
+        self.assertEqual(self._record("context-scout", "--assign")[0], 0)
+        self.assertEqual(self._record("context-scout", "--assign")[0], 0)  # scout-grounded-2
+
     def test_retry_needs_assign_and_a_critic(self):
         self._record("elite-coder", "--assign")
         self.assertEqual(self._record("elite-coder", "--assign", "--retry")[0], 2)

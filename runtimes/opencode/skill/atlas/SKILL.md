@@ -1358,13 +1358,19 @@ code-quality critic:
 ```
 python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-quality-critic --host opencode --assign --retry
 ```
-For `correctness-critic` / `code-quality-critic`, also run the `code-review` activation block of
-Step 3 with a third argument `retry` (e.g. `code-quality-critic - retry`, or the host id in place
-of `-`): it binds the retry's `selected`/`loaded` rows to the retry id and leaves the original's
-rows as they are. Step 3.4 then claims and verifies the re-dispatched output under the retry id
-(`review_axis.current_axis_dispatch_id`) and stamps it with the current pass, as always. A second
-re-dispatch, or a retry with no original record, is refused (`DISPATCH_INVALID` /
-`DISPATCH_ID_INVALID`, nothing written) — the pass has no third call.
+**Order matters: this `dispatchlog` record comes FIRST.** Only then, for `correctness-critic` /
+`code-quality-critic`, run the `code-review` activation block of Step 3 with a third argument
+`retry` (e.g. `code-quality-critic - retry`, or the host id in place of `-`): it binds the retry's
+`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. Step 3.4 then
+claims and verifies the re-dispatched output under `review_axis.current_axis_dispatch_id` — the
+retry id only when both `dispatches.json` and the activation rows hold the retry, otherwise the
+original id — and stamps it with the current pass, as always. What is refused, nothing written:
+`dispatchlog record` (`DISPATCH_INVALID`) refuses a critic record whose `assigned_id` that role
+already has recorded (a second original or a second retry of the pass, whatever the host id) and
+a retry with no original record of that role and pass; the activation block
+(`DISPATCH_ID_INVALID`) refuses rows for an axis id that already has them, and retry rows without
+the original's rows or before the retry's `dispatches.json` record exists. So each critic records
+at most one original and one retry per pass; a further host call would have no record at all.
 
 **Step 4 + 5 — Merge (PURE) → enforce schema on the merged shape → Gate (PURE)** the full PASS bar:
 ```

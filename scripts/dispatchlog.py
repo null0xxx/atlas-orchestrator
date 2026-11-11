@@ -48,10 +48,12 @@ Invariants:
   the root sees what it asked for, never what the host resolved.
 - A critic re-dispatch (the SKILL sanctions exactly ONE per critic per pass) is its own
   dispatch with its own record, ``assigned_id`` = :func:`critic_retry_id` of the original
-  (``record --assign --retry``, or ``--assigned-id`` in that form). It is refused
-  (``ValueError``, nothing written) unless a record of the same role already joins the
-  original id, and when one already joins the retry id: ``-retry-1`` is exact. The
-  original's record is never touched. A judge binds the retry record to the next host call
+  (``record --assign --retry``, or ``--assigned-id`` in that form). A critic record is
+  refused (``ValueError``, nothing written) when a record of the same role already joins
+  its ``assigned_id`` -- a second original or a second retry of the pass, whatever its
+  host id -- and a retry is refused unless a record of the same role joins the original
+  id: ``-retry-1`` is exact, so a pass records at most one original and one retry per
+  critic. The original's record is never touched. (Coder and scout ids are unchanged.) A judge binds the retry record to the next host call
   of that role after the call the original stands for.
 
 The ledger (``log.jsonl``) is not touched: this is an artifact beside it, and
@@ -337,14 +339,15 @@ def record(base: str, key: str, role: str, model: str, dispatch_id: str, host: s
     records = load(base, key)
     if any(r.get("dispatch_id") == dispatch_id for r in records):
         raise ValueError("dispatch_id %r is already recorded" % (dispatch_id,))
-    original = retry_original(assigned_id)
-    if original is not None:
+    if role in _CRITIC_AXIS:
+        # one original and one retry per critic per pass: an assigned id joins one record
         joins = [r.get("assigned_id") for r in records if r.get("role") == role]
-        if original not in joins:
-            raise ValueError("retry %r has no original %s record joining %r" % (assigned_id, role, original))
         if assigned_id in joins:
-            raise ValueError("retry %r is already recorded: one re-dispatch per critic per pass"
-                             % (assigned_id,))
+            raise ValueError("%s dispatch %r is already recorded: one original and one re-dispatch "
+                             "per critic per pass" % (role, assigned_id))
+        original = retry_original(assigned_id)
+        if original is not None and original not in joins:
+            raise ValueError("retry %r has no original %s record joining %r" % (assigned_id, role, original))
     stage = ctxstore.get_state(base, key).get("current_state") or ""
     entry = {"seq": len(records) + 1, "role": role, "model": model,
              "tier": resolved_tier, "tier_source": resolved_tier_source,
