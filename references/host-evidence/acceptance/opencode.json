@@ -1,0 +1,937 @@
+{
+  "atlas_commit": "996301058c23073f46ad7b32bd588d5953574c19",
+  "baseline": {
+    "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+    "tag": "v4.10.0"
+  },
+  "checks": [
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "996301058c23073f46ad7b32bd588d5953574c19"
+          ],
+          "excerpt": "las-orchestrator-crosshost/ecc506a1-548d-4e39-8af4-a89707226785/scratchpad/runs/b10-accept-4h4vpq3k/homes/opencode-clean/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "exit": 0,
+          "stdout_sha256": "28104d0979531da4883feb0899b15839b7070d8fe3f71ec3c52a5210898502d1",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "api",
+            "skill.list"
+          ],
+          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "exit": 0,
+          "stdout_sha256": "71eaa00f4ba7a6f6f10a2e0987de8cdb7c48432c812283a969e25711b77e901e",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "debug",
+            "agents"
+          ],
+          "excerpt": "   {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "efad2b3c85e9ee0d3aff2a87bb65b1bdecf2ff588f9d1df4fb144ea5244c3633",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/runtime_discovery.py",
+            "opencode",
+            "--input",
+            "$HOME-inventory.json",
+            "--installed-root",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.local/share/atlas-orchestrator/current\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
+          "exit": 0,
+          "stdout_sha256": "59474312def6b87feec9367dba6b89a0650575db2001e29cccc37aedda9be72a",
+          "timed_out": false,
+          "via": "validator"
+        }
+      ],
+      "criterion": "clean-install",
+      "evidence": {
+        "agents": [
+          "build",
+          "code-quality-critic",
+          "compaction",
+          "context-scout",
+          "correctness-critic",
+          "elite-coder",
+          "explore",
+          "general",
+          "integration-critic",
+          "plan",
+          "planner",
+          "security-critic",
+          "summary",
+          "title"
+        ],
+        "definitions": [],
+        "skill_list_names": [],
+        "subchecks": [
+          {
+            "name": "atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl apply invoked only opencode",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "host inventory",
+            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+            "status": "NOT_RUN"
+          },
+          {
+            "name": "emulated OpenCode scan (evidence, not host inventory)",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          },
+          {
+            "name": "runtime_discovery (emulated inventory)",
+            "reason": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.local/share/atlas-orchestrator/current\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}",
+            "status": "PASS"
+          },
+          {
+            "name": "opencode debug agents",
+            "reason": "all 7 Atlas roles listed",
+            "status": "PASS"
+          }
+        ]
+      },
+      "host": "opencode",
+      "id": "opencode/clean-install",
+      "reason": "host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-failing-check",
+      "evidence": {},
+      "host": "opencode",
+      "id": "opencode/fixture-failing-check",
+      "reason": "one failing check needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-interrupted-resume",
+      "evidence": {},
+      "host": "opencode",
+      "id": "opencode/fixture-interrupted-resume",
+      "reason": "one interrupted-then-resumed run needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-scoped-task",
+      "evidence": {},
+      "host": "opencode",
+      "id": "opencode/fixture-scoped-task",
+      "reason": "one successful scoped task needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-unavailable-capability",
+      "evidence": {},
+      "host": "opencode",
+      "id": "opencode/fixture-unavailable-capability",
+      "reason": "one unavailable-capability case needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "996301058c23073f46ad7b32bd588d5953574c19"
+          ],
+          "excerpt": "cle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n",
+          "exit": 0,
+          "stdout_sha256": "31b4b63a60be853cc35bf7507f3270321576fba41e1f8abc55906bde2d48b839",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "rollback",
+            "--home",
+            "$HOME"
+          ],
+          "excerpt": "Adding marketplace\u2026\u2714 Successfully added marketplace: atlas-orchestrator (declared in user settings)\nChecking for updates for plugin \"atlas-orchestrator@atlas-orchestrator\"\u2026\n\n[stderr] las-orchestrator\": Plugin \"atlas-orchestrator\" is not installed\nPrevious HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\natlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.\n",
+          "exit": 2,
+          "stdout_sha256": "3ab7cf8599e47c06e88c715e3f6c0cb93ad28b340336708166f28bd130fedb06",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "claude",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "claude",
+            "plugin",
+            "update",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 1,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "api",
+            "skill.list"
+          ],
+          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "exit": 0,
+          "stdout_sha256": "ffff3616e5df9e991a24cb48a03589e32ee9dc862342c4aa0ed6f3e219ff9743",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "debug",
+            "agents"
+          ],
+          "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "489e12d32223c66dc936dc724df33a9dd9f6cb021e211817c37fcd4449e96409",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "rollback",
+      "evidence": {
+        "subchecks": [
+          {
+            "name": "second apply invoked only opencode",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply exit 0",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply changes nothing (HOME sha256 tree)",
+            "reason": "tree e7b8f5ad3c2ed81d714c40f7a3c51e337e5a7519336dee1d751f128a5a7a2af6",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl rollback invoked only opencode",
+            "reason": "also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']",
+            "status": "FAIL"
+          },
+          {
+            "name": "atlasctl rollback",
+            "reason": "exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.",
+            "status": "FAIL"
+          },
+          {
+            "name": "managed checkout back at v4.10.0",
+            "reason": "HEAD 996301058c23073f46ad7b32bd588d5953574c19",
+            "status": "FAIL"
+          },
+          {
+            "name": "user set byte-identical after rollback",
+            "reason": "unchanged",
+            "status": "PASS"
+          },
+          {
+            "name": "every pre-upgrade HOME entry restored",
+            "reason": "none missing",
+            "status": "PASS"
+          },
+          {
+            "name": "v4.10.0 Atlas inventory restored",
+            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+            "status": "NOT_RUN"
+          }
+        ],
+        "volatile_excluded": [
+          ".cache",
+          ".local/state",
+          ".local/share/opencode",
+          ".claude/backups",
+          ".claude.json",
+          ".codex/.tmp",
+          ".codex/log",
+          ".codex/sessions",
+          ".codex/cache",
+          ".codex/models_cache.json",
+          ".codex/state_5.sqlite",
+          ".codex/state_5.sqlite-shm",
+          ".codex/state_5.sqlite-wal",
+          ".codex/*.sqlite",
+          ".codex/*.sqlite-shm",
+          ".codex/*.sqlite-wal",
+          ".codex/installation_id",
+          ".codex/version.json",
+          ".gemini/antigravity-cli",
+          ".gemini/config/.migrated",
+          ".gemini/config/projects",
+          ".local/share/atlas-orchestrator/current/.git",
+          "project"
+        ]
+      },
+      "host": "opencode",
+      "id": "opencode/rollback",
+      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; atlasctl rollback: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; managed checkout back at v4.10.0: FAIL HEAD 996301058c23073f46ad7b32bd588d5953574c19; v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "FAIL"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$BASELINE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "v4.10.0"
+          ],
+          "excerpt": "8d-4e39-8af4-a89707226785/scratchpad/runs/b10-accept-4h4vpq3k/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "ec6c08feda4cb0d03dac92c69650cd7111b21d625bacd8dbecf316fcb7c1f972",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "api",
+            "skill.list"
+          ],
+          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "exit": 0,
+          "stdout_sha256": "ffff3616e5df9e991a24cb48a03589e32ee9dc862342c4aa0ed6f3e219ff9743",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "debug",
+            "agents"
+          ],
+          "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "ccdda96a28a1f5e6d06dc0d4750e5ae112b7141ffcb549353219f7e5b6fa4e5d",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "plan",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "996301058c23073f46ad7b32bd588d5953574c19"
+          ],
+          "excerpt": "8d5953574c19\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_skill_links\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "exit": 0,
+          "stdout_sha256": "702d81b597043450b549a77653989fb696e35e2f908963fe267749760995e505",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "996301058c23073f46ad7b32bd588d5953574c19"
+          ],
+          "excerpt": "cle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "exit": 0,
+          "stdout_sha256": "31b4b63a60be853cc35bf7507f3270321576fba41e1f8abc55906bde2d48b839",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "api",
+            "skill.list"
+          ],
+          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "exit": 0,
+          "stdout_sha256": "ffff3616e5df9e991a24cb48a03589e32ee9dc862342c4aa0ed6f3e219ff9743",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--standalone",
+            "debug",
+            "agents"
+          ],
+          "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "489e12d32223c66dc936dc724df33a9dd9f6cb021e211817c37fcd4449e96409",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "upgrade",
+      "evidence": {
+        "definitions_after": [],
+        "plan_prune": {
+          "removals": 116,
+          "status": "ok",
+          "unowned": 0
+        },
+        "protected_diff": {},
+        "protected_trees": {
+          ".config/opencode/agent/user-agent.md": "63c8cd4df6a4afc4c1bb340bdd45be7222f7e29d86c9b2f0896e3039d1d84636",
+          ".config/opencode/opencode.json": "f2eb4a1cda2905e8951d0e86df5f28d395fee0167decf553e09b108a7387a535",
+          ".config/opencode/skills/user-custom/SKILL.md": "6723d940179162ebe04133bd8140e6f8aefc4a226256cda2bbc9b2cfcbcb2a4e",
+          "upstream:installed": "11f1ad99c1723c0af310dc09def32e18dd664ca0757337bfa71f00c8cc21ee58",
+          "upstream:source": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc"
+        },
+        "prune": {
+          "removed": [
+            ".config/opencode/skills/academic-paper-reviewer",
+            ".config/opencode/skills/ad-creative",
+            ".config/opencode/skills/adhd-assistant",
+            ".config/opencode/skills/anki-card-maker",
+            ".config/opencode/skills/api-shape-explorer",
+            ".config/opencode/skills/astro-observation-report",
+            ".config/opencode/skills/audience-adaptive-comms",
+            ".config/opencode/skills/auto-hypothesis-test",
+            ".config/opencode/skills/brand-name-forge",
+            ".config/opencode/skills/browse",
+            ".config/opencode/skills/campaign-plan",
+            ".config/opencode/skills/chart-image",
+            ".config/opencode/skills/churn-prevention",
+            ".config/opencode/skills/cite-style-converter",
+            ".config/opencode/skills/code-mentor",
+            ".config/opencode/skills/code-to-diagram",
+            ".config/opencode/skills/code-vuln-audit",
+            ".config/opencode/skills/commodities-outlook",
+            ".config/opencode/skills/competitor-analysis",
+            ".config/opencode/skills/content-research-writer",
+            ".config/opencode/skills/conventional-commit-gen",
+            ".config/opencode/skills/copy-editing",
+            ".config/opencode/skills/copywriting",
+            ".config/opencode/skills/correlation-auditor",
+            ".config/opencode/skills/cross-examine",
+            ".config/opencode/skills/cross-platform-adapter",
+            ".config/opencode/skills/cv-tailor",
+            ".config/opencode/skills/data-viz-renderer",
+            ".config/opencode/skills/database-scout",
+            ".config/opencode/skills/dataset-quality-audit",
+            ".config/opencode/skills/deep-module-refactor",
+            ".config/opencode/skills/design-system-builder",
+            ".config/opencode/skills/dev-guide-generator",
+            ".config/opencode/skills/discounted-cashflow-model",
+            ".config/opencode/skills/docx",
+            ".config/opencode/skills/domain-glossary",
+            ".config/opencode/skills/earnings-review-note",
+            ".config/opencode/skills/ecom-listing-copywriter",
+            ".config/opencode/skills/edge-tts",
+            ".config/opencode/skills/email-newsletter-builder",
+            ".config/opencode/skills/equity-research",
+            ".config/opencode/skills/equity-research-report",
+            ".config/opencode/skills/fast-browser-use",
+            ".config/opencode/skills/financial-ratio-toolkit",
+            ".config/opencode/skills/financial-statement-analyzer",
+            ".config/opencode/skills/find-skills",
+            ".config/opencode/skills/fund-risk-compare",
+            ".config/opencode/skills/gantt-planner",
+            ".config/opencode/skills/geo-magazine-slides",
+            ".config/opencode/skills/gitlab-cli-skills",
+            ".config/opencode/skills/grill-me",
+            ".config/opencode/skills/grilling",
+            ".config/opencode/skills/html-mailer-builder",
+            ".config/opencode/skills/http-load-profiler",
+            ".config/opencode/skills/humanizer",
+            ".config/opencode/skills/imap-smtp-email",
+            ".config/opencode/skills/incident-review-guide",
+            ".config/opencode/skills/investor-letter-writer",
+            ".config/opencode/skills/investor-pitch-planner",
+            ".config/opencode/skills/iso-27001-evidence-collection",
+            ".config/opencode/skills/journalistic-portrait",
+            ".config/opencode/skills/keynote-composer",
+            ".config/opencode/skills/kubectl",
+            ".config/opencode/skills/landing-page-scaffold",
+            ".config/opencode/skills/legal-risk-assessment",
+            ".config/opencode/skills/localization-toolkit",
+            ".config/opencode/skills/log-error-digest",
+            ".config/opencode/skills/market-research-brief",
+            ".config/opencode/skills/mock-interview-drill",
+            ".config/opencode/skills/okr-strategist",
+            ".config/opencode/skills/photo-magazine",
+            ".config/opencode/skills/pipeline-blueprint",
+            ".config/opencode/skills/pitch-deck-creator",
+            ".config/opencode/skills/playwright-scraper-skill",
+            ".config/opencode/skills/podcast-episode-writer",
+            ".config/opencode/skills/pricing-strategy",
+            ".config/opencode/skills/process-doc",
+            ".config/opencode/skills/product-spec-writer",
+            ".config/opencode/skills/professional-email-composer",
+            ".config/opencode/skills/project-sizing-guide",
+            ".config/opencode/skills/r2-upload",
+            ".config/opencode/skills/regression-modeler",
+            ".config/opencode/skills/regulatory-audit-generator",
+            ".config/opencode/skills/repo-audit",
+            ".config/opencode/skills/retro-tech-illustration",
+            ".config/opencode/skills/route-to-openapi",
+            ".config/opencode/skills/saas-metrics-coach",
+            ".config/opencode/skills/scholarly-writing-refiner",
+            ".config/opencode/skills/sci-paper",
+            ".config/opencode/skills/scientific-problem-selection",
+            ".config/opencode/skills/secure-code-review",
+            ".config/opencode/skills/seo-audit",
+            ".config/opencode/skills/seo-content-writer",
+            ".config/opencode/skills/sprint-plan-builder",
+            ".config/opencode/skills/sql-insight",
+            ".config/opencode/skills/stock-research-report",
+            ".config/opencode/skills/stock-signal-analyzer",
+            ".config/opencode/skills/story-map-builder",
+            ".config/opencode/skills/structured-minutes",
+            ".config/opencode/skills/sun-path",
+            ".config/opencode/skills/support-response-writer",
+            ".config/opencode/skills/terraform-deploy-pitfalls",
+            ".config/opencode/skills/test-driven-dev",
+            ".config/opencode/skills/test-suite-architect",
+            ".config/opencode/skills/theme-factory",
+            ".config/opencode/skills/timeline-builder",
+            ".config/opencode/skills/tos-clause-scanner",
+            ".config/opencode/skills/translation-craft",
+            ".config/opencode/skills/value-investing-scorecard",
+            ".config/opencode/skills/vc-industry-research",
+            ".config/opencode/skills/video-quality-diff",
+            ".config/opencode/skills/weighted-scorer",
+            ".config/opencode/skills/whatsapp-integration",
+            ".config/opencode/skills/work-recap-writer",
+            ".config/opencode/skills/x-thread-crafter",
+            ".config/opencode/skills/xlsx"
+          ],
+          "status": "ok",
+          "unowned": []
+        },
+        "subchecks": [
+          {
+            "name": "candidate atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "candidate apply invoked only opencode",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "user files, settings and upstream plugin byte-identical",
+            "reason": "5 protected trees, sha256 bd3598be01979ab6981b66e2f602fd65ab3e8b839f5b445fa280b63707bd5af2",
+            "status": "PASS"
+          },
+          {
+            "name": "prune removed only receipt-listed entries",
+            "reason": "116 removed into backup, 0 unowned",
+            "status": "PASS"
+          },
+          {
+            "name": "every removal recorded in the backup manifest",
+            "reason": "116 recorded",
+            "status": "PASS"
+          },
+          {
+            "name": "nothing else disappeared from HOME",
+            "reason": "only pruned entries and host-managed Atlas trees",
+            "status": "PASS"
+          },
+          {
+            "name": "post-upgrade host inventory",
+            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+            "status": "NOT_RUN"
+          },
+          {
+            "name": "emulated OpenCode scan (evidence, not host inventory)",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          }
+        ],
+        "v4.10.0_atlas_definitions": {
+          "count": 0,
+          "names_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "host": "opencode",
+      "id": "opencode/upgrade",
+      "reason": "post-upgrade host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "996301058c23073f46ad7b32bd588d5953574c19"
+          ],
+          "excerpt": "/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\n",
+          "exit": 0,
+          "stdout_sha256": "335dec0a10776da2f50743d3513350d068c0949c56d791104260daff6c651b9c",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "opencode",
+            "--ref",
+            "996301058c23073f46ad7b32bd588d5953574c19"
+          ],
+          "excerpt": "/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"996301058c23073f46ad7b32bd588d5953574c19\",\n  \"status\": \"installed\"\n}\n",
+          "exit": 0,
+          "stdout_sha256": "335dec0a10776da2f50743d3513350d068c0949c56d791104260daff6c651b9c",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "rollback",
+            "--home",
+            "$HOME"
+          ],
+          "excerpt": "Adding marketplace\u2026\u2714 Successfully added marketplace: atlas-orchestrator (declared in user settings)\nChecking for updates for plugin \"atlas-orchestrator@atlas-orchestrator\"\u2026\n\n[stderr] las-orchestrator\": Plugin \"atlas-orchestrator\" is not installed\nPrevious HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 9963010 fix(b9): close independent-review findings (#28, #48)\natlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.\n",
+          "exit": 2,
+          "stdout_sha256": "3ab7cf8599e47c06e88c715e3f6c0cb93ad28b340336708166f28bd130fedb06",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "claude",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "claude",
+            "plugin",
+            "update",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 1,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        }
+      ],
+      "criterion": "upgrade-copy-receipt",
+      "evidence": {
+        "copied_entries": 161,
+        "kept_reasons": {
+          ".config/opencode/skills/code-mentor": "copied directory has modified file: $WORK/homes/opencode-copy/.config/opencode/skills/code-mentor/SKILL.md",
+          ".config/opencode/skills/grilling": "not listed in the receipt"
+        },
+        "removed": 160,
+        "subchecks": [
+          {
+            "name": "candidate atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "user files, edited copy, user grilling, upstream byte-identical",
+            "reason": "unchanged",
+            "status": "PASS"
+          },
+          {
+            "name": "prune removed only receipt-listed entries",
+            "reason": "160 removed into backup, 0 unowned",
+            "status": "PASS"
+          },
+          {
+            "name": "every removal recorded in the backup manifest",
+            "reason": "160 recorded",
+            "status": "PASS"
+          },
+          {
+            "name": "nothing else disappeared from HOME",
+            "reason": "only pruned entries and host-managed Atlas trees",
+            "status": "PASS"
+          },
+          {
+            "name": "the three native copies replaced by links",
+            "reason": "links ['atlas', 'atlas-resume', 'atlas-weave']",
+            "status": "PASS"
+          },
+          {
+            "name": "emulated OpenCode scan (evidence, not host inventory)",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply changes nothing",
+            "reason": "exit 0, diff {}",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl rollback invoked only opencode",
+            "reason": "also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']",
+            "status": "FAIL"
+          },
+          {
+            "name": "rollback restores every copied entry byte-identical",
+            "reason": "exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; copied-entry diff {}",
+            "status": "FAIL"
+          }
+        ],
+        "unowned": []
+      },
+      "host": "opencode",
+      "id": "opencode/upgrade-copy-receipt",
+      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; rollback restores every copied entry byte-identical: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; copied-entry diff {}",
+      "status": "FAIL"
+    },
+    {
+      "commands": [],
+      "criterion": "upstream-coexistence",
+      "evidence": {
+        "before_upgrade": {
+          "code-review": 0,
+          "codebase-design": 0,
+          "diagnosing-bugs": 0,
+          "domain-modeling": 0,
+          "grilling": 0,
+          "research": 0,
+          "tdd": 0
+        },
+        "emulated_counts": {
+          "code-review": 1,
+          "codebase-design": 1,
+          "diagnosing-bugs": 1,
+          "domain-modeling": 1,
+          "grilling": 1,
+          "research": 1,
+          "tdd": 1
+        },
+        "owner_vm": "that an Atlas RUN loads this pinned copy with matching hashes needs an agent run: OWNER-VM",
+        "pinned": [
+          {
+            "files_checked": 15,
+            "installed_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684",
+            "installed_root": "$HOME/.local/share/atlas-orchestrator/current",
+            "pinned_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684"
+          }
+        ],
+        "subchecks": [
+          {
+            "name": "one definition per upstream name (host inventory)",
+            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+            "status": "NOT_RUN"
+          },
+          {
+            "name": "one definition per upstream name (emulated OpenCode scan, evidence)",
+            "reason": "one definition each for 7 upstream names",
+            "status": "PASS"
+          },
+          {
+            "name": "pinned upstream copy in $HOME/.local/share/atlas-orchestrator/current (static)",
+            "reason": "15 pinned files match provenance.json",
+            "status": "PASS"
+          }
+        ]
+      },
+      "host": "opencode",
+      "id": "opencode/upstream-coexistence",
+      "reason": "one definition per upstream name (host inventory): NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
+    }
+  ],
+  "criteria": {
+    "clean-install": {
+      "checks": [
+        "opencode/clean-install"
+      ],
+      "reason": "host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
+    },
+    "fixture-failing-check": {
+      "checks": [
+        "opencode/fixture-failing-check"
+      ],
+      "reason": "one failing check needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-interrupted-resume": {
+      "checks": [
+        "opencode/fixture-interrupted-resume"
+      ],
+      "reason": "one interrupted-then-resumed run needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-scoped-task": {
+      "checks": [
+        "opencode/fixture-scoped-task"
+      ],
+      "reason": "one successful scoped task needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-unavailable-capability": {
+      "checks": [
+        "opencode/fixture-unavailable-capability"
+      ],
+      "reason": "one unavailable-capability case needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "rollback": {
+      "checks": [
+        "opencode/rollback"
+      ],
+      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; atlasctl rollback: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; managed checkout back at v4.10.0: FAIL HEAD 996301058c23073f46ad7b32bd588d5953574c19; v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "FAIL"
+    },
+    "upgrade": {
+      "checks": [
+        "opencode/upgrade"
+      ],
+      "reason": "post-upgrade host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
+    },
+    "upgrade-copy-receipt": {
+      "checks": [
+        "opencode/upgrade-copy-receipt"
+      ],
+      "reason": "atlasctl rollback invoked only opencode: FAIL also ran: ['claude plugin marketplace add', 'claude plugin update atlas-orchestrator@atlas-orchestrator']; rollback restores every copied entry byte-identical: FAIL exit 2: atlasctl: Command '['claude', 'plugin', 'update', 'atlas-orchestrator@atlas-orchestrator']' returned non-zero exit status 1.; copied-entry diff {}",
+      "status": "FAIL"
+    },
+    "upstream-coexistence": {
+      "checks": [
+        "opencode/upstream-coexistence"
+      ],
+      "reason": "one definition per upstream name (host inventory): NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
+      "status": "NOT_RUN"
+    }
+  },
+  "environment": {
+    "env": "env -i with HOME, PATH, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME, CODEX_HOME, CLAUDE_CONFIG_DIR, LANG; PATH = $WORK/bin (guarded wrappers) + /usr/bin:/bin",
+    "model_turns": "none: every host command passes scripts/host_acceptance.refusal"
+  },
+  "harness": "scripts/host_acceptance.py",
+  "host": "opencode",
+  "kind": "b10-install-lifecycle",
+  "schema": 1,
+  "tools": {
+    "git": "git version 2.53.0",
+    "opencode": "opencode v2.2.5",
+    "opencode_sha256": "8d060e1d2fbb9bb44cf09ae6ed1f3f6a7cff070b5227e2f90970132b23a92050",
+    "python3": "Python 3.14.4"
+  }
+}
