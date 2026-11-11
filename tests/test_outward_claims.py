@@ -73,14 +73,18 @@ def _live_files() -> list[pathlib.Path]:
     means. Dated design records under `docs/superpowers/` written BEFORE B9 removed
     the catalogue are history (B9: a gate is scoped rather than history rewritten);
     a record dated on or after that day is live and stays in scope. The pinned
-    upstream references are third-party text.
+    upstream references are third-party text. Host evidence records
+    (`references/host-evidence/`) are MEASUREMENTS of real host inventories,
+    including old installs (e.g. a v4.10.0 home listing 161 skills); they report
+    what a host showed, never what Atlas claims, and the A11 gate judges them.
     """
     out = subprocess.run(["git", "ls-files"], cwd=str(_ROOT),
                          capture_output=True, text=True, check=True).stdout.split()
     keep = []
     for rel in out:
         if (is_historical(rel) or _pre_b9_record(rel)
-                or rel.startswith(("tests/", "references/upstream-skills/"))):
+                or rel.startswith(("tests/", "references/upstream-skills/",
+                                   "references/host-evidence/"))):
             continue
         path = _ROOT / rel
         if path.is_file() and path.suffix in (".md", ".json", ".py", ".sh", ".txt"):
@@ -98,6 +102,11 @@ class TestHistoryScope(unittest.TestCase):
         for rel in ("docs/superpowers/plans/2026-11-10-next.md", "docs/superpowers/specs/2027-01-01-x.md"):
             with self.subTest(rel=rel):
                 self.assertFalse(_pre_b9_record(rel))
+
+    def test_only_the_host_evidence_records_are_measurement_scope(self):
+        live = {str(p.relative_to(_ROOT)) for p in _live_files()}
+        self.assertFalse(any(r.startswith("references/host-evidence/") for r in live))
+        self.assertIn("references/release-host-evidence.md", live)
 
     def test_an_undated_or_other_file_is_live(self):
         for rel in ("docs/superpowers/README.md", "docs/superpowers/plans/notes.md",
