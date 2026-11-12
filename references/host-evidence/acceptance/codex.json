@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "23b41976deedb221f4feec9b39dda7843c0bb3c8",
+  "atlas_commit": "1521e71406b83fde82e58a81852cb6b6ec0c7e75",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "23b41976deedb221f4feec9b39dda7843c0bb3c8"
+            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
           ],
-          "excerpt": "[\n        \"codex\",\n        \"plugin\",\n        \"add\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"codex\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"23b41976deedb221f4feec9b39dda7843c0bb3c8\",\n  \"status\": \"installed\"\n}\n\n[stderr] inal23/accwork/b10-accept-nb80zh82/homes/codex-clean/.codex\"))\nWARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "[\n        \"codex\",\n        \"plugin\",\n        \"add\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"codex\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\n",
           "exit": 0,
-          "stdout_sha256": "d980f45ac60dbbac4a6b9364cea62c3e17db05c02d83f3fc9cd394c2656bb046",
+          "stdout_sha256": "53e4ce184ea817df8deec70a7f0062bfac956270009f944ff23a3ea43c17e7bf",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -64,7 +64,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "883dc2fd1744f9a8c7033a095769fe386f1682e4a44c6137ef3fd459ae8bbf12",
+          "stdout_sha256": "972fa32f46494dc5f8c8e679b734cbc18b2a1bd7b0cacf62bc7aa29ff1eaccdf",
           "timed_out": false,
           "via": "harness"
         },
@@ -81,7 +81,7 @@
           ],
           "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
           "exit": 0,
-          "stdout_sha256": "2347c7df1e4b78ee5eaffff1eba96ac88c83987f8718129a52522819308192ed",
+          "stdout_sha256": "d9a205beeb08cff61e378dd32318af24a3e54b2e2be4eb41b7618f3e9bc09735",
           "timed_out": false,
           "via": "validator"
         },
@@ -229,11 +229,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "23b41976deedb221f4feec9b39dda7843c0bb3c8"
+            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
           ],
-          "excerpt": "mes/codex-lifecycle/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"23b41976deedb221f4feec9b39dda7843c0bb3c8\",\n  \"status\": \"installed\"\n}\n\n[stderr] ccwork/b10-accept-nb80zh82/homes/codex-lifecycle/.codex\"))\nWARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "3d0b250fb87b326b5cbeaebcdfb14d13130140e8aba205f6737a5d28422a2a69",
+          "stdout_sha256": "fe2177b94747b328dc388ab20712ce19e48ddef0b1c8d173cd1dae0f0266cbb7",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -285,9 +285,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "ifecycle/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": \"23b41976deedb221f4feec9b39dda7843c0bb3c8\",\n  \"receipt_format\": 2,\n  \"ref\": \"23b41976deedb221f4feec9b39dda7843c0bb3c8\",\n  \"status\": \"installed\"\n}\n\n[stderr] ccwork/b10-accept-nb80zh82/homes/codex-lifecycle/.codex\"))\nWARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "Projects/atlas-a7-live-kit/accwork-1521e71/b10-accept-gdnx3t11/homes/codex-lifecycle/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "3c4a3694e4db3a825e6012d1eb0ccf9357c3e8c2468e4b72dcc511c414328f2b",
+          "stdout_sha256": "ddf2ec7e35481c8b6d96f1e485cd9407820b2dea39b9218d189fa0c019f52c27",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -327,7 +327,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "96b7257b6ff68818658bbf1bb59c22912b0597aa2b6312d0154a44a3e67f4f47",
+          "stdout_sha256": "8328a3f4ceed5e46ddcd6ee0b9348905e308909244fe1a90c3f431fdc8e5dcb7",
           "timed_out": false,
           "via": "harness"
         }
@@ -347,7 +347,7 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree ac24e12491fddd1083c1b4b50c435772dbfbeb10b19daaee6e7d29bed2d3c403",
+            "reason": "tree d9d18cb4b4689accf659cc55435afb9ea2a6fb9470cb097b2851a6c1c2d16e77",
             "status": "PASS"
           },
           {
@@ -429,9 +429,9 @@
             "--ref",
             "v4.10.0"
           ],
-          "excerpt": "506a1-548d-4e39-8af4-a89707226785/scratchpad/final23/accwork/b10-accept-nb80zh82/homes/codex-lifecycle/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] ccwork/b10-accept-nb80zh82/homes/codex-lifecycle/.codex\"))\nWARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "521e71/b10-accept-gdnx3t11/homes/codex-lifecycle/.codex/skills/atlas-resume\",\n    \"$HOME/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "b56fd2e3c8ea3e9d6b57a10a8b6d3f8603b6fd48ef5d716b103bc3b20646fb84",
+          "stdout_sha256": "d99477596ba604e42a1fe0a2983876d77c7726bff8dc3e5ec2db974e42a0ae82",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -470,9 +470,9 @@
             "add",
             "$WORK/upstream/mattpocock-skills"
           ],
-          "excerpt": "ills-local` from $WORK/upstream/mattpocock-skills.\nInstalled marketplace root: $WORK/upstream/mattpocock-skills\n\n[stderr] WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "Added marketplace `mattpocock-skills-local` from $WORK/upstream/mattpocock-skills.\nInstalled marketplace root: $WORK/upstream/mattpocock-skills\n",
           "exit": 0,
-          "stdout_sha256": "df9c4e881b8197bcb88ef83021c89afe5389d6294157ade3afdc5410871bccfb",
+          "stdout_sha256": "69ea258eb1f26fa4caa5e7d947d88eaa0f3f7a7da0afeae466c62b05c640d10d",
           "timed_out": false,
           "via": "harness"
         },
@@ -483,9 +483,9 @@
             "add",
             "mattpocock-skills@mattpocock-skills-local"
           ],
-          "excerpt": "Added plugin `mattpocock-skills` from marketplace `mattpocock-skills-local`.\nInstalled plugin root: $HOME/.codex/plugins/cache/mattpocock-skills-local/mattpocock-skills/1.3.2\n\n[stderr] WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "Added plugin `mattpocock-skills` from marketplace `mattpocock-skills-local`.\nInstalled plugin root: $HOME/.codex/plugins/cache/mattpocock-skills-local/mattpocock-skills/1.3.2\n",
           "exit": 0,
-          "stdout_sha256": "ad5fa38df78b4afcf6b69e864dd030b95f7cf63dc808f405dc594c0c2a7c3b5d",
+          "stdout_sha256": "8435fd1167a478a8887fa5b1bb373495bb44f95c1bb80f0ec02827bb7b55de0f",
           "timed_out": false,
           "via": "harness"
         },
@@ -498,7 +498,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "96b7257b6ff68818658bbf1bb59c22912b0597aa2b6312d0154a44a3e67f4f47",
+          "stdout_sha256": "8328a3f4ceed5e46ddcd6ee0b9348905e308909244fe1a90c3f431fdc8e5dcb7",
           "timed_out": false,
           "via": "harness"
         },
@@ -515,11 +515,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "23b41976deedb221f4feec9b39dda7843c0bb3c8"
+            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
           ],
-          "excerpt": "c0bb3c8\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"23b41976deedb221f4feec9b39dda7843c0bb3c8\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "c0c7e75\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "4683382a7740520cf4cdf7aa2237d1465d61a9aabe5f712b795ec8bef7e4be41",
+          "stdout_sha256": "2c9323458d6cd536520e7b28f78fe2311f238592e76c6cdb77dee72ecf978a9a",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -536,11 +536,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "23b41976deedb221f4feec9b39dda7843c0bb3c8"
+            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
           ],
-          "excerpt": "mes/codex-lifecycle/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"23b41976deedb221f4feec9b39dda7843c0bb3c8\",\n  \"status\": \"installed\"\n}\n\n[stderr] ccwork/b10-accept-nb80zh82/homes/codex-lifecycle/.codex\"))\nWARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir \"/tmp\" (codex_home: AbsolutePathBuf(\"$HOME/.codex\"))\n",
+          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\n",
           "exit": 0,
-          "stdout_sha256": "3d0b250fb87b326b5cbeaebcdfb14d13130140e8aba205f6737a5d28422a2a69",
+          "stdout_sha256": "fe2177b94747b328dc388ab20712ce19e48ddef0b1c8d173cd1dae0f0266cbb7",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -592,7 +592,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "2fabf872d1f16bcd571bee178e5b28fd61062edf88b4967b78fdb7886af38942",
+          "stdout_sha256": "53825007a71988b2bc5951fd5bca86f23b58a7646abc03ec046233f0f6650c8b",
           "timed_out": false,
           "via": "harness"
         }
@@ -627,7 +627,7 @@
         "protected_diff": {},
         "protected_trees": {
           ".codex/AGENTS.md": "d76d8b3a8f5b38f1481bf8a467c97561d61593471351fbde8f8accd8f8033100",
-          ".codex/config.toml": "490087689c779c3910da590aa5998255aed1feb76660e1f2f450f9226fd645cb",
+          ".codex/config.toml": "a909f2b80cc4e0d5f58580b339b84ad80f1a1bda1f136ec364534d64b234f4d2",
           ".codex/skills/user-custom/SKILL.md": "6723d940179162ebe04133bd8140e6f8aefc4a226256cda2bbc9b2cfcbcb2a4e",
           "upstream:installed": "2187ff0bf1a0b4f138147382c0e98a6e6ed49a8b6975f53c1cfe20409479b7af",
           "upstream:source": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc"
@@ -656,7 +656,7 @@
           },
           {
             "name": "user files, settings and upstream plugin byte-identical",
-            "reason": "5 protected trees, sha256 f412b3db52544691909f0d71306912f77da6a33f153a6ee6b238565844094d45",
+            "reason": "5 protected trees, sha256 9b954feb9fff5e51d3ce4108d45cd6d9c120826241ad8da008af768adae574d8",
             "status": "PASS"
           },
           {
