@@ -1314,6 +1314,7 @@ class TestConventionIsSweptEverywhere(unittest.TestCase):
         "agents/context-scout.md": 1,
         "hooks/guard-destructive.sh": 2,
         "hooks/init-env.sh": 1,
+        "hooks/stop-completeness.sh": 1,  # B10: the Stop completeness control
         "hooks/telemetry.sh": 2,   # A3 (#31): + the isolated telemetry_route call
         "probe/probe_loopcontrol.sh": 1,
         "probe/probe_runid_stability.sh": 1,
@@ -1333,7 +1334,7 @@ class TestConventionIsSweptEverywhere(unittest.TestCase):
     # ``tests/test_init_env_hook.py::TestHookIsIsolatedFromAHostileCwd``, which
     # runs the hook with its cwd set to a tree carrying a hostile ``json.py``.
     HOOKS = ("hooks/guard-destructive.sh", "hooks/init-env.sh",
-             "hooks/telemetry.sh")
+             "hooks/stop-completeness.sh", "hooks/telemetry.sh")
 
     def _text(self, rel: str) -> str:
         return (_ROOT / rel).read_text(encoding="utf-8")

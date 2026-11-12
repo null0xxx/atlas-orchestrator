@@ -1,6 +1,17 @@
 {
-  "description": "atlas-orchestrator hook registrations (wrapper format for Claude Code plugins). Every blocking PreToolUse guard stays opt-in and disabled by default -- see hooks/*.sh headers for the manual enable path; this manifest registers only fail-open, observe-only, or pointer-only hooks.",
+  "description": "atlas-orchestrator hook registrations (wrapper format for Claude Code plugins). Every blocking PreToolUse guard stays opt-in and disabled by default -- see hooks/*.sh headers for the manual enable path. This manifest registers fail-open, observe-only, or pointer-only hooks, plus one bounded Stop control (hooks/stop-completeness.sh): it blocks a stop only when this session invoked atlas and the run ledger proves that run incomplete, at most twice per invocation, and it fails open on any internal error.",
   "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PLUGIN_ROOT/hooks/stop-completeness.sh\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "*",
