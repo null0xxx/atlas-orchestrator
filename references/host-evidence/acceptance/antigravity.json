@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "1521e71406b83fde82e58a81852cb6b6ec0c7e75",
+  "atlas_commit": "b556c26eaea8629bd68130105bcfb0660580e3a8",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "rrent\",\n  \"current\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\n",
+          "excerpt": "rrent\",\n  \"current\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at b556c26 merge: stage-floor and foreground-dispatch fixes (B10)\n",
           "exit": 0,
-          "stdout_sha256": "6f5a61069445c4be82a4a95a8b98a05607e461f6add8454f334267b4af48b39e",
+          "stdout_sha256": "d18e8fc8f478454ca6c3937b96359d1e1fd9a2936240d08d8cff624ba522875f",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -63,7 +63,7 @@
           ],
           "excerpt": "fig/plugins/atlas-orchestrator\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"agents\": [\n      \"code-quality-critic\",\n      \"context-scout\",\n      \"correctness-critic\",\n      \"elite-coder\",\n      \"integration-critic\",\n      \"planner\",\n      \"security-critic\"\n    ],\n    \"rules\": [\n      \"AGENTS.md\"\n    ],\n    \"hooks\": [\n      \"atlas-orchestrator\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "ea12b01745bb393f67818ac6af22fdd89f0eceb4c8e7ca5b1b38dd4266cfc8a3",
+          "stdout_sha256": "d40748764b9bbacecd0303fd1c463a1f60997f48028355b83dfc811427f029f0",
           "timed_out": false,
           "via": "harness"
         },
@@ -78,7 +78,7 @@
           ],
           "excerpt": " false,\n  \"components\": {\n    \"agents\": 7,\n    \"hooks\": 1,\n    \"mcpServers\": 0,\n    \"rules\": 1,\n    \"sidecars\": 0,\n    \"skills\": 3\n  },\n  \"findings\": [\n    {\n      \"severity\": \"note\",\n      \"file\": \".antigravity-plugin/plugin.json\",\n      \"message\": \"no logo: the plugin shows a generic icon. Add \\\"logo\\\": \\\"assets/logo.svg\\\" (a .png, .svg, .jpg, .jpeg or .webp file inside the plugin)\"\n    }\n  ]\n}\n",
           "exit": 0,
-          "stdout_sha256": "a18deaad83d31f23d65112134e3d9c4d3f0fc2f7745de083307dc10ac1676601",
+          "stdout_sha256": "099f7bfb3b169bc81a99fedc9bcf5a6fe1426c1c07954801ae1e7a79e0dde78e",
           "timed_out": false,
           "via": "harness"
         }
@@ -196,11 +196,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "82e58a81852cb6b6ec0c7e75\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "d68130105bcfb0660580e3a8\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "11089fdcab50d997d8ee01cdce970711b99e64c353ea9a71b64fb1bea0a63764",
+          "stdout_sha256": "8dbf8d5205f6489f4fb3aac6b1b326be084ef6251e4bbebd26c61691ebf1e189",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -226,9 +226,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "ands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "ands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was b556c26 merge: stage-floor and foreground-dispatch fixes (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "cd12d12c3f7af1c59deeca72b50a0be4a73443f6820524e77bd20b5c4d812349",
+          "stdout_sha256": "c0bf89045dde6b145a6fecc33f037aacfaf9f1f0bde8e6581641f86b0b5d96fa",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -254,7 +254,7 @@
           ],
           "excerpt": "\"enabled\": true,\n    \"version\": \"1.3.2\",\n    \"source\": \"antigravity\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "5679b918daa40ec6ea6b45678543a58077d5ece5a4dfab20f739c5d90f9d5b23",
+          "stdout_sha256": "2a98c705ffe891844196e943af94a6344b98c2aa956be583cb6187cf3ac95353",
           "timed_out": false,
           "via": "harness"
         }
@@ -274,7 +274,7 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree 55fdf0a9ff2aae0308c3e4b74d0e127027642d2cb0d8e109bbc045712a57937f",
+            "reason": "tree 62bc6c88f3030000f251f68ba21bad406fc3760b159607920d2a96530f6c9c58",
             "status": "PASS"
           },
           {
@@ -358,7 +358,7 @@
           ],
           "excerpt": "igravity-lifecycle/.local/share/atlas-orchestrator/current\",\n  \"current\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "ca2d801634d4c17f92e7d191d7bcf026c8b4ebb229e72f98f60c583a7a5689e0",
+          "stdout_sha256": "c534c3807fab5a2e5f9ffdfe62157eb2af4f8ec59d4e216caab2ef20823745ab",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -371,7 +371,7 @@
           ],
           "excerpt": "  [ok]    mattpocock-skills\n          \u2714 skills      : 7 installed (code-review, codebase-design, diagnosing-bugs, domain-modeling, grilling, research, tdd)\n          Installed to $HOME/.gemini/config/plugins/mattpocock-skills\n",
           "exit": 0,
-          "stdout_sha256": "e0adaf09044aefd9f6d750aa5a3e44efb18ad0685faf03563eaf1fec642a5b75",
+          "stdout_sha256": "a171b065d813e665b32132be55054a21497bacfd1b885f2223ff62e75d71d3c0",
           "timed_out": false,
           "via": "harness"
         },
@@ -384,7 +384,7 @@
           ],
           "excerpt": "\"enabled\": true,\n    \"version\": \"1.3.2\",\n    \"source\": \"antigravity\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "5679b918daa40ec6ea6b45678543a58077d5ece5a4dfab20f739c5d90f9d5b23",
+          "stdout_sha256": "2a98c705ffe891844196e943af94a6344b98c2aa956be583cb6187cf3ac95353",
           "timed_out": false,
           "via": "harness"
         },
@@ -401,11 +401,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "c0c7e75\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "580e3a8\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "4969552b4b32d70485fed195783eb24a98340bacc42450586c38830f1589b406",
+          "stdout_sha256": "d593cd05906fa83eca227a85dd898ef755813c279a847bbb8861379fa165bec3",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -422,11 +422,11 @@
             "--hosts",
             "antigravity",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "82e58a81852cb6b6ec0c7e75\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\n",
+          "excerpt": "d68130105bcfb0660580e3a8\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at b556c26 merge: stage-floor and foreground-dispatch fixes (B10)\n",
           "exit": 0,
-          "stdout_sha256": "6b2b0e7fbdea8d433ab6a54b0a64b898a79b2db068f01b3920720cca3017be33",
+          "stdout_sha256": "1326470a171c196390551ab2e2533e96b7fe693bc5cbafd6a5af01883c5b4f55",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -465,7 +465,7 @@
           ],
           "excerpt": "\"enabled\": true,\n    \"version\": \"1.3.2\",\n    \"source\": \"antigravity\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "5450978bd89cd414c7466e6ce4e3469c6c73229afcda63c5bb5d9b0fbeb7676e",
+          "stdout_sha256": "2338c95dba5656f5da8e66db619b58046b7a2a9c823feb2655866aadc92e0355",
           "timed_out": false,
           "via": "harness"
         }

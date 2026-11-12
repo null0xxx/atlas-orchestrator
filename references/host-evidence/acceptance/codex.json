@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "1521e71406b83fde82e58a81852cb6b6ec0c7e75",
+  "atlas_commit": "b556c26eaea8629bd68130105bcfb0660580e3a8",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "[\n        \"codex\",\n        \"plugin\",\n        \"add\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"codex\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\n",
+          "excerpt": "[\n        \"codex\",\n        \"plugin\",\n        \"add\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"codex\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at b556c26 merge: stage-floor and foreground-dispatch fixes (B10)\n",
           "exit": 0,
-          "stdout_sha256": "53e4ce184ea817df8deec70a7f0062bfac956270009f944ff23a3ea43c17e7bf",
+          "stdout_sha256": "fa156248b3cdd60470cd83d79b5e38b1074ccefbb44cf37f8a5c8a8334690c1b",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -64,7 +64,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "972fa32f46494dc5f8c8e679b734cbc18b2a1bd7b0cacf62bc7aa29ff1eaccdf",
+          "stdout_sha256": "3cbfb609ed96267bc8a7e5f26ccedf6a5ae79e374fdee93a78e9538a09f98a82",
           "timed_out": false,
           "via": "harness"
         },
@@ -81,7 +81,7 @@
           ],
           "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
           "exit": 0,
-          "stdout_sha256": "d9a205beeb08cff61e378dd32318af24a3e54b2e2be4eb41b7618f3e9bc09735",
+          "stdout_sha256": "73e6331a5547a0d7e64ccff326f82289e37cccbf4287d252f161a8aceae8a2af",
           "timed_out": false,
           "via": "validator"
         },
@@ -229,11 +229,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "fe2177b94747b328dc388ab20712ce19e48ddef0b1c8d173cd1dae0f0266cbb7",
+          "stdout_sha256": "25288bc7464c11da669afbd45f7d64648fe880cb9753406d9400b402cd420056",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -285,9 +285,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "Projects/atlas-a7-live-kit/accwork-1521e71/b10-accept-gdnx3t11/homes/codex-lifecycle/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "Projects/atlas-a7-live-kit/accwork-b556c26/b10-accept-7118nibm/homes/codex-lifecycle/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was b556c26 merge: stage-floor and foreground-dispatch fixes (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "ddf2ec7e35481c8b6d96f1e485cd9407820b2dea39b9218d189fa0c019f52c27",
+          "stdout_sha256": "3947ec69a0c095b4fd4f28bb1033ff3a631f1c2dfb1004902e31afcb816ed410",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -327,7 +327,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "8328a3f4ceed5e46ddcd6ee0b9348905e308909244fe1a90c3f431fdc8e5dcb7",
+          "stdout_sha256": "53f4e8ce84add6c4fc07bf6d962e27959b5a68357b858bc39f14675e7374831c",
           "timed_out": false,
           "via": "harness"
         }
@@ -347,7 +347,7 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree d9d18cb4b4689accf659cc55435afb9ea2a6fb9470cb097b2851a6c1c2d16e77",
+            "reason": "tree 2fe61b10c2a9248e50578d37ea546ecab912b141823516a635a251db23cec307",
             "status": "PASS"
           },
           {
@@ -429,9 +429,9 @@
             "--ref",
             "v4.10.0"
           ],
-          "excerpt": "521e71/b10-accept-gdnx3t11/homes/codex-lifecycle/.codex/skills/atlas-resume\",\n    \"$HOME/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "556c26/b10-accept-7118nibm/homes/codex-lifecycle/.codex/skills/atlas-resume\",\n    \"$HOME/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "d99477596ba604e42a1fe0a2983876d77c7726bff8dc3e5ec2db974e42a0ae82",
+          "stdout_sha256": "7d2e299fae63cd72791d211809e684432d53589c78a27747cff49aedafe522e5",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -472,7 +472,7 @@
           ],
           "excerpt": "Added marketplace `mattpocock-skills-local` from $WORK/upstream/mattpocock-skills.\nInstalled marketplace root: $WORK/upstream/mattpocock-skills\n",
           "exit": 0,
-          "stdout_sha256": "69ea258eb1f26fa4caa5e7d947d88eaa0f3f7a7da0afeae466c62b05c640d10d",
+          "stdout_sha256": "9baf9a51c3431b9a302aa6bea696aff8dc3a649410feca424906a36e231c34e0",
           "timed_out": false,
           "via": "harness"
         },
@@ -485,7 +485,7 @@
           ],
           "excerpt": "Added plugin `mattpocock-skills` from marketplace `mattpocock-skills-local`.\nInstalled plugin root: $HOME/.codex/plugins/cache/mattpocock-skills-local/mattpocock-skills/1.3.2\n",
           "exit": 0,
-          "stdout_sha256": "8435fd1167a478a8887fa5b1bb373495bb44f95c1bb80f0ec02827bb7b55de0f",
+          "stdout_sha256": "4449302487353bd9511559de1d5fb0749c33f02ef5ada1086d8e51956943139a",
           "timed_out": false,
           "via": "harness"
         },
@@ -498,7 +498,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "8328a3f4ceed5e46ddcd6ee0b9348905e308909244fe1a90c3f431fdc8e5dcb7",
+          "stdout_sha256": "53f4e8ce84add6c4fc07bf6d962e27959b5a68357b858bc39f14675e7374831c",
           "timed_out": false,
           "via": "harness"
         },
@@ -515,11 +515,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "c0c7e75\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "580e3a8\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "2c9323458d6cd536520e7b28f78fe2311f238592e76c6cdb77dee72ecf978a9a",
+          "stdout_sha256": "88999f7bf7a8bf26ca8ad0803c36e9da7a008a5161528e6775016fe972d95e0f",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -536,11 +536,11 @@
             "--hosts",
             "codex",
             "--ref",
-            "1521e71406b83fde82e58a81852cb6b6ec0c7e75"
+            "b556c26eaea8629bd68130105bcfb0660580e3a8"
           ],
-          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"1521e71406b83fde82e58a81852cb6b6ec0c7e75\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 1521e71 merge: shared determinism fixes P1 P3 P4 (B10)\n",
+          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"b556c26eaea8629bd68130105bcfb0660580e3a8\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at b556c26 merge: stage-floor and foreground-dispatch fixes (B10)\n",
           "exit": 0,
-          "stdout_sha256": "fe2177b94747b328dc388ab20712ce19e48ddef0b1c8d173cd1dae0f0266cbb7",
+          "stdout_sha256": "25288bc7464c11da669afbd45f7d64648fe880cb9753406d9400b402cd420056",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -592,7 +592,7 @@
           ],
           "excerpt": "1 cwd row(s)",
           "exit": 0,
-          "stdout_sha256": "53825007a71988b2bc5951fd5bca86f23b58a7646abc03ec046233f0f6650c8b",
+          "stdout_sha256": "cf513a306ad7c1b45e7646d814fec0a8d774d4cd6e3005459b888bc623707462",
           "timed_out": false,
           "via": "harness"
         }
@@ -627,7 +627,7 @@
         "protected_diff": {},
         "protected_trees": {
           ".codex/AGENTS.md": "d76d8b3a8f5b38f1481bf8a467c97561d61593471351fbde8f8accd8f8033100",
-          ".codex/config.toml": "a909f2b80cc4e0d5f58580b339b84ad80f1a1bda1f136ec364534d64b234f4d2",
+          ".codex/config.toml": "29ea0be5d19218b268d1998a05a691127c5819b6cecb093a09abbc691a81fadf",
           ".codex/skills/user-custom/SKILL.md": "6723d940179162ebe04133bd8140e6f8aefc4a226256cda2bbc9b2cfcbcb2a4e",
           "upstream:installed": "2187ff0bf1a0b4f138147382c0e98a6e6ed49a8b6975f53c1cfe20409479b7af",
           "upstream:source": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc"
@@ -656,7 +656,7 @@
           },
           {
             "name": "user files, settings and upstream plugin byte-identical",
-            "reason": "5 protected trees, sha256 9b954feb9fff5e51d3ce4108d45cd6d9c120826241ad8da008af768adae574d8",
+            "reason": "5 protected trees, sha256 fe73825db726722159a57b67a48be99f15c21d7d42f423a33a6a34ad2c485b66",
             "status": "PASS"
           },
           {
