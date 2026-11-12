@@ -328,6 +328,39 @@ class TestCodexInitGuardEndToEnd(unittest.TestCase):
         self.assertEqual(foreign.returncode, 2)
         self.assertIn("ATLAS-PRECONDITION-FAILED", foreign.stderr)
 
+    def test_node_dash_c_site_addresses_the_node_key(self):
+        """A rendered `core ... -c "...'$ATLAS_SESSION_ID'..."` site (the GROUNDED
+        dispatch marker), applied inside a node exactly as the weave override says:
+        `<run-id>` -> `$ATLAS_SESSION_ID/tasks/<node-id>` and the `-c` code takes the
+        literal node key. Its marker must land in the NODE run dir, never the root's."""
+        weave = _rendered("atlas-weave")
+        self.assertIn("A double-quoted `-c \"...\"` code string counts as Python source", weave)
+        lines = _rendered("atlas").splitlines()
+        i = next(n for n, line in enumerate(lines) if "'stage': 'GROUNDED'" in line
+                 and "ctxevents.record(ctxstore.run_dir('.atlas', '$ATLAS_SESSION_ID')" in line)
+        site = "\n".join(lines[i - 1:i + 2])
+        self.assertIn('core --run-id "<run-id>" -- -c', site)
+        export = self._export()
+        sid = _parse_export(export)["ATLAS_SESSION_ID"]
+        node = sid + "/tasks/n1"
+        as_instructed = (textwrap.dedent(site).replace("<plugin-root>", "$ATLAS_PLUGIN_ROOT")
+                         .replace('"<run-id>"', '"$ATLAS_SESSION_ID/tasks/n1"')
+                         .replace("'$ATLAS_SESSION_ID'", "'%s'" % node))
+        atlas = self.target / ".atlas"
+        (atlas / sid / "tasks" / "n1").mkdir(parents=True)   # root run + its node run
+        r = self._bash(export + "\n" + as_instructed.replace("|| true", ""))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((atlas / sid / "tasks" / "n1" / "hooks.jsonl").is_file(),
+                        sorted(str(p) for p in atlas.rglob("*")))
+        self.assertFalse((atlas / sid / "hooks.jsonl").exists(),
+                         "the node's marker landed in the root run dir")
+        # The pre-fix reading (shell expands the -c string) addresses the ROOT run.
+        (atlas / sid / "tasks" / "n1" / "hooks.jsonl").unlink()
+        old = (textwrap.dedent(site).replace("<plugin-root>", "$ATLAS_PLUGIN_ROOT")
+               .replace('"<run-id>"', '"$ATLAS_SESSION_ID/tasks/n1"').replace("|| true", ""))
+        self.assertEqual(self._bash(export + "\n" + old).returncode, 0)
+        self.assertTrue((atlas / sid / "hooks.jsonl").is_file())
+
     def test_guard_itself_still_refuses_an_empty_argv_id(self):
         guard = self._as_instructed().replace('-- - "$ATLAS_SESSION_ID"', '-- - ""')
         r = self._bash(self._export() + "\n" + guard)

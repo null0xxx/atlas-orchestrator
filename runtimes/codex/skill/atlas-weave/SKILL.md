@@ -97,6 +97,10 @@ every `<run-id>`: write `"$ATLAS_SESSION_ID/tasks/<node-id>"` in shell words, in
 `core --run-id`, and the literal `<session id>/tasks/<node-id>` wherever the inner Python
 source names `$ATLAS_SESSION_ID`, e.g.
 `python3 -I "$ATLAS_PLUGIN_ROOT/scripts/codex_roles.py" core --run-id "$ATLAS_SESSION_ID/tasks/<node-id>" -- -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID/tasks/<node-id>"`.
+A double-quoted `-c "..."` code string counts as Python source, not as a shell word: in a
+node's inner stages replace each `'$ATLAS_SESSION_ID'` inside it with the literal node key,
+e.g. `ctxstore.run_dir('.atlas', '<session id>/tasks/<node-id>')`. Never leave
+`$ATLAS_SESSION_ID` in node code for the shell to expand; it would name the root run.
 `core` accepts only the exported id or `<exported id>/tasks/<node-id>` with one safe
 node id, and refuses every other id with `ATLAS-PRECONDITION-FAILED`.
 The node's INIT calls `ctxstore.start_run(".atlas", "<session id>/tasks/<node-id>", packet)`,
