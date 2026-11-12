@@ -490,26 +490,6 @@ def lens_axis_error(artifact: str, critic_obj) -> str | None:
                "no axis" if expected is None else "axis %r" % expected))
 
 
-def duplicate_persist_error(artifact: str, prior, pass_no: int) -> str | None:
-    """Why ``artifact`` must not be persisted again in pass ``pass_no``, or ``None`` (pure).
-
-    ``prior`` is the artifact already on disk (``None`` when absent or unreadable). A
-    sanctioned re-dispatch follows only a NON-persisted exit, a resume cannot re-dispatch a
-    critic whose dispatch this pass is already recorded (``dispatchlog`` refuses), and a
-    refine pass stamps a new number -- so an artifact already stamped with THIS pass means
-    the second body is a misroute, and overwriting would silently replace the lens's
-    judgment. An unstamped (pre-S5) artifact is never treated as this pass's.
-    """
-    if not isinstance(prior, dict):
-        return None
-    stamp = prior.get("pass")
-    if isinstance(stamp, int) and not isinstance(stamp, bool) and stamp == pass_no:
-        return ("%s already holds pass %d's judgment; a second persist in one pass is never "
-                "sanctioned (a re-dispatch follows only a rejected persist), so the root routed "
-                "a second body here. The persisted artifact stands" % (artifact, pass_no))
-    return None
-
-
 def record_critic_axis(base_dir: str, run_id: str, artifact: str, pass_no: int,
                        critic_obj) -> dict | None:
     """Claim and verify the axis of one persisted critic artifact (the Step-3.4 call site).

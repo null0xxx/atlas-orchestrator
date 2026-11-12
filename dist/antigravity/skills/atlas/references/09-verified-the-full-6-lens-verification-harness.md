@@ -439,10 +439,7 @@ critic attempting a break-out has nothing to break out of.
     code-quality critics MUST report `"axis": "spec"` / `"axis": "standards"` and the security
     critic reports none, so a body with the wrong axis, or with **no** axis on an axis lens, is
     another lens's critic written to this path — a routing slip by the root, never stored as
-    this lens's judgment;
-  - a second persist of a lens within one pass (`CRITIC_ALREADY_PERSISTED`): a sanctioned
-    re-dispatch only ever follows a non-`PERSISTED` exit, so a lens that already holds this
-    pass's artifact is never overwritten — the persisted artifact stands:
+    this lens's judgment:
 
 ```
 python3 - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
@@ -497,16 +494,6 @@ if errors:
 # earlier pass can never read as a fresh lens.
 p = ctxstore.get_refine_passes(".atlas", run)
 obj["pass"] = p
-# P1: one persist per lens per pass. A sanctioned re-dispatch follows only a
-# non-PERSISTED exit, so this pass's artifact already existing means a misroute.
-try:
-    prior = ctxstore.read_artifact(".atlas", run, NAME)
-except (OSError, ValueError):
-    prior = None
-dup_error = review_axis.duplicate_persist_error(NAME, prior, p)
-if dup_error:
-    print("CRITIC_ALREADY_PERSISTED: %s" % dup_error)
-    raise SystemExit(2)
 # #28: claimed = the axis this critic itself reported, on the dispatch recorded at
 # selection; observed = the axis verifier's check against the axis the root assigned,
 # on review_axis.current_axis_dispatch_id(...) -- the retry id once a sanctioned
@@ -530,10 +517,9 @@ PY
 On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS`, re-dispatch that **one** critic **once**,
 quoting the exact errors and the required shape. On `CRITIC_LENS_MISMATCH`, fix the routing
 first: `Write` each critic's own final message to its own `<lens>` path and re-run; only if this
-lens's own message is no longer available does it take that single re-dispatch. Two exits are
-**exempt** from the re-dispatch, because no critic was at fault: `CRITIC_PATH_INVALID` (re-run with
-the right path) and `CRITIC_ALREADY_PERSISTED` (the lens already holds this pass's artifact; leave
-it). **Any other** exit than `PERSISTED` —
+lens's own message is no longer available does it take that single re-dispatch.
+`CRITIC_PATH_INVALID` is **exempt** from the re-dispatch, because no critic was at fault: re-run
+with the right path. **Any other** exit than `PERSISTED` —
 including the block itself failing to run, or the scratch file being absent (`CRITIC_INVALID`
 with a `FileNotFoundError`, which is what a skipped or failed `Write` looks like) —
 counts as a rejection and follows the same single re-dispatch. If it still fails, **do NOT

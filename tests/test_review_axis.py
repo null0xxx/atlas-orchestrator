@@ -852,26 +852,48 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
                 got = ctxstore.read_artifact(base, "RUN", "critic_correctness.json")
                 self.assertEqual((got["verdict"], [d["id"] for d in got["defects"]]), ("FAIL", ["C1"]))
 
-    def test_a_second_persist_of_a_lens_in_one_pass_is_refused(self):
+    def test_the_dimension_dissent_repair_re_persists_in_the_same_pass(self):
+        # Step 4+5 sanctions a re-dispatch AFTER a PERSISTED artifact, in the same pass,
+        # when it reports dimension-dissent:<lens>. The persist block must accept that
+        # corrected body (re-check of 939a530: a one-persist-per-pass rule broke this).
+        for rel in self.HOSTS:
+            with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
+                root, base = self._fixture(td)
+                body = self._block(rel)
+                path = "atlas-RUN-code_quality.raw.json"
+                dissent = self._critic("standards")
+                dissent["dimensions"]["CODE-QUALITY"] = "no"     # objects, files nothing
+                proc = self._run_block(root, body, dissent, path)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                loaded = {"critic_code_quality.json":
+                          ctxstore.read_artifact(base, "RUN", "critic_code_quality.json")}
+                self.assertEqual([d["id"] for d in floorsynth.dimension_dissent_defects(loaded)],
+                                 ["dimension-dissent:code-quality"])
+                corrected = dict(dissent, verdict="FAIL", defects=[{
+                    "id": "Q1", "category": "CODE-QUALITY", "severity": "HIGH",
+                    "location": "a.py:1", "fix": "f"}])
+                proc = self._run_block(root, body, corrected, path)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn("PERSISTED critic_code_quality.json", proc.stdout)
+                got = ctxstore.read_artifact(base, "RUN", "critic_code_quality.json")
+                self.assertEqual((got["pass"], [d["id"] for d in got["defects"]]), (0, ["Q1"]))
+                self.assertEqual(floorsynth.dimension_dissent_defects(
+                    {"critic_code_quality.json": got}), [])
+
+    def test_the_single_misroute_is_still_refused_by_the_axis_rule(self):
+        # the one-mistake case: the clean security body on the correctness path, after the
+        # correctness lens already persisted its CRITICAL in this pass
         for rel in self.HOSTS:
             with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
                 root, base = self._fixture(td)
                 body = self._block(rel)
                 path = "atlas-RUN-correctness.raw.json"
                 self.assertEqual(self._run_block(root, body, self._critical("spec"), path).returncode, 0)
-                # a clean correctness-shaped body arriving later in the same pass
-                proc = self._run_block(root, body, self._critic("spec"), path)
+                proc = self._run_block(root, body, self._critic(None), path)
                 self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-                self.assertIn("CRITIC_ALREADY_PERSISTED", proc.stdout)
+                self.assertIn("CRITIC_LENS_MISMATCH", proc.stdout)
                 got = ctxstore.read_artifact(base, "RUN", "critic_correctness.json")
-                self.assertEqual(got["verdict"], "FAIL", "the persisted judgment was overwritten")
-                # the next refine pass persists normally
-                ctxstore.advance(base, "RUN", "REFINE")
-                self.assertEqual(ctxstore.get_refine_passes(base, "RUN"), 1)
-                proc = self._run_block(root, body, self._critic("spec"), path)
-                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                got = ctxstore.read_artifact(base, "RUN", "critic_correctness.json")
-                self.assertEqual((got["verdict"], got["pass"]), ("OK", 1))
+                self.assertEqual((got["verdict"], [d["id"] for d in got["defects"]]), ("FAIL", ["C1"]))
 
     def test_a_path_with_no_lens_is_refused_unread(self):
         for rel in self.HOSTS:
@@ -979,16 +1001,6 @@ class TestLensAxisSafeguard(unittest.TestCase):
         for phrase in ("no axis", "axis 'spec'", "ANOTHER lens's critic", "misrouted",
                        "not at fault"):
             self.assertIn(phrase, msg)
-
-    def test_a_second_persist_in_the_same_pass_is_refused(self):
-        self.assertIn("already holds pass 1",
-                      review_axis.duplicate_persist_error("critic_security.json", {"pass": 1}, 1))
-        for prior, pass_no in ((None, 0), ("text", 0), ({}, 0), ({"pass": 0}, 1),
-                               ({"pass": True}, 1), ({"pass": "1"}, 1), ([1], 1)):
-            with self.subTest(prior=prior, pass_no=pass_no):
-                self.assertIsNone(review_axis.duplicate_persist_error("critic_security.json",
-                                                                      prior, pass_no))
-
 
     def test_an_unknown_artifact_is_refused_with_nothing_written(self):
         before = self._ledger()
