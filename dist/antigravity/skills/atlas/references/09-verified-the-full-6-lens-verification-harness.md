@@ -437,7 +437,10 @@ critic attempting a break-out has nothing to break out of.
   coder-writable in interactive mode) and outside the review root.
 - **(b) Run the block below**, passing that path as the **argument** (the block reads it from
   `sys.argv[1]`; nothing is interpolated into the source) and setting `NAME` to this lens's
-  artifact (`critic_correctness.json` / `critic_code_quality.json` / `critic_security.json`):
+  artifact (`critic_correctness.json` / `critic_code_quality.json` / `critic_security.json`).
+  `NAME` is the only lens-specific line in the block: which axis (if any) the artifact is
+  claimed and verified under comes from `review_axis.LENS_AXIS` in code, so the block is
+  correct for every lens however the substitution is made:
 
 ```
 python3 - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
@@ -488,14 +491,15 @@ if errors:
 p = ctxstore.get_refine_passes(".atlas", run)
 obj["pass"] = p
 # #28: claimed = the axis this critic itself reported, on the dispatch recorded at
-# selection; observed = the axis verifier's check against the axis the root assigned.
-AXIS = {"critic_correctness.json": "spec", "critic_code_quality.json": "standards"}.get(NAME)
-if AXIS is not None:
-    role = review_axis.AXIS_ROLE[AXIS]
-    review_axis.record_critic_claim(".atlas", run, role, p, obj)
-    # the retry id once a sanctioned re-dispatch is recorded, else critic-<axis>-pass-<p>
-    aid = review_axis.current_axis_dispatch_id(".atlas", run, AXIS, p)
-    review_axis.verify_critic_axis(obj, AXIS, aid, run, role=role)
+# selection; observed = the axis verifier's check against the axis the root assigned,
+# on review_axis.current_axis_dispatch_id(...) -- the retry id once a sanctioned
+# re-dispatch is recorded, else critic-<axis>-pass-<p>. P1: the lens -> axis map is
+# review_axis.LENS_AXIS, in code, so NAME above is the ONLY lens-specific text here;
+# the security lens records nothing. Advisory: a refusal never blocks the persist.
+try:
+    review_axis.record_critic_axis(".atlas", run, NAME, p, obj)
+except ValueError as exc:
+    print("AXIS_NOT_RECORDED: %s" % exc)
 ctxstore.write_artifact(".atlas", run, NAME, obj)
 print("PERSISTED " + NAME)
 PY

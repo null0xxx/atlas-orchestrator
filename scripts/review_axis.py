@@ -62,6 +62,19 @@ _MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
 AXIS_ROLE: dict[str, str] = {"spec": "correctness-critic", "standards": "code-quality-critic"}
 ROLE_AXIS: dict[str, str] = {r: a for a, r in AXIS_ROLE.items()}
 
+#: The critic artifact each lens persists, and the review axis it belongs to (``None``: the
+#: security critic has no axis). P1 (B10 diagnosis): this mapping used to live as a dict
+#: literal INSIDE the Step-3.4 persist block, keyed on the same ``critic_correctness.json``
+#: literal the model is told to replace with "this lens's artifact". Measured on Codex, the
+#: model replaced it everywhere, so the security lens mapped to ``spec`` and wrote a false
+#: observed ``AXIS_ABSENT`` row on ``critic-spec-pass-0``. Here, in code, no textual
+#: substitution of the block's ``NAME`` can change which axis an artifact maps to.
+LENS_AXIS: dict[str, str | None] = {
+    "critic_correctness.json": "spec",
+    "critic_code_quality.json": "standards",
+    "critic_security.json": None,
+}
+
 FOWLER_SMELL_BASELINE: tuple[dict[str, str], ...] = (
     {"name": "Mysterious Name", "fix": "rename it; if no honest name comes, the design's murky."},
     {"name": "Duplicated Code", "fix": "extract the shared shape, call it from both."},
@@ -215,6 +228,7 @@ def verify_critic_axis(
     run_id: str,
     base_dir: str = ".atlas",
     role: str = "",
+    artifact: str = "",
 ) -> dict:
     """Verify critic's self-reported axis against the expected axis for this dispatch.
 
@@ -222,9 +236,21 @@ def verify_critic_axis(
     the 'observed' layer. If the axis matches, records status='OBSERVED'. If mismatched,
     records status='EVIDENCE_MISMATCH' and is not marked OBSERVED. If absent, records
     status='AXIS_ABSENT' and is not marked OBSERVED.
+
+    Refused (``ValueError``, nothing written): an ``expected_axis`` that is not a review
+    axis, a ``role`` other than that axis's role, and an ``artifact`` that :data:`LENS_AXIS`
+    maps to a different axis (P1: an observed row is evidence about ONE dispatch, so it must
+    never be written for a dispatch the inputs do not agree on).
     """
     expected = (expected_axis or "").strip().lower()
-    default_role = role or ("correctness-critic" if expected == "spec" else "code-quality-critic")
+    if expected not in AXIS_ROLE:
+        raise ValueError("not a review axis: %r" % (expected_axis,))
+    axis_role = AXIS_ROLE[expected]
+    if role and role != axis_role:
+        raise ValueError("role %r disagrees with the %s axis's role %r" % (role, expected, axis_role))
+    if artifact and LENS_AXIS.get(artifact, "") != expected:
+        raise ValueError("artifact %r is not the %s axis's artifact" % (artifact, expected))
+    default_role = axis_role
 
     base_entry = {
         "skill": "code-review",
@@ -401,3 +427,27 @@ def record_critic_claim(base_dir: str, run_id: str, role: str, pass_no: int, cri
     if not activation_contract.record_activation(base_dir, run_id, "claimed", entry):
         return None
     return entry
+
+
+def record_critic_axis(base_dir: str, run_id: str, artifact: str, pass_no: int,
+                       critic_obj) -> dict | None:
+    """Claim and verify the axis of one persisted critic artifact (the Step-3.4 call site).
+
+    The axis is :data:`LENS_AXIS` ``[artifact]`` -- a code constant, never a mapping the SKILL
+    block carries -- so the model substituting the block's ``NAME`` cannot move an artifact
+    onto another lens's dispatch (P1). The security artifact has no axis and records nothing
+    (``None``). An artifact that is not a critic lens is refused (``ValueError``, nothing
+    written). Otherwise: ``claimed`` (:func:`record_critic_claim`) then ``observed``
+    (:func:`verify_critic_axis`) on :func:`current_axis_dispatch_id`; returns the verifier's
+    result. Advisory: nothing here feeds ``verdict.merge``/``gate``.
+    """
+    if artifact not in LENS_AXIS:
+        raise ValueError("not a critic artifact: %r" % (artifact,))
+    axis = LENS_AXIS[artifact]
+    if axis is None:
+        return None
+    role = AXIS_ROLE[axis]
+    record_critic_claim(base_dir, run_id, role, pass_no, critic_obj)
+    aid = current_axis_dispatch_id(base_dir, run_id, axis, pass_no)
+    return verify_critic_axis(critic_obj, axis, aid, run_id, base_dir=base_dir, role=role,
+                              artifact=artifact)
