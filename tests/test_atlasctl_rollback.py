@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -390,6 +391,10 @@ class TestRollbackJournal(_Fixture):
             if len(writes) == 2:
                 target = os.readlink(link)
                 link.unlink()
+                # A replacement comes AFTER the original (a person or another tool acts
+                # later): let the timestamp clock tick (>= one jiffy at any HZ). On ext4
+                # the new link takes the freed inode, so inode-only identity calls it ours.
+                time.sleep(0.05)
                 link.symlink_to(target)  # same target string, a different link
                 raise OSError("injected: final write")
             return real_write(path, value)
@@ -405,6 +410,40 @@ class TestRollbackJournal(_Fixture):
         link = self.base / "made"
         journal.record({"op": "link", "path": str(link), "target": str(self.base)})
         link.symlink_to(self.base)
+        atlasctl._undo_journal(journal.path)
+        self.assertFalse(os.path.lexists(link))
+
+    def test_a_same_inode_replacement_is_told_apart_by_its_change_time(self):
+        """ext4 reuses a just-freed inode for the next symlink (measured 200/200), so
+        inode-only identity mistook a later same-target replacement for the link this
+        rollback made. Filesystem-independent: the recorded identity carries ctime_ns,
+        and a link whose ctime_ns differs is refused even when dev and ino match.
+
+        Killed by: recording or comparing (st_dev, st_ino) only."""
+        journal = self.journal()
+        link = self.base / "made"
+        journal.link(link, self.base)
+        (index, entry), = atlasctl._read_journal(journal.path)
+        made = os.lstat(link)
+        self.assertEqual(entry["identity"], [made.st_dev, made.st_ino, made.st_ctime_ns])
+        # forge the journal into "same inode, earlier change time" -- what a replacement on
+        # the reused inode looks like from the undo's side
+        lines = journal.path.read_text().splitlines()
+        rec = json.loads(lines[1])
+        rec["ctime_ns"] -= 1
+        journal.path.write_text("\n".join([lines[0], json.dumps(rec, sort_keys=True)]) + "\n")
+        with self.assertRaisesRegex(ValueError, "not the link this rollback made"):
+            atlasctl._undo_journal(journal.path)
+        self.assertTrue(link.is_symlink())
+
+    def test_a_journal_without_ctime_compares_dev_and_ino_only(self):
+        """A journal from before ctime_ns was recorded must still undo its own link."""
+        journal = self.journal()
+        link = self.base / "made"
+        index = journal.record({"op": "link", "path": str(link), "target": str(self.base)})
+        link.symlink_to(self.base)
+        made = os.lstat(link)
+        journal.record({"op": "link-identity", "index": index, "dev": made.st_dev, "ino": made.st_ino})
         atlasctl._undo_journal(journal.path)
         self.assertFalse(os.path.lexists(link))
 

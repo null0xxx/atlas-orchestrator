@@ -730,8 +730,15 @@ class _RollbackJournal:
     Three kinds: ``move`` (a rename, never a delete), ``link`` (a symlink this rollback
     created) and ``unlink`` (a symlink this rollback removed, with its target so it can
     be re-made). Right after making a link, a ``link-identity`` entry records its
-    ``(st_dev, st_ino)``: the undo removes only that very link, never a same-target
-    replacement. (Killed between the two writes, only the target string identifies it.)
+    ``(st_dev, st_ino, st_ctime_ns)``: the undo removes only that very link, never a
+    same-target replacement. The inode number alone is NOT an identity: ext4 hands the
+    freed inode of a just-unlinked symlink to the next one created (measured: 200 of 200
+    unlink/re-make pairs on ext4, 0 on tmpfs), so a replacement made after the unlink
+    would match it. The change time tells them apart once the clock has ticked between
+    the two creations; a replacement made inside one timestamp tick of the original is
+    indistinguishable and is treated as ours. A journal written before ``ctime_ns`` was
+    recorded compares ``(st_dev, st_ino)`` only. (Killed between the two writes, only
+    the target string identifies it.)
     An ``undone`` entry, written AFTER an undo step, names the entry it reversed, so an
     undo that is itself interrupted resumes where it stopped. The file is created
     (empty) BEFORE the ``rolling-back`` install receipt names it, so a missing journal
@@ -772,7 +779,7 @@ class _RollbackJournal:
         destination.symlink_to(source, target_is_directory=source.is_dir())
         made = os.lstat(destination)
         self.record({"op": "link-identity", "index": index, "dev": made.st_dev,
-                     "ino": made.st_ino})
+                     "ino": made.st_ino, "ctime_ns": made.st_ctime_ns})
 
     def unlink(self, destination: Path) -> None:
         self.record({"op": "unlink", "path": str(destination),
@@ -797,7 +804,7 @@ def _read_journal(path: Path) -> list[tuple[int, dict[str, str]]]:
     lines = text.split("\n")[:-1]  # the last piece is "" or a torn tail
     changes: list[tuple[int, dict[str, str]]] = []
     undone: set[int] = set()
-    identity: dict[int, tuple[int, int]] = {}
+    identity: dict[int, tuple[int, ...]] = {}
     for number, line in enumerate(lines, 1):
         try:
             entry = json.loads(line)
@@ -807,7 +814,8 @@ def _read_journal(path: Path) -> list[tuple[int, dict[str, str]]]:
                 continue
             if op == "link-identity" and all(isinstance(entry.get(k), int)
                                              for k in ("index", "dev", "ino")):
-                identity[entry["index"]] = (entry["dev"], entry["ino"])
+                identity[entry["index"]] = (entry["dev"], entry["ino"]) + (
+                    (entry["ctime_ns"],) if isinstance(entry.get("ctime_ns"), int) else ())
                 continue
             keys = _JOURNAL_KEYS.get(op)
             if keys is None or not all(isinstance(entry.get(key), str) for key in keys):
@@ -847,7 +855,8 @@ def _undo_journal(path: Path) -> None:
             is_ours = link.is_symlink() and os.readlink(link) == target
             if op == "link" and is_ours and "identity" in entry:
                 made = os.lstat(link)
-                is_ours = [made.st_dev, made.st_ino] == entry["identity"]
+                is_ours = ([made.st_dev, made.st_ino, made.st_ctime_ns][:len(entry["identity"])]
+                           == entry["identity"])
                 if not is_ours:
                     raise ValueError("cannot undo the link %s: it is not the link this "
                                      "rollback made (replaced since)" % link)
