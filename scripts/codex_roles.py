@@ -244,9 +244,9 @@ KEEP_TRANSCRIPT_ENV = "ATLAS_CODEX_ROLE_TRANSCRIPTS"
 #: never ask the user, so it is never offered ``request_user_input``. MEASURED (B10 Codex
 #: ``unavailable`` phase on 62cba8e, codex 0.167.0-alpha.4.1): the root, started with these
 #: two switches, listed neither ``request_user_input`` nor ``request_user_input_async``
-#: (without them, run 20261112T162150Z, it listed both), while all nine children, started
+#: (without them -- candidate f89a1aa, run 20261112T162150Z-9333d942-codex -- it listed both), while all nine children, started
 #: with neither, listed ``functions.request_user_input`` in their rollout ``world_state``. The
-#: root's ``-c`` flags never reach a child (separate process, ``--ignore-user-config``), and a
+#: root's ``-c`` flags never reach a child (``-c`` belongs to the one process it is passed to), and a
 #: root-owned /etc/codex/requirements.toml ``[feature_requirements]
 #: default_mode_request_user_input = false`` did not remove it either. Both switches, because
 #: the root evidence cannot tell them apart (it set both at once). The binary's evidence

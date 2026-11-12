@@ -530,6 +530,10 @@ class TestRoleChildNoUserInput(unittest.TestCase):
             with self.subTest(role=role, key=key):
                 self.assertEqual(len([v for v in values if v.split("=", 1)[0].endswith(key)
                                       or v.split("=", 1)[0].endswith(key + ".enabled")]), 1, shown)
+        # Position, as the CHANGELOG states: right after ``features.hooks=false``, in this order.
+        h = argv.index("features.hooks=false")
+        with self.subTest(role=role, check="position"):
+            self.assertEqual(argv[h + 1:h + 5], ["-c", self.SWITCHES[0], "-c", self.SWITCHES[1]], shown)
         sandbox = argv[argv.index("-s") + 1]
         self.assertIn(role, self.SANDBOX[sandbox])
         return sandbox
