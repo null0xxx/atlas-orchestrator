@@ -12,17 +12,35 @@ from unittest.mock import patch
 
 from scripts import codex_roles
 
-# The measured B10 VM failure (candidate 23b4197): bubblewrap absent, so every shell
-# call inside the role child failed to launch its sandbox, while `codex exec` itself
-# exited 0 and the coder returned STATUS: INCOMPLETE.
-_BWRAP_ERR = 'sandbox launcher could not find bubblewrap'
+# B10 VM failure (candidate 23b4197): every shell call inside every role child failed to
+# start its sandbox, `codex exec` itself exited 0, and the coder returned STATUS:
+# INCOMPLETE. The event SHAPE below is the measured `codex exec --json` stream
+# (item.completed / command_execution / exit_code / aggregated_output). The failure TEXT is
+# NOT measured from a child: these are the failure strings the codex 0.166.0 binary carries.
+_SANDBOX_ERRORS = (
+    'failed to exec bundled bubblewrap /opt/codex/bwrap: No such file or directory',
+    'failed to exec system bubblewrap /usr/bin/bwrap: Permission denied',
+    "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.",
+    'bwrap: setting up uid map: Permission denied',
+)
+_BWRAP_ERR = _SANDBOX_ERRORS[0]
+#: Only a fallback warning in the binary -- the bundled bubblewrap is then used.
+_FALLBACK_WARNING = 'could not find bubblewrap on PATH; will use the bundled bubblewrap'
 
 
 def _cmd(command, exit_code, output):
     """One completed command item, in the `codex exec --json` event shape."""
-    return {'type': 'item.completed', 'item': {'id': 'item_%d' % abs(hash(command)), 'type': 'command_execution',
-            'command': command, 'aggregated_output': output, 'exit_code': exit_code,
-            'status': 'completed' if exit_code == 0 else 'failed'}}
+    return {'type': 'item.completed', 'item': {'id': 'cmd_%d' % abs(hash((command, output))),
+            'type': 'command_execution', 'command': command, 'aggregated_output': output,
+            'exit_code': exit_code, 'status': 'completed' if exit_code == 0 else 'failed'}}
+
+
+def _patch(path, status, **extra):
+    """One completed file_change item (`apply_patch`), in the same event shape."""
+    item = {'id': 'fc_%d' % abs(hash((path, status, tuple(extra.items())))), 'type': 'file_change',
+            'changes': [{'path': path, 'kind': 'update'}], 'status': status}
+    item.update(extra)
+    return {'type': 'item.completed', 'item': item}
 
 
 def _events(*items):
@@ -41,10 +59,12 @@ def _fake(message, stdout, rc=0, stderr=''):
 class TestRoleSandboxFailsClosed(unittest.TestCase):
     """A role child whose sandbox cannot start is a precondition failure, never a result."""
     CODER = 'Could not run anything.\nSTATUS: INCOMPLETE (bubblewrap unavailable)\n'
+    PLAN = json.dumps({'nodes': {}})
 
-    def _run(self, role, message, stdout, rc=0):
+    def _run(self, role, message, stdout, rc=0, stderr=''):
         with tempfile.TemporaryDirectory() as root:
-            with patch('scripts.codex_roles.subprocess.run', side_effect=_fake(message, stdout, rc)):
+            with patch('scripts.codex_roles.subprocess.run',
+                       side_effect=_fake(message, stdout, rc, stderr)):
                 return codex_roles.run_role(role, root, 'packet')
 
     def test_exit_zero_child_whose_commands_all_failed_to_sandbox_fails_closed(self):
@@ -54,15 +74,20 @@ class TestRoleSandboxFailsClosed(unittest.TestCase):
             self._run('elite-coder', self.CODER, stdout)
         self.assertIn('bubblewrap', str(ctx.exception))
 
+    def test_every_binary_sandbox_failure_phrase_fails_closed_on_any_nonzero_exit(self):
+        for text in _SANDBOX_ERRORS:
+            for rc in (1, 101, 127):
+                with self.subTest(text=text, rc=rc), self.assertRaises(codex_roles.RoleSandboxError):
+                    self._run('elite-coder', self.CODER, _events(_cmd('ls', rc, text)))
+
     def test_one_sandbox_launch_failure_among_healthy_commands_still_fails_closed(self):
-        stdout = _events(_cmd('cat a.py', 0, 'x = 1'), _cmd('pytest', 101, _BWRAP_ERR))
+        stdout = _events(_cmd('cat a.py', 0, 'x = 1'), _cmd('pytest', 1, _SANDBOX_ERRORS[3]))
         with self.assertRaises(codex_roles.RoleSandboxError):
             self._run('elite-coder', 'STATUS: COMPLETE\n', stdout)
 
     def test_read_only_role_with_valid_json_still_fails_closed(self):
-        msg = json.dumps({'nodes': {}})
         with self.assertRaises(codex_roles.RoleSandboxError):
-            self._run('planner', msg, _events(_cmd('ls', 101, _BWRAP_ERR)))
+            self._run('planner', self.PLAN, _events(_cmd('ls', 1, _SANDBOX_ERRORS[2])))
 
     def test_legacy_exec_command_end_event_shape_is_also_read(self):
         legacy = json.dumps({'id': '1', 'msg': {'type': 'exec_command_end', 'call_id': 'c',
@@ -71,24 +96,71 @@ class TestRoleSandboxFailsClosed(unittest.TestCase):
             self._run('elite-coder', self.CODER, legacy)
 
     def test_healthy_child_passes(self):
-        stdout = _events(_cmd('pytest -q', 0, '3 passed'))
+        stdout = _events(_cmd('pytest -q', 0, '3 passed'), _patch('calc.py', 'completed'))
         self.assertEqual(self._run('elite-coder', 'STATUS: COMPLETE\n', stdout), 'STATUS: COMPLETE\n')
 
-    def test_marker_text_from_a_successful_or_ordinary_failing_command_is_not_a_sandbox_failure(self):
-        # Reading a file that mentions the error (exit 0) or a red test (exit 1) is the
-        # target's own behaviour, not a sandbox that could not start.
-        stdout = _events(_cmd('grep -r bubblewrap tests', 0, 'tests/x.py: ' + _BWRAP_ERR),
-                         _cmd('pytest', 1, 'AssertionError: ' + _BWRAP_ERR))
+    def test_fallback_warning_and_text_read_by_a_successful_command_are_not_failures(self):
+        # The binary's "could not find bubblewrap on PATH" is a warning followed by the
+        # bundled bubblewrap; and a role that greps a file quoting a failure exits 0.
+        stdout = _events(_cmd('ls', 0, _FALLBACK_WARNING + '\nREADME.md'),
+                         _cmd('grep -r bubblewrap tests', 0, 'tests/x.py: ' + _BWRAP_ERR))
         self.assertEqual(self._run('elite-coder', 'STATUS: INCOMPLETE\n', stdout), 'STATUS: INCOMPLETE\n')
 
-    def test_exit_101_without_the_launcher_error_is_the_target_s_own_failure(self):
-        stdout = _events(_cmd('cargo test', 101, "thread 'main' panicked at src/lib.rs"))
+    def test_ordinary_nonzero_exits_are_the_target_s_own_failures(self):
+        # cargo exits 101 when a test fails -- including inside a crate named
+        # codex-linux-sandbox -- and a red suite exits 1; neither names a sandbox failure.
+        stdout = _events(_cmd('cargo test -p codex-linux-sandbox', 101,
+                              "thread 'main' panicked at codex-linux-sandbox/src/lib.rs\n"
+                              "test result: FAILED"),
+                         _cmd('pytest', 1, 'AssertionError: 2 != 3'))
         self.assertEqual(self._run('elite-coder', 'STATUS: INCOMPLETE\n', stdout), 'STATUS: INCOMPLETE\n')
+
+    def test_failed_file_change_with_a_permission_error_fails_closed(self):
+        for extra in ({'error': 'Permission denied (os error 13)'},
+                      {'message': 'Read-only file system (os error 30)'},
+                      {'error': 'patch rejected by sandbox: writing outside of the project'}):
+            with self.subTest(extra=extra), self.assertRaises(codex_roles.RoleSandboxError):
+                self._run('elite-coder', self.CODER,
+                          _events(_cmd('cat calc.py', 0, ''), _patch('calc.py', 'failed', **extra)))
+
+    def test_coder_whose_every_tool_item_failed_fails_closed(self):
+        # The measured coder: "the workspace rejected writes to both scoped files" -- no
+        # command event names the sandbox, and nothing it tried succeeded.
+        stdout = _events(_patch('calc.py', 'failed'), _patch('test_calc.py', 'failed'))
+        with self.assertRaises(codex_roles.RoleSandboxError) as ctx:
+            self._run('elite-coder', self.CODER, stdout)
+        self.assertIn('every tool call', str(ctx.exception))
+
+    def test_one_failed_patch_that_is_retried_is_not_a_precondition(self):
+        stdout = _events(_patch('calc.py', 'failed'), _patch('calc.py', 'completed'))
+        self.assertEqual(self._run('elite-coder', 'STATUS: COMPLETE\n', stdout), 'STATUS: COMPLETE\n')
+
+    def test_read_only_role_whose_every_command_failed_is_not_a_precondition(self):
+        # `rg` with no match exits 1 and a red suite exits 1: a read-only role may
+        # legitimately see only failures; its result is still schema-gated.
+        stdout = _events(_cmd('rg TODO', 1, ''), _cmd('pytest', 1, 'FAILED test_x'))
+        self.assertEqual(self._run('planner', self.PLAN, stdout), self.PLAN)
 
     def test_child_with_no_event_stream_fails_closed(self):
         for stdout in ('', 'diagnostics only\n'):
             with self.subTest(stdout=stdout), self.assertRaises(codex_roles.RoleSandboxError):
                 self._run('elite-coder', 'STATUS: COMPLETE\n', stdout)
+
+    def test_ordinary_launch_error_stays_a_failed_role_with_its_stderr(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            self._run('elite-coder', '', '', rc=1, stderr='error: unknown model gpt-x')
+        self.assertNotIsInstance(ctx.exception, codex_roles.RoleSandboxError)
+        self.assertIn('unknown model gpt-x', str(ctx.exception))
+        with tempfile.TemporaryDirectory() as root:
+            packet = Path(root, 'packet.txt'); packet.write_text('packet')
+            err = io.StringIO()
+            with patch('scripts.codex_roles.subprocess.run',
+                       side_effect=_fake('', '', 1, 'error: unknown model gpt-x')), \
+                    patch('sys.stdout', io.StringIO()), patch('sys.stderr', err):
+                rc = codex_roles.main(['elite-coder', '--review-root', root, '--packet', str(packet)])
+        self.assertEqual(rc, 1)
+        self.assertTrue(err.getvalue().startswith('ATLAS-CODEX-ROLE-FAILED: '), err.getvalue())
+        self.assertIn('unknown model gpt-x', err.getvalue())
 
     def test_cli_reports_precondition_failed_and_nonzero(self):
         stdout = _events(_cmd('ls', 101, _BWRAP_ERR))

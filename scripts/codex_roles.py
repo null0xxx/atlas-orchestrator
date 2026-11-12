@@ -43,22 +43,40 @@ exported session or one of its atlas-weave nodes (``<exported>/tasks/<node-id>``
 second id can never be minted silently inside one run.
 
 Role sandbox fail-closed (B10, measured defect on candidate 23b4197). In a VM without
-bubblewrap every shell call inside every role child failed to launch its sandbox
-(``sandbox launcher could not find bubblewrap``, exit 101) while ``codex exec`` itself
-exited 0 and the coder returned ``STATUS: INCOMPLETE``; the root then wrote the change
-itself. ``run_role`` now runs the child with ``--json`` and reads its event stream
-(``sandbox_launch_failures``, pure): any command event that exited
-``SANDBOX_LAUNCH_EXIT`` (101) with a sandbox-launcher error in its own output -- or a
-child that emitted no event at all, so its sandbox cannot be confirmed -- raises
-``RoleSandboxError``, which the CLI reports as ``ATLAS-PRECONDITION-FAILED`` (exit 2)
-and never prints the role's message. Both conditions are required for a command: exit
-101 alone is an ordinary Rust panic in the target, and the error text alone is a file
-the role read or a red test quoting it. The role's free-text STATUS line is never the
-signal. Both event shapes are read: ``item.completed`` / ``command_execution``
-(``aggregated_output``) and the older ``exec_command_end`` (``stdout``/``stderr``).
-UNMEASURED: the event schema is taken from the Codex CLI's documented ``--json`` stream,
-not from a live run; a model-free sandbox probe was not added because no ``codex
-sandbox`` invocation is verified in this repository.
+bubblewrap every shell call inside every role child failed to start its sandbox while
+``codex exec`` itself exited 0, the coder returned ``STATUS: INCOMPLETE`` ("the workspace
+rejected writes to both scoped files"), and the root then wrote the change itself.
+``run_role`` now runs the child with ``--json``. A nonzero child exit stays an ordinary
+failed role (``RuntimeError`` with the child's stderr). Only on exit 0 is the event stream
+read (``sandbox_failures``, pure); it raises ``RoleSandboxError`` -- reported by the CLI
+as ``ATLAS-PRECONDITION-FAILED``, exit 2, with no role message printed -- when:
+
+- the stream holds no JSON event at all, so no sandbox can be confirmed;
+- a command item exited nonzero (any status) with a sandbox-failure phrase in its own
+  output (``_SANDBOX_ERROR``): exec of the bundled/system bubblewrap failed, bubblewrap
+  needs user namespaces it cannot create, or ``bwrap:`` itself was denied (Ubuntu's
+  AppArmor userns restriction: ``setting up uid map: Permission denied``, exit 1). Exit
+  101 alone (cargo's red test, a Rust panic) and the text alone (a file the role read,
+  exit 0) never count, nor does the binary's ``could not find bubblewrap on PATH`` fallback
+  warning, after which the bundled bubblewrap is used;
+- a ``file_change`` (``apply_patch``) item failed with a denied-write phrase in its own text
+  (``_WRITE_DENIED``);
+- the role is ``elite-coder``, it attempted at least one ``file_change``, and none of its
+  tool calls (commands or file changes) succeeded. Commands alone never trip this rule:
+  ``rg`` with no match exits 1 and a red baseline suite exits 1 (cargo: 101), so any role
+  can honestly see only failing commands. Read-only roles are exempt from it entirely --
+  they make no file changes, and their result is still schema-gated below; a broken
+  sandbox is still caught for every role by the phrase rules.
+
+The role's free-text STATUS line is never the signal. Both event shapes are read:
+``item.completed`` with a ``command_execution`` (``exit_code``, ``aggregated_output``) or
+``file_change`` (``status``) item, and the older ``exec_command_end`` /
+``patch_apply_end`` messages. MEASURED: the ``item.completed`` / ``command_execution`` /
+``exit_code`` / ``aggregated_output`` shape, in the live B10 root event streams.
+UNMEASURED: the failure TEXT of a role child -- the B10 kit captured no child command
+output, so the phrases are the failure strings the codex 0.166.0 binary carries, plus the
+documented ``bwrap`` userns error -- and the text fields of a failed ``file_change``. A
+model-free sandbox probe is not added until a ``codex sandbox`` invocation is measured.
 """
 from __future__ import annotations
 
@@ -93,71 +111,120 @@ HOST = "codex"
 HOST_SESSION_ENV = "CODEX_THREAD_ID"
 
 
-#: Exit status of a command whose Codex sandbox launcher could not start (measured, B10).
-SANDBOX_LAUNCH_EXIT = 101
-#: A sandbox-launcher error in a command's own output (measured text: "sandbox launcher
-#: could not find bubblewrap").
-_LAUNCHER_ERROR = re.compile(r"sandbox launcher|could not find bubblewrap|codex-linux-sandbox",
-                             re.IGNORECASE)
+#: Sandbox-failure phrases in a failed command's own output. Source: the failure strings
+#: of the codex 0.166.0 binary, plus bubblewrap's own userns errors. UNMEASURED as the
+#: output of a live role child.
+_SANDBOX_ERROR = re.compile(
+    r"failed to (?:exec|open|read|clone|fork for) (?:bundled |system )?bubblewrap"
+    r"|bubblewrap and needs access to create user namespaces"
+    r"|cannot create the required user namespaces"
+    r"|bwrap: [^\n]*(?:permission denied|operation not permitted|no permissions|creating new namespace)"
+    r"|missing codex-linux-sandbox executable", re.IGNORECASE)
+#: A denied write in a failed ``file_change`` item's own text (or a sandbox phrase).
+_WRITE_DENIED = re.compile(r"permission denied|operation not permitted|read-only file system"
+                           r"|\bEACCES\b|\bEROFS\b|sandbox|rejected", re.IGNORECASE)
 _OUTPUT_FIELDS = ("aggregated_output", "formatted_output", "stdout", "stderr", "output")
+#: The one role that writes; only it is failed for "every tool call failed".
+WRITER = "elite-coder"
 
 
 class RoleSandboxError(RuntimeError):
     """The role child could not run its commands in its sandbox: a precondition failure."""
 
 
-def _command_events(value):
-    """Yield every dict in a decoded event carrying an integer ``exit_code``."""
+def _strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
     if isinstance(value, dict):
-        if isinstance(value.get("exit_code"), int) and not isinstance(value["exit_code"], bool):
-            yield value
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def _tool_result(value: dict):
+    """``(kind, ok, text, label)`` for a finished tool-call dict, else ``None``."""
+    code = value.get("exit_code")
+    if isinstance(code, int) and not isinstance(code, bool):
+        text = "\n".join(str(value[k]) for k in _OUTPUT_FIELDS if isinstance(value.get(k), str))
+        return "command", code == 0, text, "%r exited %d" % (value.get("command", "<command>"), code)
+    kind = value.get("type")
+    if kind == "file_change" and value.get("status") in ("completed", "failed"):
+        ok = value["status"] == "completed"
+    elif kind == "patch_apply_end" and isinstance(value.get("success"), bool):
+        ok = value["success"]
+    else:
+        return None
+    paths = [c.get("path") for c in value.get("changes", []) if isinstance(c, dict)] \
+        if isinstance(value.get("changes"), list) else []
+    return "file_change", ok, "\n".join(_strings(value)), "file change %s failed" % (paths or "")
+
+
+def _tool_results(value, out: dict) -> None:
+    """Collect every finished tool call in a decoded event; a later event for the same id wins."""
+    if isinstance(value, dict):
+        result = _tool_result(value)
+        if result is not None:
+            key = value.get("id") or value.get("call_id") or len(out)
+            out[(result[0], key)] = result
+            return
         for child in value.values():
-            yield from _command_events(child)
+            _tool_results(child, out)
     elif isinstance(value, list):
         for child in value:
-            yield from _command_events(child)
+            _tool_results(child, out)
 
 
-def sandbox_launch_failures(stdout: str) -> list[str] | None:
-    """Commands in a ``codex exec --json`` stream whose sandbox could not start.
+def _excerpt(text: str, match: re.Match) -> str:
+    start = text.rfind("\n", 0, match.start()) + 1
+    end = text.find("\n", match.end())
+    return text[start:end if end >= 0 else None].strip()[:200]
+
+
+def sandbox_failures(stdout: str, role: str) -> list[str] | None:
+    """Why a ``codex exec --json`` stream shows a role child that could not work.
 
     Returns ``None`` when the stream holds no JSON event at all (nothing can be
-    confirmed), else one description per failed command (empty: healthy). A command
-    counts only when it exited ``SANDBOX_LAUNCH_EXIT`` AND its own output names the
-    sandbox launcher. Pure.
+    confirmed), else one description per finding (empty: healthy). The rules are in the
+    module docstring. Pure.
     """
-    events, failed = 0, []
+    events, results = 0, {}
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(event, dict):
+        if isinstance(event, dict):
+            events += 1
+            _tool_results(event, results)
+    if not events:
+        return None
+    failed = []
+    for kind, ok, text, label in results.values():
+        if ok:
             continue
-        events += 1
-        for item in _command_events(event):
-            output = "\n".join(str(item[k]) for k in _OUTPUT_FIELDS if isinstance(item.get(k), str))
-            match = _LAUNCHER_ERROR.search(output)
-            if item["exit_code"] == SANDBOX_LAUNCH_EXIT and match:
-                start = output.rfind("\n", 0, match.start()) + 1
-                end = output.find("\n", match.end())
-                failed.append("%r exited %d: %s" % (item.get("command", "<command>"), item["exit_code"],
-                                                    output[start:end if end >= 0 else None].strip()[:200]))
-    return failed if events else None
+        match = _SANDBOX_ERROR.search(text) or (kind == "file_change" and _WRITE_DENIED.search(text))
+        if match:
+            failed.append("%s: %s" % (label, _excerpt(text, match)))
+    writes = [r for r in results.values() if r[0] == "file_change"]
+    if role == WRITER and writes and not any(r[1] for r in results.values()):
+        failed.append("every tool call (%d, %d of them file changes) failed and none succeeded"
+                      % (len(results), len(writes)))
+    return failed
 
 
 def _check_sandbox(role: str, stdout: str) -> None:
     """Raise ``RoleSandboxError`` unless the child's event stream shows a working sandbox."""
-    failed = sandbox_launch_failures(stdout)
+    failed = sandbox_failures(stdout, role)
     if failed is None:
         raise RoleSandboxError(
             "Codex role %s emitted no --json event stream, so its sandbox cannot be confirmed; "
             "no role result is accepted" % role)
     if failed:
         raise RoleSandboxError(
-            "the Codex %s child could not start its command sandbox (%d command(s), first: %s); "
-            "install the host's sandbox prerequisite (bubblewrap on Linux) and start a new run"
-            % (role, len(failed), failed[0]))
+            "the Codex %s child could not run its tool calls in its sandbox (%d finding(s), "
+            "first: %s); make the host's sandbox work (on Linux: bubblewrap and unprivileged "
+            "user namespaces) and start a new run" % (role, len(failed), failed[0]))
 
 
 def command(role: str, review_root: str, model: str | None = None,
@@ -318,12 +385,12 @@ def run_role(role: str, review_root: str, packet: str, model: str | None = None,
         args.extend(["--json", "--output-last-message", str(final), "-"])
         proc = subprocess.run(args, input=packet, text=True, capture_output=True,
                               env=env, timeout=timeout_s, check=False)
-        # Before the exit status and the message: an exit-0 child whose commands never
-        # ran is the measured B10 failure, and its message must never reach the root.
-        _check_sandbox(role, proc.stdout or "")
         if proc.returncode:
             raise RuntimeError("Codex role failed (exit %s): %s" %
                                (proc.returncode, proc.stderr[-1000:]))
+        # Before the message: an exit-0 child whose tool calls never ran is the measured
+        # B10 failure, and its message must never reach the root.
+        _check_sandbox(role, proc.stdout or "")
         message = final.read_text(encoding="utf-8-sig")
         if not message.strip():
             raise ValueError("Codex role returned an empty final message")

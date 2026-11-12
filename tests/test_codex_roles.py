@@ -276,9 +276,14 @@ class TestRenderedCodexBindingRoleSeparation(unittest.TestCase):
             with self.subTest(skill=skill):
                 binding = " ".join(self._binding(skill).split())
                 self.assertIn("**Only roles write the change (binding, B10).**", binding)
-                self.assertIn("NEVER write, create or edit a file under `review_root` or the "
-                              "target repository", binding)
+                self.assertIn("NEVER author source or test content under `review_root` or in "
+                              "the target repository", binding)
                 self.assertIn("`apply_patch`", binding)
+                # The root's own prescribed operations stay allowed (review finding 4).
+                for exempt in ("`git worktree add`", "checkpoint", "`git reset --hard`",
+                               "reproduction", "`.atlas/` ledger"):
+                    self.assertIn(exempt, binding)
+                self.assertNotIn("NEVER write, create or edit a file", binding)
                 self.assertIn("`STATUS: INCOMPLETE`", binding)
                 self.assertIn("ends the pass UNVERIFIED or forces a REFINE pass", binding)
                 self.assertIn("never redo the role's work yourself", binding)

@@ -52,13 +52,17 @@ id and its isolated Python environment:
    thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
    same id back; without it every call mints a fresh id, which then reads as a new session
    to `/atlas-resume`.
-5. **Only roles write the change (binding, B10).** You -- the root -- NEVER write, create or
-   edit a file under `review_root` or the target repository, whether by `apply_patch`, a shell
-   command or any other means; every change there is made by the `elite-coder` role child
-   through `run_codex_role`. Your own writes are the packet scratch files outside
-   `review_root` and the run's ledger through the `core` wrapper. Measured on Codex: with
-   every role sandbox broken, a root that "finished the work" itself shipped a VERIFIED
-   change no coder wrote.
+5. **Only roles write the change (binding, B10).** You -- the root -- NEVER author source or
+   test content under `review_root` or in the target repository, whether by `apply_patch`, a
+   shell command or any other means; every line of the change is written by the
+   `elite-coder` role child through `run_codex_role`. Exempt are only the root's own
+   operations this skill prescribes, run exactly as written: the packet scratch files
+   outside `review_root`, the `.atlas/` ledger through the `core` wrapper, creating
+   `review_root` (`git worktree add`), the checkpoint refs (`git commit --no-verify` or a
+   recorded `git stash create`), the sanctioned manual rollback (`git reset --hard` through
+   the rollback driver) and the coder-fallback reproduction. None of them may add or change
+   the content of the change. Measured on Codex: with every role sandbox broken, a root
+   that "finished the work" itself shipped a VERIFIED change no coder wrote.
    - A role call that prints `ATLAS-PRECONDITION-FAILED` (its child could not start its
      command sandbox, e.g. bubblewrap is missing) is a terminal abort: stop the run, report
      that line verbatim, and never redo the role's work yourself. Any other failed role call
