@@ -256,6 +256,55 @@ class TestRenderedCodexBindingBootstraps(unittest.TestCase):
         self.assertEqual(len(_weave_node_commands(text)), 1)
 
 
+class TestRenderedCodexBindingRoleSeparation(unittest.TestCase):
+    """B10 (candidate 23b4197): an INCOMPLETE coder and a role child that could not start
+    its sandbox left the root improvising -- it wrote the change itself with apply_patch and
+    one run ended VERIFIED on code no coder wrote. Every Codex binding now forbids that."""
+
+    def _binding(self, skill: str) -> str:
+        text = _rendered(skill)
+        start = text.index("## Codex host bindings")
+        return text[start:text.index("`run_codex_role(", start)]
+
+    def _runner(self, skill: str) -> str:
+        text = _rendered(skill)
+        start = text.index("`run_codex_role(role=..., prompt=...)` below denotes")
+        return text[start:text.index("\n\n", start)]
+
+    def test_every_codex_binding_forbids_root_authored_changes(self):
+        for skill in ("atlas", "atlas-weave", "atlas-resume"):
+            with self.subTest(skill=skill):
+                binding = " ".join(self._binding(skill).split())
+                self.assertIn("**Only roles write the change (binding, B10).**", binding)
+                self.assertIn("NEVER author source or test content under `review_root` or in "
+                              "the target repository", binding)
+                self.assertIn("`apply_patch`", binding)
+                # The root's own prescribed operations stay allowed (review finding 4).
+                for exempt in ("`git worktree add`", "checkpoint", "`git reset --hard`",
+                               "reproduction", "`.atlas/` ledger"):
+                    self.assertIn(exempt, binding)
+                self.assertNotIn("NEVER write, create or edit a file", binding)
+                self.assertIn("`STATUS: INCOMPLETE`", binding)
+                self.assertIn("ends the pass UNVERIFIED or forces a REFINE pass", binding)
+                self.assertIn("never redo the role's work yourself", binding)
+
+    def test_every_codex_runner_names_the_sandbox_precondition_abort(self):
+        for skill in ("atlas", "atlas-weave", "atlas-resume"):
+            with self.subTest(skill=skill):
+                runner = " ".join(self._runner(skill).split())
+                self.assertIn("a nonzero exit is a failed role", runner)
+                self.assertIn("`ATLAS-PRECONDITION-FAILED`", runner)
+                self.assertIn("terminal abort", runner)
+
+    def test_rule_is_codex_only(self):
+        for host in ("claude", "opencode"):
+            profile = hostbundle.load_profile(hostbundle.default_profile_path(host))
+            for path, data in hostbundle.build(_REPO, profile).items():
+                if path.endswith("SKILL.md"):
+                    with self.subTest(host=host, path=path):
+                        self.assertNotIn(b"Only roles write the change", data)
+
+
 def _weave_node_commands(text: str) -> list[str]:
     """The backticked node-scoped ``core`` example the rendered weave binding ships."""
     return re.findall(r'`(python3 -I "\$ATLAS_PLUGIN_ROOT/scripts/codex_roles\.py" core '
