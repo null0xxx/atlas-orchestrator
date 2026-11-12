@@ -41,12 +41,31 @@ measured ``/atlas`` run aborted at the INIT guard with ``$ATLAS_SESSION_ID is em
 never started) an empty or unsafe id and an ``--run-id`` naming any run other than the
 exported session or one of its atlas-weave nodes (``<exported>/tasks/<node-id>``), so a
 second id can never be minted silently inside one run.
+
+Role sandbox fail-closed (B10, measured defect on candidate 23b4197). In a VM without
+bubblewrap every shell call inside every role child failed to launch its sandbox
+(``sandbox launcher could not find bubblewrap``, exit 101) while ``codex exec`` itself
+exited 0 and the coder returned ``STATUS: INCOMPLETE``; the root then wrote the change
+itself. ``run_role`` now runs the child with ``--json`` and reads its event stream
+(``sandbox_launch_failures``, pure): any command event that exited
+``SANDBOX_LAUNCH_EXIT`` (101) with a sandbox-launcher error in its own output -- or a
+child that emitted no event at all, so its sandbox cannot be confirmed -- raises
+``RoleSandboxError``, which the CLI reports as ``ATLAS-PRECONDITION-FAILED`` (exit 2)
+and never prints the role's message. Both conditions are required for a command: exit
+101 alone is an ordinary Rust panic in the target, and the error text alone is a file
+the role read or a red test quoting it. The role's free-text STATUS line is never the
+signal. Both event shapes are read: ``item.completed`` / ``command_execution``
+(``aggregated_output``) and the older ``exec_command_end`` (``stdout``/``stderr``).
+UNMEASURED: the event schema is taken from the Codex CLI's documented ``--json`` stream,
+not from a live run; a model-free sandbox probe was not added because no ``codex
+sandbox`` invocation is verified in this repository.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,6 +91,73 @@ HOST = "codex"
 #: current thread (mirrors ``pluginroot.HOST_SESSION_ENV`` for Antigravity). Found as a
 #: string in the Codex binary; its presence inside a live run is UNMEASURED.
 HOST_SESSION_ENV = "CODEX_THREAD_ID"
+
+
+#: Exit status of a command whose Codex sandbox launcher could not start (measured, B10).
+SANDBOX_LAUNCH_EXIT = 101
+#: A sandbox-launcher error in a command's own output (measured text: "sandbox launcher
+#: could not find bubblewrap").
+_LAUNCHER_ERROR = re.compile(r"sandbox launcher|could not find bubblewrap|codex-linux-sandbox",
+                             re.IGNORECASE)
+_OUTPUT_FIELDS = ("aggregated_output", "formatted_output", "stdout", "stderr", "output")
+
+
+class RoleSandboxError(RuntimeError):
+    """The role child could not run its commands in its sandbox: a precondition failure."""
+
+
+def _command_events(value):
+    """Yield every dict in a decoded event carrying an integer ``exit_code``."""
+    if isinstance(value, dict):
+        if isinstance(value.get("exit_code"), int) and not isinstance(value["exit_code"], bool):
+            yield value
+        for child in value.values():
+            yield from _command_events(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _command_events(child)
+
+
+def sandbox_launch_failures(stdout: str) -> list[str] | None:
+    """Commands in a ``codex exec --json`` stream whose sandbox could not start.
+
+    Returns ``None`` when the stream holds no JSON event at all (nothing can be
+    confirmed), else one description per failed command (empty: healthy). A command
+    counts only when it exited ``SANDBOX_LAUNCH_EXIT`` AND its own output names the
+    sandbox launcher. Pure.
+    """
+    events, failed = 0, []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        events += 1
+        for item in _command_events(event):
+            output = "\n".join(str(item[k]) for k in _OUTPUT_FIELDS if isinstance(item.get(k), str))
+            match = _LAUNCHER_ERROR.search(output)
+            if item["exit_code"] == SANDBOX_LAUNCH_EXIT and match:
+                start = output.rfind("\n", 0, match.start()) + 1
+                end = output.find("\n", match.end())
+                failed.append("%r exited %d: %s" % (item.get("command", "<command>"), item["exit_code"],
+                                                    output[start:end if end >= 0 else None].strip()[:200]))
+    return failed if events else None
+
+
+def _check_sandbox(role: str, stdout: str) -> None:
+    """Raise ``RoleSandboxError`` unless the child's event stream shows a working sandbox."""
+    failed = sandbox_launch_failures(stdout)
+    if failed is None:
+        raise RoleSandboxError(
+            "Codex role %s emitted no --json event stream, so its sandbox cannot be confirmed; "
+            "no role result is accepted" % role)
+    if failed:
+        raise RoleSandboxError(
+            "the Codex %s child could not start its command sandbox (%d command(s), first: %s); "
+            "install the host's sandbox prerequisite (bubblewrap on Linux) and start a new run"
+            % (role, len(failed), failed[0]))
 
 
 def command(role: str, review_root: str, model: str | None = None,
@@ -229,9 +315,12 @@ def run_role(role: str, review_root: str, packet: str, model: str | None = None,
     with tempfile.TemporaryDirectory(prefix="atlas-codex-role-") as scratch:
         final = Path(scratch) / "final.txt"
         args = command(role, str(root), model, effort)
-        args.extend(["--output-last-message", str(final), "-"])
+        args.extend(["--json", "--output-last-message", str(final), "-"])
         proc = subprocess.run(args, input=packet, text=True, capture_output=True,
                               env=env, timeout=timeout_s, check=False)
+        # Before the exit status and the message: an exit-0 child whose commands never
+        # ran is the measured B10 failure, and its message must never reach the root.
+        _check_sandbox(role, proc.stdout or "")
         if proc.returncode:
             raise RuntimeError("Codex role failed (exit %s): %s" %
                                (proc.returncode, proc.stderr[-1000:]))
@@ -299,6 +388,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             packet = Path(args.packet).read_text(encoding="utf-8-sig")
             sys.stdout.write(run_role(args.role, args.review_root, packet, model, effort, args.timeout))
+        except RoleSandboxError as exc:
+            sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % exc)
+            return 2
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
             sys.stderr.write("ATLAS-CODEX-ROLE-FAILED: %s\n" % exc)
             return 1

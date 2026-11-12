@@ -12,6 +12,96 @@ from unittest.mock import patch
 
 from scripts import codex_roles
 
+# The measured B10 VM failure (candidate 23b4197): bubblewrap absent, so every shell
+# call inside the role child failed to launch its sandbox, while `codex exec` itself
+# exited 0 and the coder returned STATUS: INCOMPLETE.
+_BWRAP_ERR = 'sandbox launcher could not find bubblewrap'
+
+
+def _cmd(command, exit_code, output):
+    """One completed command item, in the `codex exec --json` event shape."""
+    return {'type': 'item.completed', 'item': {'id': 'item_%d' % abs(hash(command)), 'type': 'command_execution',
+            'command': command, 'aggregated_output': output, 'exit_code': exit_code,
+            'status': 'completed' if exit_code == 0 else 'failed'}}
+
+
+def _events(*items):
+    lines = [{'type': 'thread.started', 'thread_id': 't-1'}, {'type': 'turn.started'}, *items,
+             {'type': 'turn.completed', 'usage': {}}]
+    return ''.join(json.dumps(x) + '\n' for x in lines)
+
+
+def _fake(message, stdout, rc=0, stderr=''):
+    def child(args, **kwargs):
+        Path(args[args.index('--output-last-message') + 1]).write_text(message)
+        return subprocess.CompletedProcess(args, rc, stdout, stderr)
+    return child
+
+
+class TestRoleSandboxFailsClosed(unittest.TestCase):
+    """A role child whose sandbox cannot start is a precondition failure, never a result."""
+    CODER = 'Could not run anything.\nSTATUS: INCOMPLETE (bubblewrap unavailable)\n'
+
+    def _run(self, role, message, stdout, rc=0):
+        with tempfile.TemporaryDirectory() as root:
+            with patch('scripts.codex_roles.subprocess.run', side_effect=_fake(message, stdout, rc)):
+                return codex_roles.run_role(role, root, 'packet')
+
+    def test_exit_zero_child_whose_commands_all_failed_to_sandbox_fails_closed(self):
+        stdout = _events(_cmd("bash -lc 'ls'", 101, _BWRAP_ERR),
+                         _cmd("bash -lc 'python3 -m pytest'", 101, _BWRAP_ERR + '\n'))
+        with self.assertRaises(codex_roles.RoleSandboxError) as ctx:
+            self._run('elite-coder', self.CODER, stdout)
+        self.assertIn('bubblewrap', str(ctx.exception))
+
+    def test_one_sandbox_launch_failure_among_healthy_commands_still_fails_closed(self):
+        stdout = _events(_cmd('cat a.py', 0, 'x = 1'), _cmd('pytest', 101, _BWRAP_ERR))
+        with self.assertRaises(codex_roles.RoleSandboxError):
+            self._run('elite-coder', 'STATUS: COMPLETE\n', stdout)
+
+    def test_read_only_role_with_valid_json_still_fails_closed(self):
+        msg = json.dumps({'nodes': {}})
+        with self.assertRaises(codex_roles.RoleSandboxError):
+            self._run('planner', msg, _events(_cmd('ls', 101, _BWRAP_ERR)))
+
+    def test_legacy_exec_command_end_event_shape_is_also_read(self):
+        legacy = json.dumps({'id': '1', 'msg': {'type': 'exec_command_end', 'call_id': 'c',
+                             'stdout': '', 'stderr': _BWRAP_ERR, 'exit_code': 101}}) + '\n'
+        with self.assertRaises(codex_roles.RoleSandboxError):
+            self._run('elite-coder', self.CODER, legacy)
+
+    def test_healthy_child_passes(self):
+        stdout = _events(_cmd('pytest -q', 0, '3 passed'))
+        self.assertEqual(self._run('elite-coder', 'STATUS: COMPLETE\n', stdout), 'STATUS: COMPLETE\n')
+
+    def test_marker_text_from_a_successful_or_ordinary_failing_command_is_not_a_sandbox_failure(self):
+        # Reading a file that mentions the error (exit 0) or a red test (exit 1) is the
+        # target's own behaviour, not a sandbox that could not start.
+        stdout = _events(_cmd('grep -r bubblewrap tests', 0, 'tests/x.py: ' + _BWRAP_ERR),
+                         _cmd('pytest', 1, 'AssertionError: ' + _BWRAP_ERR))
+        self.assertEqual(self._run('elite-coder', 'STATUS: INCOMPLETE\n', stdout), 'STATUS: INCOMPLETE\n')
+
+    def test_exit_101_without_the_launcher_error_is_the_target_s_own_failure(self):
+        stdout = _events(_cmd('cargo test', 101, "thread 'main' panicked at src/lib.rs"))
+        self.assertEqual(self._run('elite-coder', 'STATUS: INCOMPLETE\n', stdout), 'STATUS: INCOMPLETE\n')
+
+    def test_child_with_no_event_stream_fails_closed(self):
+        for stdout in ('', 'diagnostics only\n'):
+            with self.subTest(stdout=stdout), self.assertRaises(codex_roles.RoleSandboxError):
+                self._run('elite-coder', 'STATUS: COMPLETE\n', stdout)
+
+    def test_cli_reports_precondition_failed_and_nonzero(self):
+        stdout = _events(_cmd('ls', 101, _BWRAP_ERR))
+        with tempfile.TemporaryDirectory() as root:
+            packet = Path(root, 'packet.txt'); packet.write_text('packet')
+            out, err = io.StringIO(), io.StringIO()
+            with patch('scripts.codex_roles.subprocess.run', side_effect=_fake(self.CODER, stdout)), \
+                    patch('sys.stdout', out), patch('sys.stderr', err):
+                rc = codex_roles.main(['elite-coder', '--review-root', root, '--packet', str(packet)])
+        self.assertEqual(rc, 2)
+        self.assertTrue(err.getvalue().startswith('ATLAS-PRECONDITION-FAILED: '), err.getvalue())
+        self.assertEqual(out.getvalue(), '', 'no role message may reach the root')
+
 
 class TestExecution(unittest.TestCase):
     def _child(self, message, rc=0):
@@ -22,7 +112,8 @@ class TestExecution(unittest.TestCase):
             self.assertNotIn('OPENAI_API_KEY', kwargs['env'])
             self.assertEqual(args[args.index('-m')+1], 'gpt-5.6-sol')
             self.assertIn('model_reasoning_effort="high"',args)
-            return subprocess.CompletedProcess(args, rc, 'diagnostics only', 'failure')
+            self.assertIn('--json', args)
+            return subprocess.CompletedProcess(args, rc, _events(_cmd('pytest -q', 0, '1 passed')), 'failure')
         return child
 
     def test_final_only_and_critic_schema(self):
