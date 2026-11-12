@@ -437,7 +437,7 @@ class TestTheShippedPresnapBlocks(unittest.TestCase):
 
     def _step2a_fragment(self, rel):
         (body,) = [b for b in _skill_bodies(rel) if "full_paths_pre_build" in b
-                   and "runcheck.json" in b]
+                   and "det_evidence.json" in b]
         start = body.index('_baseline = (st.get("baseline_sha")')
         end = body.index('try:\n    ctxstore.write_artifact_confined(".atlas", run, "full_paths.json"')
         prelude = ("import json\nfrom scripts import ctxstore, presnap, difftool\n"

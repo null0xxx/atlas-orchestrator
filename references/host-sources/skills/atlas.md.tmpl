@@ -1473,7 +1473,7 @@ critics also receive.
 <!-- atlas-host-end -->
 
 <!-- atlas-host: claude -->
-> **Why this must never be one synchronous `Bash` call.** `runcheck.run` below is invoked with
+> **Why this must never be one synchronous `Bash` call.** `runcheck.run` (inside `doesitrun.run_lens5` below) is invoked with
 > `timeout_s=1500` (25 minutes) — its OWN internal wall-clock budget for the target's `verify_cmd`,
 > enforced by `runcheck`'s own process-group kill. The `Bash` tool's per-call ceiling (2 minutes
 > default, 10 minutes max) is strictly BELOW that 1500s budget. Run this block as one plain
@@ -1496,7 +1496,7 @@ Inspect the process exit status and then the atomic evidence artifact. Do not
 interpret a pending session as timeout or launch another copy.
 <!-- atlas-host: opencode -->
 > **Why this MUST be one synchronous `Bash` call with the explicit maximum timeout.**
-> `runcheck.run` below is invoked with `timeout_s=1500` (25 minutes) — its OWN internal wall-clock
+> `runcheck.run` (inside `doesitrun.run_lens5` below) is invoked with `timeout_s=1500` (25 minutes) — its OWN internal wall-clock
 > budget for the target's `verify_cmd`, enforced by `runcheck`'s own process-group kill. opencode's
 > `Bash` tool is synchronous: there is no background-then-poll pattern, and its per-call
 > timeout is explicit and capped at `600000` ms (10 minutes — the tool's documented maximum;
@@ -1526,7 +1526,7 @@ python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - 
 <!-- atlas-host-end -->
 import json, pathlib
 from scripts import ctxstore, runcheck, astlens, syntaxlens, quality, reqcoverage, pathcheck, check_artifact_naming, sast, lintlens, presnap
-from scripts import difftool
+from scripts import difftool, doesitrun
 run = "$ATLAS_SESSION_ID"
 st = ctxstore.get_state(".atlas", run)
 review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
@@ -1606,24 +1606,13 @@ except Exception as _e:
 # Lens 5 DOES-IT-RUN -- fully deterministic, root exec_command, mem-capped + hard timeout. cwd = review_root
 <!-- atlas-host-end -->
 # so it exercises the coder's ACTUAL tree, not the untouched main checkout.
-cmd = runcheck.discover_verify_cmd(st.get("verify_cmd", ""), review_root)
-rc = runcheck.run(cmd, review_root, timeout_s=1500, mem_limit_mb=2048)
-ctxstore.write_artifact(".atlas", run, "runcheck.json", rc)
-
-# B5 (#44): Red-to-green differential for test-first evidence (advisory, never blocks the gate)
-try:
-    from scripts import redgreen
-    redgreen.execute_differential_pipeline(
-        st,
-        session_id=run,
-        repo_root=".",
-        change_root=review_root,
-        baseline_sha=st.get("baseline_sha"),
-        base_dir=".atlas",
-        test_cmd=cmd,
-    )
-except Exception:
-    pass
+# P4: ONE call writes runcheck.json and then ALWAYS attempts the B5 (#44) red-to-green
+# differential (advisory: its failure never blocks the gate or changes rc). Never split
+# it back into runcheck + redgreen: a condensed Step 2a that kept only runcheck is the
+# measured way redgreen.json and the tdd observed record went missing.
+_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".",
+                             timeout_s=1500, mem_limit_mb=2048)
+cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
 
 # Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
 config = {"debug_tokens": st.get("debug_tokens", []), "test_glob": st.get("test_glob", "")}
@@ -1695,7 +1684,7 @@ print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": do
                   "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
                   "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
                   "astlens": len(astlens_defects), "syntaxlens": len(syntaxlens_defects),
-                  "lintlens": len(lintlens_advisory)}))
+                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"]}))
 PY
 ```
 <!-- atlas-host: claude -->
