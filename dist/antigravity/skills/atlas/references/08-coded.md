@@ -12,8 +12,8 @@
   from scripts import ctxstore, presnap
   run = "$ATLAS_SESSION_ID"
   root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-  kept = (ctxstore.read_artifact(".atlas", run, "presnap_before") or "").strip()
-  kept_files = ctxstore.read_artifact(".atlas", run, "presnap_files_before.json")
+  # P3: a fresh run has written neither record yet; an absent one is "not taken", never a crash
+  kept, kept_files = presnap.recorded_before(".atlas", run)
   if kept or isinstance(kept_files, dict):
       print("PRESNAP_BEFORE KEPT")
   else:

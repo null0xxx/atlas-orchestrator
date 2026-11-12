@@ -206,7 +206,9 @@ _baseline = (st.get("baseline_sha") or "").strip()
 # sides and cancels. A DELETION by the coder still survives -- A6 proved losing that
 # is a false green. Any failure returns None and the original path below runs
 # unchanged, so this can only ever NARROW a finding set, never substitute for it.
-_snap_before = (ctxstore.read_artifact(".atlas", run, "presnap_before") or "").strip()
+# P3: either record may be absent (a failed snapshot, a skipped CODED step); that is
+# "no evidence" and takes the original path below, never a FileNotFoundError.
+_snap_before, _fs_before = presnap.recorded_before(".atlas", run)
 _snap_after = presnap.snapshot(review_root) if _snap_before else None
 _snap_paths = (presnap.changed(_snap_before, _snap_after, review_root)
                if _snap_after else None)
@@ -219,7 +221,6 @@ if _snap_paths is None:
     # scope-for-review from scope-for-writing, which R4 proposed and THE ONE
     # GUARANTEE disqualifies: it closes the hole that made the proposal look
     # attractive.
-    _fs_before = ctxstore.read_artifact(".atlas", run, "presnap_files_before.json")
     _snap_paths = (presnap.changed_files_between(
                        _fs_before, presnap.snapshot_files(review_root))
                    if isinstance(_fs_before, dict) else None)
