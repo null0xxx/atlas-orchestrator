@@ -79,7 +79,10 @@ id and its isolated Python environment:
    Python source names `$ATLAS_SESSION_ID`, write the literal session id from your
    environment line instead (a short, quote-free `cx-` token).
 4. After a resume or a compaction in the same conversation, reuse the environment line
-   already in this conversation. Run `env` again only in a new conversation that holds none.
+   already in this conversation. If it is gone, run `env` again: when Codex provides its
+   thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
+   same id back; without it every call mints a fresh id, which then reads as a new session
+   to `/atlas-resume`.
 <!-- atlas-host: opencode -->
 Runs on **opencode** (this is the opencode port of the atlas-orchestrator plugin; the original ran on
 Claude Code `2.1.235` — see `references/claude-agent-dispatch.md` for the Phase A live-probe
@@ -168,8 +171,15 @@ end the turn awaiting the answer. A missing user interaction tool is never impli
 Persistence base is always .atlas in the target, including non-git targets.
 
 For each ready node, the sole root executes the complete inner atlas stages with
-the hierarchical run id <outer-id>/tasks/<node-id> and its isolated review worktree.
-The node's INIT calls `ctxstore.start_run(".atlas", "<outer-id>/tasks/<node-id>", packet)`,
+the node run id `$ATLAS_SESSION_ID/tasks/<node-id>` and its isolated review worktree.
+Inside a node's inner stages that node run id replaces rule 3's `$ATLAS_SESSION_ID` for
+every `<run-id>`: write `"$ATLAS_SESSION_ID/tasks/<node-id>"` in shell words, including
+`core --run-id`, and the literal `<session id>/tasks/<node-id>` wherever the inner Python
+source names `$ATLAS_SESSION_ID`, e.g.
+`python3 -I "$ATLAS_PLUGIN_ROOT/scripts/codex_roles.py" core --run-id "$ATLAS_SESSION_ID/tasks/<node-id>" -- -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID/tasks/<node-id>"`.
+`core` accepts only the exported id or `<exported id>/tasks/<node-id>` with one safe
+node id, and refuses every other id with `ATLAS-PRECONDITION-FAILED`.
+The node's INIT calls `ctxstore.start_run(".atlas", "<session id>/tasks/<node-id>", packet)`,
 which creates the child under the active root run and never moves the session pointer (A1).
 It launches the node's coder and critics through the same runner; it never asks a
 child orchestrator to spawn another agent. Keep at most three role/build processes

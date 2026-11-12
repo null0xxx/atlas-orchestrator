@@ -48,7 +48,10 @@ id and its isolated Python environment:
    Python source names `$ATLAS_SESSION_ID`, write the literal session id from your
    environment line instead (a short, quote-free `cx-` token).
 4. After a resume or a compaction in the same conversation, reuse the environment line
-   already in this conversation. Run `env` again only in a new conversation that holds none.
+   already in this conversation. If it is gone, run `env` again: when Codex provides its
+   thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
+   same id back; without it every call mints a fresh id, which then reads as a new session
+   to `/atlas-resume`.
 
 For EVERY shared Python invocation below, replace the command's `python3` prefix with:
 `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" --`,
@@ -152,9 +155,9 @@ refine-pass counter).
             "-- an untrusted target repo can replace atlas's own modules."
             % sys.version_info[:2])
       raise SystemExit(2)
-  # FAIL CLOSED on a missing run id. The INIT-stage export (see the platform-facts
-  # section) leaves ATLAS_SESSION_ID unset whenever the export line did not run in
-  # this shell session (or both uuidgen and /proc/sys/kernel/random/uuid failed).
+  # FAIL CLOSED on a missing run id. ATLAS_SESSION_ID is unset in this shell whenever
+  # the command was not begun with the ATLAS_ENV export line that
+  # `codex_roles.py env` printed at INIT (see the Codex host bindings above).
   # The cost is NOT merely a less stable run id: every /tmp/atlas-$ATLAS_SESSION_ID-<what>
   # path below collapses onto the fixed, world-writable /tmp/atlas--<what>, which
   # this run then writes and reads back to drive the frozen packet. Passed in argv

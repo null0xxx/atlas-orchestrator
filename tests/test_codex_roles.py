@@ -58,8 +58,9 @@ def _parse_export(line: str) -> dict[str, str]:
 
 
 def _clean_env() -> dict[str, str]:
-    """The caller's env without any PYTHON* or ATLAS_* value (a fresh Codex shell)."""
-    return {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "ATLAS_"))}
+    """The caller's env without any PYTHON*, ATLAS_* or CODEX_THREAD_ID value."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(("PYTHON", "ATLAS_")) and k != "CODEX_THREAD_ID"}
 
 
 class TestCodexEnvBootstrap(unittest.TestCase):
@@ -97,6 +98,33 @@ class TestCodexEnvBootstrap(unittest.TestCase):
         ids = {_parse_export(codex_roles.bootstrap_env(self.root, cwd=self.target, environ={}))
                ["ATLAS_SESSION_ID"] for _ in range(5)}
         self.assertEqual(len(ids), 5)
+
+    def test_codex_thread_id_gives_a_stable_id(self):
+        thread = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+        ids = {_parse_export(codex_roles.bootstrap_env(
+            self.root, cwd=self.target, environ={"CODEX_THREAD_ID": thread}))["ATLAS_SESSION_ID"]
+            for _ in range(3)}
+        self.assertEqual(ids, {"cx-" + thread})
+        self.assertTrue(ctxstore.valid_run_id("cx-" + thread))
+
+    def test_absent_or_unsafe_thread_id_falls_back_to_fresh_hex(self):
+        for environ in ({}, {"CODEX_THREAD_ID": ""}, {"CODEX_THREAD_ID": "a/../b"},
+                        {"CODEX_THREAD_ID": "x" * 65}, {"CODEX_THREAD_ID": "has space"},
+                        {"CODEX_THREAD_ID": "q'uote"}):
+            with self.subTest(environ=environ):
+                a, b = (_parse_export(codex_roles.bootstrap_env(
+                    self.root, cwd=self.target, environ=environ))["ATLAS_SESSION_ID"]
+                    for _ in range(2))
+                self.assertRegex(a, r"\Acx-[0-9a-f]{16}\Z")
+                self.assertNotEqual(a, b)
+
+    def test_cli_reads_the_thread_id_from_its_environment(self):
+        env = dict(_clean_env(), CODEX_THREAD_ID="thread-123")
+        r = subprocess.run([sys.executable, "-I", str(_SCRIPT), "env"], cwd=self.target,
+                           env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(_parse_export(_ENV_RE.match(r.stdout).group(1))["ATLAS_SESSION_ID"],
+                         "cx-thread-123")
 
     def test_root_overlapping_cwd_or_target_is_refused(self):
         with self.assertRaisesRegex(pluginroot.PluginRootError, "overlaps the working directory"):
@@ -148,6 +176,26 @@ class TestCodexCoreRunId(unittest.TestCase):
         with self.assertRaisesRegex(pluginroot.PluginRootError, "never mint a second id"):
             codex_roles.core_run_id("cx-other", {"ATLAS_SESSION_ID": "cx-run"})
 
+    def test_weave_node_key_of_the_exported_session_is_accepted(self):
+        env = {"ATLAS_SESSION_ID": "cx-run"}
+        self.assertEqual(codex_roles.core_run_id("cx-run/tasks/n1", env), "cx-run/tasks/n1")
+        self.assertEqual(codex_roles.core_run_id("cx-run/tasks/node-2.a", env), "cx-run/tasks/node-2.a")
+        # No export (legacy caller): a well-formed node key is still accepted.
+        self.assertEqual(codex_roles.core_run_id("s1/tasks/n1", {}), "s1/tasks/n1")
+
+    def test_foreign_or_malformed_node_keys_are_refused(self):
+        env = {"ATLAS_SESSION_ID": "cx-run"}
+        for flag in ("cx-other/tasks/n1", "cx-run/tasks/", "cx-run/tasks/..", "cx-run/tasks/n1/x",
+                     "cx-run/jobs/n1", "cx-run/tasks/-n1", "cx-run//tasks/n1", "cx-run/tasks/n 1",
+                     "/cx-run/tasks/n1", "cx-runx/tasks/n1"):
+            with self.subTest(flag=flag), self.assertRaises(pluginroot.PluginRootError):
+                codex_roles.core_run_id(flag, env)
+        for flag in ("../x", "a/b", "s1/tasks/..", "-x"):
+            with self.subTest(flag=flag, export=False), self.assertRaises(pluginroot.PluginRootError):
+                codex_roles.core_run_id(flag, {})
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "not a safe run id"):
+            codex_roles.core_run_id(None, {"ATLAS_SESSION_ID": "../escape"})
+
     def test_cli_empty_id_never_starts_the_core(self):
         with tempfile.TemporaryDirectory() as d:
             marker = Path(d) / "ran"
@@ -195,6 +243,24 @@ class TestRenderedCodexBindingBootstraps(unittest.TestCase):
         text = _rendered("atlas")
         self.assertLess(text.index(self.BOOTSTRAP), text.index("**Resume check FIRST.**"))
 
+    def test_codex_init_guard_comment_names_the_codex_bootstrap(self):
+        block = _init_guard_block(_rendered("atlas"))
+        self.assertNotIn("uuidgen", block)
+        self.assertNotIn("platform-facts", block)
+        self.assertIn("codex_roles.py env", block)
+
+    def test_weave_names_the_node_run_id_separately_from_the_session(self):
+        text = _rendered("atlas-weave")
+        self.assertNotIn("<outer-id>", text)
+        self.assertIn('core --run-id "$ATLAS_SESSION_ID/tasks/<node-id>"', text)
+        self.assertEqual(len(_weave_node_commands(text)), 1)
+
+
+def _weave_node_commands(text: str) -> list[str]:
+    """The backticked node-scoped ``core`` example the rendered weave binding ships."""
+    return re.findall(r'`(python3 -I "\$ATLAS_PLUGIN_ROOT/scripts/codex_roles\.py" core '
+                      r'--run-id "\$ATLAS_SESSION_ID/tasks/<node-id>" -- [^`]+)`', text)
+
 
 def _init_guard_block(text: str) -> str:
     """The INIT resume-check command block as shipped (first line through ``PY``)."""
@@ -236,14 +302,31 @@ class TestCodexInitGuardEndToEnd(unittest.TestCase):
         self.assertNotIn("ATLAS-PRECONDITION-FAILED", ok.stdout + ok.stderr)
         self.assertEqual(ok.stdout.strip(), "NONE")
 
-    def test_measured_old_form_still_fails(self):
+    def test_measured_old_form_is_refused_by_the_wrapper(self):
         # The command the model ran on candidate dd27652: no export, the id expanded
-        # from an empty shell.
+        # from an empty shell. Since B10 the `core` wrapper refuses the empty
+        # --run-id itself (ATLAS-PRECONDITION-FAILED, rc 2) BEFORE the guard heredoc
+        # runs; the guard's own empty-id refusal is pinned by the next test.
         old = self._bash(self.block.replace("<plugin-root>", str(_REPO))
                          .replace('"<run-id>"', '"${ATLAS_SESSION_ID:-}"')
                          .replace('-- - "$ATLAS_SESSION_ID"', '-- - "${ATLAS_SESSION_ID:-}"'))
         self.assertEqual(old.returncode, 2)
         self.assertIn("ATLAS-PRECONDITION-FAILED", old.stdout + old.stderr)
+
+    def test_weave_node_call_as_shipped_reaches_the_core(self):
+        """The rendered weave node example, after the export line: `core` accepts the
+        node key and the child runs; a foreign session's node key is refused."""
+        cmd = _weave_node_commands(_rendered("atlas-weave"))[0]
+        export = self._export()
+        node = self._bash(export + "\n" + cmd.replace("<node-id>", "n1"))
+        self.assertNotIn("ATLAS-PRECONDITION-FAILED", node.stderr)
+        self.assertNotIn("contradicts", node.stderr)
+        sid = _parse_export(export)["ATLAS_SESSION_ID"]
+        self.assertIn("%s/tasks/n1" % sid, node.stdout + node.stderr)
+        foreign = self._bash(export + "\n" + cmd.replace("<node-id>", "n1").replace(
+            '--run-id "$ATLAS_SESSION_ID/tasks/n1"', '--run-id "cx-foreign/tasks/n1"'))
+        self.assertEqual(foreign.returncode, 2)
+        self.assertIn("ATLAS-PRECONDITION-FAILED", foreign.stderr)
 
     def test_guard_itself_still_refuses_an_empty_argv_id(self):
         guard = self._as_instructed().replace('-- - "$ATLAS_SESSION_ID"', '-- - ""')

@@ -79,7 +79,10 @@ id and its isolated Python environment:
    Python source names `$ATLAS_SESSION_ID`, write the literal session id from your
    environment line instead (a short, quote-free `cx-` token).
 4. After a resume or a compaction in the same conversation, reuse the environment line
-   already in this conversation. Run `env` again only in a new conversation that holds none.
+   already in this conversation. If it is gone, run `env` again: when Codex provides its
+   thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
+   same id back; without it every call mints a fresh id, which then reads as a new session
+   to `/atlas-resume`.
 <!-- atlas-host: opencode -->
 This is the **opencode port** of the atlas-orchestrator plugin (the original ran on Claude Code,
 validated against real `claude 2.1.235` — see `references/claude-agent-dispatch.md` for the Phase A
@@ -530,7 +533,12 @@ refine-pass counter).
   # allowlist rejected it, or its own python3 could not start at all (which a host
   # that legitimately sets $PYTHONHOME can cause, since the hook unsets it). The
   # cost is NOT merely a less stable run id: every /tmp/atlas-$ATLAS_SESSION_ID-<what>
-<!-- atlas-host: codex opencode -->
+<!-- atlas-host: codex -->
+  # FAIL CLOSED on a missing run id. ATLAS_SESSION_ID is unset in this shell whenever
+  # the command was not begun with the ATLAS_ENV export line that
+  # `codex_roles.py env` printed at INIT (see the Codex host bindings above).
+  # The cost is NOT merely a less stable run id: every /tmp/atlas-$ATLAS_SESSION_ID-<what>
+<!-- atlas-host: opencode -->
   # FAIL CLOSED on a missing run id. The INIT-stage export (see the platform-facts
   # section) leaves ATLAS_SESSION_ID unset whenever the export line did not run in
   # this shell session (or both uuidgen and /proc/sys/kernel/random/uuid failed).

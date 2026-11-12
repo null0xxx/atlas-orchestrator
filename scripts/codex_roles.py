@@ -21,8 +21,15 @@ measured ``/atlas`` run aborted at the INIT guard with ``$ATLAS_SESSION_ID is em
   (``pluginroot.env_line``): ``PYTHONSAFEPATH=1``, ``PYTHONNOUSERSITE=1``,
   ``PYTHONPATH``/``ATLAS_PLUGIN_ROOT`` pinned to the root, the ambient
   ``PYTHONPATH`` kept as ``ATLAS_ORIG_PYTHONPATH`` (an already-recorded value wins,
-  as in ``core_env``), a fresh ``ATLAS_SESSION_ID=cx-<16 hex>`` on every call, and
-  ``ATLAS_HOST=codex``. On failure it prints ``ATLAS-PRECONDITION-FAILED: ...`` on
+  as in ``core_env``), ``ATLAS_SESSION_ID`` and ``ATLAS_HOST=codex``.
+- The id is ``cx-<CODEX_THREAD_ID>`` when that variable holds a safe token
+  (``pluginroot.session_id``: 1..64 chars of ``[A-Za-z0-9-]``), so re-running ``env``
+  in the same thread -- after a compaction dropped the line, or under
+  ``codex exec resume`` -- yields the same id and the interrupted run is not foreign
+  to resume. Otherwise it is ``cx-<16 fresh hex>`` on every call. UNMEASURED: the
+  variable name was found as a string in the Codex binary (alongside
+  ``CODEX_SESSION_ID``); whether Codex exports it into the shell-tool environment of
+  a live run is not yet measured -- the B10 VM run measures it. On failure it prints ``ATLAS-PRECONDITION-FAILED: ...`` on
   stderr, exit 2, and no env line.
 - ``PYTHONHOME`` is not in the line: an ``export`` statement can set but not unset
   it, and it needs no help -- ``python3 -I`` already ignores every ``PYTHON*``
@@ -31,8 +38,9 @@ measured ``/atlas`` run aborted at the INIT guard with ``$ATLAS_SESSION_ID is em
 
 ``core`` takes the run id from ``--run-id`` or, when omitted, from the exported
 ``ATLAS_SESSION_ID``. It refuses (``ATLAS-PRECONDITION-FAILED``, exit 2, the core is
-never started) an empty id and an ``--run-id`` that contradicts the exported one, so
-a second id can never be minted silently inside one run.
+never started) an empty or unsafe id and an ``--run-id`` naming any run other than the
+exported session or one of its atlas-weave nodes (``<exported>/tasks/<node-id>``), so a
+second id can never be minted silently inside one run.
 """
 from __future__ import annotations
 
@@ -60,6 +68,10 @@ from scripts import pluginroot  # noqa: E402  (stdlib-only; pinned by the line a
 #: Prefix of the run id ``env`` mints (Antigravity uses ``ag-``).
 SESSION_PREFIX = "cx-"
 HOST = "codex"
+#: The variable Codex is expected to set in its shell-tool environment to name the
+#: current thread (mirrors ``pluginroot.HOST_SESSION_ENV`` for Antigravity). Found as a
+#: string in the Codex binary; its presence inside a live run is UNMEASURED.
+HOST_SESSION_ENV = "CODEX_THREAD_ID"
 
 
 def command(role: str, review_root: str, model: str | None = None,
@@ -128,25 +140,51 @@ def bootstrap_env(root: str | os.PathLike = ROOT, cwd: str | os.PathLike | None 
                 "plugin root %s overlaps the %s %s; Atlas does not review the checkout "
                 "it runs from" % (resolved, label, Path(other).resolve()))
     orig = environ.get("ATLAS_ORIG_PYTHONPATH", environ.get("PYTHONPATH", ""))
-    return pluginroot.env_line(resolved, HOST, pluginroot.session_id(SESSION_PREFIX, None), orig)
+    token = environ.get(HOST_SESSION_ENV)
+    return pluginroot.env_line(resolved, HOST, pluginroot.session_id(SESSION_PREFIX, token), orig)
+
+
+def _node_key(run_id: str, session: str) -> bool:
+    """True iff ``run_id`` is ``<session>/tasks/<node-id>`` with one safe node id.
+
+    This is the weave node key the Run Ledger accepts (``RunLedger.init_run``): three
+    segments, the middle one ``tasks``, each a ``ctxstore.valid_run_id`` token.
+    """
+    from scripts import ctxstore
+    parts = run_id.split("/")
+    return (len(parts) == 3 and parts[0] == session and parts[1] == "tasks"
+            and all(ctxstore.valid_run_id(x) for x in parts))
 
 
 def core_run_id(flag: str | None, environ: dict | None = None) -> str:
-    """The run id ``core`` launches under: ``--run-id`` or the exported one (pure-ish).
+    """The run id ``core`` launches under: ``--run-id`` or the exported one.
 
-    Raises ``PluginRootError`` for an empty id or a flag contradicting the export.
+    Accepted: the exported ``ATLAS_SESSION_ID`` itself, or -- for an atlas-weave node's
+    inner stages -- ``<exported>/tasks/<node-id>`` (``_node_key``). Without an export
+    (a legacy caller) the flag must itself be a safe id or a well-formed node key.
+    Raises ``PluginRootError`` for an empty or unsafe id, and for a flag naming any
+    other run than the exported session or one of its nodes.
     """
+    from scripts import ctxstore
     environ = os.environ if environ is None else environ
     exported = environ.get("ATLAS_SESSION_ID", "")
-    if flag and exported and flag != exported:
-        raise pluginroot.PluginRootError(
-            "--run-id %r contradicts the exported ATLAS_SESSION_ID %r; reuse the ATLAS_ENV "
-            "line of this run, never mint a second id" % (flag, exported))
     run_id = flag or exported
     if not run_id:
         raise pluginroot.PluginRootError(
             "$ATLAS_SESSION_ID is empty -- run codex_roles.py env once at INIT and begin "
             "every shell command with the export line it prints")
+    if exported and not ctxstore.valid_run_id(exported):
+        raise pluginroot.PluginRootError("the exported ATLAS_SESSION_ID %r is not a safe run id"
+                                         % (exported,))
+    session = exported or run_id.split("/")[0]
+    if not (run_id == session and ctxstore.valid_run_id(run_id)) and not _node_key(run_id, session):
+        if exported and flag != exported:
+            raise pluginroot.PluginRootError(
+                "--run-id %r contradicts the exported ATLAS_SESSION_ID %r (only that id or "
+                "%s/tasks/<node-id> is accepted); reuse the ATLAS_ENV line of this run, never "
+                "mint a second id" % (flag, exported, exported))
+        raise pluginroot.PluginRootError("--run-id %r is not a safe run id or weave node key"
+                                         % (run_id,))
     return run_id
 
 

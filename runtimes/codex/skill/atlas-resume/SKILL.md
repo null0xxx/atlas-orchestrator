@@ -52,7 +52,10 @@ id and its isolated Python environment:
    Python source names `$ATLAS_SESSION_ID`, write the literal session id from your
    environment line instead (a short, quote-free `cx-` token).
 4. After a resume or a compaction in the same conversation, reuse the environment line
-   already in this conversation. Run `env` again only in a new conversation that holds none.
+   already in this conversation. If it is gone, run `env` again: when Codex provides its
+   thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
+   same id back; without it every call mints a fresh id, which then reads as a new session
+   to `/atlas-resume`.
 
 For EVERY shared Python invocation below, replace the command's `python3` prefix with:
 `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" --`,
