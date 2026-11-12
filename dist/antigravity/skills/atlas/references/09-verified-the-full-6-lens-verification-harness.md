@@ -653,7 +653,9 @@ gate_results = {"runcheck": ev.get("runcheck") or {}, "schema_errors": schema_er
                 "docs_clean": ev.get("docs_clean", True)}
 status = verdict.gate(merged, gate_results)                 # PURE -- "OK" | "UNVERIFIED"
 ctxstore.write_artifact(".atlas", run, "merged_critic.json", merged)
-ctxstore.write_artifact(".atlas", run, "gate_results.json", gate_results)
+# B10: stamped with the pass it judged, so the VERIFIED carrier never records a verdict
+# (or checkpoints a tree) from an earlier pass's evidence. The gate above saw it unstamped.
+ctxstore.write_artifact(".atlas", run, "gate_results.json", dict(gate_results, refine_pass=current_pass))
 blocking = [d for d in merged["defects"] if d.get("severity") in ("CRITICAL", "HIGH")]
 print(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
                   "critics_loaded": "%d/3" % len(loaded_critics), "blocking": blocking}))
@@ -689,6 +691,35 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
 > those defects are already in `merged_critic.json` (critic + `pathcheck`), REFINE? enforces the rule
 > by inspecting the merged defects' categories — see its decision block.
 
-- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","VERIFIED", verdict="<provisional_status>")`.
+- Record VERIFIED, carrying the green checkpoint (see **Checkpoints & rollback**) in the SAME
+  call — run this block exactly as written. It re-takes `provisional_status` from the two
+  artifacts the block above just wrote, through the same pure `verdict.gate`, so nothing you
+  type reaches Python source — and only when `.atlas/<run_id>/gate_results.json` is stamped for THIS refine
+  pass. Evidence from an earlier pass (the block above crashed or was skipped after a REFINE),
+  or none, records VERIFIED as `UNVERIFIED` with no checkpoint and prints `EVIDENCE_STALE`:
+  then re-run the Step 4+5 block above for this pass, and then this block again.
+  ```
+  python3 - <<'PY'
+  # ATLAS-CHECKPOINT-CARRIER: VERIFIED
+  from scripts import checkpoint, ctxstore
+  run = "$ATLAS_SESSION_ID"
+  def _evidence(name):
+      try:
+          return ctxstore.read_artifact(".atlas", run, name)
+      except Exception:
+          return None   # unreadable evidence is never a pass
+  status, why = checkpoint.carrier_status(_evidence("merged_critic.json"),
+                                          _evidence("gate_results.json"),
+                                          ctxstore.get_refine_passes(".atlas", run))
+  if why:
+      print("EVIDENCE_STALE: %s -- re-run the Step 4+5 block, then this one" % why)
+  # Only a passing VERIFIED is a green checkpoint. checkpoint.updates never raises and
+  # needs no git identity; None (no ref could be made) is simply omitted -- the advance
+  # below still happens, because a checkpoint is rollback support, never a gate.
+  upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
+  ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
+  print("VERIFIED_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("VERIFIED") or "none"))
+  PY
+  ```
 - → After that call returns, proceed immediately to **REFINE?**. Do not stop.
 

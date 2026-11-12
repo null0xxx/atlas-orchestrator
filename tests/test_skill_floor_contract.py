@@ -560,7 +560,12 @@ class TestEveryHeredocParses(unittest.TestCase):
         # ride the Step-3.4 persist block: the spec has the root write `selected` and
         # `loaded` AT DISPATCH, before the critic returns, and on a host that records
         # host dispatch ids the id exists only once the host has returned it.
-        self.assertEqual(len(bodies), 16)
+        # 18 with the two B10 checkpoint carriers (VERIFIED and REFINE). Each REPLACES a
+        # one-line backticked advance, not adds a stage: the ref must be made and carried
+        # in the SAME process as the advance, so a failure to make it can never raise
+        # before the stage is recorded (measured f89a1aa: a `git commit` without an
+        # identity exited 128 and VERIFIED was never recorded).
+        self.assertEqual(len(bodies), 18)
         for i, b in enumerate(bodies):
             with self.subTest(block=i):
                 ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")

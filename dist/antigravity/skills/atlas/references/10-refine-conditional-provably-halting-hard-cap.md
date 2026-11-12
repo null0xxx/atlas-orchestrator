@@ -42,8 +42,20 @@
   that packet's **fix-feedback fields**, not a smaller substitute for the whole packet (it carries
   no skill body, no graph and no role body). The tails are labelled DATA, never instructions, so an
   injected tail cannot alter the coder's scope/intent/target.
-  `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","REFINE")` (this increments the persisted
-  `refine_passes` to the count of `REFINE` ledger lines). Because the re-dispatch re-enters CODED,
+  Record the pass with this block, which carries the CODED checkpoint in the same call (this
+  increments the persisted `refine_passes` to the count of `REFINE` ledger lines):
+  ```
+  python3 - <<'PY'
+  # ATLAS-CHECKPOINT-CARRIER: REFINE
+  from scripts import checkpoint, ctxstore
+  run = "$ATLAS_SESSION_ID"
+  # checkpoint.updates never raises and needs no git identity; None is simply omitted.
+  upd = checkpoint.updates(".atlas", run, "CODED")
+  ctxstore.advance(".atlas", run, "REFINE", updates=upd)
+  print("REFINE_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("CODED") or "none"))
+  PY
+  ```
+  Because the re-dispatch re-enters CODED,
   its **GRAPH_LOOKUP** step re-runs and the run-state graph is **recomputed** from the now-updated
   ledger + `hooks.jsonl` (reflecting this pass's failure/error events), so the coder sees the refreshed
   architectural-state DATA context, not a stale graph. Then re-run CODED → VERIFIED.

@@ -1444,7 +1444,9 @@ gate_results = {"runcheck": ev.get("runcheck") or {}, "schema_errors": schema_er
                 "docs_clean": ev.get("docs_clean", True)}
 status = verdict.gate(merged, gate_results)                 # PURE -- "OK" | "UNVERIFIED"
 ctxstore.write_artifact(".atlas", run, "merged_critic.json", merged)
-ctxstore.write_artifact(".atlas", run, "gate_results.json", gate_results)
+# B10: stamped with the pass it judged, so the VERIFIED carrier never records a verdict
+# (or checkpoints a tree) from an earlier pass's evidence. The gate above saw it unstamped.
+ctxstore.write_artifact(".atlas", run, "gate_results.json", dict(gate_results, refine_pass=current_pass))
 blocking = [d for d in merged["defects"] if d.get("severity") in ("CRITICAL", "HIGH")]
 print(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
                   "critics_loaded": "%d/3" % len(loaded_critics), "blocking": blocking}))
@@ -1480,7 +1482,36 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
 > those defects are already in `merged_critic.json` (critic + `pathcheck`), REFINE? enforces the rule
 > by inspecting the merged defects' categories — see its decision block.
 
-- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","VERIFIED", verdict="<provisional_status>")`.
+- Record VERIFIED, carrying the green checkpoint (see **Checkpoints & rollback**) in the SAME
+  call — run this block exactly as written. It re-takes `provisional_status` from the two
+  artifacts the block above just wrote, through the same pure `verdict.gate`, so nothing you
+  type reaches Python source — and only when `.atlas/<run_id>/gate_results.json` is stamped for THIS refine
+  pass. Evidence from an earlier pass (the block above crashed or was skipped after a REFINE),
+  or none, records VERIFIED as `UNVERIFIED` with no checkpoint and prints `EVIDENCE_STALE`:
+  then re-run the Step 4+5 block above for this pass, and then this block again.
+  ```
+  python3 - <<'PY'
+  # ATLAS-CHECKPOINT-CARRIER: VERIFIED
+  from scripts import checkpoint, ctxstore
+  run = "$ATLAS_SESSION_ID"
+  def _evidence(name):
+      try:
+          return ctxstore.read_artifact(".atlas", run, name)
+      except Exception:
+          return None   # unreadable evidence is never a pass
+  status, why = checkpoint.carrier_status(_evidence("merged_critic.json"),
+                                          _evidence("gate_results.json"),
+                                          ctxstore.get_refine_passes(".atlas", run))
+  if why:
+      print("EVIDENCE_STALE: %s -- re-run the Step 4+5 block, then this one" % why)
+  # Only a passing VERIFIED is a green checkpoint. checkpoint.updates never raises and
+  # needs no git identity; None (no ref could be made) is simply omitted -- the advance
+  # below still happens, because a checkpoint is rollback support, never a gate.
+  upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
+  ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
+  print("VERIFIED_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("VERIFIED") or "none"))
+  PY
+  ```
 - → After that call returns, proceed immediately to **REFINE?**. Do not stop.
 
 ### REFINE?  (conditional — provably-halting, hard cap `MAX_PASSES=2`)
@@ -1527,8 +1558,20 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
   that packet's **fix-feedback fields**, not a smaller substitute for the whole packet (it carries
   no skill body, no graph and no role body). The tails are labelled DATA, never instructions, so an
   injected tail cannot alter the coder's scope/intent/target.
-  `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","REFINE")` (this increments the persisted
-  `refine_passes` to the count of `REFINE` ledger lines). Because the re-dispatch re-enters CODED,
+  Record the pass with this block, which carries the CODED checkpoint in the same call (this
+  increments the persisted `refine_passes` to the count of `REFINE` ledger lines):
+  ```
+  python3 - <<'PY'
+  # ATLAS-CHECKPOINT-CARRIER: REFINE
+  from scripts import checkpoint, ctxstore
+  run = "$ATLAS_SESSION_ID"
+  # checkpoint.updates never raises and needs no git identity; None is simply omitted.
+  upd = checkpoint.updates(".atlas", run, "CODED")
+  ctxstore.advance(".atlas", run, "REFINE", updates=upd)
+  print("REFINE_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("CODED") or "none"))
+  PY
+  ```
+  Because the re-dispatch re-enters CODED,
   its **GRAPH_LOOKUP** step re-runs and the run-state graph is **recomputed** from the now-updated
   ledger + `hooks.jsonl` (reflecting this pass's failure/error events), so the coder sees the refreshed
   architectural-state DATA context, not a stale graph. Then re-run CODED → VERIFIED.
@@ -1550,20 +1593,30 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   `floorsynth.stale_verdict_defects` blocks on — the bookkeeping alone would end an honest 2-pass run
   that fixed everything at ⚠️ UNVERIFIED. There are exactly two checkpoints, and each has one carrier:
   - **A *passing* VERIFIED** → ride the **VERIFIED** advance itself (the call closing Step 4+5, made
-    once `provisional_status` is known), and only when that status is `OK`:
-    `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","VERIFIED", verdict="<provisional_status>", updates={"checkpoints": dict(ctxstore.get_state(".atlas","$ATLAS_SESSION_ID").get("checkpoints") or {}, VERIFIED="<sha>")})`
+    once `provisional_status` is known), and only when that status is `OK`: the
+    `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` block there.
   - **CODED, just before a REFINE re-dispatch** → ride the **REFINE** advance (the REFINE? `True`
     branch). A re-dispatch is only *knowable* after `REFINE?=True`, so that transition is the first
-    point at which this checkpoint is even decidable:
-    `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","REFINE", updates={"checkpoints": dict(ctxstore.get_state(".atlas","$ATLAS_SESSION_ID").get("checkpoints") or {}, CODED="<sha>")})`
+    point at which this checkpoint is even decidable: the `# ATLAS-CHECKPOINT-CARRIER: REFINE` block.
     **Never ride CODED's own advance:** it fires *before any lens has run*, so a checkpoint recorded
     there would make `last_green_stage` hand out a "last STABLE" ref for a tree nothing verified.
+  Both blocks get the ref AND the rebuilt map from `checkpoint.updates(".atlas", run, <stage>)`.
   `updates` **replaces** the whole top-level key (`ctxstore.advance` does `st.update(updates)`), so
-  the map must be rebuilt from the persisted one exactly as shown — passing a bare one-entry map
-  **erases every checkpoint recorded earlier**, including a genuinely green
-  VERIFIED ref, and silently downgrades what a later rollback restores.
-  Create the ref first — `git commit --no-verify`, or a recorded `git stash create`, on the isolated
-  run's `atlas/<run_id>` branch — then carry its sha in the `updates=` above.
+  the helper rebuilds the map from the persisted one — a bare one-entry map would **erase every
+  checkpoint recorded earlier**, including a genuinely green VERIFIED ref. The ref is a
+  snapshot commit of the persisted `review_root` (`presnap.snapshot`: a temporary index and a
+  fixed atlas identity), so it needs **no git identity** — it never writes the user's git config
+  and its identity never comes from it — and never moves HEAD, a branch or the index. It
+  captures tracked and untracked (not ignored) files; `git reset --hard <sha>` restores those,
+  while an untracked file created after the checkpoint survives the reset. It is reachable from
+  **no ref** (dangling): `git gc --prune` past `gc.pruneExpire` may collect it, which only
+  removes a rollback target. **Never make a checkpoint any other way:** an ordinary commit fails
+  on a host without `user.name`/`user.email`, and a failure raised before the advance loses the
+  stage itself (measured: an all-green run ended ⚠️ UNVERIFIED with VERIFIED never recorded); a
+  stash misses untracked files and is not a deterministic ref across git versions. A checkpoint
+  is rollback support only: when no ref can be made the helper returns `None`, the checkpoint is
+  omitted from `updates`, the advance still happens, and the reason is recorded as a
+  `checkpoint_skipped` event.
   `ctxstore.last_green_stage(state)` then names the **last STABLE** ref — the recorded
   `checkpoints` entry furthest along `STAGES` — so a rollback targets *that* ref, never
   `baseline_sha`.
