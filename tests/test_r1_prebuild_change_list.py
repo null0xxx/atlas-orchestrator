@@ -139,7 +139,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
     def test_the_list_is_taken_before_runcheck_runs(self):
         capture_at = self._code_line("difftool.change_paths(_baseline, review_root)")
-        build_at = self._code_line("runcheck.run(")
+        build_at = self._code_line("doesitrun.run_lens5(")
         self.assertLess(
             capture_at, build_at,
             "the whole-tree list is taken at SKILL.md:%d, AFTER the build at :%d — so every "
@@ -149,7 +149,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         """If they were in separate heredocs the list would have to survive a trust boundary."""
         self.assertEqual(
             self._heredoc_of(self._code_line("difftool.change_paths(_baseline, review_root)")),
-            self._heredoc_of(self._code_line("runcheck.run(")),
+            self._heredoc_of(self._code_line("doesitrun.run_lens5(")),
             "the pre-build capture and the build must share one heredoc process")
 
     def test_the_fold_reads_the_artifact_rather_than_re_deriving(self):

@@ -1024,8 +1024,9 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
             from scripts import rubric
             critic = {"axis": axis, "dimensions": {d: "yes" for d in rubric.DIMENSIONS},
                       "defects": [], "verdict": "OK"}
-            proc = self._exec("persist", self._scratch("critic.raw.json", critic),
-                              replace=('NAME = "critic_correctness.json"', 'NAME = "%s"' % name))
+            # P1: the scratch path's <lens> selects the artifact the block persists
+            proc = self._exec("persist", self._scratch(
+                "atlas-RUN-%s.raw.json" % name[len("critic_"):-len(".json")], critic))
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("PERSISTED " + name, proc.stdout)
 
@@ -1119,8 +1120,9 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 critic = {"axis": axis, "dimensions": {d: "yes" for d in rubric.DIMENSIONS},
                           "defects": [], "verdict": "OK"}
-                proc = self._exec("persist", self._scratch("critic.raw.json", critic),
-                                  replace=('NAME = "critic_correctness.json"', 'NAME = "%s"' % name))
+                # P1: the scratch path's <lens> selects the artifact the block persists
+                proc = self._exec("persist", self._scratch(
+                    "atlas-RUN-%s.raw.json" % name[len("critic_"):-len(".json")], critic))
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             for role in ("correctness-critic", "code-quality-critic", "security-critic"):
                 self._sh(sh[role][0], session)

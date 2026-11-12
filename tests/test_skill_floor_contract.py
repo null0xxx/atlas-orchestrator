@@ -238,7 +238,7 @@ class TestStep45FoldIsStructural(unittest.TestCase):
         expression, parsed from that block rather than pattern-matched.
         """
         blocks = [b for b in _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
-                  if "runcheck.run(" in b]
+                  if "doesitrun.run_lens5(" in b]
         self.assertEqual(len(blocks), 1, "expected exactly one Step-2 block")
         tree = ast.parse(blocks[0].replace("${KIMI_SESSION_ID}", "SID"))
         assigns = [n for n in ast.walk(tree)

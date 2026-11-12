@@ -145,9 +145,13 @@ class TestC1ModelTextNeverBecomesSource(unittest.TestCase):
 
     @staticmethod
     def _honest_critic(message="all good"):
-        """A critic object that is honest in EVERY respect the schema checks."""
+        """A critic object that is honest in EVERY respect the schema checks.
+
+        It is the correctness critic's body (the driver's path is the correctness lens),
+        so it carries the axis that role mandates; P1 refuses one without it."""
         from scripts import rubric
         return {
+            "axis": "spec",
             "dimensions": {d: "yes" for d in rubric.DIMENSIONS},
             "defects": [{
                 "id": "C1", "severity": "LOW", "category": "CORRECTNESS",
@@ -162,7 +166,7 @@ class TestC1ModelTextNeverBecomesSource(unittest.TestCase):
         d = pathlib.Path(tmp.name)
         run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
         run_dir.mkdir(parents=True)
-        payload = d / "critic.raw.json"
+        payload = d / "atlas-RUN-correctness.raw.json"   # P1: the path names the lens
         payload.write_bytes(payload_bytes)
         env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONSAFEPATH="1")
         proc = subprocess.run([sys.executable, "-c", block, str(payload)],

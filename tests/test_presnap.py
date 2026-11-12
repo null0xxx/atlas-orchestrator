@@ -14,13 +14,17 @@
 #
 # Full design and the two refuted cheaper forms: §11 of
 # docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md
+import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
+import unittest.mock
 
-from scripts import presnap
+from scripts import ctxstore, presnap
 
 
 def _git(cwd, *argv):
@@ -322,3 +326,180 @@ class TestTheNonGitLaneIsNoLongerBlind(unittest.TestCase):
         self.assertIsNone(presnap.changed_files_between({}, "not a map"))
         self.assertEqual(presnap.changed_files_between({}, {}), [],
                          "two empty trees changed nothing — that is [] and never None")
+
+
+# ---------------------------------------------------------------------------
+# P3 (B10 diagnosis, candidate 23b4197): measured in the acceptance VM, a HOME
+# with no git identity made `commit-tree` fail with "Author identity unknown", so
+# `snapshot()` returned None and `presnap_before` was empty in all four runs; the
+# Step 2a block then read `presnap_files_before.json` unguarded and crashed with
+# FileNotFoundError, and the model hand-wrote the artifact instead.
+# ---------------------------------------------------------------------------
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _no_identity_env(home):
+    """The VM's shape: no user.name/email anywhere git looks, and no guessing."""
+    cfg = pathlib.Path(home) / "gitconfig"
+    cfg.write_text("[user]\n\tuseConfigOnly = true\n")
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_")) and k != "EMAIL"}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=str(cfg))
+    return env
+
+
+def _identityless_repo():
+    """A repo with one commit and NO identity in its own config."""
+    tmp = tempfile.mkdtemp()
+    _git(tmp, "init", "-q", ".")
+    pathlib.Path(tmp, "src").mkdir()
+    pathlib.Path(tmp, "src", "app.py").write_text("v1\n")
+    _git(tmp, "add", "-A")
+    _git(tmp, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    return tmp
+
+
+def _skill_bodies(rel):
+    bodies, cur = [], None
+    for line in (_REPO_ROOT / rel).read_text(encoding="utf-8").splitlines():
+        if cur is None:
+            if line.rstrip().endswith("<<'PY'"):
+                cur = []
+        elif line.strip() == "PY":
+            bodies.append(textwrap.dedent("\n".join(cur)))
+            cur = None
+        else:
+            cur.append(line)
+    return bodies
+
+
+class TestSnapshotNeedsNoGitIdentity(unittest.TestCase):
+    def setUp(self):
+        self.tmp = _identityless_repo()
+        self.env = _no_identity_env(tempfile.mkdtemp())
+
+    def test_the_fixture_really_has_no_identity(self):
+        # vacuity guard: a plain commit-tree fails here, exactly as measured
+        tree = subprocess.run(["git", "write-tree"], cwd=self.tmp, env=self.env,
+                              capture_output=True, text=True).stdout.strip()
+        proc = subprocess.run(["git", "commit-tree", tree, "-m", "x"], cwd=self.tmp,
+                              env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+
+    def test_snapshot_returns_a_sha_without_a_git_identity(self):
+        with unittest.mock.patch.dict(os.environ, self.env, clear=True):
+            snap = presnap.snapshot(self.tmp)
+        self.assertIsNotNone(snap)
+        self.assertRegex(snap, r"^[0-9a-f]{40}$")
+        self.assertIn("src/app.py", _git(self.tmp, "ls-tree", "-r", "--name-only", snap).stdout)
+
+    def test_the_identity_never_reaches_the_users_config(self):
+        with unittest.mock.patch.dict(os.environ, self.env, clear=True):
+            presnap.snapshot(self.tmp)
+        self.assertEqual(_git(self.tmp, "config", "--local", "--get", "user.name").stdout, "")
+        self.assertEqual(_git(self.tmp, "config", "--local", "--get", "user.email").stdout, "")
+
+
+class TestRecordedBefore(unittest.TestCase):
+    """`recorded_before` is the one tolerant read of CODED's pre-coder record."""
+
+    def setUp(self):
+        self.base = os.path.join(tempfile.mkdtemp(), ".atlas")
+        ctxstore.init_run(self.base, "RUN", {"intent": "t", "success_criteria": ["c"],
+                                             "scope_paths": ["src"], "baseline_sha": "",
+                                             "verify_cmd": "true"})
+
+    def test_nothing_recorded_is_empty_sha_and_no_map(self):
+        self.assertEqual(presnap.recorded_before(self.base, "RUN"), ("", None))
+
+    def test_a_recorded_sha_and_map_are_returned(self):
+        ctxstore.write_artifact(self.base, "RUN", "presnap_before", " %s\n" % ("a" * 40))
+        ctxstore.write_artifact(self.base, "RUN", "presnap_files_before.json", {"f": "d"})
+        self.assertEqual(presnap.recorded_before(self.base, "RUN"), ("a" * 40, {"f": "d"}))
+
+    def test_an_unparseable_or_non_map_record_is_no_map(self):
+        run_dir = pathlib.Path(ctxstore.write_artifact(self.base, "RUN", "probe", "x")).parent
+        for raw in ("{not json", "[1, 2]", "null"):
+            with self.subTest(raw=raw):
+                (run_dir / "presnap_files_before.json").write_text(raw)
+                self.assertEqual(presnap.recorded_before(self.base, "RUN"), ("", None))
+
+
+class TestTheShippedPresnapBlocks(unittest.TestCase):
+    """The CODED snapshot block and the Step 2a read, executed as shipped."""
+
+    HOSTS = ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md")
+
+    def _coded_block(self, rel):
+        (body,) = [b for b in _skill_bodies(rel) if "PRESNAP_BEFORE" in b]
+        return body.replace("$ATLAS_SESSION_ID", "RUN")
+
+    def _step2a_fragment(self, rel):
+        (body,) = [b for b in _skill_bodies(rel) if "full_paths_pre_build" in b
+                   and "det_evidence.json" in b]
+        start = body.index('_baseline = (st.get("baseline_sha")')
+        end = body.index('try:\n    ctxstore.write_artifact_confined(".atlas", run, "full_paths.json"')
+        prelude = ("import json\nfrom scripts import ctxstore, presnap, difftool\n"
+                   "run = 'RUN'\nst = ctxstore.get_state('.atlas', run)\nreview_root = '.'\n")
+        return prelude + body[start:end] + "\nprint(json.dumps(full_paths_pre_build))\n"
+
+    def _init(self, root, env, baseline=""):
+        code = ("from scripts import ctxstore\n"
+                "ctxstore.init_run('.atlas', 'RUN', {'intent': 't', 'success_criteria': ['c'], "
+                "'scope_paths': ['src'], 'baseline_sha': %r, 'verify_cmd': 'true'})\n" % baseline)
+        proc = self._py(root, env, code)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def _py(self, root, env, code):
+        return subprocess.run([sys.executable, "-c", code], cwd=root, env=env,
+                              capture_output=True, text=True)
+
+    def test_coded_snapshots_a_fresh_run_without_a_git_identity(self):
+        for rel in self.HOSTS:
+            with self.subTest(host=rel):
+                root = _identityless_repo()
+                env = dict(_no_identity_env(tempfile.mkdtemp()),
+                           PYTHONPATH=str(_REPO_ROOT), PYTHONSAFEPATH="1")
+                self._init(root, env)
+                # review_root exists before CODED in every run (the block says so)
+                self.assertEqual(self._py(root, env, "from scripts import ctxstore\n"
+                                          "ctxstore.write_artifact('.atlas', 'RUN', 'review_root', '.')\n"
+                                          ).returncode, 0)
+                proc = self._py(root, env, self._coded_block(rel))
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertRegex(proc.stdout, r"PRESNAP_BEFORE=[0-9a-f]{40} NEW")
+
+    def _step2a_falls_back(self, rel, seed=None):
+        root = _identityless_repo()
+        head = _git(root, "rev-parse", "HEAD").stdout.strip()
+        env = dict(os.environ, PYTHONPATH=str(_REPO_ROOT), PYTHONSAFEPATH="1")
+        self._init(root, env, baseline=head)
+        if seed:
+            self.assertEqual(self._py(root, env, seed).returncode, 0)
+        pathlib.Path(root, "outside.py").write_text("x\n")
+        proc = self._py(root, env, self._step2a_fragment(rel))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        # the documented original path: difftool against the baseline sees the write
+        self.assertIn("outside.py", json.loads(proc.stdout.strip().splitlines()[-1]))
+
+    def test_step2a_without_any_presnap_record_falls_back_and_does_not_crash(self):
+        for rel in self.HOSTS:
+            with self.subTest(host=rel):
+                self._step2a_falls_back(rel)
+
+    def test_step2a_with_only_an_empty_sha_recorded_falls_back_and_does_not_crash(self):
+        # the VM's exact shape: presnap_before "" and presnap_files_before.json never written
+        for rel in self.HOSTS:
+            with self.subTest(host=rel):
+                self._step2a_falls_back(rel, seed=(
+                    "from scripts import ctxstore\n"
+                    "ctxstore.write_artifact('.atlas', 'RUN', 'presnap_before', '')\n"))
+
+    def test_both_blocks_read_the_record_through_the_tolerant_helper(self):
+        for rel in self.HOSTS:
+            with self.subTest(host=rel):
+                for body in (self._coded_block(rel), self._step2a_fragment(rel)):
+                    self.assertIn('presnap.recorded_before(".atlas", run)', body)
+                    self.assertNotIn('"presnap_files_before.json")', body)
+                    self.assertNotIn('read_artifact(".atlas", run, "presnap_before")', body)
