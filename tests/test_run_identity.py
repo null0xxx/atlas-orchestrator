@@ -78,7 +78,11 @@ class TestEachRequestGetsItsOwnRun(_Base):
         second = ctxstore.start_run(self.base, self.sid, _packet("review 1"))
         self.assertNotEqual(first, second)
         self.assertEqual(ctxstore.get_refine_passes(self.base, self.sid), 0)
-        self.assertEqual(ctxstore.get_state(self.base, self.sid)["current_state"], "INIT")
+        # B10: a fresh run comes back with its intent captured, and nothing of the first.
+        self.assertEqual(ctxstore.get_state(self.base, self.sid)["current_state"], "INTENT_CAPTURED")
+        log = pathlib.Path(ctxstore.run_dir(self.base, self.sid), "log.jsonl").read_text()
+        self.assertEqual([json.loads(ln)["stage"] for ln in log.splitlines()],
+                         ["INIT", "INTENT_CAPTURED"])
 
     def test_run_ids_never_collide_within_one_session(self):
         ids = {ctxstore.start_run(self.base, self.sid, _packet("r%d" % i))

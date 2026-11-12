@@ -161,11 +161,13 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
 
-- **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet)` —
+- **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet, machine="weave")` —
   this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
   points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
-  assume the run dir + `state.json` already exist).
+  assume the run dir + `state.json` already exist). `machine="weave"` keeps the root's ledger on
+  its own outer stages: without it `start_run` records the atlas machine's `INIT` and
+  `INTENT_CAPTURED`, as it does for every node's inner run.
 - **Mark the root as a weave** (A4, #32) right after it starts, so a resume before the DAG exists
   still returns here: `ctxstore.write_artifact(".atlas","${SESSION}","machine.json",{"machine": "weave"})`.
 - **Headless stop rule (A4, #32), before the planner or any child run.** A headless weave (no

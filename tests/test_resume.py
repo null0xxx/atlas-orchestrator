@@ -386,3 +386,18 @@ class TestReviewRoundOneA2(unittest.TestCase):
         self.assertEqual(RunLedger.run_owner({}, "r"), "r")
         self.assertEqual(RunLedger.run_owner({"owner_session_id": 7}, "r"), "r")
 
+
+
+class TestScanRunsWeaveStamp(unittest.TestCase):
+    def test_a_weave_stamped_root_is_a_graph_run_without_machine_json(self) -> None:
+        """B10: ``start_run(machine="weave")`` stamps the root's first state write, so a
+        root killed before it wrote machine.json still resumes as a graph run.
+        Killed by: ignoring the state's ``machine`` stamp."""
+        import tempfile
+        from scripts import ctxstore
+        with tempfile.TemporaryDirectory() as base:
+            weave = ctxstore.start_run(base, "s", {"intent": "w"}, machine="weave")
+            atlas = ctxstore.start_run(base, "t", {"intent": "a"})
+            runs = {r["run_id"]: r for r in resume.scan_runs(base)}
+        self.assertTrue(runs[weave]["has_dag"])
+        self.assertFalse(runs[atlas]["has_dag"])

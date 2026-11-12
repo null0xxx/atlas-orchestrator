@@ -118,7 +118,7 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     """Record one canonical stage transition: mark the stage, log it, persist.
 
     Marks ``stages[stage]`` done and sets ``current_state``; appends exactly one
-    ``log.jsonl`` telemetry line (``{run_id, stage, ts}`` plus any ``**telemetry``
+    ``log.jsonl`` telemetry line, save the B10 no-op below (``{run_id, stage, ts}`` plus any ``**telemetry``
     extras such as ``agent`` / ``est_tokens`` / ``verdict``); and — when
     ``stage == "REFINE"`` — refreshes the persisted ``refine_passes`` to the count
     of ``REFINE`` entries now in the ledger (monotonic across re-drafts, PLAN V2).
@@ -126,6 +126,12 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     ``draft_ref``) atomically with the transition.
 
     The transition is not "done" until this returns; returns the updated state dict.
+
+    Exception (B10): ``start_run`` records ``INIT`` and ``INTENT_CAPTURED`` itself, so
+    a repeat of either on a run that already recorded it is a no-op — no log line, no
+    event, no state write, ``**telemetry`` dropped — and a repeat carrying ``updates``
+    raises ``ValueError`` and writes nothing. Either way no second stage line can make
+    the illegal ``INTENT_CAPTURED → INIT`` adjacency (``RunLedger.transition``).
     """
     return RunLedger.transition(base, run_id, stage, updates=updates, enforce_fsm=False, **telemetry)
 
@@ -202,13 +208,16 @@ def downgrade_final_status(base: str, run_id: str, reason: str, by: str) -> dict
     return RunLedger.downgrade_final_status(base, run_id, reason, by)
 
 
-def start_run(base: str, session_id: str, task_packet: dict) -> str:
+def start_run(base: str, session_id: str, task_packet: dict, machine: str = "atlas") -> str:
     """Start a NEW run for one request in ``session_id``; return its fresh ``run_id``.
 
     A1 (#29): one request, one run. Earlier runs of the session — interrupted or
     finished — are never touched; the session's handle now resolves to this run.
+    B10: an ``atlas`` run (the default, and every weave node) comes back with ``INIT``
+    and ``INTENT_CAPTURED`` already recorded; ``machine="weave"`` (a weave root)
+    records no atlas stage.
     """
-    return RunLedger.start_run(base, session_id, task_packet)
+    return RunLedger.start_run(base, session_id, task_packet, machine=machine)
 
 
 def activate_run(base: str, session_id: str, run_id: str, adopt: bool = False) -> str:

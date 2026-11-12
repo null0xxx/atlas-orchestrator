@@ -6,6 +6,37 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 
 ## Unreleased
 
+### Fixed — `start_run` records INIT and INTENT_CAPTURED itself (B10)
+Measured on 5 of 5 live Codex runs (candidates 1521e71 and b556c26): the root called
+`ctxstore.start_run` and then advanced straight to TRIAGED, so its ledger never recorded INIT or
+INTENT_CAPTURED and the OUTPUT floor (`floorsynth.stale_verdict_defects`, condition (d)) turned the run
+UNVERIFIED. Recording them is now code, not model compliance, on every host.
+
+- `scripts/run_ledger.py`: `RunLedger.start_run` records `INIT` then `INTENT_CAPTURED` through
+  `transition` after the state is written and before the session pointer moves; on any failure the
+  freshly minted run directory is removed, so no half-recorded run or moved pointer is left. A weave
+  NODE child with nothing recorded yet (new, or archived and restarted by `init_run`) records both
+  too, decided from the state `init_run` returns; a re-dispatched child records nothing more, and a
+  failed recording puts back exactly the files the call changed, never the directory. A weave ROOT
+  passes `machine="weave"` and keeps its own outer stages; a node key with `machine="weave"`, or any
+  machine other than `"atlas"`/`"weave"`, is a `ValueError`. `init_run` is unchanged.
+- Hard-kill repair: a SIGKILL inside the recording leaves the log ahead of state.json. The log is
+  authoritative: when its stages are a prefix of INIT, INTENT_CAPTURED and state.json marks nothing
+  beyond them, a node re-dispatch completes the prefix — state brought in line with the logged
+  stages, only what the log lacks recorded. A killed SESSION run is not orphaned (resume still offers
+  it, owned and unfinished), so `start_run` stamps `machine` into its first state write and
+  `activate_run` repairs an owned or adopted `atlas` run the same way (a foreign run it refuses is never
+  written); weave roots and pre-B10 runs are left untouched, and so is any healthy run. A torn,
+  undecodable log tail is skipped as a malformed line instead of refusing the resume. `resume.scan_runs`
+  treats a root stamped `machine: weave` as a graph run even before `machine.json` exists.
+- `ctxstore.advance(..., "INIT")` / `(..., "INTENT_CAPTURED")` on a run that already recorded that stage
+  never appends a stage line, so a root still following the old prose cannot produce the illegal
+  INTENT_CAPTURED → INIT adjacency: without `updates` it is a no-op (nothing is written; telemetry
+  extras are dropped), with `updates` it raises `ValueError` and writes nothing. Permissive recorder
+  only; a strict `transition` still refuses the repeat.
+- The atlas SKILL's INIT step now says `start_run` records both stages; the weave root call passes
+  `machine="weave"`.
+
 ### Removed — the old vendored skill catalogue (B9, #48)
 Atlas now publishes exactly `atlas`, `atlas-weave` and `atlas-resume` on every host. The engineering
 skills it applies inside a run are the pinned Matt Pocock Skills under `references/upstream-skills/`,
