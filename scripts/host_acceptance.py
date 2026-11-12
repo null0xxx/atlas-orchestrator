@@ -1323,6 +1323,8 @@ def build_record(host: str, atlas_commit: str, baseline_commit: str, tools: dict
 
 OWNER_VM_DIR = "owner-vm"
 OWNER_VM_KIND = "b10-owner-vm-fixtures"
+#: The only statuses an owner-VM record may carry: it exists to REPLACE the OWNER-VM placeholder.
+OWNER_VM_RECORD_STATUSES = ("PASS", "FAIL", "NOT_RUN")
 SHORT_SHA = 7
 
 
@@ -1348,7 +1350,8 @@ def load_owner_vm(out: pathlib.Path, commit: str) -> dict[str, tuple[str, str]]:
 def judge_owner_vm(host: str, commit: str, rel: str | None, raw: str | None) -> tuple[dict | None, str]:
     """(usable criteria or None, why). Fail-closed: a record is used only if it is valid JSON of
     kind :data:`OWNER_VM_KIND`, names this ``host``, names EXACTLY this full ``commit`` and gives
-    every fixture a status from :data:`STATUSES`; anything else leaves the host's rows OWNER-VM."""
+    every fixture a status from :data:`OWNER_VM_RECORD_STATUSES` (never OWNER-VM itself); anything
+    else leaves the host's rows OWNER-VM."""
     short = commit[:SHORT_SHA]
     if raw is None:
         return None, "no owner-VM record at %s" % short
@@ -1367,7 +1370,7 @@ def judge_owner_vm(host: str, commit: str, rel: str | None, raw: str | None) -> 
     used = {}
     for crit, _ in FIXTURES:
         entry = criteria.get(crit)
-        if not isinstance(entry, dict) or entry.get("status") not in STATUSES:
+        if not isinstance(entry, dict) or entry.get("status") not in OWNER_VM_RECORD_STATUSES:
             return None, "owner-VM record %s has no valid status for %s" % (rel, crit)
         used[crit] = {"status": entry["status"], "reason": str(entry.get("reason") or "")}
     return used, "owner-VM record %s at %s" % (rel, commit)
@@ -1517,7 +1520,10 @@ def matrix(out: pathlib.Path) -> int:
     except ValueError as exc:
         sys.stderr.write("host_acceptance: %s\n" % exc)
         return 2
-    (out / "matrix.md").write_text(text, encoding="utf-8")
+    path = out / "matrix.md"
+    tmp = path.with_suffix(".md.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
     sys.stdout.write("host_acceptance: wrote %s\n" % (out / "matrix.md"))
     return 0
 

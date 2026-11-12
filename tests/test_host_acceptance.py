@@ -478,19 +478,59 @@ class TestOwnerVmFixtureRows(unittest.TestCase):
         self.assertIn("All four host rows use one Atlas SHA (#49): **no**", text)
 
     def test_deterministic(self):
-        # killed by: iterating a set/dict of unspecified order or embedding a timestamp.
+        # killed by: rendering hosts in input-dict order (``hosts = list(records)``) instead of
+        # HOSTS order, or embedding a timestamp. main() loads in HOSTS order, so the reversed
+        # input must go to render_matrix directly.
         hosts = list(ha.HOSTS)
         install = {h: _install(h) for h in hosts}
         owner = {("8888888", "codex"): _owner_vm("codex", statuses={"fixture-failing-check": "FAIL"})}
-        first = self._matrix(install, owner)
-        second = self._matrix(dict(reversed(list(install.items()))), owner)
-        self.assertEqual(first, second)
-        self.assertEqual(first, ha.render_matrix(install, {"codex": ("owner-vm/8888888/codex.json",
-                                                                     json.dumps(owner[("8888888", "codex")]))}))
+        owner_arg = {"codex": ("owner-vm/8888888/codex.json", json.dumps(owner[("8888888", "codex")]))}
+        forward = ha.render_matrix(install, owner_arg)
+        self.assertEqual(ha.render_matrix(dict(reversed(list(install.items()))), owner_arg), forward)
+        self.assertEqual(self._matrix(install, owner), forward)
+
+    def test_reasons_section_order_ignores_record_key_order(self):
+        # killed by: iterating records[h]["criteria"].items() unsorted in the reasons section.
+        rec = ha.build_record("codex", FULL, "b" * 40, {}, [
+            ha.make_check("codex/upgrade", "codex", "upgrade", "FAIL", "u-bad"),
+            ha.make_check("codex/clean-install", "codex", "clean-install", "FAIL", "c-bad")]
+            + ha.owner_vm_checks("codex"))
+        rec["criteria"] = dict(reversed(list(rec["criteria"].items())))
+        text = ha.render_matrix({"codex": rec})
+        self.assertLess(text.index("c-bad"), text.index("u-bad"))
+
+    def test_owner_vm_status_in_owner_vm_record_is_not_usable(self):
+        # An owner-VM record exists to replace OWNER-VM; carrying OWNER-VM itself must not count
+        # as filled (it would let the matrix print "yes").
+        # killed by: accepting any of STATUSES instead of PASS/FAIL/NOT_RUN only.
+        hosts = list(ha.HOSTS)
+        owner = {("8888888", h): _owner_vm(h) for h in hosts}
+        owner[("8888888", "codex")] = _owner_vm("codex", statuses={"fixture-scoped-task": "OWNER-VM"})
+        text = self._matrix({h: _install(h) for h in hosts}, owner)
+        self.assertIn("All four host rows use one Atlas SHA (#49): **no**", text)
+        self.assertNotIn("](owner-vm/8888888/codex.json)", text)
+        self.assertIn("has no valid status for fixture-scoped-task", text)
+
+    def test_mixed_install_commits_exit_2_without_writing(self):
+        # killed by: letting the ValueError escape main(), or writing matrix.md before rendering.
+        with tempfile.TemporaryDirectory() as d:
+            out = self._tree(d, {"codex": _install("codex"), "opencode": _install("opencode", OTHER)}, {})
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(ha.main(["matrix", "--out", str(out)]), 2)
+            self.assertFalse((out / "matrix.md").exists())
+            self.assertFalse((out / "matrix.md.tmp").exists())
+            self.assertIn("different Atlas commits", err.getvalue())
 
 
 class TestCommittedMatrix(unittest.TestCase):
     """The committed matrix is exactly what the generator writes from the committed records."""
+
+    def test_b11_report_hash_matches_committed_record(self):
+        # killed by: editing summary.json (or the report's hash) without updating the other.
+        root = pathlib.Path(ha.ROOT) / "references"
+        digest = hashlib.sha256((root / "host-evidence" / "b11" / "summary.json").read_bytes()).hexdigest()
+        self.assertIn("sha256 `%s`" % digest, (root / "b11-controlled-evaluation.md").read_text())
 
     def test_committed_matrix_is_regenerated(self):
         out = pathlib.Path(ha.ROOT) / "references" / "host-evidence" / "acceptance"
