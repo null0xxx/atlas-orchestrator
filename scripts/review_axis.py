@@ -467,21 +467,46 @@ def _reported_axis(critic_obj) -> str | None:
 def lens_axis_error(artifact: str, critic_obj) -> str | None:
     """Why ``critic_obj`` must not be persisted as ``artifact``, or ``None`` (pure).
 
-    A critic that reported no axis is not refused here (the verifier records that as
-    ``AXIS_ABSENT``). One that reported an axis other than :data:`LENS_AXIS` ``[artifact]``
-    -- any axis at all on the security lens -- was produced for another lens, so storing it
-    under this one would let that lens's own judgment go missing (a false green) or read
-    as stale.
+    The self-reported axis must EQUAL :data:`LENS_AXIS` ``[artifact]``, absence included:
+    every host's correctness and code-quality role requires ``"axis": "spec"`` /
+    ``"axis": "standards"`` and the security role reports none, so an object with no axis is
+    valid ONLY on the security lens, and every cross-lens misroute disagrees somewhere.
+    Measured on review (P1): without the absence rule the security body written to the
+    correctness path persisted as ``critic_correctness.json`` and replaced a CRITICAL with a
+    clean verdict -- a full false green. The message blames the routing, because that is what
+    went wrong: the critic whose path it is did not write this body.
     """
     if artifact not in LENS_AXIS:
         return "not a critic artifact: %r" % (artifact,)
     reported = _reported_axis(critic_obj)
-    if reported is None:
-        return None
     expected = LENS_AXIS[artifact]
-    if reported != expected:
-        return ("%s holds a critic that reported axis %r; this lens's axis is %s"
-                % (artifact, reported, "none" if expected is None else repr(expected)))
+    if reported == expected:
+        return None
+    return ("%s was handed a body reporting %s, but this lens's critic always reports %s: the "
+            "body most likely came from ANOTHER lens's critic and the root misrouted it to this "
+            "path. Fix the routing (each critic's own final message to its own <lens> path); "
+            "this lens's critic is not at fault"
+            % (artifact, "no axis" if reported is None else "axis %r" % reported,
+               "no axis" if expected is None else "axis %r" % expected))
+
+
+def duplicate_persist_error(artifact: str, prior, pass_no: int) -> str | None:
+    """Why ``artifact`` must not be persisted again in pass ``pass_no``, or ``None`` (pure).
+
+    ``prior`` is the artifact already on disk (``None`` when absent or unreadable). A
+    sanctioned re-dispatch follows only a NON-persisted exit, a resume cannot re-dispatch a
+    critic whose dispatch this pass is already recorded (``dispatchlog`` refuses), and a
+    refine pass stamps a new number -- so an artifact already stamped with THIS pass means
+    the second body is a misroute, and overwriting would silently replace the lens's
+    judgment. An unstamped (pre-S5) artifact is never treated as this pass's.
+    """
+    if not isinstance(prior, dict):
+        return None
+    stamp = prior.get("pass")
+    if isinstance(stamp, int) and not isinstance(stamp, bool) and stamp == pass_no:
+        return ("%s already holds pass %d's judgment; a second persist in one pass is never "
+                "sanctioned (a re-dispatch follows only a rejected persist), so the root routed "
+                "a second body here. The persisted artifact stands" % (artifact, pass_no))
     return None
 
 

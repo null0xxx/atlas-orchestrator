@@ -811,6 +811,68 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
                 self.assertEqual((ob["dispatch_id"], ob["status"]),
                                  ("critic-spec-pass-0", "EVIDENCE_MISMATCH"))
 
+    def _critical(self, axis):
+        obj = self._critic(axis)
+        obj["defects"] = [{"id": "C1", "category": "CORRECTNESS", "severity": "CRITICAL",
+                           "location": "a.py:1", "fix": "f"}]
+        obj["verdict"] = "FAIL"
+        return obj
+
+    def test_an_axis_less_body_on_an_axis_lens_is_refused(self):
+        # the security critic's body (no axis by schema) misrouted to an axis lens
+        for rel in self.HOSTS:
+            for lens in ("correctness", "code_quality"):
+                with self.subTest(host=rel, lens=lens), tempfile.TemporaryDirectory() as td:
+                    root, base = self._fixture(td)
+                    proc = self._run_block(root, self._block(rel), self._critic(None),
+                                           "atlas-RUN-%s.raw.json" % lens)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn("CRITIC_LENS_MISMATCH", proc.stdout)
+                    self.assertIn("misrouted", proc.stdout)
+                    self.assertEqual(self._critic_files(base), [])
+
+    def test_swapped_writes_can_never_launder_a_critical(self):
+        # the review's reproduction: the correctness body (spec + CRITICAL) on the security
+        # path and the security body (no axis, clean) on the correctness path. Both are
+        # refused; routed correctly afterwards, the CRITICAL survives as correctness.
+        for rel in self.HOSTS:
+            with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
+                root, base = self._fixture(td)
+                body = self._block(rel)
+                for raw, path in ((self._critical("spec"), "atlas-RUN-security.raw.json"),
+                                  (self._critic(None), "atlas-RUN-correctness.raw.json")):
+                    proc = self._run_block(root, body, raw, path)
+                    self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                    self.assertIn("CRITIC_LENS_MISMATCH", proc.stdout)
+                self.assertEqual(self._critic_files(base), [])
+                for raw, path in ((self._critical("spec"), "atlas-RUN-correctness.raw.json"),
+                                  (self._critic(None), "atlas-RUN-security.raw.json")):
+                    proc = self._run_block(root, body, raw, path)
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                got = ctxstore.read_artifact(base, "RUN", "critic_correctness.json")
+                self.assertEqual((got["verdict"], [d["id"] for d in got["defects"]]), ("FAIL", ["C1"]))
+
+    def test_a_second_persist_of_a_lens_in_one_pass_is_refused(self):
+        for rel in self.HOSTS:
+            with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
+                root, base = self._fixture(td)
+                body = self._block(rel)
+                path = "atlas-RUN-correctness.raw.json"
+                self.assertEqual(self._run_block(root, body, self._critical("spec"), path).returncode, 0)
+                # a clean correctness-shaped body arriving later in the same pass
+                proc = self._run_block(root, body, self._critic("spec"), path)
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn("CRITIC_ALREADY_PERSISTED", proc.stdout)
+                got = ctxstore.read_artifact(base, "RUN", "critic_correctness.json")
+                self.assertEqual(got["verdict"], "FAIL", "the persisted judgment was overwritten")
+                # the next refine pass persists normally
+                ctxstore.advance(base, "RUN", "REFINE")
+                self.assertEqual(ctxstore.get_refine_passes(base, "RUN"), 1)
+                proc = self._run_block(root, body, self._critic("spec"), path)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                got = ctxstore.read_artifact(base, "RUN", "critic_correctness.json")
+                self.assertEqual((got["verdict"], got["pass"]), ("OK", 1))
+
     def test_a_path_with_no_lens_is_refused_unread(self):
         for rel in self.HOSTS:
             with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
@@ -896,7 +958,7 @@ class TestLensAxisSafeguard(unittest.TestCase):
                 review_axis.critic_artifact_from_raw(path)
 
     def test_lens_axis_error_names_only_a_disagreeing_self_reported_axis(self):
-        ok = (("critic_correctness.json", {"axis": "Spec"}), ("critic_correctness.json", {}),
+        ok = (("critic_correctness.json", {"axis": "Spec"}),
               ("critic_code_quality.json", {"axis": "standards"}), ("critic_security.json", {}),
               ("critic_security.json", {"axis": None}))
         for artifact, obj in ok:
@@ -904,10 +966,29 @@ class TestLensAxisSafeguard(unittest.TestCase):
                 self.assertIsNone(review_axis.lens_axis_error(artifact, obj))
         bad = (("critic_correctness.json", {"axis": "standards"}),
                ("critic_code_quality.json", {"axis": "spec"}),
-               ("critic_security.json", {"axis": "spec"}), ("critic_x.json", {}))
+               ("critic_security.json", {"axis": "spec"}), ("critic_x.json", {}),
+               # no axis is valid ONLY on the security lens (review follow-up)
+               ("critic_correctness.json", {}), ("critic_code_quality.json", {"axis": None}),
+               ("critic_correctness.json", "not-a-dict"))
         for artifact, obj in bad:
             with self.subTest(artifact=artifact, obj=obj):
                 self.assertIsInstance(review_axis.lens_axis_error(artifact, obj), str)
+
+    def test_a_lens_mismatch_blames_the_routing_not_the_lens_critic(self):
+        msg = review_axis.lens_axis_error("critic_correctness.json", {})
+        for phrase in ("no axis", "axis 'spec'", "ANOTHER lens's critic", "misrouted",
+                       "not at fault"):
+            self.assertIn(phrase, msg)
+
+    def test_a_second_persist_in_the_same_pass_is_refused(self):
+        self.assertIn("already holds pass 1",
+                      review_axis.duplicate_persist_error("critic_security.json", {"pass": 1}, 1))
+        for prior, pass_no in ((None, 0), ("text", 0), ({}, 0), ({"pass": 0}, 1),
+                               ({"pass": True}, 1), ({"pass": "1"}, 1), ([1], 1)):
+            with self.subTest(prior=prior, pass_no=pass_no):
+                self.assertIsNone(review_axis.duplicate_persist_error("critic_security.json",
+                                                                      prior, pass_no))
+
 
     def test_an_unknown_artifact_is_refused_with_nothing_written(self):
         before = self._ledger()
@@ -943,6 +1024,24 @@ class TestLensAxisSafeguard(unittest.TestCase):
                                              base_dir=self.base, role="correctness-critic",
                                              artifact="critic_correctness.json")
         self.assertTrue(res["ok"])
+
+
+class TestEveryAxisRoleMandatesItsAxis(unittest.TestCase):
+    """The no-axis refusal is honest only if every host's axis role REQUIRES its axis and the
+    security role reports none: otherwise it would manufacture a RED on an obedient critic."""
+
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+    DIRS = ("agents", "runtimes/codex/roles", "runtimes/opencode/agent", "dist/antigravity/agents")
+
+    def test_each_hosts_role_files_name_the_lens_axis(self):
+        for d in self.DIRS:
+            for role, axis in (("correctness-critic", "spec"), ("code-quality-critic", "standards")):
+                with self.subTest(dir=d, role=role):
+                    text = (self.ROOT / d / ("%s.md" % role)).read_text(encoding="utf-8")
+                    self.assertIn('including `"axis": "%s"`' % axis, text)
+            with self.subTest(dir=d, role="security-critic"):
+                text = (self.ROOT / d / "security-critic.md").read_text(encoding="utf-8")
+                self.assertNotRegex(text, r'"axis":\s*"')
 
 
 if __name__ == "__main__":

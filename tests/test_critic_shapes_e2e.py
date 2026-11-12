@@ -98,6 +98,24 @@ _SHAPE_DUP_KEY_FAIL = ('{"dimensions": %s, "defects": [], "defects": [{"id": '
                        % json.dumps(_CLEAN["dimensions"]))
 
 
+#: The axis each lens's ROLE file makes its critic report (none for security). P1: the
+#: block refuses a body whose axis is not its lens's, absence included, so an honest
+#: driver sends what the role mandates.
+_ROLE_AXIS = {"critic_correctness.json": "spec", "critic_code_quality.json": "standards"}
+
+
+def _with_role_axis(name, raw):
+    """``raw`` with the role-mandated ``axis`` as its first key (text-level, so the
+    duplicate-key and malformed shapes reach the block byte-for-byte otherwise)."""
+    axis = _ROLE_AXIS.get(name)
+    body = raw.lstrip()
+    if axis is None or '"axis"' in raw or not body.startswith("{"):
+        return raw
+    rest = body[1:].lstrip()
+    sep = "" if rest.startswith("}") else ", "
+    return '{"axis": "%s"%s%s' % (axis, sep, rest)
+
+
 class _RunDirMixin:
     def _make_run(self):
         tmp = tempfile.TemporaryDirectory()
@@ -139,6 +157,7 @@ class _RunDirMixin:
                          "the Step-3.4 block still interpolates model text (C1)")
         lens = name[len("critic_"):-len(".json")]
         src = pathlib.Path(root) / ("atlas-RUN-%s.raw.json" % lens)
+        raw = _with_role_axis(name, raw)
         src.write_text(raw, encoding="utf-8")
         return subprocess.run([sys.executable, "-c", body, str(src)],
                               cwd=root, env=env, capture_output=True, text=True)

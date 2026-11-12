@@ -405,7 +405,9 @@ class TestFailOpenProbes(unittest.TestCase):
 
     @staticmethod
     def _critic(message):
+        # the correctness critic's body (the driver's path), with its role-mandated axis
         return json.dumps({
+            "axis": "spec",
             "dimensions": {dim: "yes" for dim in rubric.DIMENSIONS},
             "defects": [{"id": "C1", "severity": "LOW", "category": "CORRECTNESS",
                          "location": "m.py:3", "message": message, "fix": "close it"}],
