@@ -37,6 +37,28 @@ UNVERIFIED. Recording them is now code, not model compliance, on every host.
 - The atlas SKILL's INIT step now says `start_run` records both stages; the weave root call passes
   `machine="weave"`.
 
+### Fixed — the REFINE decision no longer depends on the root running it (B10)
+- **`refine-skipped`.** Measured on Codex (run `r-20261112T111554Z-28ebd8ea945e`) and Claude Code
+  roots: the root skipped the REFINE? block, wrote its own decision and went VERIFIED → OUTPUT
+  although the rule required a pass. V7 (any CORRECTNESS/SECURITY defect at any severity forces one
+  pass) was enforced by prose only, so the same skip over a LOW/MEDIUM correctness defect printed
+  ✅ VERIFIED. The rule now lives in one pure function, `floorsynth.refine_required`, which the
+  REFINE? block calls; the OUTPUT fold calls `floorsynth.refine_skipped_defects` beside
+  `stale_verdict_defects`, and a VERIFIED the rule says must be followed by a REFINE record, but is
+  not, gets a blocking orchestrator defect `refine-skipped` and ends ⚠️ UNVERIFIED. Honest runs
+  (capped, nothing owed, the degraded could-not-verify path, cancelled) are unaffected.
+- **Claude Code Stop hook.** A finished VERIFIED run is also checked with
+  `refine_skipped_defects(..., diagnose=True)` over `merged_critic.json`; an unreadable or
+  non-object critic fails closed. Either downgrades `final_status` to UNVERIFIED once.
+- `scripts/verification_harness.py`'s `should_refine` field uses `refine_required` instead of a
+  copy without V7 or the orchestrator filter. predcov counts eleven emitters.
+
+### Added — `ATLAS_CODEX_ROLE_TRANSCRIPTS=1` (B10)
+- Opt-in for acceptance harnesses: Codex role children run without `--ephemeral`, so each child's
+  rollout (tool inventory, sandbox policy) is kept under the Codex home sessions directory as per-process
+  evidence. The rollouts include the full role packets, and `codex resume --last` can pick one.
+  Default unchanged.
+
 ### Removed — the old vendored skill catalogue (B9, #48)
 Atlas now publishes exactly `atlas`, `atlas-weave` and `atlas-resume` on every host. The engineering
 skills it applies inside a run are the pinned Matt Pocock Skills under `references/upstream-skills/`,

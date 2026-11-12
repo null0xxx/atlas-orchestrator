@@ -1496,23 +1496,21 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
   because `final_status` reads the FULL merged critic at OUTPUT:
   ```
   python3 - <<'PY'
-  from scripts import ctxstore, floorsynth, verdict
+  from scripts import ctxstore, floorsynth
   passes = ctxstore.get_refine_passes(".atlas", "$ATLAS_SESSION_ID")
   merged = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json")
-  # The refine DECISION considers only coder-actionable defects: orchestrator ids
-  # (ORCHESTRATOR_DEFECT_IDS) are re-dispatch/re-run work with their own paths, and a
-  # persistent one burns coder passes to no effect. final_status is unaffected --
-  # it reads the full merged critic, so the terminal label can never go green on this.
-  actionable = {"defects": [d for d in merged.get("defects", [])
-                            if d.get("id") not in floorsynth.ORCHESTRATOR_DEFECT_IDS]}
-  should = verdict.should_refine(actionable, passes)        # CRITICAL/HIGH + passes < MAX_PASSES(2)
-  # V7: any CORRECTNESS/SECURITY defect at ANY severity forces >=1 refine pass. Guard passes < 1
-  # so it drives exactly one pass (should_refine's cap still bounds the blocking case at 2) -- halts.
-  v7 = passes < 1 and any(d.get("category") in ("CORRECTNESS", "SECURITY")
-                          for d in actionable["defects"])
-  print("REFINE=" + str(should or v7) + " PASSES=" + str(passes))
+  # THE rule, in one pure function: verdict.should_refine (CRITICAL/HIGH + passes <
+  # MAX_PASSES=2) OR V7 (any CORRECTNESS/SECURITY defect at ANY severity, guarded by
+  # passes < 1), both over coder-actionable defects only -- ORCHESTRATOR_DEFECT_IDS have
+  # their own remediation paths and never burn a coder pass. final_status still reads the
+  # FULL merged critic, so the terminal label can never go green on that filter.
+  print("REFINE=" + str(floorsynth.refine_required(merged, passes)) + " PASSES=" + str(passes))
   PY
   ```
+  **Never decide REFINE? by hand** (no self-written `refine_decision`, no reading the defects and
+  judging): the OUTPUT fold re-takes this exact decision from `merged_critic.json` and the ledger
+  (`floorsynth.refine_skipped_defects`), and a VERIFIED that the rule says must be followed by a
+  `REFINE` record, but is not, ends the run `⚠️ UNVERIFIED` with a blocking `refine-skipped`.
 - **`True`** (either `should_refine` or the V7 clause) → record the refine pass, then loop back to
   **CODED** re-dispatching the coder with each CRITICAL/HIGH `fix` (and any forcing CORRECTNESS/
   SECURITY `fix`) from `merged_critic.json` **whose `id` is not in
@@ -1603,6 +1601,10 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   # block's residual list (which reads merged_critic.json) can show it.
   log_records = list(ctxstore._iter_log_records(".atlas", "$ATLAS_SESSION_ID"))
   stale = floorsynth.stale_verdict_defects(log_records)
+  # B10: the REFINE? decision re-taken from the SAME critic and ledger. A VERIFIED the
+  # rule says must be followed by a REFINE, and is not, is a skipped pass -- under V7 a
+  # LOW/MEDIUM correctness defect would otherwise print a green.
+  stale += floorsynth.refine_skipped_defects(merged, log_records)
   if stale:
       merged["defects"] = list(merged.get("defects", [])) + stale
       merged["verdict"] = "FAIL"

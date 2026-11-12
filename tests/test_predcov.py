@@ -393,9 +393,10 @@ class TestDenominatorDiscovery(unittest.TestCase):
     clause it covers.
     """
 
-    def test_denominator_is_ten_pairs(self):
+    def test_denominator_is_eleven_pairs(self):
+        # Ten until B10 added ``refine_skipped_defects`` (the OUTPUT-fold REFINE? re-check).
         pairs = predcov.discover_emitters()
-        self.assertEqual(len(pairs), 10)
+        self.assertEqual(len(pairs), 11)
         self.assertEqual({s for _f, s in pairs}, set(predcov.EMITTERS))
 
     def test_non_constant_severity_is_a_discovery_failure_not_a_silent_miss(self):
@@ -888,6 +889,7 @@ class TestAdapterIsBoundToTheSkillFold(unittest.TestCase):
         from tests.test_skill_floor_contract import TestStep45FoldIsStructural as S
         expected = dict(S.SYNTH_ARGUMENTS)
         expected["stale_verdict_defects"] = ("log_records",)      # OUTPUT block, SKILL.md:1012
+        expected["refine_skipped_defects"] = ("merged", "log_records")   # OUTPUT block (B10)
         expected["merge_and_validate"] = ("critics", "script_defects")
         self.assertEqual(predcov.ADAPTER_ARGUMENTS, expected)
 
@@ -901,7 +903,7 @@ class TestAdapterIsBoundToTheSkillFold(unittest.TestCase):
         two rows of the instrument would be bound to nothing but the plan's prose.
         """
         calls = self._skill_calls()
-        for fn in ("stale_verdict_defects", "merge_and_validate"):
+        for fn in ("stale_verdict_defects", "refine_skipped_defects", "merge_and_validate"):
             with self.subTest(fn=fn):
                 self.assertEqual(len(calls.get(fn, [])), 1,
                                  "expected exactly one %s call in the SKILL" % fn)
@@ -973,7 +975,7 @@ class TestRecordShapeAndRuntimeRows(unittest.TestCase):
 
     def test_runtime_rows_are_outside_the_denominator(self):
         rep = predcov.evaluate_corpus("tests/corpus")
-        self.assertEqual(rep["denominator"]["n"], 10)
+        self.assertEqual(rep["denominator"]["n"], 11)
         self.assertEqual({"ownership-nonce", "recompute-delta"},
                          {k for k, v in rep["rows"].items()
                           if v["kind"] == "runtime-observation"})
@@ -1214,7 +1216,7 @@ class TestFailOpenArm(unittest.TestCase):
 
     def test_failopen_arm_does_not_move_the_primary_denominator(self):
         rep = predcov.evaluate_corpus("tests/corpus")
-        self.assertEqual(rep["prediction"]["denominator"], 10)
+        self.assertEqual(rep["prediction"]["denominator"], 11)
         self.assertIn("failopen", rep["arms"])
         self.assertNotIn("failopen", rep["prediction"]["counting_arms"])
 

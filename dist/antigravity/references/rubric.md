@@ -214,14 +214,18 @@ model critic**, so PASS-bar item 1 is deterministic *over model inputs*, not ove
 Conservative mitigation: **any coder-actionable defect at ANY severity on CORRECTNESS or SECURITY —
 whether a critic emits it or the deterministic floor synthesizes it (`pathcheck`'s `P*`, `sast`'s
 `rules.*`, `empty-diff`, `out-of-scope:*`, and the other coder-facing `floorsynth` syntheses) —
-forces at least one refine pass**, encoded at the REFINE? decision block of
-`skills/atlas/SKILL.md`: a downgraded-but-present defect still drives the loop.
+forces at least one refine pass**, encoded in `floorsynth.refine_required`, which the REFINE?
+decision block of `skills/atlas/SKILL.md` calls: a downgraded-but-present defect still drives the
+loop. The OUTPUT fold (and, on Claude Code, the Stop hook) re-takes that decision with
+`floorsynth.refine_skipped_defects`, so a pass the rule required but the ledger never recorded ends
+the run ⚠️ UNVERIFIED with a blocking `refine-skipped` — the rule does not depend on the root running
+the REFINE? block.
 
 **"Coder-actionable" is a real filter on ORIGIN, not a formality — the category test is applied
 second, not alone.** REFINE? removes
 every defect whose `id` is in `floorsynth.ORCHESTRATOR_DEFECT_IDS` — `critic-missing:<lens>`,
 `critic-schema`, `critic-stale:<lens>`, `dimension-dissent:<lens>`, `evidence-incomplete`,
-`stale-verdict` — *before* applying either `should_refine` or the V7 clause. Those name ORCHESTRATOR
+`stale-verdict`, `refine-skipped` — *before* applying either `should_refine` or the V7 clause. Those name ORCHESTRATOR
 work (re-dispatch a critic, re-run a lens); the coder cannot act on them, and a persistent one would
 burn both passes to no effect. So a HIGH `dimension-dissent:correctness` does **not** force a refine
 pass, even though its category is CORRECTNESS. **It still blocks:** `gate` / `final_status` read the

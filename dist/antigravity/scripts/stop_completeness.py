@@ -60,7 +60,9 @@ claims no success (UNVERIFIED -- a cancelled run included) or is backed by its
 ledger: for the single-change machine no mandatory stage missing
 (``verdict.missing_stages``), no broken stage shape
 (``floorsynth.stale_verdict_defects``: stage order, ``fsm.legal_transition`` over the
-ledger, and a mandatory stage with no record) and the VERIFIED evidence the SKILL writes (:data:`ATLAS_VERIFIED_EVIDENCE`);
+ledger, and a mandatory stage with no record), no refine pass the REFINE? rule owed and
+the ledger never recorded (``floorsynth.refine_skipped_defects`` over a READABLE
+``merged_critic.json`` -- an unreadable one fails closed) and the VERIFIED evidence the SKILL writes (:data:`ATLAS_VERIFIED_EVIDENCE`);
 for a weave root (only for an ``atlas-weave`` invocation, or ``atlas-resume`` of a run
 marked weave -- ``machine.json`` never re-labels a plain ``/atlas`` run) at least one
 node run under ``tasks/`` holding that evidence, or the root itself holding it (the
@@ -463,7 +465,8 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
     """Classify one stop (pure).
 
     ``view`` is ``None`` (no active run for the session) or ``{run_id, state, log,
-    machine, activations, artifacts, node_evidence, child_log_ts, has_plan, bound}``. Returns
+    machine, activations, artifacts, merged_critic, node_evidence, child_log_ts, has_plan,
+    bound}`` (``merged_critic``: the parsed artifact, ``None`` when absent or unreadable). Returns
     ``{"verdict": "pass"|"incomplete", "kind": <rule>, "missing": [...],
     "advisory_passes": [...], "terminal": bool}``.
     """
@@ -529,7 +532,13 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
     skipped = verdict.missing_stages(st)
     stale = floorsynth.stale_verdict_defects(log, diagnose=True)
     absent = [a for a in ATLAS_VERIFIED_EVIDENCE if a not in artifacts]
-    if skipped or stale or absent:
+    # B10: the REFINE? decision re-taken over the final merged critic, for a root that skipped
+    # the OUTPUT fold too. FAIL-CLOSED when the critic is present but unreadable: it is already
+    # mandatory VERIFIED evidence, and a VERIFIED the rule cannot be checked against is unbacked.
+    merged = view.get("merged_critic")
+    unreadable = "merged_critic.json" in artifacts and not isinstance(merged, dict)
+    refine = floorsynth.refine_skipped_defects(merged, log, diagnose=True) if isinstance(merged, dict) else []
+    if skipped or stale or absent or unreadable or refine:
         missing = ["mandatory stage(s) %s were never recorded" % ", ".join(skipped)] if skipped else []
         # Quote the DIAGNOSIS of each fired condition only (fold M-1): the run is finished, so the
         # fold's in-loop remedies ("re-run CODED → VERIFIED") would tell the model to rewind it.
@@ -541,7 +550,12 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
                     if not (cond == "missing" and log_gap <= set(skipped))]
         if absent:
             missing.append("the VERIFIED evidence %s" % ", ".join(absent))
-        kind = "skipped-stages" if (skipped or stale) else "missing-evidence"
+        if unreadable:
+            missing.append("a readable merged_critic.json (the REFINE? rule cannot be checked "
+                           "against an unparseable or non-object critic)")
+        missing += ["the refine pass the deterministic rule owed: %s" % why for _k, why in refine]
+        kind = ("skipped-stages" if (skipped or stale) else
+                "skipped-refine" if refine else "missing-evidence")
         return out("incomplete", kind, missing, terminal=True)
     return out("pass", "complete", advisory=tdd_observation_gaps(st, view.get("activations") or {}))
 
@@ -732,9 +746,16 @@ def load_view(bases: list[str], session_id: str, invocation: dict) -> tuple[str 
         artifacts = sorted(n for n in ATLAS_VERIFIED_EVIDENCE + (WEAVE_PLAN,)
                            if (run_dir / n).is_file() and not (run_dir / n).is_symlink())
         node_evidence, child_log_ts = _node_runs(run_dir)
+        merged_critic = None
+        if "merged_critic.json" in artifacts:
+            try:
+                merged_critic = json.loads((run_dir / "merged_critic.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                merged_critic = None   # judged by evaluate(): unreadable is not clean
         view = {"run_id": run_id, "state": state, "machine": machine,
                 "has_plan": (run_dir / "plan.md").is_file(),
                 "artifacts": artifacts, "node_evidence": node_evidence, "child_log_ts": child_log_ts,
+                "merged_critic": merged_critic,
                 "log": list(ctxstore.RunLedger._iter_log_records(base, run_id)),
                 "activations": activation_contract.load_activations(base, run_id),
                 "bound": run_is_bound(invocation, state, run_id)}

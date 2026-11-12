@@ -797,5 +797,31 @@ class TestVerificationVerdictAndGateHelpers(unittest.TestCase):
         self.assertEqual(len(merged["defects"]), 1)
 
 
+class TestShouldRefineIsTheSkillRule(unittest.TestCase):
+    """B10: the harness's ``should_refine`` field is ``floorsynth.refine_required`` -- the SAME
+    rule the SKILL's REFINE? block calls -- not a copy without V7 or the orchestrator filter."""
+
+    def _eval(self, defects, passes=0):
+        critic = _valid_critic(defects=defects)
+        with tempfile.TemporaryDirectory() as td:
+            return VerificationGate.evaluate(td, _clean_packet(), runcheck_result=_green_rc(),
+                                             critics=[critic], require_critics=False, passes=passes)
+
+    def test_v7_low_correctness_forces_a_pass(self):
+        """Killed by: the old blocking-only copy (a LOW defect never refined)."""
+        low = {"id": "C1", "category": "CORRECTNESS", "severity": "LOW",
+               "location": "a.py:1", "fix": "f"}
+        self.assertTrue(self._eval([low]).should_refine)
+        self.assertFalse(self._eval([low], passes=1).should_refine)
+
+    def test_an_orchestrator_defect_burns_no_coder_pass(self):
+        """Killed by: dropping the ORCHESTRATOR_DEFECT_IDS filter."""
+        stale = {"id": "critic-stale:security", "category": "SECURITY", "severity": "CRITICAL",
+                 "location": "l", "fix": "f"}
+        v = self._eval([stale])
+        self.assertFalse(v.should_refine)
+        self.assertEqual(v.status, "UNVERIFIED")   # still blocks the terminal label
+
+
 if __name__ == "__main__":
     unittest.main()
