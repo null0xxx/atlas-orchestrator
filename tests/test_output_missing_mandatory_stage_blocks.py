@@ -58,6 +58,9 @@ class TestSkippedMandatoryStageBlocks(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("mandatory stage(s) GROUNDED,", got[0]["fix"])
         self.assertIn("not a legal transition", got[0]["fix"])
+        # co-firing reasons must not invite the back-fill the shared tail forbids
+        self.assertNotIn("reconstruct", got[0]["fix"])
+        self.assertNotIn("re-run", got[0]["fix"])
 
     def test_the_reason_names_only_the_missing_stages(self):
         """Fold M-1: a ledger whose only fault is the absent VERIFIED gets that diagnosis and
@@ -74,7 +77,30 @@ class TestSkippedMandatoryStageBlocks(unittest.TestCase):
         for other in ("post-dates the last VERIFIED", "not a legal transition",
                       "a REFINE record post-dates"):
             self.assertNotIn(other, fix)
-        self.assertIn("never by back-filling a record with advance()", fix)
+        self.assertIn("never back-fill a stage record with advance()", fix)
+
+
+class TestDiagnoseReturnsTheSameBranchesWithoutRemedies(unittest.TestCase):
+    """``diagnose=True`` feeds the Claude Stop hook, which judges a FINISHED run: it must name
+    exactly the conditions that fire, with no in-loop remedy text.
+
+    Killed by: a diagnose path computed apart from the defect branches, or one that keeps the
+    remedy half of a reason."""
+
+    def test_the_s10_shape_names_ordering_without_its_rerun_remedy(self):
+        seq = ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "REFINE", "CODED"]
+        got = floorsynth.stale_verdict_defects(_recs(seq), diagnose=True)
+        self.assertEqual([k for k, _ in got], ["ordering"])
+        self.assertIn("post-dates the last VERIFIED", got[0][1])
+        self.assertNotIn("re-run", got[0][1])
+
+    def test_the_codex_shape_names_missing_only(self):
+        got = floorsynth.stale_verdict_defects(_recs(["TRIAGED", "GROUNDED", "CODED", "VERIFIED"]), diagnose=True)
+        self.assertEqual([k for k, _ in got], ["missing"])
+        self.assertIn("INIT, INTENT_CAPTURED", got[0][1])
+
+    def test_an_honest_ledger_has_no_diagnosis(self):
+        self.assertEqual(floorsynth.stale_verdict_defects(_recs(_HONEST), diagnose=True), [])
 
 
 class TestHonestLedgersStaySilent(unittest.TestCase):

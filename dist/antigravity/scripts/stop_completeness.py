@@ -527,14 +527,15 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
                    ["a node run under tasks/ (or the degraded 1-node run) holding the VERIFIED "
                     "evidence %s" % ", ".join(ATLAS_VERIFIED_EVIDENCE)], terminal=True)
     skipped = verdict.missing_stages(st)
-    stale = floorsynth.stale_verdict_defects(log)
+    stale = floorsynth.stale_verdict_defects(log, diagnose=True)
     absent = [a for a in ATLAS_VERIFIED_EVIDENCE if a not in artifacts]
     if skipped or stale or absent:
         missing = ["mandatory stage(s) %s were never recorded" % ", ".join(skipped)] if skipped else []
-        # The defect carries no "reason" key: its ``fix`` names exactly the conditions that
-        # fired (fold M-1), so quote that instead of asserting an order problem it may not be.
-        missing += ["a consistent stage ledger (%s)" % str(d.get("fix", d.get("id", "stale-verdict")))
-                    .replace("ORCHESTRATOR ACTION — not a coder task: ", "") for d in stale]
+        # Quote the DIAGNOSIS of each fired condition only (fold M-1): the run is finished, so the
+        # fold's in-loop remedies ("re-run CODED → VERIFIED") would tell the model to rewind it.
+        # A missing stage is already named by ``skipped`` above; saying it twice adds nothing.
+        missing += ["a consistent stage ledger (%s)" % why for cond, why in stale
+                    if not (cond == "missing" and skipped)]
         if absent:
             missing.append("the VERIFIED evidence %s" % ", ".join(absent))
         kind = "skipped-stages" if (skipped or stale) else "missing-evidence"

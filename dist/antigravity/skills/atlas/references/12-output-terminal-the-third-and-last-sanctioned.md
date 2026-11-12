@@ -65,8 +65,9 @@
   print(json.dumps({"status": status, "missing": verdict.missing_stages(st)}))
   PY
   ```
-  If `missing` is non-empty, an earlier transition's `advance` was skipped, and the fold above
-  has already made the status ⚠️ UNVERIFIED (`stale-verdict` names the missing stage). **Record the missing
+  If `missing` is non-empty, an earlier transition's `advance` was skipped (or its state write
+  was lost after the ledger line). When the ledger itself lacks the stage, the fold above has
+  already made the status ⚠️ UNVERIFIED (`stale-verdict` names the missing stage). **Record the missing
   mandatory key(s) only** — note them in the status — and do **NOT** re-execute the stage's work:
   re-running CODED would mutate the diff after VERIFIED and void the gate.
   **Never "repair" the gap by calling `advance` for the missing stage.** `ctxstore.advance` has one

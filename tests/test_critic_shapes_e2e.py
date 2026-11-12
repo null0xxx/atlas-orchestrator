@@ -414,7 +414,7 @@ class TestStageOrderE2E(_RunDirMixin, unittest.TestCase):
         self._persist_clean(root, env)
         out = self._gate(root, env)
         self.assertEqual(out["provisional_status"], "OK")
-        for stage in ("INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
             self._advance(root, env, stage)
 
     def test_coded_after_verified_turns_output_red(self):
@@ -454,7 +454,7 @@ class TestStageOrderE2E(_RunDirMixin, unittest.TestCase):
         root, env = self._make_run()
         self._persist_clean(root, env)
         self._gate(root, env)
-        for stage in ("INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
             self._advance(root, env, stage)
         self._advance(root, env, "REFINE")
         self._persist_clean(root, env)      # pass-1 critics for the second VERIFIED

@@ -666,10 +666,22 @@ class TestIncompleteRuns(_Tmp):
         _advance_all(base, run, ("TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT"))
         out = json.loads(self._hook().stdout)
         self.assertEqual(out["decision"], "block")
-        self.assertIn("INIT, INTENT_CAPTURED", out["reason"])
-        self.assertIn("no record of the mandatory stage(s) INIT, INTENT_CAPTURED", out["reason"])
+        self.assertIn("mandatory stage(s) INIT, INTENT_CAPTURED were never recorded", out["reason"])
+        self.assertNotIn("no record of the mandatory", out["reason"])   # not said twice
         self.assertNotIn("a legal stage order", out["reason"])
+        self.assertNotIn("ORCHESTRATOR ACTION", out["reason"])
+        self.assertNotIn("re-run CODED", out["reason"])                  # no rewind on a finished run
         self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_a_finished_s10_ledger_quotes_the_diagnosis_without_its_remedy(self):
+        """Killed by: quoting the fold's whole ``fix`` (its remedy says re-run CODED → VERIFIED)."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL[:-1] + ("REFINE", "CODED", "OUTPUT"))
+        out = json.loads(self._hook().stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("post-dates the last VERIFIED", out["reason"])
+        self.assertNotIn("re-run CODED", out["reason"])
+        self.assertNotIn("ORCHESTRATOR ACTION", out["reason"])
 
     def test_a_bare_ledger_without_verified_evidence_is_downgraded(self):
         """Reviewer probe 1: seven advance calls and nothing else must not read as VERIFIED."""

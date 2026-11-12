@@ -915,7 +915,7 @@ class TestForegroundRoleDispatch(unittest.TestCase):
                     self.assertIn(phrase, text)
 
     def test_the_foreground_flag_is_passed_explicitly(self):
-        """B10 on candidate 1521e71 (Claude Code 2.1.322, token 20261112T121146Z-1ebf988a):
+        """B10 on candidate 1521e71 (Claude Code 2.1.322, token 20261112T121146Z-1ebf988a-claude-code):
         an ``Agent`` call that OMITTED ``run_in_background`` was launched asynchronously
         ("Async agent launched successfully") in failing and resume; the root waited, then
         re-dispatched the scout with ``run_in_background: false``, leaving one host
@@ -924,10 +924,10 @@ class TestForegroundRoleDispatch(unittest.TestCase):
 
         Killed by: restoring "without `run_in_background`" or dropping the explicit value.
         """
-        for rel in ("skills/atlas/SKILL.md", "skills/atlas-weave/SKILL.md"):
+        for rel in ("skills/atlas/SKILL.md", "skills/atlas-weave/SKILL.md", "skills/atlas-resume/SKILL.md"):
             text = self._text(rel)
             with self.subTest(skill=rel):
-                self.assertIn("with `run_in_background: false` set explicitly", text)
+                self.assertIn("`run_in_background: false` set explicitly", text)
                 self.assertNotIn("without `run_in_background`", text)
                 self.assertIn("an omitted flag", text)
 
