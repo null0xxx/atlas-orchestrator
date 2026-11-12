@@ -45,8 +45,10 @@ LEGITIMATE STOPS (silent): no atlas invocation (the fast path, for every
 ordinary session); the user moved on (:func:`user_moved_on`, the PROGRESS RULE:
 the last human prompt after the invocation is newer than the run's last ledger
 progress -- a CLARIFY answer the run then acted on is older than that progress,
-so enforcement stays on; slash commands such as ``/compact``, hook feedback and
-task notifications are never prompts; a headless run has exactly one prompt);
+so enforcement stays on; weave node logs count as progress; built-in housekeeping
+commands (``/compact``, ``/model``, ... or any command the host answered locally),
+hook feedback and task notifications are never prompts, while any other slash
+command is; a headless run has exactly one prompt);
 ``ping`` or an empty request (slash form only: a ``Skill``
 call's ``args`` are the model's text, not the user's); ``atlas-resume`` with no
 active run (its safe no-op); the sanctioned precondition abort with no run; a run
@@ -59,8 +61,10 @@ ledger: for the single-change machine no mandatory stage missing
 (``verdict.missing_stages``), no broken stage shape
 (``floorsynth.stale_verdict_defects``, i.e. ``fsm.legal_transition`` over the
 ledger) and the VERIFIED evidence the SKILL writes (:data:`ATLAS_VERIFIED_EVIDENCE`);
-for a weave root ANY ONE of its ``plan.dag.json``, a recorded ``DECOMPOSED`` or a
-node run under ``tasks/`` (a degraded 1-node DAG may skip straight to OUTPUT).
+for a weave root (only for an ``atlas-weave`` invocation, or ``atlas-resume`` of a run
+marked weave -- ``machine.json`` never re-labels a plain ``/atlas`` run) at least one
+node run under ``tasks/`` holding that evidence, or the root itself holding it (the
+degraded 1-node DAG).
 
 INCOMPLETE (any other stop of an invoked run). For an UNFINISHED run (or none)
 the hook BLOCKS the stop with ``{"decision": "block", "reason": ...}`` naming what
@@ -134,19 +138,29 @@ _PRECONDITION_RE = re.compile(r"(?m)^\s*ATLAS-PRECONDITION-FAILED")
 #: The INIT resume check's own text (skills/atlas/SKILL.md, INIT -> INTENT_CAPTURED). Both
 #: markers must be in the Bash command, so a ``grep``/``echo`` printing the token never counts.
 PRECONDITION_COMMAND_MARKERS = ('getattr(sys.flags, "safe_path"', "resume.scan_runs(")
-#: Synthetic user-role text that is not a human prompt. ``<command-`` covers every slash
-#: command record (``/compact``, ``/model``, ``/clear``, ...): a non-atlas command is
-#: session housekeeping, not the user leaving the run (an atlas one is the invocation).
+#: Synthetic user-role text that is not a human prompt.
 _NOT_A_PROMPT_PREFIXES = ("[Request interrupted", "<local-command-", "<system-reminder>", "Caveat:",
-                          "<command-", "<task-notification>", "<user-prompt-submit-hook>")
+                          "<task-notification>", "<user-prompt-submit-hook>")
+#: Built-in housekeeping slash commands: running one mid-run is not the user leaving the
+#: run. Any OTHER slash command (a plugin's ``/other:review``, a custom command) is the
+#: user asking for something else and counts as a prompt -- unless the host answered it
+#: locally (its record is followed by ``<local-command-stdout>``), which is housekeeping too.
+HOUSEKEEPING_COMMANDS = frozenset({"compact", "model", "clear", "cost", "context", "help", "config",
+                                   "status", "memory", "permissions"})
+_CMD_NAME_RE = re.compile(r"<command-name>/?([^<\s]+)</command-name>")
+_LOCAL_STDOUT = "<local-command-stdout>"
 #: Hook feedback the host feeds back as user-role text (``Stop hook feedback:``, and the
 #: same form for the other events): this hook's own block must never read as the user.
 _HOOK_FEEDBACK_RE = re.compile(r"\A[A-Za-z]+(?::\S+)? hook (?:feedback|error|blocking error)\b", re.I)
 #: Cheap byte filters: a line matching none of these is never JSON-parsed.
 _NEEDLES = (b"<command-name>", b'"Skill"', b"ATLAS-PRECONDITION-FAILED", b"safe_path",
             b"queued_command")
-#: No byte of this in the whole transcript means no atlas invocation: return at once.
-_ATLAS_NEEDLE = b"atlas-orchestrator:"
+#: The two invocation shapes, as bytes. A transcript holding neither has no atlas
+#: invocation, so it is never parsed. (The bare namespace is NOT a usable signal: every
+#: session with the plugin installed carries ``atlas-orchestrator:`` in its
+#: ``skill_listing`` / ``agent_listing_delta`` attachments.)
+_INVOCATION_BYTES_RE = re.compile(rb'<command-name>/?atlas-orchestrator:|"skill"\s*:\s*"atlas-orchestrator:')
+_INVOCATION_OVERLAP = 64
 _USER_RECORD_RE = re.compile(rb'"type"\s*:\s*"user"')
 _RUN_ID_STAMP_RE = re.compile(r"\Ar-(\d{8}T\d{6}Z)-")
 
@@ -192,36 +206,59 @@ def _invocation(record: dict, skill: str, args: str, via: str) -> dict:
             "precondition_failed": False, "superseded": False, "last_prompt_ts": ""}
 
 
-def _is_prompt_text(text: str) -> bool:
+def _text_kind(text: str) -> str | None:
+    """``prompt`` | ``command`` (a non-housekeeping slash-command record) | None (pure)."""
     t = text.strip()
-    return bool(t) and not t.startswith(_NOT_A_PROMPT_PREFIXES) and not _HOOK_FEEDBACK_RE.match(t)
+    if not t:
+        return None
+    if t.startswith("<command-"):
+        m = _CMD_NAME_RE.search(t)
+        if not m or m.group(1).lstrip("/") in HOUSEKEEPING_COMMANDS:
+            return None
+        return "command"
+    if t.startswith("/") and t[1:].split(None, 1)[:1] and t[1:].split(None, 1)[0] in HOUSEKEEPING_COMMANDS:
+        return None  # e.g. a queued "/compact" delivered as plain text
+    if t.startswith(_NOT_A_PROMPT_PREFIXES) or _HOOK_FEEDBACK_RE.match(t):
+        return None
+    return "prompt"
 
 
-def is_human_prompt(rec: dict) -> bool:
-    """A main-chain prompt a human typed (pure): not a tool result, skill body, command or marker.
-
-    A ``queued_command`` attachment (a message the user typed while the model was working)
-    COUNTS when its prompt is plain text: it is the user speaking mid-run, which is exactly
-    what a cancel looks like. The host uses the same attachment for its own
-    ``<task-notification>`` deliveries (measured in the live evidence), and those never count.
-    """
+def _record_kind(rec: dict) -> str | None:
+    """``prompt`` | ``command`` | ``local-stdout`` | None for one main-chain record (pure)."""
     if not isinstance(rec, dict) or rec.get("isSidechain") is True:
-        return False
+        return None
     if rec.get("type") == "attachment":
         att = rec.get("attachment")
-        return isinstance(att, dict) and att.get("type") == "queued_command" \
-            and isinstance(att.get("prompt"), str) and _is_prompt_text(att["prompt"])
-    if rec.get("type") != "user":
-        return False
-    if rec.get("isMeta") or rec.get("isCompactSummary") or "toolUseResult" in rec \
-            or "sourceToolAssistantUUID" in rec:
-        return False
+        if isinstance(att, dict) and att.get("type") == "queued_command" and isinstance(att.get("prompt"), str):
+            return _text_kind(att["prompt"])
+        return None
+    if rec.get("type") != "user" or rec.get("isMeta") or rec.get("isCompactSummary") \
+            or "toolUseResult" in rec or "sourceToolAssistantUUID" in rec:
+        return None
     msg = rec.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
     if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result"
                                          for b in content):
-        return False
-    return any(_is_prompt_text(t) for t in _texts(content))
+        return None
+    texts = _texts(content)
+    if any(t.strip().startswith(_LOCAL_STDOUT) for t in texts):
+        return "local-stdout"
+    kinds = {_text_kind(t) for t in texts}
+    return "prompt" if "prompt" in kinds else ("command" if "command" in kinds else None)
+
+
+def is_human_prompt(rec: dict) -> bool:
+    """A main-chain prompt a human typed (pure), judged on the record alone.
+
+    Not a tool result, skill body, hook feedback, task notification or built-in
+    housekeeping command (:data:`HOUSEKEEPING_COMMANDS`). A ``queued_command`` attachment
+    (a message typed while the model was working) COUNTS when it is plain text -- it is
+    the user speaking mid-run, exactly what a cancel looks like; the host uses the same
+    attachment for its own ``<task-notification>`` deliveries (measured), which never
+    count. Any other slash command counts here; :func:`find_invocation` additionally
+    discards one the host answered locally (followed by ``<local-command-stdout>``).
+    """
+    return _record_kind(rec) in ("prompt", "command")
 
 
 def find_invocation(records, session_id: str | None = None) -> dict | None:
@@ -242,6 +279,12 @@ def find_invocation(records, session_id: str | None = None) -> dict | None:
     """
     found = None
     check_ids: set[str] = set()
+    pending = None  # a non-housekeeping slash command: a prompt unless answered locally
+
+    def prompted(r):
+        found["superseded"] = True
+        found["last_prompt_ts"] = r.get("timestamp") if isinstance(r.get("timestamp"), str) else ""
+
     for rec in records:
         if not isinstance(rec, dict) or rec.get("isSidechain") is True:
             continue
@@ -251,11 +294,18 @@ def find_invocation(records, session_id: str | None = None) -> dict | None:
         msg = rec.get("message")
         content = msg.get("content") if isinstance(msg, dict) else None
         kind = rec.get("type")
+        rkind = _record_kind(rec)
         if kind == "attachment":
-            if found is not None and is_human_prompt(rec):
-                found["superseded"] = True
-                found["last_prompt_ts"] = rec.get("timestamp") if isinstance(rec.get("timestamp"), str) else ""
+            if found is not None and rkind == "prompt":
+                prompted(rec)
             continue
+        if rkind == "local-stdout":
+            pending = None  # the preceding command was answered by the host itself
+            continue
+        if kind in ("user", "assistant") and pending is not None:
+            if found is not None:
+                prompted(pending)
+            pending = None
         if kind == "user":
             if found is not None:
                 for tid, texts in _tool_results(content):
@@ -272,9 +322,10 @@ def find_invocation(records, session_id: str | None = None) -> dict | None:
                         break
             if hit is not None:
                 found, check_ids = hit, set()
-            elif found is not None and is_human_prompt(rec):
-                found["superseded"] = True
-                found["last_prompt_ts"] = rec.get("timestamp") if isinstance(rec.get("timestamp"), str) else ""
+            elif found is not None and rkind == "prompt":
+                prompted(rec)
+            elif found is not None and rkind == "command":
+                pending = rec
         elif kind == "assistant" and isinstance(content, list):
             for block in content:
                 if not (isinstance(block, dict) and block.get("type") == "tool_use"
@@ -290,6 +341,8 @@ def find_invocation(records, session_id: str | None = None) -> dict | None:
                     cmd = block["input"].get("command")
                     if isinstance(cmd, str) and all(mk in cmd for mk in PRECONDITION_COMMAND_MARKERS):
                         check_ids.add(block["id"])
+    if pending is not None and found is not None:
+        prompted(pending)
     return found
 
 
@@ -398,8 +451,10 @@ def user_moved_on(invocation: dict, view: dict | None) -> bool:
     prompt = _epoch(invocation.get("last_prompt_ts"))
     if prompt is None:
         return False
-    stamps = [s for s in (_epoch(r.get("ts")) for r in (view.get("log") or []) if isinstance(r, dict))
-              if s is not None]
+    # A weave root's own log stands still while its nodes run: node progress counts too.
+    ts = [r.get("ts") for r in (view.get("log") or []) if isinstance(r, dict)]
+    ts += list(view.get("child_log_ts") or [])
+    stamps = [s for s in (_epoch(t) for t in ts) if s is not None]
     progress = max(stamps) if stamps else _run_created(view.get("state") or {}, view.get("run_id") or "")
     return progress is not None and prompt > progress
 
@@ -408,7 +463,7 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
     """Classify one stop (pure).
 
     ``view`` is ``None`` (no active run for the session) or ``{run_id, state, log,
-    machine, activations, artifacts, has_children, has_plan, bound}``. Returns
+    machine, activations, artifacts, node_evidence, child_log_ts, has_plan, bound}``. Returns
     ``{"verdict": "pass"|"incomplete", "kind": <rule>, "missing": [...],
     "advisory_passes": [...], "terminal": bool}``.
     """
@@ -436,7 +491,10 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
                     "ctxstore.start_run was never called, so no stage was recorded"])
     st = view.get("state") if isinstance(view.get("state"), dict) else {}
     log = [r for r in (view.get("log") or []) if isinstance(r, dict)]
-    weave = view.get("machine") == "weave" or skill == "atlas-weave"
+    # machine.json is model-writable: it may select the weave rules only for a weave
+    # invocation, or for a resume of a run that marked itself a weave. A plain /atlas run
+    # is always judged by the single-change rules, whatever it wrote.
+    weave = skill == "atlas-weave" or (skill == "atlas-resume" and view.get("machine") == "weave")
     current = st.get("current_state")
     if st.get("clarify_status") == "awaiting_input":
         return out("pass", "awaiting-input")
@@ -458,14 +516,16 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
         return out("pass", "complete")
     artifacts = set(view.get("artifacts") or ())
     if weave:
-        # ANY ONE suffices: skills/atlas-weave/SKILL.md lets a degraded 1-node DAG "skip
-        # straight to OUTPUT", and that bullet precedes the plan write and DECOMPOSED, so a
-        # legitimate weave may hold only its node run. A weave VERIFIED with none is unbacked.
-        if WEAVE_PLAN in artifacts or "DECOMPOSED" in done or view.get("has_children"):
+        # Backed at NODE level: every node is an inner atlas run at <root>/tasks/<node_id>
+        # (skills/atlas-weave/SKILL.md, SCHEDULE step 4), so at least one node run must hold
+        # the four VERIFIED artifacts. The degraded 1-node DAG "runs the inner atlas once"
+        # without naming where; the root run dir holding the four artifacts is accepted for
+        # it. A plan file or a recorded DECOMPOSED alone backs nothing.
+        if view.get("node_evidence") or all(a in artifacts for a in ATLAS_VERIFIED_EVIDENCE):
             return out("pass", "complete")
         return out("incomplete", "missing-evidence",
-                   ["any weave evidence: the plan (%s), a recorded DECOMPOSED, or a node run "
-                    "under tasks/" % WEAVE_PLAN], terminal=True)
+                   ["a node run under tasks/ (or the degraded 1-node run) holding the VERIFIED "
+                    "evidence %s" % ", ".join(ATLAS_VERIFIED_EVIDENCE)], terminal=True)
     skipped = verdict.missing_stages(st)
     stale = floorsynth.stale_verdict_defects(log)
     absent = [a for a in ATLAS_VERIFIED_EVIDENCE if a not in artifacts]
@@ -574,17 +634,23 @@ def advisory_entry(pass_no: int) -> dict:
 
 # --------------------------------------------------------------------------- hands
 def mentions_atlas(path: pathlib.Path) -> bool:
-    """Whether the file holds ``atlas-orchestrator:`` at all (the fast no-op for other sessions)."""
-    keep = len(_ATLAS_NEEDLE) - 1
+    """Whether the file holds an atlas INVOCATION shape (the fast no-op for other sessions).
+
+    Searches for ``<command-name>/atlas-orchestrator:`` (the slash form) and
+    ``"skill": "atlas-orchestrator:`` (a Skill call, any whitespace after the colon), in
+    1 MB chunks with an overlap so a match split across a boundary is still found. The
+    plugin's ``skill_listing`` / ``agent_listing_delta`` attachments name the namespace in
+    every session, so the namespace alone would never let a session skip the parse.
+    """
     tail = b""
     with path.open("rb") as fh:
         while True:
             chunk = fh.read(1 << 20)
             if not chunk:
                 return False
-            if _ATLAS_NEEDLE in tail + chunk:
+            if _INVOCATION_BYTES_RE.search(tail + chunk):
                 return True
-            tail = chunk[-keep:]
+            tail = (tail + chunk)[-_INVOCATION_OVERLAP:]
 
 
 def iter_transcript(path: str):
@@ -606,6 +672,29 @@ def iter_transcript(path: str):
 
 def _safe_dir(path: pathlib.Path) -> bool:
     return path.is_dir() and not path.is_symlink()
+
+
+def _node_runs(run_dir: pathlib.Path) -> tuple[bool, list[str]]:
+    """``(any node run holds all VERIFIED evidence, every node log ts)`` under ``tasks/``."""
+    tasks = run_dir / "tasks"
+    evidence, stamps = False, []
+    if not _safe_dir(tasks):
+        return evidence, stamps
+    for child in sorted(tasks.iterdir()):
+        if not _safe_dir(child) or not (child / "state.json").is_file():
+            continue
+        if all((child / a).is_file() and not (child / a).is_symlink() for a in ATLAS_VERIFIED_EVIDENCE):
+            evidence = True
+        log = child / "log.jsonl"
+        if log.is_file() and not log.is_symlink():
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and isinstance(rec.get("ts"), str):
+                    stamps.append(rec["ts"])
+    return evidence, stamps
 
 
 def load_view(bases: list[str], session_id: str, invocation: dict) -> tuple[str | None, dict | None]:
@@ -635,12 +724,10 @@ def load_view(bases: list[str], session_id: str, invocation: dict) -> tuple[str 
             machine = None
         artifacts = sorted(n for n in ATLAS_VERIFIED_EVIDENCE + (WEAVE_PLAN,)
                            if (run_dir / n).is_file() and not (run_dir / n).is_symlink())
-        tasks = run_dir / "tasks"
-        has_children = _safe_dir(tasks) and any((c / "state.json").is_file() for c in tasks.iterdir()
-                                                if _safe_dir(c))
+        node_evidence, child_log_ts = _node_runs(run_dir)
         view = {"run_id": run_id, "state": state, "machine": machine,
                 "has_plan": (run_dir / "plan.md").is_file(),
-                "artifacts": artifacts, "has_children": has_children,
+                "artifacts": artifacts, "node_evidence": node_evidence, "child_log_ts": child_log_ts,
                 "log": list(ctxstore.RunLedger._iter_log_records(base, run_id)),
                 "activations": activation_contract.load_activations(base, run_id),
                 "bound": run_is_bound(invocation, state, run_id)}

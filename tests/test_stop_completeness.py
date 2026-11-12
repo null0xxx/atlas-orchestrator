@@ -125,6 +125,14 @@ def _advance_all(base: str, run: str, stages, verdict: str = "OK", evidence: boo
 _FULL = ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT")
 
 
+def _node_run(base: str, node_id: str) -> str:
+    """An honest weave node: an inner atlas run at <root>/tasks/<node_id>, through OUTPUT."""
+    key = _SID + "/tasks/" + node_id
+    ctxstore.start_run(base, key, {"intent": "node " + node_id})
+    _advance_all(base, key, _FULL)
+    return key
+
+
 def _payload(transcript: str, cwd: str, active: bool = False) -> dict:
     return {"session_id": _SID, "transcript_path": transcript, "cwd": cwd,
             "hook_event_name": "Stop", "stop_hook_active": active, "permission_mode": "default"}
@@ -309,15 +317,74 @@ class TestProgressRule(unittest.TestCase):
         self.assertTrue(sc.is_human_prompt(_human("explain foo()")))
 
 
+def _cmd(name: str, uuid: str = "c1", ts: str = _FUTURE) -> dict:
+    return _human("<command-message>%s</command-message>\n<command-name>/%s</command-name>\n"
+                  "<command-args></command-args>" % (name, name), uuid, ts)
+
+
+class TestSlashCommandsAsPrompts(unittest.TestCase):
+    """(b) only built-in housekeeping, or a command the host answered locally, is not a prompt."""
+
+    def test_every_listed_housekeeping_command_is_not_a_prompt(self):
+        for name in sorted(sc.HOUSEKEEPING_COMMANDS):
+            with self.subTest(name=name):
+                self.assertFalse(sc.find_invocation(_slash("/t") + [_cmd(name)])["superseded"])
+
+    def test_any_other_slash_command_is_a_prompt(self):
+        for name in ("other:review", "my-custom", "atlas"):  # bare /atlas is not ours
+            with self.subTest(name=name):
+                inv = sc.find_invocation(_slash("/t") + [_cmd(name)] + _final("/t", "reviewing"))
+                self.assertTrue(inv["superseded"])
+                self.assertEqual(inv["last_prompt_ts"], _FUTURE)
+        # Also when it is the very last record.
+        self.assertTrue(sc.find_invocation(_slash("/t") + [_cmd("other:review")])["superseded"])
+
+    def test_a_command_the_host_answered_locally_is_housekeeping(self):
+        local = _human("<local-command-stdout>Set model to opus</local-command-stdout>", "c2")
+        inv = sc.find_invocation(_slash("/t") + [_cmd("some-local-thing"), local])
+        self.assertFalse(inv["superseded"])
+
+    def test_a_queued_slash_command_follows_the_same_rule(self):
+        self.assertFalse(sc.is_human_prompt(_queued("/compact")))
+        self.assertFalse(sc.is_human_prompt(_queued("/model opus")))
+        self.assertTrue(sc.is_human_prompt(_queued("/other:review now")))
+        self.assertFalse(sc.find_invocation(_slash("/t") + [_queued("/compact")])["superseded"])
+        self.assertTrue(sc.find_invocation(_slash("/t") + [_queued("/other:review")])["superseded"])
+
+
 class TestEarlyReturn(unittest.TestCase):
-    def test_a_transcript_without_the_namespace_is_never_parsed(self):
+    def test_a_transcript_without_an_invocation_shape_is_never_parsed(self):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d, "t.jsonl")
             p.write_text(json.dumps(_human("hello")) + "\n", encoding="utf-8")
             self.assertFalse(sc.mentions_atlas(p))
             self.assertEqual(list(sc.iter_transcript(str(p))), [])
-            p.write_text("x" * ((1 << 20) - 5) + "atlas-orchestrator:atlas\n", encoding="utf-8")
-            self.assertTrue(sc.mentions_atlas(p))  # found across a chunk boundary
+
+    def test_listing_attachments_alone_do_not_trigger_a_parse(self):
+        """Every session with the plugin installed names the namespace in its listings."""
+        listings = [
+            {"type": "attachment", "attachment": {"type": "skill_listing", "content":
+             "- atlas-orchestrator:atlas: Use when the user runs /atlas-orchestrator:atlas"}},
+            {"type": "attachment", "attachment": {"type": "agent_listing_delta",
+                                                  "addedTypes": ["atlas-orchestrator:elite-coder"]}},
+            _human("hello"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d, "t.jsonl")
+            p.write_text("".join(json.dumps(r) + "\n" for r in listings), encoding="utf-8")
+            self.assertFalse(sc.mentions_atlas(p))
+            self.assertEqual(list(sc.iter_transcript(str(p))), [])
+
+    def test_both_invocation_shapes_are_found_even_across_a_chunk_boundary(self):
+        shapes = ("<command-name>/atlas-orchestrator:atlas</command-name>",
+                  '"skill": "atlas-orchestrator:atlas"', '"skill":"atlas-orchestrator:atlas-weave"')
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d, "t.jsonl")
+            for shape in shapes:
+                for pad in ((1 << 20) - 10, 3):
+                    with self.subTest(shape=shape, pad=pad):
+                        p.write_text("x" * pad + shape + "\n", encoding="utf-8")
+                        self.assertTrue(sc.mentions_atlas(p))
 
 
 class TestDecide(unittest.TestCase):
@@ -623,8 +690,57 @@ class TestIncompleteRuns(_Tmp):
         ctxstore.advance(base, run, "OUTPUT", verdict="OK")
         out = json.loads(self._hook(skill="atlas-weave").stdout)
         self.assertEqual(out["decision"], "block")
-        self.assertIn(sc.WEAVE_PLAN, out["reason"])
+        self.assertIn("node run under tasks/", out["reason"])
         self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_weave_backed_by_a_bare_plan_or_decomposed_or_evidence_less_node_is_downgraded(self):
+        """(c2) an empty plan.dag.json, a recorded DECOMPOSED or a node with no evidence backs nothing."""
+        for marker in ("empty-plan", "decomposed", "bare-node"):
+            with self.subTest(marker=marker):
+                cwd = self.tmp / marker
+                cwd.mkdir()
+                base, run = _start(str(cwd))
+                ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+                if marker == "empty-plan":
+                    ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {})
+                elif marker == "decomposed":
+                    ctxstore.advance(base, run, "DECOMPOSED")
+                else:
+                    ctxstore.start_run(base, _SID + "/tasks/n1", {"intent": "node"})
+                ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+                t = _write_transcript(self.tmp / ("%s.jsonl" % marker),
+                                      _slash(str(cwd), skill="atlas-weave") + _final(str(cwd), "VERIFIED"))
+                out = json.loads(_run_hook(_payload(t, str(cwd))).stdout)
+                self.assertEqual(out["decision"], "block")
+                self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_a_plain_atlas_run_cannot_relabel_itself_a_weave(self):
+        """(c1) machine.json is model-writable: an /atlas run is judged by the atlas rules."""
+        base, run = _start(self.cwd)
+        ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        ctxstore.advance(base, run, "DECOMPOSED")
+        ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+        out = json.loads(self._hook(skill="atlas").stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("runcheck.json", out["reason"])
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_a_prompt_during_weave_node_execution_is_not_moving_on(self):
+        """A weave root's log stands still while nodes run; node progress keeps enforcement on."""
+        base, run = _start(self.cwd)
+        ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": ["n1"]})
+        ctxstore.advance(base, run, "DECOMPOSED")
+        root_log = pathlib.Path(base, run, "log.jsonl")
+        root_log.write_text("".join(json.dumps(dict(json.loads(x), ts="2026-01-01T00:00:00Z")) + "\n"
+                                    for x in root_log.read_text().splitlines()), encoding="utf-8")
+        node = _SID + "/tasks/n1"
+        ctxstore.start_run(base, node, {"intent": "node"})
+        _advance_all(base, node, ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"))
+        prompt = _human("how is it going?", ts="2026-06-01T00:00:00.000Z")  # after root, before node
+        recs = _slash(self.cwd, skill="atlas-weave") + [prompt] + _final(self.cwd, "working")
+        out = json.loads(_run_hook(_payload(_write_transcript(self.transcript, recs), self.cwd)).stdout)
+        self.assertEqual(out["decision"], "block")
 
     def test_no_ledger_path_excludes_atlas_from_git_like_init(self):
         git_info = pathlib.Path(self.cwd, ".git", "info")
@@ -674,6 +790,11 @@ class TestLegitimateStopsAreSilent(_Tmp):
                                          _human("cancel that, just explain foo()", "h2", ts=_FUTURE)]
                      + _final(self.cwd, "foo() does ..."))
         self.assertNotIn("final_status", ctxstore.get_state(base, run))  # never marked a success
+
+    def test_another_plugins_command_after_the_run_stalled_is_moving_on(self):
+        base, run = _start(self.cwd, {"invocation_form": "interactive"})
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"))
+        self._silent(_slash(self.cwd) + [_cmd("other:review")] + _final(self.cwd, "review ..."))
 
     def test_a_message_typed_while_the_model_worked_counts_as_moving_on(self):
         """E: a ``queued_command`` attachment with plain text is the user speaking mid-run."""
@@ -738,49 +859,41 @@ class TestLegitimateStopsAreSilent(_Tmp):
                      verdict="UNVERIFIED")
         self._silent(_slash(self.cwd) + _final(self.cwd, "UNVERIFIED"))
 
-    def test_weave_root_at_output(self):
+    def test_honest_multi_node_weave_at_output(self):
         base, run = _start(self.cwd)
         ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
-        ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": []})
-        for s in ("DECOMPOSED", "BUDGETED", "INTEGRATE", "AGGREGATE"):
+        ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": ["n1", "n2"]})
+        ctxstore.advance(base, run, "DECOMPOSED")
+        for node in ("n1", "n2"):
+            _node_run(base, node)
+        for s in ("BUDGETED", "INTEGRATE", "AGGREGATE"):
             ctxstore.advance(base, run, s)
         ctxstore.advance(base, run, "OUTPUT", verdict="OK")
         self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
 
-    def test_degraded_one_node_weave_at_output(self):
-        """A 1-node DAG skips straight to OUTPUT with its node's verdict: the node run is the evidence."""
+    def test_honest_one_node_weave_at_output(self):
+        """The 1-node shortcut may reach OUTPUT before any plan write: its node run is the evidence."""
         base, run = _start(self.cwd)
         ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
-        ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": ["n1"]})
-        ctxstore.advance(base, run, "DECOMPOSED")
-        ctxstore.start_run(base, _SID + "/tasks/n1", {"intent": "node"})
+        _node_run(base, "n1")
         ctxstore.advance(base, run, "OUTPUT", verdict="OK")
         self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
 
-    def test_weave_with_only_its_node_run_at_output(self):
-        """The 1-node shortcut may reach OUTPUT before any plan write or DECOMPOSED."""
+    def test_degraded_weave_whose_inner_atlas_wrote_the_root(self):
+        """The SKILL does not name where the degraded inner atlas runs: the root's own evidence counts."""
         base, run = _start(self.cwd)
         ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
-        ctxstore.start_run(base, _SID + "/tasks/n1", {"intent": "node"})
+        for name in sc.ATLAS_VERIFIED_EVIDENCE:
+            ctxstore.write_artifact(base, run, name, {"fixture": name})
         ctxstore.advance(base, run, "OUTPUT", verdict="OK")
         self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
 
-    def test_weave_with_only_a_plan_or_only_decomposed_at_output(self):
-        for marker in ("plan", "decomposed"):
-            with self.subTest(marker=marker):
-                cwd = self.tmp / marker
-                cwd.mkdir()
-                base, run = _start(str(cwd))
-                ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
-                if marker == "plan":
-                    ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": []})
-                else:
-                    ctxstore.advance(base, run, "DECOMPOSED")
-                ctxstore.advance(base, run, "OUTPUT", verdict="OK")
-                t = _write_transcript(self.tmp / ("%s.jsonl" % marker),
-                                      _slash(str(cwd), skill="atlas-weave") + _final(str(cwd), "VERIFIED"))
-                res = _run_hook(_payload(t, str(cwd)))
-                self.assertEqual((res.returncode, res.stdout), (0, ""))
+    def test_resume_of_a_weave_at_output_uses_the_weave_rules(self):
+        base, run = _start(self.cwd)
+        ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        _node_run(base, "n1")
+        ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+        self._silent(_slash(self.cwd, skill="atlas-resume", args="", ts=_FUTURE) + _final(self.cwd, "VERIFIED"))
 
     def test_resume_with_nothing_to_resume(self):
         self._silent(_slash(self.cwd, skill="atlas-resume", args="") + _final(self.cwd, "nothing to resume"))
