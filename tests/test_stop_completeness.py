@@ -66,9 +66,15 @@ _INIT_CHECK = ('python3 - "$ATLAS_SESSION_ID" <<\'PY\'\nimport sys\n'
                'from scripts import resume\nruns = resume.scan_runs(".atlas")\nPY')
 
 
-def _human(text: str, uuid: str = "h1") -> dict:
-    return {"type": "user", "uuid": uuid, "timestamp": _PAST, "sessionId": _SID, "isSidechain": False,
+def _human(text: str, uuid: str = "h1", ts: str = _PAST) -> dict:
+    return {"type": "user", "uuid": uuid, "timestamp": ts, "sessionId": _SID, "isSidechain": False,
             "message": {"role": "user", "content": text}}
+
+
+def _queued(prompt: str, ts: str = _FUTURE) -> dict:
+    """A message typed while the model was working (measured attachment shape)."""
+    return {"type": "attachment", "uuid": "q1", "timestamp": ts, "sessionId": _SID, "isSidechain": False,
+            "attachment": {"type": "queued_command", "prompt": prompt}}
 
 
 def _bash(cwd: str, command: str, output: str, n: int = 1) -> list[dict]:
@@ -270,6 +276,50 @@ class TestRunBinding(unittest.TestCase):
         self.assertTrue(sc.run_is_bound({"skill": "atlas", "timestamp": ""}, {}, "legacy-run"))
 
 
+class TestProgressRule(unittest.TestCase):
+    def _view(self, log_ts=(), created="2026-11-11T23:17:31Z"):
+        return {"bound": True, "run_id": "r-x", "state": {"created_ts": created},
+                "log": [{"stage": "S", "ts": t} for t in log_ts]}
+
+    def test_only_a_prompt_newer_than_the_last_progress_moves_on(self):
+        inv = {"superseded": True, "last_prompt_ts": "2026-11-11T23:20:00.500Z"}
+        self.assertTrue(sc.user_moved_on(inv, self._view(["2026-11-11T23:19:59Z"])))
+        self.assertFalse(sc.user_moved_on(inv, self._view(["2026-11-11T23:20:00Z"])))  # same second
+        self.assertFalse(sc.user_moved_on(inv, self._view(["2026-11-11T23:21:00Z"])))
+
+    def test_an_empty_log_compares_with_the_run_creation(self):
+        inv = {"superseded": True, "last_prompt_ts": "2026-11-11T23:20:00Z"}
+        self.assertTrue(sc.user_moved_on(inv, self._view([], "2026-11-11T23:19:00Z")))
+        self.assertFalse(sc.user_moved_on(inv, self._view([], "2026-11-11T23:21:00Z")))
+
+    def test_no_prompt_or_no_timestamp_never_moves_on_a_bound_run(self):
+        self.assertFalse(sc.user_moved_on({"superseded": False}, self._view()))
+        self.assertFalse(sc.user_moved_on({"superseded": True, "last_prompt_ts": ""}, self._view()))
+        self.assertTrue(sc.user_moved_on({"superseded": True, "last_prompt_ts": ""}, None))
+
+    def test_queued_command_counts_only_with_plain_text(self):
+        self.assertTrue(sc.is_human_prompt(_queued("cancel")))
+        self.assertFalse(sc.is_human_prompt(_queued("<task-notification>x</task-notification>")))
+        self.assertFalse(sc.is_human_prompt({"type": "attachment", "attachment": {"type": "skill_listing"}}))
+
+    def test_non_atlas_slash_commands_and_hook_feedback_are_not_prompts(self):
+        for text in ("<command-name>/compact</command-name>", "<command-message>model</command-message>",
+                     "Stop hook feedback:\nx", "[Request interrupted by user]"):
+            self.assertFalse(sc.is_human_prompt(_human(text)), text)
+        self.assertTrue(sc.is_human_prompt(_human("explain foo()")))
+
+
+class TestEarlyReturn(unittest.TestCase):
+    def test_a_transcript_without_the_namespace_is_never_parsed(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d, "t.jsonl")
+            p.write_text(json.dumps(_human("hello")) + "\n", encoding="utf-8")
+            self.assertFalse(sc.mentions_atlas(p))
+            self.assertEqual(list(sc.iter_transcript(str(p))), [])
+            p.write_text("x" * ((1 << 20) - 5) + "atlas-orchestrator:atlas\n", encoding="utf-8")
+            self.assertTrue(sc.mentions_atlas(p))  # found across a chunk boundary
+
+
 class TestDecide(unittest.TestCase):
     inc = {"verdict": "incomplete", "kind": "no-ledger", "missing": ["x"]}
 
@@ -468,10 +518,57 @@ class TestIncompleteRuns(_Tmp):
         self.assertNotIn("final_status", st)  # state.json is never written by the hook
         self.assertEqual(st["current_state"], "INTENT_CAPTURED")
 
+    def _at_coded(self):
+        base, run = _start(self.cwd, {"invocation_form": "interactive"})
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "CLARIFY", "TRIAGED", "GROUNDED", "CODED"))
+        return base, run
+
+    def _blocks(self, extra):
+        import shutil  # each case starts with a fresh block budget
+        shutil.rmtree(pathlib.Path(self.cwd, ".atlas", "sessions", _SID + sc.RECORD_DIR_SUFFIX),
+                      ignore_errors=True)
+        recs = _slash(self.cwd) + extra + _final(self.cwd, "done")
+        res = _run_hook(_payload(_write_transcript(self.transcript, recs), self.cwd))
+        self.assertEqual(json.loads(res.stdout)["decision"], "block", res.stdout)
+
+    def test_a_clarify_reply_then_progress_keeps_enforcement_on(self):
+        """A: a typed answer to a plain-text CLARIFY round, then the run moved on and was abandoned."""
+        self._at_coded()
+        self._blocks([_human("1. use pytest 2. yes", ts=_PAST)])
+
+    def test_a_clarify_reply_without_a_timestamp_keeps_enforcement_on(self):
+        self._at_coded()
+        reply = _human("1. use pytest 2. yes")
+        del reply["timestamp"]
+        self._blocks([reply])
+
+    def test_slash_commands_mid_run_are_not_prompts(self):
+        """B/C: /compact, /model and /clear are housekeeping, not the user leaving the run."""
+        self._at_coded()
+        for cmd in ("compact", "model", "clear"):
+            with self.subTest(cmd=cmd):
+                self._blocks([_human("<command-name>/%s</command-name>\n<command-message>%s</command-message>\n"
+                                     "<command-args></command-args>" % (cmd, cmd), ts=_FUTURE)])
+
+    def test_hook_feedback_is_not_a_prompt(self):
+        """D: the host feeding this hook's own block back must never read as the user."""
+        self._at_coded()
+        for text in ("Stop hook feedback:\n[sh ...]: ATLAS COMPLETENESS CHECK ...",
+                     "PreToolUse:Bash hook error: x", "SubagentStop hook feedback: y"):
+            with self.subTest(text=text[:20]):
+                self._blocks([_human(text, ts=_FUTURE)])
+
+    def test_a_queued_task_notification_is_not_a_prompt(self):
+        """E': the host delivers task notifications through the same attachment (measured)."""
+        self._at_coded()
+        self._blocks([_queued("<task-notification>\n<task-id>b1</task-id>\n</task-notification>")])
+
     def _assert_downgraded_once(self, base, run, needle):
         out = json.loads(self._hook().stdout)
         self.assertEqual(out["decision"], "block")
         self.assertIn(needle, out["reason"])
+        self.assertIn("one-time notice", out["reason"])
+        self.assertNotIn("attempt", out["reason"])
         self.assertIn("Do NOT call ctxstore.advance", out["reason"])
         self.assertIn("downgraded to UNVERIFIED", out["reason"])
         st = ctxstore.get_state(base, run)
@@ -570,13 +667,24 @@ class TestLegitimateStopsAreSilent(_Tmp):
                                               "ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty"))
 
     def test_user_cancelled_mid_run_and_moved_on(self):
-        """Reviewer probe 4: interactive run at CODED, interrupt, then a new human prompt."""
+        """Cancel, then no progress: interrupt and a new prompt newer than the last advance."""
         base, run = _start(self.cwd, {"invocation_form": "interactive"})
         _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"))
-        self._silent(_slash(self.cwd) + [_human("[Request interrupted by user]"),
-                                         _human("cancel that, just explain foo()", "h2")]
+        self._silent(_slash(self.cwd) + [_human("[Request interrupted by user]", ts=_FUTURE),
+                                         _human("cancel that, just explain foo()", "h2", ts=_FUTURE)]
                      + _final(self.cwd, "foo() does ..."))
         self.assertNotIn("final_status", ctxstore.get_state(base, run))  # never marked a success
+
+    def test_a_message_typed_while_the_model_worked_counts_as_moving_on(self):
+        """E: a ``queued_command`` attachment with plain text is the user speaking mid-run."""
+        base, run = _start(self.cwd, {"invocation_form": "interactive"})
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"))
+        self._silent(_slash(self.cwd) + [_queued("cancel")] + _final(self.cwd, "stopped"))
+
+    def test_moved_on_with_no_run_at_all(self):
+        """No run bound: any later prompt means the user moved on (no progress to compare)."""
+        self._silent(_slash(self.cwd) + [_human("never mind, explain foo()", ts=_PAST)]
+                     + _final(self.cwd, "foo() does ..."))
 
     def test_an_invocation_copied_from_another_session_does_not_count(self):
         recs = [dict(r, sessionId="the-original-session") for r in _slash(self.cwd)]
@@ -648,6 +756,31 @@ class TestLegitimateStopsAreSilent(_Tmp):
         ctxstore.start_run(base, _SID + "/tasks/n1", {"intent": "node"})
         ctxstore.advance(base, run, "OUTPUT", verdict="OK")
         self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
+
+    def test_weave_with_only_its_node_run_at_output(self):
+        """The 1-node shortcut may reach OUTPUT before any plan write or DECOMPOSED."""
+        base, run = _start(self.cwd)
+        ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        ctxstore.start_run(base, _SID + "/tasks/n1", {"intent": "node"})
+        ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+        self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
+
+    def test_weave_with_only_a_plan_or_only_decomposed_at_output(self):
+        for marker in ("plan", "decomposed"):
+            with self.subTest(marker=marker):
+                cwd = self.tmp / marker
+                cwd.mkdir()
+                base, run = _start(str(cwd))
+                ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+                if marker == "plan":
+                    ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": []})
+                else:
+                    ctxstore.advance(base, run, "DECOMPOSED")
+                ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+                t = _write_transcript(self.tmp / ("%s.jsonl" % marker),
+                                      _slash(str(cwd), skill="atlas-weave") + _final(str(cwd), "VERIFIED"))
+                res = _run_hook(_payload(t, str(cwd)))
+                self.assertEqual((res.returncode, res.stdout), (0, ""))
 
     def test_resume_with_nothing_to_resume(self):
         self._silent(_slash(self.cwd, skill="atlas-resume", args="") + _final(self.cwd, "nothing to resume"))
