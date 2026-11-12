@@ -736,7 +736,8 @@ class _RollbackJournal:
     unlink/re-make pairs on ext4, 0 on tmpfs), so a replacement made after the unlink
     would match it. The change time tells them apart once the filesystem's timestamp has
     ticked between the two creations; a replacement made inside one tick of the original
-    (nanoseconds to a jiffy on ext4, a whole second on a 1-second-timestamp filesystem)
+    (nanoseconds to a jiffy on ext4 with large inodes; a whole second on ext4 with
+    128-byte inodes or any other 1-second-timestamp filesystem)
     is indistinguishable and is treated as ours. A ``ctime_ns`` that is present but not
     an int makes the journal unreadable. A journal written before ``ctime_ns`` was
     recorded compares ``(st_dev, st_ino)`` only. (Killed between the two writes, only

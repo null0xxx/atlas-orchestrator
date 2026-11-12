@@ -394,7 +394,7 @@ class TestRollbackJournal(_Fixture):
                 # A replacement comes AFTER the original (a person or another tool acts
                 # later): let the clock pass one timestamp tick of a nanosecond-precision
                 # filesystem (0.05 s covers a jiffy at every standard HZ; a filesystem with
-                # 1-second timestamps would need more). On ext4 the new link usually takes
+                # 1-second timestamps would need more). On ext4 the new link often takes
                 # the freed inode, so this test only sometimes catches inode-only identity;
                 # test_a_same_inode_replacement_is_told_apart_by_its_change_time always does.
                 time.sleep(0.05)
@@ -402,7 +402,8 @@ class TestRollbackJournal(_Fixture):
                 raise OSError("injected: final write")
             return real_write(path, value)
         with mock.patch.object(atlasctl, "_write_json", final_fails):
-            with self.assertRaisesRegex(ValueError, "could not all be undone.*not the link"):
+            with self.assertRaisesRegex(ValueError, "could not all be undone.*not the link.*move it "
+                                        "aside.*once the path that error names is resolved"):
                 atlasctl.rollback(self.home)
         self.assertTrue(link.is_symlink())
         self.assertEqual(json.loads(self.state.read_text())["status"], "rolling-back")
