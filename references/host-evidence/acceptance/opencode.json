@@ -1,5 +1,5 @@
 {
-  "atlas_commit": "f89a1aa50d7694a48cf28952a892ab68a40d9e3c",
+  "atlas_commit": "62cba8eec9447de01e613410c1d99d05b0c01937",
   "baseline": {
     "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
     "tag": "v4.10.0"
@@ -20,11 +20,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "f89a1aa50d7694a48cf28952a892ab68a40d9e3c"
+            "62cba8eec9447de01e613410c1d99d05b0c01937"
           ],
-          "excerpt": "skills/atlas-weave\",\n    \"$HOME/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at f89a1aa merge: fix/refine-enforced (B10)\n",
+          "excerpt": "skills/atlas-weave\",\n    \"$HOME/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 62cba8e merge: fix/checkpoint-identity (B10)\n",
           "exit": 0,
-          "stdout_sha256": "b828dc6efa9caf5bac2b4ce0b2c74d5aac1d948b35f6ec6c3c8584fc41acac93",
+          "stdout_sha256": "aca6c13906fe620419adb96720287b59d4cc30e833961621d9beb0435efabd53",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -37,7 +37,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "dccaa8572edfc7b6f10cf6766d83043c15112886e4f8659c4a6e525f938fe18c",
+          "stdout_sha256": "1f945bff70401b9c33fc748e002350c0d646a69d48ffa202d941c8cb4405b7df",
           "timed_out": false,
           "via": "harness"
         },
@@ -50,7 +50,7 @@
           ],
           "excerpt": "   {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "c50a2c36c3fca9e55939d003f27227a333746c20915df415f63d7708b74abc2e",
+          "stdout_sha256": "9e040b7971f5d9911a08b4169f009a00daebe2cca567dbee794a9ce23c086cd1",
           "timed_out": false,
           "via": "harness"
         },
@@ -67,7 +67,7 @@
           ],
           "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.local/share/atlas-orchestrator/current\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
           "exit": 0,
-          "stdout_sha256": "9cdc2834b40c14b424cbb7a6a8216468baa4198a1a753bfb16d09b4121fa6651",
+          "stdout_sha256": "ad2fc57713c3f76222de421869af603e3d6bd712c22ecec565de1b458888a26c",
           "timed_out": false,
           "via": "validator"
         }
@@ -181,11 +181,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "f89a1aa50d7694a48cf28952a892ab68a40d9e3c"
+            "62cba8eec9447de01e613410c1d99d05b0c01937"
           ],
-          "excerpt": "ive-kit/accwork-f89a1aa/b10-accept-gtta116m/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "ive-kit/accwork-62cba8e/b10-accept-uuvy8fbz/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "5058dac9e686b212d4496b19debbbb791c68624c94cf7bfda6c6e818ae4fa5c5",
+          "stdout_sha256": "2ff497cf3bfa80b1c8b01b64fee6cb0e316ebb477d44230ed34855acd755fc26",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -198,9 +198,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "work-f89a1aa/b10-accept-gtta116m/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was f89a1aa merge: fix/refine-enforced (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "work-62cba8e/b10-accept-uuvy8fbz/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 62cba8e merge: fix/checkpoint-identity (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "4b6e805f8a24918ad6c87cc61a0f91f0aa5a9cf77e805f0487712e7b3ad24005",
+          "stdout_sha256": "9387cb703b366a3d47c3cd1d71cb8430550c59c1a0e2303efc746cf0f3ddf597",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -213,7 +213,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "65fdf7c43b8ced79e217647bad795fa895f5ea528a16d971c1703d1e57ec5c8a",
+          "stdout_sha256": "c05ed2fd30fc74c597de73356281b1f48792d3c8cdcbfbddd6bb257819b4fef1",
           "timed_out": false,
           "via": "harness"
         },
@@ -226,7 +226,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "ad368e3fd31ecb87e5ea2f4987c764bdfb679c26127e9317dc1fcd5bf0fd924a",
+          "stdout_sha256": "85da14262df6eb6082bf90a4e026c5374b8b2f946c8f0bdcf2897726811e6999",
           "timed_out": false,
           "via": "harness"
         }
@@ -246,7 +246,7 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree d361338f67bcfd7163c3da20d32ed3313fec233295013f8b19ecf39da6d97967",
+            "reason": "tree 24f591e5f138fd53f909aae035ebd372783fc5cbf8188e41bdc4dfd393bebf21",
             "status": "PASS"
           },
           {
@@ -330,7 +330,7 @@
           ],
           "excerpt": "cle/.config/opencode/skills/work-recap-writer\",\n    \"$HOME/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "1afc10747848db3819e8ef7642f953c2a242bb1c7c4a615c87a62494d227fd0f",
+          "stdout_sha256": "7b3fb7089c732edb507892ac99acb8c12998f73218006476f0c354676f9c492b",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -343,7 +343,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "65fdf7c43b8ced79e217647bad795fa895f5ea528a16d971c1703d1e57ec5c8a",
+          "stdout_sha256": "c05ed2fd30fc74c597de73356281b1f48792d3c8cdcbfbddd6bb257819b4fef1",
           "timed_out": false,
           "via": "harness"
         },
@@ -356,7 +356,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "ad368e3fd31ecb87e5ea2f4987c764bdfb679c26127e9317dc1fcd5bf0fd924a",
+          "stdout_sha256": "85da14262df6eb6082bf90a4e026c5374b8b2f946c8f0bdcf2897726811e6999",
           "timed_out": false,
           "via": "harness"
         },
@@ -373,11 +373,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "f89a1aa50d7694a48cf28952a892ab68a40d9e3c"
+            "62cba8eec9447de01e613410c1d99d05b0c01937"
           ],
-          "excerpt": "40d9e3c\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "0c01937\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "b20ee37ebe41a66fe88ba2ce5ecabfbbc2cfbecd8ff579663a5f49101aeb0aea",
+          "stdout_sha256": "491efb2ad8b5c0c84011b468d11dc3b6916328315d3051b313e8dd073490f2bf",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -394,11 +394,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "f89a1aa50d7694a48cf28952a892ab68a40d9e3c"
+            "62cba8eec9447de01e613410c1d99d05b0c01937"
           ],
-          "excerpt": "ive-kit/accwork-f89a1aa/b10-accept-gtta116m/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at f89a1aa merge: fix/refine-enforced (B10)\n",
+          "excerpt": "ive-kit/accwork-62cba8e/b10-accept-uuvy8fbz/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 62cba8e merge: fix/checkpoint-identity (B10)\n",
           "exit": 0,
-          "stdout_sha256": "5058dac9e686b212d4496b19debbbb791c68624c94cf7bfda6c6e818ae4fa5c5",
+          "stdout_sha256": "2ff497cf3bfa80b1c8b01b64fee6cb0e316ebb477d44230ed34855acd755fc26",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -411,7 +411,7 @@
           ],
           "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
           "exit": 0,
-          "stdout_sha256": "65fdf7c43b8ced79e217647bad795fa895f5ea528a16d971c1703d1e57ec5c8a",
+          "stdout_sha256": "c05ed2fd30fc74c597de73356281b1f48792d3c8cdcbfbddd6bb257819b4fef1",
           "timed_out": false,
           "via": "harness"
         },
@@ -424,7 +424,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "141009fb6c69970b35b40b4fc1e5c3e6207aef2f2552bc9b0c75c2ce7ae860a8",
+          "stdout_sha256": "6a34695848980071392546bbc9e517ae2e06bf333262ea836df67c5f77c1299c",
           "timed_out": false,
           "via": "harness"
         }
@@ -634,11 +634,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "f89a1aa50d7694a48cf28952a892ab68a40d9e3c"
+            "62cba8eec9447de01e613410c1d99d05b0c01937"
           ],
-          "excerpt": "-live-kit/accwork-f89a1aa/b10-accept-gtta116m/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at f89a1aa merge: fix/refine-enforced (B10)\n",
+          "excerpt": "-live-kit/accwork-62cba8e/b10-accept-uuvy8fbz/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 62cba8e merge: fix/checkpoint-identity (B10)\n",
           "exit": 0,
-          "stdout_sha256": "b1e59920751fb24d609fd580d5411161cc034cafd526d30e75c5d3075a6ae0d9",
+          "stdout_sha256": "fa9bdf4499594ed8113049793b98dc107ef53858bc92d9e087794fa965146d20",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -655,11 +655,11 @@
             "--hosts",
             "opencode",
             "--ref",
-            "f89a1aa50d7694a48cf28952a892ab68a40d9e3c"
+            "62cba8eec9447de01e613410c1d99d05b0c01937"
           ],
-          "excerpt": "-live-kit/accwork-f89a1aa/b10-accept-gtta116m/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "-live-kit/accwork-62cba8e/b10-accept-uuvy8fbz/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "b1e59920751fb24d609fd580d5411161cc034cafd526d30e75c5d3075a6ae0d9",
+          "stdout_sha256": "fa9bdf4499594ed8113049793b98dc107ef53858bc92d9e087794fa965146d20",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -672,9 +672,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "kit/accwork-f89a1aa/b10-accept-gtta116m/homes/opencode-copy/.config/opencode/skills/atlas-resume\",\n    \"$HOME/.config/opencode/skills/atlas-weave\"\n  ],\n  \"previous\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"receipt_format\": 2,\n  \"ref\": \"f89a1aa50d7694a48cf28952a892ab68a40d9e3c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was f89a1aa merge: fix/refine-enforced (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "kit/accwork-62cba8e/b10-accept-uuvy8fbz/homes/opencode-copy/.config/opencode/skills/atlas-resume\",\n    \"$HOME/.config/opencode/skills/atlas-weave\"\n  ],\n  \"previous\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"receipt_format\": 2,\n  \"ref\": \"62cba8eec9447de01e613410c1d99d05b0c01937\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 62cba8e merge: fix/checkpoint-identity (B10)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "ed79174b6f351bd09c3b600382c6ff908ce45457764e658f9414d3f02ec0ae22",
+          "stdout_sha256": "8e04423e1de32cc89d5402fc557f7b6a0cad9422ae286dda06bd5737a385ade2",
           "timed_out": false,
           "via": "atlasctl"
         }
