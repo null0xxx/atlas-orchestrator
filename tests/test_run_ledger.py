@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -589,12 +590,47 @@ class TestStartRunRecordsIntentCapture(unittest.TestCase):
         ctxstore.advance(self.base, "legacy-run", "INIT")
         ctxstore.advance(self.base, "legacy-run", "INTENT_CAPTURED")
         self.assertEqual(_log_stages(self.base, "legacy-run"), ["INIT", "INTENT_CAPTURED"])
-        # An advance carrying updates is never swallowed.
-        run2 = RunLedger.start_run(self.base, "sess-two", dict(_PACKET))
-        ctxstore.advance(self.base, "sess-two", "INTENT_CAPTURED",
-                         updates={"draft_ref": "d.md"})
-        self.assertEqual(_log_stages(self.base, run2).count("INTENT_CAPTURED"), 2)
-        self.assertEqual(RunLedger.get_state(self.base, run2)["draft_ref"], "d.md")
+
+    def test_a_repeat_carrying_updates_is_refused_and_writes_nothing(self) -> None:
+        """One rule: a repeat of a recorded INIT/INTENT_CAPTURED never appends a stage line,
+        so updates on it cannot be applied as a transition; they are refused loudly rather
+        than dropped. Killed by: letting an updates-carrying repeat through (it appends the
+        illegal INTENT_CAPTURED -> INIT), or dropping its updates silently."""
+        from scripts import ctxstore
+        run_id = self._start()
+        ctxstore.advance(self.base, self.SESSION, "TRIAGED")
+        d = RunLedger.resolve_run_dir(self.base, run_id)
+        before = {n: (d / n).read_bytes() for n in ("log.jsonl", "hooks.jsonl", "state.json")}
+        for stage in ("INIT", "INTENT_CAPTURED"):
+            with self.assertRaises(ValueError):
+                ctxstore.advance(self.base, self.SESSION, stage, updates={"draft_ref": "d.md"})
+        self.assertEqual({n: (d / n).read_bytes() for n in before}, before)
+
+    def test_a_repeat_carrying_telemetry_writes_nothing(self) -> None:
+        """Telemetry extras on a repeat are dropped, as documented: no stage line, no event.
+        Killed by: logging the repeat because it carries telemetry."""
+        from scripts import ctxstore
+        run_id = self._start()
+        d = RunLedger.resolve_run_dir(self.base, run_id)
+        before = {n: (d / n).read_bytes() for n in ("log.jsonl", "hooks.jsonl", "state.json")}
+        ctxstore.advance(self.base, self.SESSION, "INIT", agent="root", est_tokens=5)
+        self.assertEqual({n: (d / n).read_bytes() for n in before}, before)
+
+    def test_strict_transition_still_refuses_the_repeat(self) -> None:
+        """Killed by: applying the no-op to the strict (enforce_fsm=True) path too."""
+        run_id = self._start()
+        for stage in ("INIT", "INTENT_CAPTURED"):
+            with self.assertRaises(InvalidTransitionError):
+                RunLedger.transition(self.base, run_id, stage)
+        self.assertEqual(_log_stages(self.base, run_id), ["INIT", "INTENT_CAPTURED"])
+
+    def test_the_no_op_is_documented_where_advance_and_transition_are(self) -> None:
+        """Killed by: a docstring promising one log line per call with no exception."""
+        from scripts import ctxstore
+        for fn in (ctxstore.advance, RunLedger.transition):
+            self.assertRegex(fn.__doc__, r"is a no-op\W+no log")
+            self.assertIn("INTENT_CAPTURED", fn.__doc__)
+            self.assertIn("ValueError", fn.__doc__)   # the updates-carrying repeat
 
     def test_clarify_still_follows_recorded_intent(self) -> None:
         """CLARIFY and the headless stop are unaffected: INTENT_CAPTURED -> CLARIFY is legal."""
@@ -626,12 +662,20 @@ class TestStartRunRecordsIntentCapture(unittest.TestCase):
     def test_weave_node_records_intent_once(self) -> None:
         """A node runs the inner atlas machine, so its fresh child records INIT and
         INTENT_CAPTURED too; a re-dispatch (init_run idempotence) records nothing more.
-        Killed by: leaving the node branch out, or recording on every re-dispatch."""
+        Killed by: leaving the node branch out. An immediate re-dispatch must leave the
+        child's files byte-identical; note that "record on every re-dispatch" is NOT
+        visible here, because the advance no-op absorbs a repeat on a fully recorded
+        child -- that mutant is killed by
+        ``test_weave_node_legacy_child_without_init_is_not_backfilled``."""
         from scripts import ctxstore
         self._start(machine="weave")
         key = self.SESSION + "/tasks/n1"
         RunLedger.start_run(self.base, key, dict(_PACKET))
         self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED"])
+        d = RunLedger.resolve_run_dir(self.base, key)
+        before = {n: (d / n).read_bytes() for n in ("log.jsonl", "hooks.jsonl", "state.json")}
+        RunLedger.start_run(self.base, key, dict(_PACKET))  # immediate re-dispatch
+        self.assertEqual({n: (d / n).read_bytes() for n in before}, before)
         ctxstore.advance(self.base, key, "TRIAGED")
         RunLedger.start_run(self.base, key, dict(_PACKET))  # lease re-dispatch
         self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED", "TRIAGED"])
@@ -647,6 +691,78 @@ class TestStartRunRecordsIntentCapture(unittest.TestCase):
         ctxstore.advance(self.base, key, "TRIAGED")
         RunLedger.start_run(self.base, key, dict(_PACKET))
         self.assertEqual(_log_stages(self.base, key), ["TRIAGED"])
+
+    def test_weave_node_archived_child_records_its_new_intent(self) -> None:
+        """A finished child re-dispatched with a DIFFERENT intent is archived by init_run
+        (tasks/<id>.1) and starts afresh; that fresh child must record its intent capture.
+        Killed by: deciding "fresh" before init_run (the archive path then records nothing
+        and an honest node ends with stale-verdict condition (d))."""
+        from scripts import ctxstore, floorsynth
+        self._start(machine="weave")
+        key = self.SESSION + "/tasks/n3"
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, key, stage)
+        ctxstore.advance(self.base, key, "OUTPUT", verdict="OK")
+        RunLedger.start_run(self.base, key, dict(_PACKET, intent="a different node intent"))
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED"])
+        archived = RunLedger.resolve_run_dir(self.base, self.SESSION + "/tasks/n3.1")
+        self.assertTrue((archived / "state.json").is_file())
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, key, stage)
+        self.assertEqual(floorsynth.stale_verdict_defects(_log_records(self.base, key)), [])
+
+    def _fail_intent_captured(self):
+        real = RunLedger._append_log
+
+        def boom(base, run_id, entry):
+            if entry.get("stage") == "INTENT_CAPTURED":
+                raise OSError("disk full")
+            return real(base, run_id, entry)
+        return mock.patch.object(RunLedger, "_append_log", side_effect=boom)
+
+    def test_weave_node_write_failure_removes_what_the_call_created(self) -> None:
+        """A failed fresh child keeps its directory (a worktree may share it) but none of
+        the files the call wrote, so the retry is a genuinely fresh child.
+        Killed by: unlinking only state.json (the retry reads INIT, INIT, INTENT_CAPTURED
+        and intent.txt keeps the first attempt's intent), or not cleaning up at all."""
+        self._start(machine="weave")
+        key = self.SESSION + "/tasks/n4"
+        d = RunLedger.resolve_run_dir(self.base, key)
+        with self._fail_intent_captured():
+            with self.assertRaises(OSError):
+                RunLedger.start_run(self.base, key, dict(_PACKET, intent="first attempt"))
+        self.assertTrue(d.is_dir())
+        self.assertEqual(sorted(p.name for p in d.iterdir()), [])
+        RunLedger.start_run(self.base, key, dict(_PACKET, intent="retry"))
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED"])
+        self.assertEqual((d / "intent.txt").read_text(encoding="utf-8"), "retry")
+        self.assertEqual(RunLedger.get_state(self.base, key)["intent"], "retry")
+
+    def test_weave_node_write_failure_restores_a_pre_existing_child(self) -> None:
+        """A child that existed before the call (created, nothing recorded) is restored
+        byte-for-byte, never deleted. Killed by: deleting a state this call did not create."""
+        self._start(machine="weave")
+        key = self.SESSION + "/tasks/n5"
+        RunLedger.init_run(self.base, key, dict(_PACKET))
+        d = RunLedger.resolve_run_dir(self.base, key)
+        before = {p.name: p.read_bytes() for p in d.iterdir()}
+        with self._fail_intent_captured():
+            with self.assertRaises(OSError):
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertEqual({p.name: p.read_bytes() for p in d.iterdir()}, before)
+
+    def test_machine_is_validated(self) -> None:
+        """A node always runs the atlas machine; a non-string machine is a ValueError.
+        Killed by: accepting machine="weave" on a node key, or a TypeError on a list."""
+        self._start(machine="weave")
+        key = self.SESSION + "/tasks/n6"
+        with self.assertRaises(ValueError):
+            RunLedger.start_run(self.base, key, dict(_PACKET), machine="weave")
+        self.assertFalse(RunLedger.resolve_run_dir(self.base, key).exists())
+        for bad in (["atlas"], None, 1):
+            with self.assertRaises(ValueError):
+                RunLedger.start_run(self.base, "sess-other", dict(_PACKET), machine=bad)
 
     def test_write_failure_leaves_no_half_recorded_run_or_pointer(self) -> None:
         """Killed by: recording after the pointer moves, or not removing the new run
@@ -665,3 +781,40 @@ class TestStartRunRecordsIntentCapture(unittest.TestCase):
                 self._start()
         self.assertEqual(sorted(p.name for p in pathlib.Path(self.base).iterdir()), names_before)
         self.assertEqual(RunLedger.active_run_id(self.base, self.SESSION), prior)
+
+
+class TestCommittedStartRunCallSites(unittest.TestCase):
+    """Every rendered ``start_run`` call names the machine it starts (B10): a weave ROOT
+    passes ``machine="weave"``; a weave NODE and an atlas run never pass a machine.
+
+    Killed by: dropping ``machine="weave"`` from the weave-root call in the template (or
+    a render drifting from it), or adding it to a node call."""
+
+    _ROOT = pathlib.Path(__file__).resolve().parents[1]
+    _CALL = re.compile(r'start_run\(\s*"\.atlas"\s*,\s*"([^"]+)"\s*,\s*packet\s*(,[^)]*)?\)')
+
+    def _files(self):
+        r = self._ROOT
+        yield from sorted((r / "references" / "host-sources" / "skills").glob("*.md.tmpl"))
+        yield from sorted((r / "skills").glob("atlas*/SKILL.md"))
+        for host in ("codex", "opencode"):
+            yield from sorted((r / "runtimes" / host / "skill").glob("atlas*/SKILL.md"))
+        yield from sorted((r / "dist" / "antigravity" / "skills").glob("atlas*/**/*.md"))
+
+    def test_every_call_site_names_its_machine(self) -> None:
+        weave_roots = 0
+        seen = set()
+        for path in self._files():
+            weave = "atlas-weave" in str(path.relative_to(self._ROOT))
+            for m in self._CALL.finditer(path.read_text(encoding="utf-8")):
+                key, extra = m.group(1), (m.group(2) or "")
+                where = "%s: %s" % (path.relative_to(self._ROOT), m.group(0))
+                seen.add(path.relative_to(self._ROOT).parts[0])
+                if "/tasks/" in key or not weave:
+                    self.assertNotIn("machine", extra, where)
+                else:
+                    self.assertEqual(extra.replace(" ", ""), ',machine="weave"', where)
+                    weave_roots += 1
+        # The template plus its four renders each carry the weave-root call.
+        self.assertGreaterEqual(weave_roots, 5)
+        self.assertEqual(seen, {"references", "skills", "runtimes", "dist"})

@@ -154,7 +154,7 @@
 - **`start_run` records `INIT` and then `INTENT_CAPTURED` itself** (B10): on `PACKET_FROZEN` the
   run's `log.jsonl` already begins with both and `current_state` is `INTENT_CAPTURED`, so do not
   advance either stage. A repeated `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` or
-  `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INTENT_CAPTURED")` on this run is a recorded
-  no-op, never a second record. The packet still freezes at TRIAGED.
+  `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INTENT_CAPTURED")` on this run is a no-op
+  (nothing is written), never a second record. The packet still freezes at TRIAGED.
 - → **Do not end your turn here.** Proceed immediately to **CLARIFY?**.
 

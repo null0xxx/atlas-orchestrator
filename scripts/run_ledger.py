@@ -326,9 +326,11 @@ class RunLedger:
         Raises ``ValueError`` for an unsafe session id or an unknown ``machine``, and
         ``SessionPointerError`` (a ``ValueError``) for an unsafe pointer location.
         """
-        if machine not in START_MACHINES:
+        if not isinstance(machine, str) or machine not in START_MACHINES:
             raise ValueError("unknown machine %r (one of %s)" % (machine, sorted(START_MACHINES)))
         head, rest = cls.split_handle(session_id)
+        if rest and machine != "atlas":
+            raise ValueError("a weave node always runs the atlas machine, not %r" % (machine,))
         if rest:
             # A weave NODE key (`<session>/tasks/<node_id>`): the inner atlas INIT of a
             # node creates its child run under the root and never moves the pointer (B1).
@@ -345,21 +347,27 @@ class RunLedger:
                 raise ValueError("node %r has no root run to live in" % (session_id,))
             # NOTE: a node key keeps init_run's idempotence -- re-dispatching a node with
             # the same packet continues its existing child run (weave lease semantics).
-            # A node runs the inner atlas machine, so a FRESH child records its intent
-            # capture; a re-dispatched child (state already present) records nothing.
-            fresh = not (cls.resolve_run_dir(base, session_id) / "state.json").exists()
+            # A node runs the inner atlas machine, so a child with NOTHING recorded yet --
+            # new, freshly archived-and-restarted by init_run, or created and never
+            # advanced -- records its intent capture. The decision is taken from the
+            # state init_run RETURNS, so init_run's archive path is covered too.
+            child = cls.resolve_run_dir(base, session_id)
+            names = ("state.json", "log.jsonl", "hooks.jsonl", "intent.txt")
+            before = {n: cls._read_bytes_or_none(child / n) for n in names}
+            archived_before = len(cls._ARCHIVED_RUNS)
             st = cls.init_run(base, session_id, task_packet)
-            if fresh and machine == "atlas":
+            if not st.get("stages") and st.get("current_state") == "INIT" and \
+                    not any(True for _ in cls._iter_log_records(base, session_id)):
                 try:
                     cls._record_intent_capture(base, session_id)
                 except BaseException:
-                    # Un-create the child's state (never its directory, which the node's
-                    # worktree may share), so the next dispatch starts it -- and records
-                    # its intent -- afresh instead of continuing a half-recorded child.
-                    try:
-                        (cls.resolve_run_dir(base, session_id) / "state.json").unlink()
-                    except OSError:
-                        pass
+                    # Put back exactly what this call changed, never the directory (the
+                    # node's worktree may share it): a child this call created (or that
+                    # init_run archived away) loses every file the call wrote; a child
+                    # that existed is restored byte-for-byte. The retry is then fresh.
+                    archived = len(cls._ARCHIVED_RUNS) != archived_before
+                    for n in names:
+                        cls._restore_bytes(child / n, None if archived else before[n])
                     raise
             return st["run_id"]
         if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
@@ -395,6 +403,24 @@ class RunLedger:
             raise
         cls._write_pointer(pointer, {"session_id": session_id, "active_run_id": run_id})
         return run_id
+
+    @staticmethod
+    def _read_bytes_or_none(p: pathlib.Path) -> bytes | None:
+        try:
+            return None if p.is_symlink() else p.read_bytes()
+        except OSError:
+            return None
+
+    @staticmethod
+    def _restore_bytes(p: pathlib.Path, data: bytes | None) -> None:
+        """Best-effort undo for one file: ``None`` removes it, bytes rewrite it."""
+        try:
+            if data is None:
+                p.unlink(missing_ok=True)
+            else:
+                p.write_bytes(data)
+        except OSError:
+            pass
 
     @classmethod
     def _record_intent_capture(cls, base: str, run_id: str) -> None:
@@ -619,20 +645,31 @@ class RunLedger:
         enforce_fsm: bool = True,
         **telemetry,
     ) -> dict:
-        """Record stage transition: validate FSM, frame untrusted updates, log telemetry and events, and write state atomically."""
+        """Record stage transition: validate FSM, frame untrusted updates, log telemetry and events, and write state atomically.
+
+        Exception (B10), permissive recorder only (``enforce_fsm=False``, i.e.
+        ``ctxstore.advance``): a repeat of ``INIT`` or ``INTENT_CAPTURED`` on a run that
+        already recorded that stage is a no-op -- no log.jsonl line, no hooks.jsonl
+        event, no state write -- and returns the current state. ``start_run`` records
+        both itself and no edge of the machine returns to either, so a repeat is never
+        a transition; appending it would create the illegal ``INTENT_CAPTURED -> INIT``
+        adjacency the OUTPUT floor folds into a blocking CRITICAL. Its ``**telemetry``
+        extras are dropped with it (there is no line to carry them). A repeat carrying
+        ``updates`` is REFUSED with ``ValueError``, writing nothing: it can be neither
+        recorded (that is the adjacency) nor silently dropped. With ``enforce_fsm=True``
+        the FSM decides, and every such repeat raises ``InvalidTransitionError``.
+        """
         st = cls.get_state(base, run_id)
         current_state = st.get("current_state", "INIT")
 
-        if (not enforce_fsm and stage in INTENT_CAPTURE_STAGES and not updates
+        if (not enforce_fsm and stage in INTENT_CAPTURE_STAGES
                 and ((st.get("stages") or {}).get(stage) or {}).get("status") == "done"):
-            # B10: ``start_run`` records INIT and INTENT_CAPTURED itself, and no edge of
-            # the machine ever returns to either, so re-recording one is never a
-            # transition. A root still following the old prose (or a resume re-entering
-            # it) would otherwise append INTENT_CAPTURED -> INIT, an illegal adjacency
-            # the OUTPUT floor folds into a blocking CRITICAL. Narrow on purpose: only
-            # the permissive recorder (``ctxstore.advance``; a strict caller still gets
-            # the self-loop refused), only these two stages, only once recorded, only
-            # without state updates.
+            # B10: see the docstring -- one rule, never a second stage line.
+            if updates:
+                raise ValueError(
+                    "%s is already recorded for this run (start_run records INIT and "
+                    "INTENT_CAPTURED); a repeat cannot carry updates %s -- record them "
+                    "with the stage that owns them" % (stage, sorted(updates)))
             return st
 
         if enforce_fsm:

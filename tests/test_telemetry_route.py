@@ -33,12 +33,17 @@ class _Base(unittest.TestCase):
         self.cwd = pathlib.Path(self._tmp.name)
         self.base = str(self.cwd / ".atlas")
 
+    #: The two events ``start_run`` itself writes for an atlas run or node (B10).
+    _START_EVENTS = [("stage_transition", "INIT"), ("stage_transition", "INTENT_CAPTURED")]
+
     def _lines(self, run_id):
-        """The run's TELEMETRY lines. ``stage_transition`` records are the ledger's own
-        (B10: ``start_run`` records INIT and INTENT_CAPTURED), never the router's."""
+        """The run's hooks.jsonl lines after start_run's OWN leading INIT/INTENT_CAPTURED
+        events (B10) -- only that exact leading pair is skipped, so any other
+        ``stage_transition`` line (say, one a router regression wrote) stays visible."""
         p = pathlib.Path(self.base) / run_id / "hooks.jsonl"
         lines = [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
-        return [l for l in lines if l.get("kind") != "stage_transition"]
+        head = [(l.get("kind"), (l.get("payload") or {}).get("stage")) for l in lines[:2]]
+        return lines[2:] if head == self._START_EVENTS else lines
 
     def _unattributed(self, sid):
         p = pathlib.Path(self.base) / "sessions" / ("%s.telemetry" % sid) / "unattributed.jsonl"
@@ -105,7 +110,7 @@ class TestRoute(_Base):
                          (None, "no-unfinished-run"))
 
     def test_a_weave_child_dispatch_binds_to_the_expected_child(self):
-        root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        root = ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         child = ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "node"})
         telemetry_route.expect(self.base, "s", "s/tasks/n1", "elite-coder")
         telemetry_route.ingest(self.base, {"hook_event_name": "SubagentStart",
@@ -117,7 +122,7 @@ class TestRoute(_Base):
         self.assertNotEqual(pathlib.Path(d).name, root)
 
     def test_two_outstanding_expectations_make_a_start_unattributable(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "a"})
         ctxstore.start_run(self.base, "s/tasks/n2", {"intent": "b"})
         telemetry_route.expect(self.base, "s", "s/tasks/n1", "elite-coder")
@@ -163,7 +168,7 @@ class TestReviewRoundOneA3(_Base):
                                                  "session_id": sid, "agent_id": agent})
 
     def test_a_parallel_batch_never_binds_a_leftover_to_a_sibling(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         for n in ("n1", "n2", "n3"):
             ctxstore.start_run(self.base, "s/tasks/%s" % n, {"intent": n})
             telemetry_route.expect(self.base, "s", "s/tasks/%s" % n, "elite-coder")
@@ -173,7 +178,7 @@ class TestReviewRoundOneA3(_Base):
                          ["ambiguous-dispatch"] * 3)
 
     def test_sequential_node_dispatches_each_bind_to_the_node(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         child = ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
         for a, role in (("scout", "context-scout"), ("coder", "elite-coder"),
                         ("critic", "correctness-critic")):
@@ -182,13 +187,13 @@ class TestReviewRoundOneA3(_Base):
             self.assertEqual(self._where(a)[0], os.path.join(self.base, child))
 
     def test_main_thread_events_during_a_node_phase_are_not_credited_to_the_root(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
         self.assertEqual(telemetry_route.route(self.base, {"session_id": "s"}),
                          (None, "weave-node-phase"))
 
     def test_a_stale_expectation_from_an_earlier_root_is_dropped(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/n1", {"intent": "n1"})
         telemetry_route.expect(self.base, "s", "s/tasks/n1", "elite-coder")
         ctxstore.advance(self.base, "s/tasks/n1", "OUTPUT", verdict="OK")
@@ -302,7 +307,7 @@ class TestReviewRoundTwoA3(_Base):
                                                  "session_id": sid, "agent_id": agent})
 
     def test_a_declaration_that_never_started_cannot_capture_another_role(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
         telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
         self._start("integ", "integration-critic")
@@ -310,7 +315,7 @@ class TestReviewRoundTwoA3(_Base):
         self.assertEqual(self._lines(ctxstore.active_run_id(self.base, "s") + "/tasks/A"), [])
 
     def test_one_stale_declaration_never_blocks_later_starts_forever(self):
-        root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        root = ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
         ctxstore.start_run(self.base, "s/tasks/B", {"intent": "b"})
         telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
@@ -321,7 +326,7 @@ class TestReviewRoundTwoA3(_Base):
 
     def test_expired_declarations_are_dropped(self):
         from unittest import mock
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
         telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
         with mock.patch.object(telemetry_route.time, "time",
@@ -330,7 +335,7 @@ class TestReviewRoundTwoA3(_Base):
         self.assertEqual(self._where("late"), (None, "ambiguous-dispatch"))
 
     def test_an_undeclared_start_during_a_node_phase_is_never_the_roots(self):
-        ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         ctxstore.start_run(self.base, "s/tasks/A", {"intent": "a"})
         self._start("u1", "elite-coder")
         self.assertEqual(self._where("u1"), (None, "ambiguous-dispatch"))
@@ -341,7 +346,7 @@ class TestReviewRoundTwoA3(_Base):
         self.assertFalse((pathlib.Path(self.base) / "sessions" / "stranger.telemetry").exists())
 
     def test_symlinked_tasks_and_base_are_never_written_through(self):
-        root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
+        root = ctxstore.start_run(self.base, "s", {"intent": "weave"}, machine="weave")
         outside = self.cwd / "outside"
         (outside / "A").mkdir(parents=True)
         (outside / "A" / "state.json").write_text(json.dumps({"current_state": "CODED"}))
