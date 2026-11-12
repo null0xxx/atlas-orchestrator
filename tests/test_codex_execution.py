@@ -16,16 +16,18 @@ from scripts import codex_roles
 # start its sandbox, `codex exec` itself exited 0, and the coder returned STATUS:
 # INCOMPLETE. The event SHAPE below is the measured `codex exec --json` stream
 # (item.completed / command_execution / exit_code / aggregated_output). The failure TEXT is
-# NOT measured from a child: these are the failure strings the codex 0.166.0 binary carries.
+# NOT measured from a child: these are failure strings the codex 0.166.0 binary carries.
 _SANDBOX_ERRORS = (
     'failed to exec bundled bubblewrap /opt/codex/bwrap: No such file or directory',
     'failed to exec system bubblewrap /usr/bin/bwrap: Permission denied',
-    "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces.",
+    'codex-linux-sandbox executable not found',
+    'missing codex-linux-sandbox executable path',
     'bwrap: setting up uid map: Permission denied',
 )
 _BWRAP_ERR = _SANDBOX_ERRORS[0]
-#: Only a fallback warning in the binary -- the bundled bubblewrap is then used.
+#: The binary's warning cluster: printed before the sandbox is used, never a failure.
 _FALLBACK_WARNING = 'could not find bubblewrap on PATH; will use the bundled bubblewrap'
+_USERNS_WARNING = "Codex's Linux sandbox uses bubblewrap and needs access to create user namespaces."
 
 
 def _cmd(command, exit_code, output):
@@ -35,12 +37,14 @@ def _cmd(command, exit_code, output):
             'exit_code': exit_code, 'status': 'completed' if exit_code == 0 else 'failed'}}
 
 
-def _patch(path, status, **extra):
-    """One completed file_change item (`apply_patch`), in the same event shape."""
-    item = {'id': 'fc_%d' % abs(hash((path, status, tuple(extra.items())))), 'type': 'file_change',
-            'changes': [{'path': path, 'kind': 'update'}], 'status': status}
-    item.update(extra)
-    return {'type': 'item.completed', 'item': item}
+_SEQ = iter(range(10 ** 6))
+
+
+def _patch(path, status):
+    """One completed file_change item (`apply_patch`) in the MEASURED schema: only id,
+    type, status and changes[{kind, path}] with an absolute path -- no error text."""
+    return {'type': 'item.completed', 'item': {'id': 'item_%d' % next(_SEQ), 'type': 'file_change',
+            'changes': [{'kind': 'update', 'path': path}], 'status': status}}
 
 
 def _events(*items):
@@ -96,7 +100,7 @@ class TestRoleSandboxFailsClosed(unittest.TestCase):
             self._run('elite-coder', self.CODER, legacy)
 
     def test_healthy_child_passes(self):
-        stdout = _events(_cmd('pytest -q', 0, '3 passed'), _patch('calc.py', 'completed'))
+        stdout = _events(_cmd('pytest -q', 0, '3 passed'), _patch('/work/proj/calc.py', 'completed'))
         self.assertEqual(self._run('elite-coder', 'STATUS: COMPLETE\n', stdout), 'STATUS: COMPLETE\n')
 
     def test_fallback_warning_and_text_read_by_a_successful_command_are_not_failures(self):
@@ -115,25 +119,36 @@ class TestRoleSandboxFailsClosed(unittest.TestCase):
                          _cmd('pytest', 1, 'AssertionError: 2 != 3'))
         self.assertEqual(self._run('elite-coder', 'STATUS: INCOMPLETE\n', stdout), 'STATUS: INCOMPLETE\n')
 
-    def test_failed_file_change_with_a_permission_error_fails_closed(self):
-        for extra in ({'error': 'Permission denied (os error 13)'},
-                      {'message': 'Read-only file system (os error 30)'},
-                      {'error': 'patch rejected by sandbox: writing outside of the project'}):
-            with self.subTest(extra=extra), self.assertRaises(codex_roles.RoleSandboxError):
-                self._run('elite-coder', self.CODER,
-                          _events(_cmd('cat calc.py', 0, ''), _patch('calc.py', 'failed', **extra)))
-
     def test_coder_whose_every_tool_item_failed_fails_closed(self):
         # The measured coder: "the workspace rejected writes to both scoped files" -- no
-        # command event names the sandbox, and nothing it tried succeeded.
-        stdout = _events(_patch('calc.py', 'failed'), _patch('test_calc.py', 'failed'))
+        # command event names the sandbox, a file_change carries no error text, and
+        # nothing it tried succeeded.
+        stdout = _events(_patch('/work/proj/calc.py', 'failed'),
+                         _patch('/work/proj/test_calc.py', 'failed'))
         with self.assertRaises(codex_roles.RoleSandboxError) as ctx:
             self._run('elite-coder', self.CODER, stdout)
         self.assertIn('every tool call', str(ctx.exception))
 
     def test_one_failed_patch_that_is_retried_is_not_a_precondition(self):
-        stdout = _events(_patch('calc.py', 'failed'), _patch('calc.py', 'completed'))
+        stdout = _events(_patch('/work/proj/calc.py', 'failed'), _patch('/work/proj/calc.py', 'completed'))
         self.assertEqual(self._run('elite-coder', 'STATUS: COMPLETE\n', stdout), 'STATUS: COMPLETE\n')
+
+    def test_failed_patch_under_a_sandbox_path_is_never_matched_by_its_path(self):
+        # Re-review reproduction: a path containing "sandbox" aborted a healthy coder
+        # whose first patch failed and whose retry succeeded. Paths are never searched.
+        for path in ('/home/u/sandbox/proj/calc.py', '/work/proj/tests/test_sandbox.py',
+                     '/srv/bwrap: Permission denied/x.py'):
+            stdout = _events(_patch(path, 'failed'), _patch(path, 'completed'))
+            for role, message in (('elite-coder', 'STATUS: COMPLETE\n'), ('planner', self.PLAN)):
+                with self.subTest(path=path, role=role):
+                    self.assertEqual(self._run(role, message, stdout), message)
+
+    def test_userns_warning_before_an_honest_red_test_is_not_a_failure(self):
+        # Conservative choice: the binary's user-namespace text sits in its warning
+        # cluster, so a warning printed before a red suite must never abort the run.
+        stdout = _events(_cmd('pytest', 1, _USERNS_WARNING + '\nFAILED test_calc.py::test_add'),
+                         _cmd('cat calc.py', 0, 'x = 1'))
+        self.assertEqual(self._run('elite-coder', 'STATUS: INCOMPLETE\n', stdout), 'STATUS: INCOMPLETE\n')
 
     def test_read_only_role_whose_every_command_failed_is_not_a_precondition(self):
         # `rg` with no match exits 1 and a red suite exits 1: a read-only role may

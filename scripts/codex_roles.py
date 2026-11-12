@@ -52,31 +52,39 @@ read (``sandbox_failures``, pure); it raises ``RoleSandboxError`` -- reported by
 as ``ATLAS-PRECONDITION-FAILED``, exit 2, with no role message printed -- when:
 
 - the stream holds no JSON event at all, so no sandbox can be confirmed;
-- a command item exited nonzero (any status) with a sandbox-failure phrase in its own
-  output (``_SANDBOX_ERROR``): exec of the bundled/system bubblewrap failed, bubblewrap
-  needs user namespaces it cannot create, or ``bwrap:`` itself was denied (Ubuntu's
-  AppArmor userns restriction: ``setting up uid map: Permission denied``, exit 1). Exit
-  101 alone (cargo's red test, a Rust panic) and the text alone (a file the role read,
-  exit 0) never count, nor does the binary's ``could not find bubblewrap on PATH`` fallback
-  warning, after which the bundled bubblewrap is used;
-- a ``file_change`` (``apply_patch``) item failed with a denied-write phrase in its own text
-  (``_WRITE_DENIED``);
-- the role is ``elite-coder``, it attempted at least one ``file_change``, and none of its
-  tool calls (commands or file changes) succeeded. Commands alone never trip this rule:
-  ``rg`` with no match exits 1 and a red baseline suite exits 1 (cargo: 101), so any role
-  can honestly see only failing commands. Read-only roles are exempt from it entirely --
-  they make no file changes, and their result is still schema-gated below; a broken
-  sandbox is still caught for every role by the phrase rules.
+- a command item exited nonzero (any status) with a sandbox-launch failure phrase in its
+  own output (``_SANDBOX_ERROR``): exec/open of the bundled or system bubblewrap failed,
+  the ``codex-linux-sandbox`` executable is missing or not found, or ``bwrap:`` itself was
+  denied (Ubuntu's AppArmor userns restriction: ``setting up uid map: Permission
+  denied``, exit 1). Exit 101 alone (cargo's red test, a Rust panic) and the text alone (a
+  file the role read, exit 0) never count. Conservative on purpose, so a healthy run is
+  never aborted: the binary's warning cluster -- the ``could not find bubblewrap on PATH``
+  fallback (the bundled bubblewrap is then used) and the "Linux sandbox uses bubblewrap
+  and needs access to create user namespaces" / WSL1 user-namespace texts -- is NOT
+  matched, because a warning printed before an honest red test would otherwise abort the
+  run. A real launch failure behind those warnings still prints one of the failure
+  phrases above, or trips the next rule;
+- the role is ``elite-coder``, it attempted at least one ``file_change`` (``apply_patch``),
+  and none of its tool calls (commands or file changes) succeeded. This is the ONLY
+  denied-write signal: in every measured stream a ``file_change`` item carries just
+  ``id``, ``type``, ``status`` and ``changes[{kind, path}]`` -- no error text -- so a failed
+  write is never matched by text, and its paths are never searched (a repo under
+  ``.../sandbox/...`` must not abort a healthy coder). Commands alone never trip this
+  rule: ``rg`` with no match exits 1 and a red baseline suite exits 1 (cargo: 101), so any
+  role can honestly see only failing commands. Read-only roles are exempt from it
+  entirely -- they make no file changes, and their result is still schema-gated below; a
+  broken sandbox is still caught for every role by the phrase rule.
 
 The role's free-text STATUS line is never the signal. Both event shapes are read:
 ``item.completed`` with a ``command_execution`` (``exit_code``, ``aggregated_output``) or
 ``file_change`` (``status``) item, and the older ``exec_command_end`` /
-``patch_apply_end`` messages. MEASURED: the ``item.completed`` / ``command_execution`` /
-``exit_code`` / ``aggregated_output`` shape, in the live B10 root event streams.
-UNMEASURED: the failure TEXT of a role child -- the B10 kit captured no child command
-output, so the phrases are the failure strings the codex 0.166.0 binary carries, plus the
-documented ``bwrap`` userns error -- and the text fields of a failed ``file_change``. A
-model-free sandbox probe is not added until a ``codex sandbox`` invocation is measured.
+``patch_apply_end`` messages (only their ``stdout``/``stderr`` are searched, never a path).
+MEASURED: the ``item.completed`` / ``command_execution`` (``exit_code``,
+``aggregated_output``) and ``file_change`` (``status``, ``changes``) shapes, in the live
+B10 root event streams. UNMEASURED: the failure TEXT of a role child -- the B10 kit
+captured no child command output, so the phrases are failure strings the codex 0.166.0
+binary carries, plus bubblewrap's own userns error. A model-free sandbox probe is not
+added until a ``codex sandbox`` invocation is measured.
 """
 from __future__ import annotations
 
@@ -111,18 +119,15 @@ HOST = "codex"
 HOST_SESSION_ENV = "CODEX_THREAD_ID"
 
 
-#: Sandbox-failure phrases in a failed command's own output. Source: the failure strings
-#: of the codex 0.166.0 binary, plus bubblewrap's own userns errors. UNMEASURED as the
-#: output of a live role child.
+#: Sandbox-launch failure phrases in a failed tool call's own output. Source: failure
+#: strings of the codex 0.166.0 binary, plus bubblewrap's own userns errors. UNMEASURED
+#: as the output of a live role child. The binary's warning cluster is deliberately NOT
+#: here (module docstring).
 _SANDBOX_ERROR = re.compile(
     r"failed to (?:exec|open|read|clone|fork for) (?:bundled |system )?bubblewrap"
-    r"|bubblewrap and needs access to create user namespaces"
-    r"|cannot create the required user namespaces"
     r"|bwrap: [^\n]*(?:permission denied|operation not permitted|no permissions|creating new namespace)"
-    r"|missing codex-linux-sandbox executable", re.IGNORECASE)
-#: A denied write in a failed ``file_change`` item's own text (or a sandbox phrase).
-_WRITE_DENIED = re.compile(r"permission denied|operation not permitted|read-only file system"
-                           r"|\bEACCES\b|\bEROFS\b|sandbox|rejected", re.IGNORECASE)
+    r"|missing codex-linux-sandbox executable"
+    r"|codex-linux-sandbox executable not found", re.IGNORECASE)
 _OUTPUT_FIELDS = ("aggregated_output", "formatted_output", "stdout", "stderr", "output")
 #: The one role that writes; only it is failed for "every tool call failed".
 WRITER = "elite-coder"
@@ -132,21 +137,12 @@ class RoleSandboxError(RuntimeError):
     """The role child could not run its commands in its sandbox: a precondition failure."""
 
 
-def _strings(value) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, dict):
-        return [s for v in value.values() for s in _strings(v)]
-    if isinstance(value, list):
-        return [s for v in value for s in _strings(v)]
-    return []
-
-
 def _tool_result(value: dict):
     """``(kind, ok, text, label)`` for a finished tool-call dict, else ``None``."""
+    # Only output fields are ever searched -- never a path, a command line or an id.
+    text = "\n".join(str(value[k]) for k in _OUTPUT_FIELDS if isinstance(value.get(k), str))
     code = value.get("exit_code")
     if isinstance(code, int) and not isinstance(code, bool):
-        text = "\n".join(str(value[k]) for k in _OUTPUT_FIELDS if isinstance(value.get(k), str))
         return "command", code == 0, text, "%r exited %d" % (value.get("command", "<command>"), code)
     kind = value.get("type")
     if kind == "file_change" and value.get("status") in ("completed", "failed"):
@@ -157,7 +153,7 @@ def _tool_result(value: dict):
         return None
     paths = [c.get("path") for c in value.get("changes", []) if isinstance(c, dict)] \
         if isinstance(value.get("changes"), list) else []
-    return "file_change", ok, "\n".join(_strings(value)), "file change %s failed" % (paths or "")
+    return "file_change", ok, text, "file change %s failed" % (paths or "")
 
 
 def _tool_results(value, out: dict) -> None:
@@ -200,10 +196,10 @@ def sandbox_failures(stdout: str, role: str) -> list[str] | None:
     if not events:
         return None
     failed = []
-    for kind, ok, text, label in results.values():
+    for _kind, ok, text, label in results.values():
         if ok:
             continue
-        match = _SANDBOX_ERROR.search(text) or (kind == "file_change" and _WRITE_DENIED.search(text))
+        match = _SANDBOX_ERROR.search(text)
         if match:
             failed.append("%s: %s" % (label, _excerpt(text, match)))
     writes = [r for r in results.values() if r[0] == "file_change"]
