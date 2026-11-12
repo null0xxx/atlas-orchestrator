@@ -123,8 +123,8 @@ id and its isolated Python environment:
    `elite-coder` role child through `run_codex_role`. Exempt are only the root's own
    operations this skill prescribes, run exactly as written: the packet scratch files
    outside `review_root`, the `.atlas/` ledger through the `core` wrapper, creating
-   `review_root` (`git worktree add`), the checkpoint refs (`git commit --no-verify` or a
-   recorded `git stash create`), the sanctioned manual rollback (`git reset --hard` through
+   `review_root` (`git worktree add`), the checkpoint refs (`checkpoint.updates`, which
+   writes no branch, index or config), the sanctioned manual rollback (`git reset --hard` through
    the rollback driver) and the coder-fallback reproduction. None of them may add or change
    the content of the change. Measured on Codex: with every role sandbox broken, a root
    that "finished the work" itself shipped a VERIFIED change no coder wrote.

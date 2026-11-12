@@ -689,6 +689,27 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
 > those defects are already in `merged_critic.json` (critic + `pathcheck`), REFINE? enforces the rule
 > by inspecting the merged defects' categories — see its decision block.
 
-- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","VERIFIED", verdict="<provisional_status>")`.
+- Record VERIFIED, carrying the green checkpoint (see **Checkpoints & rollback**) in the SAME
+  call — run this block exactly as written. It re-takes `provisional_status` from the two
+  artifacts the block above just wrote, through the same pure `verdict.gate`, so nothing you
+  type reaches Python source:
+  ```
+  python3 - <<'PY'
+  # ATLAS-CHECKPOINT-CARRIER: VERIFIED
+  from scripts import checkpoint, ctxstore, verdict
+  run = "$ATLAS_SESSION_ID"
+  try:
+      status = verdict.gate(ctxstore.read_artifact(".atlas", run, "merged_critic.json"),
+                            ctxstore.read_artifact(".atlas", run, "gate_results.json"))
+  except Exception:
+      status = "UNVERIFIED"   # unreadable evidence is never a pass
+  # Only a passing VERIFIED is a green checkpoint. checkpoint.updates never raises and
+  # needs no git identity; None (no ref could be made) is simply omitted -- the advance
+  # below still happens, because a checkpoint is rollback support, never a gate.
+  upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
+  ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
+  print("VERIFIED_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("VERIFIED") or "none"))
+  PY
+  ```
 - → After that call returns, proceed immediately to **REFINE?**. Do not stop.
 

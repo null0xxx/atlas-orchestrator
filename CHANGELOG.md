@@ -6,6 +6,24 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 
 ## Unreleased
 
+### Fixed — checkpoints need no git identity and never block a stage (B10)
+Measured on the B10 Codex happy run at candidate f89a1aa: the SKILL told the root to make the
+checkpoint ref with `git commit --no-verify` (or `git stash create`); the guest had no git identity,
+git exited 128, the heredoc raised before `ctxstore.advance(..., "VERIFIED")`, and an all-green run
+ended UNVERIFIED with VERIFIED never recorded.
+
+- New `scripts/checkpoint.py`: `create(review_root)` is `presnap.snapshot` (temporary index, fixed
+  atlas identity; never the user's config, HEAD, a branch, the index or the working tree; clean trees
+  too) and returns a sha or `None`, never raising; `updates(base, run, stage)` rebuilds the
+  `checkpoints` map from the persisted one, returns `None` on any failure and records a
+  `checkpoint_skipped` event; `merged` is the pure core.
+- The atlas SKILL's two carriers (the VERIFIED advance and the REFINE advance) are now heredocs that
+  make the ref with `checkpoint.updates` in the same process as the advance; a `None` is omitted and
+  the stage is still recorded. The VERIFIED carrier re-takes `provisional_status` from
+  `merged_critic.json` and `gate_results.json` through `verdict.gate` instead of a typed placeholder
+  (unreadable evidence records UNVERIFIED). No SKILL on any host offers a raw `git commit` or
+  `git stash create` any more.
+
 ### Fixed — `start_run` records INIT and INTENT_CAPTURED itself (B10)
 Measured on 5 of 5 live Codex runs (candidates 1521e71 and b556c26): the root called
 `ctxstore.start_run` and then advanced straight to TRIAGED, so its ledger never recorded INIT or
