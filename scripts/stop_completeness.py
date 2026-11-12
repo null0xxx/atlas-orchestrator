@@ -12,57 +12,74 @@ non-determinism, so the control has to be deterministic and outside the model.
 WHAT. ``hooks/stop-completeness.sh`` runs this module on Claude Code's ``Stop``
 event. The hook input is ``{session_id, transcript_path, cwd,
 stop_hook_active, ...}``. The DETECTION RULE reads the session transcript (JSONL)
-and takes the LAST main-chain (``isSidechain`` false) atlas invocation, in either
-measured shape:
+and takes the LAST main-chain (``isSidechain`` false) atlas invocation of THIS
+session (a record whose ``sessionId`` names another session -- history copied in
+by a fork -- is ignored), in either shape:
 
-* a slash command -- a ``type: "user"`` record, not ``isMeta``, whose text holds
-  ``<command-name>/atlas-orchestrator:atlas</command-name>`` (bare ``/atlas``,
-  ``atlas-weave`` and ``atlas-resume`` too), with ``<command-args>`` as its
-  arguments (measured in the live evidence);
-* a ``Skill`` tool_use whose ``input.skill`` names one of the three skills
+* a slash command -- a human ``type: "user"`` record (not ``isMeta``, not a tool
+  result) whose text holds ``<command-name>/atlas-orchestrator:atlas</command-name>``
+  (or ``atlas-weave`` / ``atlas-resume``), with ``<command-args>`` as its arguments
+  (measured in the live evidence);
+* a ``Skill`` tool_use whose ``input.skill`` is ``atlas-orchestrator:<skill>``
   (the documented Skill tool input; no live sample in the evidence).
 
-An ``ATLAS-PRECONDITION-FAILED`` line opening a ``tool_result`` AFTER that
-invocation is the INIT resume check's sanctioned terminal abort.
+Only the namespaced form counts: every live sample is namespaced, and a bare
+``/atlas`` may be another plugin's or the user's own command.
+
+The INIT resume check's sanctioned terminal abort is recognised only as a line
+opening ``ATLAS-PRECONDITION-FAILED`` in the result of THE resume-check Bash call
+(bound by ``tool_use_id`` to a command carrying the check's own text), never as
+the token printed by any other command.
 
 The run is the session's ACTIVE run (``RunLedger.active_run_id`` through the
 validated ``.atlas/sessions/<session>.json`` pointer), looked up under the
 invocation record's own ``cwd`` first and the hook's ``cwd`` second. For
-``atlas``/``atlas-weave`` the run must also have been created no earlier than the
-invocation (``state.json`` ``created_ts``, second-granular): a pointer still
+``atlas``/``atlas-weave`` the run must have been created no earlier than the
+invocation (``state.json`` ``created_ts``, else the ``r-<UTC>-`` run id stamp; a
+run with neither cannot be shown to belong to this request): a pointer still
 naming an EARLIER request's finished run does not vouch for this one, which is
 exactly the bypass shape. ``atlas-resume`` continues an older run, so it is not
 time-bound.
 
-LEGITIMATE STOPS (silent): no atlas invocation at all (the fast path, for every
-ordinary session); ``ping`` or an empty request; ``atlas-resume`` with no active
-run (its safe no-op); the sanctioned precondition abort with no run; a run
-parked with ``clarify_status: awaiting_input`` (``scripts/headless_gate.py``
-exit 3); an interactive run paused at ``CLARIFY`` (the grilling rounds wait for
-the human) or at ``GROUNDED`` with ``plan.md`` persisted (the pre-CODE approval
-gate); a run at a terminal state (``resume.TERMINAL_RUN_STATES``) with its
-``final_status`` recorded -- a cancelled run (``cancelled=True`` at OUTPUT,
-which ``final_status`` records as UNVERIFIED) included -- and, for the
-single-change machine, no mandatory stage missing (``verdict.missing_stages``)
-and no broken stage shape (``floorsynth.stale_verdict_defects``, which is
-``fsm.legal_transition`` over the ledger) behind a ``VERIFIED``.
+LEGITIMATE STOPS (silent): no atlas invocation (the fast path, for every
+ordinary session); a later human prompt after the invocation (the user moved on
+or cancelled -- a headless run has exactly one prompt, so this never weakens the
+unattended case); ``ping`` or an empty request (slash form only: a ``Skill``
+call's ``args`` are the model's text, not the user's); ``atlas-resume`` with no
+active run (its safe no-op); the sanctioned precondition abort with no run; a run
+parked with ``clarify_status: awaiting_input`` (``scripts/headless_gate.py`` exit
+3); an interactive run paused at ``CLARIFY`` or at ``GROUNDED`` with ``plan.md``
+persisted (the pre-CODE approval gate); a run at a terminal state
+(``resume.TERMINAL_RUN_STATES``) whose ``final_status`` is recorded and either
+claims no success (UNVERIFIED -- a cancelled run included) or is backed by its
+ledger: for the single-change machine no mandatory stage missing
+(``verdict.missing_stages``), no broken stage shape
+(``floorsynth.stale_verdict_defects``, i.e. ``fsm.legal_transition`` over the
+ledger) and the VERIFIED evidence the SKILL writes (:data:`ATLAS_VERIFIED_EVIDENCE`);
+for a weave root its ``plan.dag.json``, a recorded ``DECOMPOSED`` and either a
+recorded ``AGGREGATE`` or a child run under ``tasks/``.
 
-INCOMPLETE (any other stop of an invoked run): no ledger for this invocation,
-a run stopped before OUTPUT, OUTPUT with no ``final_status``, or a
-``VERIFIED`` whose ledger skipped a mandatory stage. The hook BLOCKS the stop
-with ``{"decision": "block", "reason": ...}`` naming what is missing. LOOP BOUND:
-at most :data:`MAX_BLOCKS` blocks per invocation, counted in a session-scoped
-record; while ``stop_hook_active`` is true a block is only issued if its count
-was persisted first, so no state of the disk can make the hook block forever.
-Past the bound the stop is let through, the record is marked
-``INCOMPLETE``/``UNVERIFIED`` (and copied into the run directory as
+INCOMPLETE (any other stop of an invoked run). For an UNFINISHED run (or none)
+the hook BLOCKS the stop with ``{"decision": "block", "reason": ...}`` naming what
+is missing. LOOP BOUND: at most :data:`MAX_BLOCKS` blocks per invocation, counted
+in a session-scoped record; while ``stop_hook_active`` is true a block is only
+issued if its count was persisted first, so no state of the disk can make the
+hook block forever. Past the bound the stop is let through, the record is marked
+``INCOMPLETE``/``UNVERIFIED`` (copied into the run directory as
 ``completeness.json`` when a run exists), and one ``systemMessage`` says so.
+For a FINISHED run whose ``VERIFIED`` the ledger does not back, nothing can be
+legally repaired, so the run's own ``final_status`` is downgraded to UNVERIFIED
+through the one sanctioned writer (``ctxstore.downgrade_final_status``) -- the
+primary record then no longer claims success -- and the stop is blocked once so
+the root reports UNVERIFIED; the next stop is a silent UNVERIFIED.
 
 RECORDS (sorted keys, no timestamps): ``.atlas/sessions/<session>.completeness/
 stop.json`` (beside, never inside, the ``*.json`` pointers -- the
 ``<session>.telemetry/`` convention) and ``.atlas/<run_id>/completeness.json``.
-``state.json`` is never written: a ``final_status`` on an unfinished run would
-make ``headless_gate`` and resume refuse it.
+When the hook is the first to create ``.atlas/``, it first appends ``.atlas/`` to
+``.git/info/exclude`` exactly as INIT does. An unfinished run's ``state.json`` is
+never written: a ``final_status`` there would make ``headless_gate`` and resume
+refuse it.
 
 ADVISORY (#28 four layers). At a complete OUTPUT, every coder pass whose
 ``selected`` layer holds a ``tdd`` row (``coder-pass-<n>``) but has no
@@ -70,7 +87,7 @@ ADVISORY (#28 four layers). At a complete OUTPUT, every coder pass whose
 gets an ``observed`` row ``status: EVIDENCE_MISSING`` stamped
 ``recorded_by: stop-completeness``. It never blocks the stop and never touches
 ``verdict``/``final_status``: the activation contract is advisory and never
-feeds ``verdict.merge``/``gate`` (both untouched here).
+feeds the gate.
 
 FAIL-OPEN: any internal error, unreadable input or unexpected shape exits 0 with
 no output, so a bug can never wedge a session -- the guarantee is a stop the
@@ -99,14 +116,27 @@ RECORD_DIR_SUFFIX = ".completeness"
 RECORD_NAME = "stop.json"
 RUN_ARTIFACT = "completeness.json"
 RECORDED_BY = "stop-completeness"
+#: The VERIFIED artifacts skills/atlas/SKILL.md writes before any OUTPUT verdict:
+#: Lens 5 (runcheck), the deterministic floor (det_evidence), and Step 4+5's merged
+#: critic verdict and gate results.
+ATLAS_VERIFIED_EVIDENCE = ("runcheck.json", "det_evidence.json", "merged_critic.json", "gate_results.json")
+#: A weave root's DECOMPOSED artifact (skills/atlas-weave/SKILL.md).
+WEAVE_PLAN = "plan.dag.json"
 #: Transcripts above this size are not read (fail open: nothing is claimed).
 MAX_TRANSCRIPT_BYTES = 512 * 1024 * 1024
 
-_CMD_RE = re.compile(r"<command-name>/?(?:atlas-orchestrator:)?(atlas-weave|atlas-resume|atlas)</command-name>")
+_CMD_RE = re.compile(r"<command-name>/?atlas-orchestrator:(atlas-weave|atlas-resume|atlas)</command-name>")
 _ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
 _PRECONDITION_RE = re.compile(r"(?m)^\s*ATLAS-PRECONDITION-FAILED")
-#: Cheap byte filters: a line holding none of these is never JSON-parsed.
-_NEEDLES = (b"<command-name>", b'"Skill"', b"ATLAS-PRECONDITION-FAILED")
+#: The INIT resume check's own text (skills/atlas/SKILL.md, INIT -> INTENT_CAPTURED). Both
+#: markers must be in the Bash command, so a ``grep``/``echo`` printing the token never counts.
+PRECONDITION_COMMAND_MARKERS = ('getattr(sys.flags, "safe_path"', "resume.scan_runs(")
+#: Synthetic user-role text that is not a human prompt.
+_NOT_A_PROMPT_PREFIXES = ("[Request interrupted", "<local-command-", "<system-reminder>", "Caveat:")
+#: Cheap byte filters: a line matching none of these is never JSON-parsed.
+_NEEDLES = (b"<command-name>", b'"Skill"', b"ATLAS-PRECONDITION-FAILED", b"safe_path")
+_USER_RECORD_RE = re.compile(rb'"type"\s*:\s*"user"')
+_RUN_ID_STAMP_RE = re.compile(r"\Ar-(\d{8}T\d{6}Z)-")
 
 
 # --------------------------------------------------------------------------- pure: transcript
@@ -121,22 +151,24 @@ def _texts(content) -> list[str]:
     return out
 
 
-def _tool_result_texts(content) -> list[str]:
+def _tool_results(content) -> list[tuple[str, list[str]]]:
+    """``(tool_use_id, texts)`` for every tool_result block of a user record."""
     out = []
     for block in content if isinstance(content, list) else []:
-        if not (isinstance(block, dict) and block.get("type") == "tool_result"):
-            continue
-        inner = block.get("content")
-        out.extend(_texts(inner))
+        if isinstance(block, dict) and block.get("type") == "tool_result":
+            tid = block.get("tool_use_id")
+            out.append((tid if isinstance(tid, str) else "", _texts(block.get("content"))))
     return out
 
 
 def _skill_name(value) -> str | None:
+    """The skill a ``Skill`` call names, in the plugin-namespaced form only."""
     if not isinstance(value, str):
         return None
     name = value.strip().lstrip("/")
-    if name.startswith("atlas-orchestrator:"):
-        name = name[len("atlas-orchestrator:"):]
+    if not name.startswith("atlas-orchestrator:"):
+        return None
+    name = name[len("atlas-orchestrator:"):]
     return name if name in SKILLS else None
 
 
@@ -145,54 +177,95 @@ def _invocation(record: dict, skill: str, args: str, via: str) -> dict:
             "uuid": record.get("uuid") if isinstance(record.get("uuid"), str) else "",
             "timestamp": record.get("timestamp") if isinstance(record.get("timestamp"), str) else "",
             "cwd": record.get("cwd") if isinstance(record.get("cwd"), str) else "",
-            "precondition_failed": False}
+            "precondition_failed": False, "superseded": False}
 
 
-def find_invocation(records) -> dict | None:
+def is_human_prompt(rec: dict) -> bool:
+    """A main-chain prompt a human typed (pure): not a tool result, skill body or marker."""
+    if not isinstance(rec, dict) or rec.get("type") != "user" or rec.get("isSidechain") is True:
+        return False
+    if rec.get("isMeta") or rec.get("isCompactSummary") or "toolUseResult" in rec \
+            or "sourceToolAssistantUUID" in rec:
+        return False
+    msg = rec.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "tool_result"
+                                         for b in content):
+        return False
+    texts = [t.strip() for t in _texts(content) if t.strip()]
+    return bool(texts) and not all(t.startswith(_NOT_A_PROMPT_PREFIXES) for t in texts)
+
+
+def find_invocation(records, session_id: str | None = None) -> dict | None:
     """The LAST main-chain atlas invocation in ``records`` (parsed transcript lines), or None (pure).
 
-    Returns ``{skill, args, via, uuid, timestamp, cwd, precondition_failed}``.
-    ``precondition_failed`` is True when a ``tool_result`` after the invocation has
-    a line opening with ``ATLAS-PRECONDITION-FAILED``. Skill bodies (``isMeta``),
-    subagent records (``isSidechain``) and tool output never count as invocations.
+    Returns ``{skill, args, via, uuid, timestamp, cwd, precondition_failed, superseded}``.
+
+    * ``precondition_failed``: a Bash call issued after the invocation whose command
+      carries :data:`PRECONDITION_COMMAND_MARKERS` (the INIT resume check) returned,
+      under its own ``tool_use_id``, a line opening ``ATLAS-PRECONDITION-FAILED``.
+    * ``superseded``: a later human prompt that is not an atlas invocation followed it.
+
+    Skill bodies (``isMeta``), subagent records (``isSidechain``) and tool output never
+    count. With ``session_id``, a record whose ``sessionId`` names a different session
+    is ignored.
     """
     found = None
+    check_ids: set[str] = set()
     for rec in records:
         if not isinstance(rec, dict) or rec.get("isSidechain") is True:
+            continue
+        rec_sid = rec.get("sessionId")
+        if session_id and isinstance(rec_sid, str) and rec_sid and rec_sid != session_id:
             continue
         msg = rec.get("message")
         content = msg.get("content") if isinstance(msg, dict) else None
         kind = rec.get("type")
         if kind == "user":
             if found is not None:
-                if any(_PRECONDITION_RE.search(t) for t in _tool_result_texts(content)):
-                    found["precondition_failed"] = True
-            if rec.get("isMeta"):
+                for tid, texts in _tool_results(content):
+                    if tid in check_ids and any(_PRECONDITION_RE.search(t) for t in texts):
+                        found["precondition_failed"] = True
+            if not is_human_prompt(rec):
                 continue
+            hit = None
             for text in _texts(content):
                 head = text.lstrip()
-                if not head.startswith("<command-"):
-                    continue
-                m = _CMD_RE.search(head)
+                m = _CMD_RE.search(head) if head.startswith("<command-") else None
                 if m:
                     a = _ARGS_RE.search(head)
-                    found = _invocation(rec, m.group(1), a.group(1) if a else "", "slash")
+                    hit = _invocation(rec, m.group(1), a.group(1) if a else "", "slash")
                     break
+            if hit is not None:
+                found, check_ids = hit, set()
+            elif found is not None:
+                found["superseded"] = True
         elif kind == "assistant" and isinstance(content, list):
             for block in content:
-                if (isinstance(block, dict) and block.get("type") == "tool_use"
-                        and block.get("name") == "Skill" and isinstance(block.get("input"), dict)):
+                if not (isinstance(block, dict) and block.get("type") == "tool_use"
+                        and isinstance(block.get("input"), dict)):
+                    continue
+                if block.get("name") == "Skill":
                     skill = _skill_name(block["input"].get("skill"))
                     if skill:
                         args = block["input"].get("args")
                         found = _invocation(rec, skill, args if isinstance(args, str) else "", "tool")
+                        check_ids = set()
+                elif block.get("name") == "Bash" and found is not None and isinstance(block.get("id"), str):
+                    cmd = block["input"].get("command")
+                    if isinstance(cmd, str) and all(mk in cmd for mk in PRECONDITION_COMMAND_MARKERS):
+                        check_ids.add(block["id"])
     return found
 
 
 def is_ping(invocation: dict) -> bool:
-    """``ping`` or an empty request: the skill answers one line and stops (pure)."""
-    return invocation.get("skill") in ("atlas", "atlas-weave") and \
-        str(invocation.get("args") or "").strip() in ("", "ping")
+    """``ping`` or an empty request (pure) -- the SLASH form only.
+
+    There the arguments are the user's own text; a ``Skill`` call's ``args`` are the
+    model's, and an omitted ``args`` is not a request to ping.
+    """
+    return invocation.get("via") == "slash" and invocation.get("skill") in ("atlas", "atlas-weave") \
+        and str(invocation.get("args") or "").strip() in ("", "ping")
 
 
 def _epoch(stamp) -> int | None:
@@ -211,20 +284,36 @@ def _epoch(stamp) -> int | None:
     return int(dt.timestamp())
 
 
-def run_is_bound(invocation: dict, state: dict) -> bool:
+def _run_created(state: dict, run_id: str) -> int | None:
+    """The run's creation second: ``created_ts``, else the ``r-<UTC>-`` id stamp (pure)."""
+    created = _epoch(state.get("created_ts")) if isinstance(state, dict) else None
+    if created is not None:
+        return created
+    m = _RUN_ID_STAMP_RE.match(run_id or "")
+    if not m:
+        return None
+    try:
+        dt = datetime.datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ")
+    except ValueError:
+        return None
+    return int(dt.replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def run_is_bound(invocation: dict, state: dict, run_id: str = "") -> bool:
     """True when the run can belong to this invocation (pure).
 
-    ``atlas-resume`` continues an older run; otherwise the run must have been created
-    no earlier than the invocation (second granularity). An unparsable stamp on
-    either side cannot prove the run is stale, so it is accepted.
+    ``atlas-resume`` continues an older run. Otherwise the run must have been created
+    no earlier than the invocation (second granularity). A run whose creation time
+    cannot be read cannot be shown to belong to this request, so it is NOT bound; an
+    invocation without a readable timestamp gives nothing to compare, so the run is.
     """
     if invocation.get("skill") == "atlas-resume":
         return True
     inv = _epoch(invocation.get("timestamp"))
-    created = _epoch(state.get("created_ts")) if isinstance(state, dict) else None
-    if inv is None or created is None:
+    if inv is None:
         return True
-    return created >= inv
+    created = _run_created(state, run_id)
+    return created is not None and created >= inv
 
 
 # --------------------------------------------------------------------------- pure: evaluation
@@ -260,17 +349,21 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
     """Classify one stop (pure).
 
     ``view`` is ``None`` (no active run for the session) or ``{run_id, state, log,
-    machine, activations, bound}``. Returns ``{"verdict": "pass"|"incomplete",
-    "kind": <rule>, "missing": [...], "advisory_passes": [...]}``.
+    machine, activations, artifacts, has_children, has_plan, bound}``. Returns
+    ``{"verdict": "pass"|"incomplete", "kind": <rule>, "missing": [...],
+    "advisory_passes": [...], "terminal": bool}``.
     """
     from scripts import floorsynth, verdict
     from scripts.ctxstore import MANDATORY_STAGES, TERMINAL_RUN_STATES
 
-    def out(v, kind, missing=(), advisory=()):
-        return {"verdict": v, "kind": kind, "missing": list(missing), "advisory_passes": list(advisory)}
+    def out(v, kind, missing=(), advisory=(), terminal=False):
+        return {"verdict": v, "kind": kind, "missing": list(missing),
+                "advisory_passes": list(advisory), "terminal": terminal}
 
     if invocation is None:
         return out("pass", "not-invoked")
+    if invocation.get("superseded"):
+        return out("pass", "user-moved-on")
     if is_ping(invocation):
         return out("pass", "ping")
     skill = invocation.get("skill")
@@ -300,27 +393,42 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
                    ["stage(s) %s (the run stopped at %s)" % (", ".join(remaining) or "OUTPUT", current)])
     final = st.get("final_status")
     if not isinstance(final, str) or not final:
-        return out("incomplete", "no-final-status", ["the OUTPUT final_status"])
+        return out("incomplete", "no-final-status", ["the OUTPUT final_status"], terminal=True)
     cancelled = bool(log) and log[-1].get("stage") == "OUTPUT" and bool(log[-1].get("cancelled"))
-    if weave or cancelled:
+    if cancelled or final != "VERIFIED":
         return out("pass", "complete")
-    if final == "VERIFIED":
-        skipped = verdict.missing_stages(st)
-        stale = floorsynth.stale_verdict_defects(log)
-        if skipped or stale:
-            missing = ["mandatory stage(s) %s were never recorded" % ", ".join(skipped)] if skipped else []
-            missing += ["a legal stage order (%s)" % d.get("reason", d.get("id", "stale-verdict")) for d in stale]
-            return out("incomplete", "skipped-stages", missing)
+    artifacts = set(view.get("artifacts") or ())
+    if weave:
+        missing = []
+        if WEAVE_PLAN not in artifacts:
+            missing.append("the weave plan (%s)" % WEAVE_PLAN)
+        if "DECOMPOSED" not in done:
+            missing.append("the DECOMPOSED stage")
+        if "AGGREGATE" not in done and not view.get("has_children"):
+            missing.append("an AGGREGATE stage or any node run under tasks/")
+        if missing:
+            return out("incomplete", "missing-evidence", missing, terminal=True)
+        return out("pass", "complete")
+    skipped = verdict.missing_stages(st)
+    stale = floorsynth.stale_verdict_defects(log)
+    absent = [a for a in ATLAS_VERIFIED_EVIDENCE if a not in artifacts]
+    if skipped or stale or absent:
+        missing = ["mandatory stage(s) %s were never recorded" % ", ".join(skipped)] if skipped else []
+        missing += ["a legal stage order (%s)" % d.get("reason", d.get("id", "stale-verdict")) for d in stale]
+        if absent:
+            missing.append("the VERIFIED evidence %s" % ", ".join(absent))
+        kind = "skipped-stages" if (skipped or stale) else "missing-evidence"
+        return out("incomplete", kind, missing, terminal=True)
     return out("pass", "complete", advisory=tdd_observation_gaps(st, view.get("activations") or {}))
 
 
-def decide(evaluation: dict, record: dict | None, invocation_uuid: str, stop_hook_active: bool) -> str:
+def decide(evaluation: dict, record: dict | None, invocation_uuid: str) -> str:
     """``silent`` | ``block`` | ``release`` | ``released`` for one stop (pure).
 
-    ``block`` is only returned under the bound; the hand must still refuse to emit
-    it while ``stop_hook_active`` unless the incremented count was persisted.
-    ``released`` means this invocation was already let through as INCOMPLETE, so
-    the stop stays silent (no repeated systemMessage on every later turn).
+    ``block`` is only returned under the bound; the hand still refuses to emit it while
+    ``stop_hook_active`` unless the incremented count was persisted. ``released``
+    means this invocation was already let through as INCOMPLETE, so the stop stays
+    silent (no repeated systemMessage on every later turn).
     """
     if evaluation.get("verdict") != "incomplete":
         return "silent"
@@ -351,35 +459,40 @@ def build_record(session_id: str, invocation: dict, view: dict | None, evaluatio
     return rec
 
 
-def block_reason(invocation: dict, evaluation: dict, blocks: int) -> str:
+def _missing_text(evaluation: dict) -> str:
+    return "; ".join(evaluation.get("missing") or [evaluation.get("kind") or "unknown"])
+
+
+def block_reason(invocation: dict, evaluation: dict, blocks: int, downgraded: bool = False) -> str:
     skill = invocation.get("skill") or "atlas"
-    lines = [
-        "ATLAS COMPLETENESS CHECK (Stop hook, attempt %d of %d): this session invoked "
-        "/atlas-orchestrator:%s, but the run is not complete -- missing: %s."
-        % (blocks, MAX_BLOCKS, skill, "; ".join(evaluation.get("missing") or [evaluation.get("kind")])),
-    ]
-    kind = evaluation.get("kind")
-    if kind == "skipped-stages":
-        lines.append(
-            "Do NOT call ctxstore.advance to repair the ledger and do NOT re-run a stage: report the "
-            "result as UNVERIFIED and name the missing stage(s) in it.")
+    head = ("ATLAS COMPLETENESS CHECK (Stop hook, attempt %d of %d): this session invoked "
+            "/atlas-orchestrator:%s, but the run is not complete -- missing: %s."
+            % (blocks, MAX_BLOCKS, skill, _missing_text(evaluation)))
+    if evaluation.get("terminal"):
+        tail = ("The run has already finished, so this cannot be repaired: %s Do NOT call "
+                "ctxstore.advance and do NOT re-run a stage. Report the result as UNVERIFIED and "
+                "name what is missing." % (
+                    "its final_status was downgraded to UNVERIFIED in state.json." if downgraded
+                    else "treat it as UNVERIFIED."))
     else:
-        lines.append(
-            "Continue the atlas state machine from the ledger's current stage through OUTPUT now, "
-            "in this turn, exactly as the skill prescribes (start with the INIT resume check and "
-            "ctxstore.start_run when no run exists). A change made outside the state machine is "
-            "not a result. If you are waiting on a human at a sanctioned gate, ask with "
-            "AskUserQuestion. If the run genuinely cannot continue, say it is INCOMPLETE and "
-            "UNVERIFIED -- never present it as a success.")
-    return " ".join(lines)
+        tail = ("Continue the atlas state machine from the ledger's current stage through OUTPUT now, "
+                "in this turn, exactly as the skill prescribes (start with the INIT resume check and "
+                "ctxstore.start_run when no run exists). A change made outside the state machine is "
+                "not a result. If you are waiting on a human at a sanctioned gate, ask with "
+                "AskUserQuestion. If the run genuinely cannot continue, say it is INCOMPLETE and "
+                "UNVERIFIED -- never present it as a success.")
+    return head + " " + tail
 
 
-def release_message(invocation: dict, evaluation: dict) -> str:
-    return ("atlas-orchestrator: the /atlas-orchestrator:%s run in this session is INCOMPLETE "
-            "(%s) and was recorded UNVERIFIED after %d completeness blocks -- treat any "
-            "success wording above as unverified." % (
-                invocation.get("skill") or "atlas",
-                "; ".join(evaluation.get("missing") or [evaluation.get("kind")]), MAX_BLOCKS))
+def release_message(invocation: dict, evaluation: dict, blocks: int, persisted: bool) -> str:
+    """The one systemMessage for a stop let through incomplete; states only what happened."""
+    count = ("after %d completeness block%s" % (blocks, "" if blocks == 1 else "s")) if blocks \
+        else "without a completeness block"
+    where = "and was recorded UNVERIFIED" if persisted else \
+        "and is UNVERIFIED (the completeness record could not be written)"
+    return ("atlas-orchestrator: the /atlas-orchestrator:%s run in this session is INCOMPLETE (%s) "
+            "%s, %s -- treat any success wording above as unverified."
+            % (invocation.get("skill") or "atlas", _missing_text(evaluation), where, count))
 
 
 def advisory_entry(pass_no: int) -> dict:
@@ -407,7 +520,7 @@ def iter_transcript(path: str):
         return
     with p.open("rb") as fh:
         for line in fh:
-            if not any(n in line for n in _NEEDLES):
+            if not (any(n in line for n in _NEEDLES) or _USER_RECORD_RE.search(line)):
                 continue
             try:
                 rec = json.loads(line)
@@ -446,11 +559,17 @@ def load_view(bases: list[str], session_id: str, invocation: dict) -> tuple[str 
             machine = json.loads((run_dir / "machine.json").read_text(encoding="utf-8")).get("machine")
         except (OSError, ValueError, AttributeError):
             machine = None
+        artifacts = sorted(n for n in ATLAS_VERIFIED_EVIDENCE + (WEAVE_PLAN,)
+                           if (run_dir / n).is_file() and not (run_dir / n).is_symlink())
+        tasks = run_dir / "tasks"
+        has_children = _safe_dir(tasks) and any((c / "state.json").is_file() for c in tasks.iterdir()
+                                                if _safe_dir(c))
         view = {"run_id": run_id, "state": state, "machine": machine,
                 "has_plan": (run_dir / "plan.md").is_file(),
+                "artifacts": artifacts, "has_children": has_children,
                 "log": list(ctxstore.RunLedger._iter_log_records(base, run_id)),
                 "activations": activation_contract.load_activations(base, run_id),
-                "bound": run_is_bound(invocation, state)}
+                "bound": run_is_bound(invocation, state, run_id)}
         return base, view
     return first, None
 
@@ -484,12 +603,33 @@ def read_record(base: str, session_id: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def exclude_atlas(base: str) -> None:
+    """Append ``.atlas/`` to ``<repo>/.git/info/exclude`` when absent -- INIT's own rule.
+
+    skills/atlas/SKILL.md (INIT, "protect the tracked tree") does exactly this before it
+    creates ``.atlas/``: a per-clone ignore that never touches the user's ``.gitignore``.
+    Only a plain ``.git`` directory is handled (as INIT does); best effort, never raises.
+    """
+    ex = pathlib.Path(base).parent / ".git" / "info" / "exclude"
+    try:
+        if not _safe_dir(ex.parent) or ex.is_symlink():
+            return
+        existing = ex.read_text(errors="replace") if ex.exists() else ""
+        if ".atlas/" not in existing:
+            with ex.open("a") as fh:
+                fh.write("\n.atlas/\n")
+    except OSError:
+        pass
+
+
 def write_record(base: str, session_id: str, record: dict) -> bool:
     """Persist the session record (no symlink is followed); True on success."""
     d = _record_dir(base, session_id)
     if d is None:
         return False
     try:
+        if not os.path.lexists(base):
+            exclude_atlas(base)
         d.mkdir(parents=True, exist_ok=True)
         if not _safe_dir(d):
             return False
@@ -502,6 +642,16 @@ def write_record(base: str, session_id: str, record: dict) -> bool:
         return True
     except OSError:
         return False
+
+
+def _write_run_artifact(base: str, view: dict | None, record: dict) -> None:
+    if not (view and view.get("bound")):
+        return
+    try:
+        from scripts import ctxstore
+        ctxstore.write_artifact_confined(base, view["run_id"], RUN_ARTIFACT, record)
+    except (OSError, ValueError):
+        pass
 
 
 def record_advisory(base: str, run_id: str, passes: list[int]) -> int:
@@ -524,6 +674,17 @@ def _emit(obj: dict) -> None:
     sys.stdout.write(json.dumps(obj, sort_keys=True) + "\n")
 
 
+def _downgrade(base: str, view: dict, evaluation: dict) -> bool:
+    """Downgrade a finished run's VERIFIED through the sanctioned ledger writer."""
+    try:
+        from scripts import ctxstore
+        ctxstore.downgrade_final_status(base, view["run_id"],
+                                        "stop-completeness: " + _missing_text(evaluation), RECORDED_BY)
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def handle(payload: dict) -> int:
     """Run the control for one Stop hook payload; writes the hook's stdout. Always returns 0."""
     event = payload.get("hook_event_name")
@@ -532,10 +693,10 @@ def handle(payload: dict) -> int:
     transcript = payload.get("transcript_path")
     if not isinstance(transcript, str) or not transcript:
         return 0
-    invocation = find_invocation(iter_transcript(transcript))
+    session_id = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
+    invocation = find_invocation(iter_transcript(transcript), session_id or None)
     if invocation is None:
         return 0
-    session_id = payload.get("session_id") if isinstance(payload.get("session_id"), str) else ""
     bases = []
     for cwd in (invocation.get("cwd"), payload.get("cwd")):
         if isinstance(cwd, str) and cwd and os.path.isabs(cwd) and cwd not in bases:
@@ -551,12 +712,24 @@ def handle(payload: dict) -> int:
             record_advisory(base, view["run_id"], evaluation["advisory_passes"])
         return 0
     stop_hook_active = payload.get("stop_hook_active") is True
+    uuid = invocation.get("uuid") or ""
     record = read_record(base, session_id)
-    action = decide(evaluation, record, invocation.get("uuid") or "", stop_hook_active)
+    same = isinstance(record, dict) and record.get("invocation_uuid") == uuid
+    prior = record.get("blocks", 0) if same and isinstance(record.get("blocks"), int) else 0
+    if evaluation.get("terminal") and view and view.get("bound") and _downgrade(base, view, evaluation):
+        # The primary record no longer claims success; the next stop is a silent UNVERIFIED.
+        blocks = prior + 1 if not stop_hook_active else prior
+        final = build_record(session_id, invocation, view, evaluation, blocks, "INCOMPLETE")
+        persisted = write_record(base, session_id, final)
+        _write_run_artifact(base, view, final)
+        if stop_hook_active:
+            _emit({"systemMessage": release_message(invocation, evaluation, blocks, persisted)})
+        else:
+            _emit({"decision": "block", "reason": block_reason(invocation, evaluation, blocks, True)})
+        return 0
+    action = decide(evaluation, record, uuid)
     if action == "released":
         return 0
-    same = isinstance(record, dict) and record.get("invocation_uuid") == (invocation.get("uuid") or "")
-    prior = record.get("blocks", 0) if same and isinstance(record.get("blocks"), int) else 0
     if action == "block":
         blocks = prior + 1
         persisted = write_record(base, session_id,
@@ -565,14 +738,9 @@ def handle(payload: dict) -> int:
             _emit({"decision": "block", "reason": block_reason(invocation, evaluation, blocks)})
             return 0
     final = build_record(session_id, invocation, view, evaluation, prior, "INCOMPLETE")
-    write_record(base, session_id, final)
-    if view and view.get("bound"):
-        try:
-            from scripts import ctxstore
-            ctxstore.write_artifact_confined(base, view["run_id"], RUN_ARTIFACT, final)
-        except (OSError, ValueError):
-            pass
-    _emit({"systemMessage": release_message(invocation, evaluation)})
+    persisted = write_record(base, session_id, final)
+    _write_run_artifact(base, view, final)
+    _emit({"systemMessage": release_message(invocation, evaluation, prior, persisted)})
     return 0
 
 

@@ -60,6 +60,17 @@ def _slash(cwd: str, args: str = _REQUEST, skill: str = "atlas", ts: str = _PAST
     ]
 
 
+#: The INIT resume check's command as the SKILL writes it (abbreviated; both markers kept).
+_INIT_CHECK = ('python3 - "$ATLAS_SESSION_ID" <<\'PY\'\nimport sys\n'
+               'if not getattr(sys.flags, "safe_path", False):\n    raise SystemExit(2)\n'
+               'from scripts import resume\nruns = resume.scan_runs(".atlas")\nPY')
+
+
+def _human(text: str, uuid: str = "h1") -> dict:
+    return {"type": "user", "uuid": uuid, "timestamp": _PAST, "sessionId": _SID, "isSidechain": False,
+            "message": {"role": "user", "content": text}}
+
+
 def _bash(cwd: str, command: str, output: str, n: int = 1) -> list[dict]:
     return [
         {"type": "assistant", "uuid": "a%d" % n, "timestamp": _PAST, "cwd": cwd, "isSidechain": False,
@@ -93,12 +104,16 @@ def _start(cwd: str, packet_extra: dict | None = None, sid: str = _SID) -> tuple
     return base, ctxstore.start_run(base, sid, packet)
 
 
-def _advance_all(base: str, run: str, stages, verdict: str = "OK") -> None:
+def _advance_all(base: str, run: str, stages, verdict: str = "OK", evidence: bool = True) -> None:
+    """Advance through ``stages``; at VERIFIED write the evidence the SKILL writes there."""
     for s in stages:
         if s == "OUTPUT":
             ctxstore.advance(base, run, s, verdict=verdict)
         else:
             ctxstore.advance(base, run, s)
+        if s == "VERIFIED" and evidence:
+            for name in sc.ATLAS_VERIFIED_EVIDENCE:
+                ctxstore.write_artifact(base, run, name, {"fixture": name})
 
 
 _FULL = ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT")
@@ -144,11 +159,17 @@ class TestFindInvocation(unittest.TestCase):
         self.assertEqual(inv["args"], _REQUEST)
         self.assertFalse(inv["precondition_failed"])
 
-    def test_bare_and_weave_and_resume_names(self):
+
+    def test_weave_and_resume_names(self):
         for skill in ("atlas-weave", "atlas-resume"):
             self.assertEqual(sc.find_invocation(_slash("/t", skill=skill))["skill"], skill)
-        bare = [{"type": "user", "uuid": "u", "message": {"content": "<command-name>/atlas</command-name>"}}]
-        self.assertEqual(sc.find_invocation(bare)["skill"], "atlas")
+
+    def test_bare_names_never_count(self):
+        """Every live sample is namespaced; a bare /atlas may be another plugin's command."""
+        bare = [{"type": "user", "uuid": "u", "message": {"content": "<command-name>/atlas</command-name>"}},
+                {"type": "assistant", "uuid": "a", "message": {"content": [
+                    {"type": "tool_use", "name": "Skill", "input": {"skill": "atlas"}}]}}]
+        self.assertIsNone(sc.find_invocation(bare))
 
     def test_skill_tool_use(self):
         rec = {"type": "assistant", "uuid": "a", "timestamp": _PAST, "cwd": "/t", "message": {"content": [
@@ -176,17 +197,56 @@ class TestFindInvocation(unittest.TestCase):
         recs = _slash("/t", uuid="first") + _slash("/t", skill="atlas-resume", uuid="second")
         self.assertEqual(sc.find_invocation(recs)["uuid"], "second")
 
-    def test_precondition_abort_only_from_a_tool_result_after_the_invocation(self):
-        before = _bash("/t", "x", "ATLAS-PRECONDITION-FAILED: early", n=9)
+    def test_records_of_another_session_are_ignored(self):
+        """History copied in under another session id (e.g. a fork) never counts."""
+        self.assertIsNone(sc.find_invocation(_slash("/t"), "a-forked-session"))
+        self.assertEqual(sc.find_invocation(_slash("/t"), _SID)["uuid"], "inv-1")
+
+    def test_precondition_abort_is_bound_to_the_init_check_call(self):
+        token = "ATLAS-PRECONDITION-FAILED: import isolation is not active"
+        before = _bash("/t", _INIT_CHECK, token, n=9)
         self.assertFalse(sc.find_invocation(before + _slash("/t"))["precondition_failed"])
-        after = _slash("/t") + _bash("/t", "python3 - ...", "ATLAS-PRECONDITION-FAILED: import isolation")
-        self.assertTrue(sc.find_invocation(after)["precondition_failed"])
+        self.assertTrue(sc.find_invocation(_slash("/t") + _bash("/t", _INIT_CHECK, token))
+                        ["precondition_failed"])
+        self.assertTrue(sc.find_invocation(_slash("/t") + _bash("/t", _INIT_CHECK, "Exit code 2\n" + token))
+                        ["precondition_failed"])
+
+    def test_the_token_printed_by_any_other_command_is_not_the_abort(self):
+        for cmd in ("grep -o ATLAS-PRECONDITION-FAILED skills/atlas/SKILL.md",
+                    "echo ATLAS-PRECONDITION-FAILED", "python3 -c 'import sys; sys.flags'"):
+            with self.subTest(cmd=cmd):
+                recs = _slash("/t") + _bash("/t", cmd, "ATLAS-PRECONDITION-FAILED")
+                self.assertFalse(sc.find_invocation(recs)["precondition_failed"])
+        # A result under a DIFFERENT tool_use id than the check's own does not count either.
+        recs = _slash("/t") + _bash("/t", _INIT_CHECK, "NONE", n=1) + _bash("/t", "echo x",
+                                                                          "ATLAS-PRECONDITION-FAILED", n=2)
+        self.assertFalse(sc.find_invocation(recs)["precondition_failed"])
+
+    def test_a_later_human_prompt_supersedes_the_invocation(self):
+        recs = _slash("/t") + [_human("[Request interrupted by user]"),
+                               _human("cancel that, just explain foo()", "h2")]
+        self.assertTrue(sc.find_invocation(recs)["superseded"])
+
+    def test_tool_results_markers_and_meta_are_not_human_prompts(self):
+        recs = (_slash("/t") + _bash("/t", "ls", "out") + [_human("[Request interrupted by user]")]
+                + [_human("<local-command-stdout>x</local-command-stdout>", "h3"),
+                   dict(_human("skill body", "h4"), isMeta=True),
+                   dict(_human("summary", "h5"), isCompactSummary=True)])
+        self.assertFalse(sc.find_invocation(recs)["superseded"])
+        self.assertFalse(sc.is_human_prompt(_bash("/t", "ls", "out")[1]))
 
     def test_ping(self):
         self.assertTrue(sc.is_ping(sc.find_invocation(_slash("/t", args="ping"))))
         self.assertTrue(sc.is_ping(sc.find_invocation(_slash("/t", args="  "))))
         self.assertFalse(sc.is_ping(sc.find_invocation(_slash("/t"))))
         self.assertFalse(sc.is_ping(sc.find_invocation(_slash("/t", skill="atlas-resume", args=""))))
+
+    def test_a_skill_call_is_never_a_ping(self):
+        """A Skill call's args are the model's: an omitted args is not the user asking to ping."""
+        for inp in ({"skill": "atlas-orchestrator:atlas"}, {"skill": "atlas-orchestrator:atlas", "args": "ping"}):
+            rec = {"type": "assistant", "uuid": "a", "message": {"content": [
+                {"type": "tool_use", "name": "Skill", "input": inp}]}}
+            self.assertFalse(sc.is_ping(sc.find_invocation([rec])))
 
 
 class TestRunBinding(unittest.TestCase):
@@ -200,27 +260,42 @@ class TestRunBinding(unittest.TestCase):
         inv = {"skill": "atlas-resume", "timestamp": _FUTURE}
         self.assertTrue(sc.run_is_bound(inv, {"created_ts": "2026-11-11T23:15:01Z"}))
 
-    def test_unparsable_stamps_cannot_prove_staleness(self):
-        self.assertTrue(sc.run_is_bound({"skill": "atlas", "timestamp": "garbage"}, {"created_ts": "x"}))
+    def test_an_unreadable_creation_time_falls_back_to_the_run_id_then_fails_closed(self):
+        inv = {"skill": "atlas", "timestamp": "2026-11-11T23:17:05.369Z"}
+        self.assertTrue(sc.run_is_bound(inv, {"created_ts": "x"}, "r-20261111T231731Z-7c980164c00c"))
+        self.assertFalse(sc.run_is_bound(inv, {"created_ts": "x"}, "r-20261111T231501Z-0110e448416f"))
+        self.assertFalse(sc.run_is_bound(inv, {"created_ts": "garbage"}, "legacy-run"))
+
+    def test_an_invocation_without_a_timestamp_gives_nothing_to_compare(self):
+        self.assertTrue(sc.run_is_bound({"skill": "atlas", "timestamp": ""}, {}, "legacy-run"))
 
 
 class TestDecide(unittest.TestCase):
     inc = {"verdict": "incomplete", "kind": "no-ledger", "missing": ["x"]}
 
     def test_pass_is_silent(self):
-        self.assertEqual(sc.decide({"verdict": "pass"}, None, "u", False), "silent")
+        self.assertEqual(sc.decide({"verdict": "pass"}, None, "u"), "silent")
 
     def test_bounded(self):
-        self.assertEqual(sc.decide(self.inc, None, "u", False), "block")
-        self.assertEqual(sc.decide(self.inc, {"invocation_uuid": "u", "blocks": 1}, "u", True), "block")
-        self.assertEqual(sc.decide(self.inc, {"invocation_uuid": "u", "blocks": sc.MAX_BLOCKS}, "u", True),
+        self.assertEqual(sc.decide(self.inc, None, "u"), "block")
+        self.assertEqual(sc.decide(self.inc, {"invocation_uuid": "u", "blocks": 1}, "u"), "block")
+        self.assertEqual(sc.decide(self.inc, {"invocation_uuid": "u", "blocks": sc.MAX_BLOCKS}, "u"),
                          "release")
         self.assertEqual(sc.decide(self.inc, {"invocation_uuid": "u", "outcome": "INCOMPLETE",
-                                              "blocks": sc.MAX_BLOCKS}, "u", False), "released")
+                                              "blocks": sc.MAX_BLOCKS}, "u"), "released")
 
     def test_a_new_invocation_resets_the_count(self):
         self.assertEqual(sc.decide(self.inc, {"invocation_uuid": "old", "blocks": 9,
-                                              "outcome": "INCOMPLETE"}, "new", False), "block")
+                                              "outcome": "INCOMPLETE"}, "new"), "block")
+
+    def test_release_message_states_only_what_happened(self):
+        inv = {"skill": "atlas"}
+        self.assertIn("after 2 completeness blocks", sc.release_message(inv, self.inc, 2, True))
+        self.assertIn("after 1 completeness block --", sc.release_message(inv, self.inc, 1, True))
+        msg = sc.release_message(inv, self.inc, 0, False)
+        self.assertIn("without a completeness block", msg)
+        self.assertIn("could not be written", msg)
+        self.assertNotIn("recorded UNVERIFIED", msg)
 
 
 # --------------------------------------------------------------------------- hook (real script)
@@ -393,19 +468,87 @@ class TestIncompleteRuns(_Tmp):
         self.assertNotIn("final_status", st)  # state.json is never written by the hook
         self.assertEqual(st["current_state"], "INTENT_CAPTURED")
 
-    def test_verified_with_a_skipped_mandatory_stage_blocks(self):
-        base, run = _start(self.cwd)
-        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED", "OUTPUT"))
+    def _assert_downgraded_once(self, base, run, needle):
         out = json.loads(self._hook().stdout)
         self.assertEqual(out["decision"], "block")
-        self.assertIn("GROUNDED", out["reason"])
+        self.assertIn(needle, out["reason"])
         self.assertIn("Do NOT call ctxstore.advance", out["reason"])
+        self.assertIn("downgraded to UNVERIFIED", out["reason"])
+        st = ctxstore.get_state(base, run)
+        self.assertEqual(st["final_status"], "UNVERIFIED")  # the primary record agrees
+        self.assertEqual(st["final_status_override"]["from"], "VERIFIED")
+        self.assertEqual(st["final_status_override"]["by"], sc.RECORDED_BY)
+        art = ctxstore.read_artifact(base, run, sc.RUN_ARTIFACT)
+        self.assertEqual((art["outcome"], art["final_status"]), ("INCOMPLETE", "UNVERIFIED"))
+        events = [json.loads(x) for x in pathlib.Path(base, run, "hooks.jsonl").read_text().splitlines()]
+        self.assertIn("final_status_override", [e.get("kind") for e in events])
+        # The loop ends by itself: an UNVERIFIED run claims no success.
+        for active in (True, False):
+            res = self._hook(active)
+            self.assertEqual((res.returncode, res.stdout), (0, ""))
+
+    def test_verified_with_a_skipped_mandatory_stage_is_downgraded_and_blocked_once(self):
+        base, run = _start(self.cwd)
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED", "OUTPUT"))
+        self._assert_downgraded_once(base, run, "GROUNDED")
+
+    def test_a_bare_ledger_without_verified_evidence_is_downgraded(self):
+        """Reviewer probe 1: seven advance calls and nothing else must not read as VERIFIED."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL, evidence=False)
+        self.assertEqual(sorted(os.listdir(os.path.join(base, run))),
+                         ["hooks.jsonl", "intent.txt", "log.jsonl", "state.json"])
+        self._assert_downgraded_once(base, run, "runcheck.json")
+
+    def test_one_missing_evidence_artifact_is_enough(self):
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL)
+        os.unlink(os.path.join(base, run, "gate_results.json"))
+        self._assert_downgraded_once(base, run, "gate_results.json")
+
+    def test_stop_hook_active_on_a_finished_run_downgrades_without_blocking(self):
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL, evidence=False)
+        out = json.loads(self._hook(active=True).stdout)
+        self.assertNotIn("decision", out)
+        self.assertIn("INCOMPLETE", out["systemMessage"])
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
 
     def test_weave_root_before_output_blocks(self):
         base, run = _start(self.cwd)
         ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
         ctxstore.advance(base, run, "DECOMPOSED")
         self.assertEqual(json.loads(self._hook(skill="atlas-weave").stdout)["decision"], "block")
+
+    def test_weave_root_verified_without_a_plan_or_nodes_is_downgraded(self):
+        base, run = _start(self.cwd)
+        ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+        out = json.loads(self._hook(skill="atlas-weave").stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn(sc.WEAVE_PLAN, out["reason"])
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_no_ledger_path_excludes_atlas_from_git_like_init(self):
+        git_info = pathlib.Path(self.cwd, ".git", "info")
+        git_info.mkdir(parents=True)
+        (git_info / "exclude").write_text("# existing\n", encoding="utf-8")
+        self.assertEqual(json.loads(self._hook().stdout)["decision"], "block")
+        self.assertIn(".atlas/", (git_info / "exclude").read_text(encoding="utf-8"))
+        self.assertTrue((git_info / "exclude").read_text(encoding="utf-8").startswith("# existing\n"))
+        self._hook(active=True)
+        self.assertEqual((git_info / "exclude").read_text(encoding="utf-8").count(".atlas/"), 1)
+
+    def test_release_without_a_persisted_record_says_so(self):
+        atlas = pathlib.Path(self.cwd, ".atlas")
+        atlas.mkdir()
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        os.symlink(elsewhere, atlas / "sessions")
+        msg = json.loads(self._hook(active=True).stdout)["systemMessage"]
+        self.assertIn("could not be written", msg)
+        self.assertIn("without a completeness block", msg)
+        self.assertNotIn("after 2", msg)
 
 
 class TestLegitimateStopsAreSilent(_Tmp):
@@ -423,8 +566,30 @@ class TestLegitimateStopsAreSilent(_Tmp):
         self.assertFalse(pathlib.Path(self.cwd, ".atlas").exists())
 
     def test_precondition_abort(self):
-        self._silent(_slash(self.cwd) + _bash(self.cwd, "python3 - ...",
+        self._silent(_slash(self.cwd) + _bash(self.cwd, _INIT_CHECK,
                                               "ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty"))
+
+    def test_user_cancelled_mid_run_and_moved_on(self):
+        """Reviewer probe 4: interactive run at CODED, interrupt, then a new human prompt."""
+        base, run = _start(self.cwd, {"invocation_form": "interactive"})
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"))
+        self._silent(_slash(self.cwd) + [_human("[Request interrupted by user]"),
+                                         _human("cancel that, just explain foo()", "h2")]
+                     + _final(self.cwd, "foo() does ..."))
+        self.assertNotIn("final_status", ctxstore.get_state(base, run))  # never marked a success
+
+    def test_an_invocation_copied_from_another_session_does_not_count(self):
+        recs = [dict(r, sessionId="the-original-session") for r in _slash(self.cwd)]
+        self._silent(recs + _final(self.cwd, "forked"))
+        self.assertFalse(pathlib.Path(self.cwd, ".atlas").exists())
+
+    def test_a_skill_call_without_args_is_not_a_ping(self):
+        rec = {"type": "assistant", "uuid": "a", "timestamp": _PAST, "cwd": self.cwd, "sessionId": _SID,
+               "message": {"content": [{"type": "tool_use", "name": "Skill",
+                                        "input": {"skill": "atlas-orchestrator:atlas"}}]}}
+        res = _run_hook(_payload(_write_transcript(self.transcript, [rec] + _final(self.cwd, "done")),
+                                 self.cwd))
+        self.assertEqual(json.loads(res.stdout)["decision"], "block")
 
     def test_headless_run_parked_awaiting_input(self):
         base, run = _start(self.cwd, {"invocation_form": "headless", "verify_cmd": ""})
@@ -468,8 +633,19 @@ class TestLegitimateStopsAreSilent(_Tmp):
     def test_weave_root_at_output(self):
         base, run = _start(self.cwd)
         ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": []})
         for s in ("DECOMPOSED", "BUDGETED", "INTEGRATE", "AGGREGATE"):
             ctxstore.advance(base, run, s)
+        ctxstore.advance(base, run, "OUTPUT", verdict="OK")
+        self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
+
+    def test_degraded_one_node_weave_at_output(self):
+        """A 1-node DAG skips straight to OUTPUT with its node's verdict: the node run is the evidence."""
+        base, run = _start(self.cwd)
+        ctxstore.write_artifact(base, run, "machine.json", {"machine": "weave"})
+        ctxstore.write_artifact(base, run, sc.WEAVE_PLAN, {"nodes": ["n1"]})
+        ctxstore.advance(base, run, "DECOMPOSED")
+        ctxstore.start_run(base, _SID + "/tasks/n1", {"intent": "node"})
         ctxstore.advance(base, run, "OUTPUT", verdict="OK")
         self._silent(_slash(self.cwd, skill="atlas-weave") + _final(self.cwd, "VERIFIED"))
 
