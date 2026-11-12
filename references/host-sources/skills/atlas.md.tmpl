@@ -750,8 +750,11 @@ refine-pass counter).
   I/O fault (for example a read-only `.atlas/`): stop the same way — fail closed, never fall back.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
-- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` then
-  `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INTENT_CAPTURED")`.
+- **`start_run` records `INIT` and then `INTENT_CAPTURED` itself** (B10): on `PACKET_FROZEN` the
+  run's `log.jsonl` already begins with both and `current_state` is `INTENT_CAPTURED`, so do not
+  advance either stage. A repeated `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INIT")` or
+  `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","INTENT_CAPTURED")` on this run is a recorded
+  no-op, never a second record. The packet still freezes at TRIAGED.
 - → **Do not end your turn here.** Proceed immediately to **CLARIFY?**.
 
 <!-- atlas-host: claude opencode -->

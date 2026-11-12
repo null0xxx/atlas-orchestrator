@@ -490,3 +490,178 @@ class TestDowngradeFinalStatus(unittest.TestCase):
         self._finish()
         self.assertEqual(ctxstore.downgrade_final_status(self.base, self.run, "r", "w")["final_status"],
                          "UNVERIFIED")
+
+
+def _log_stages(base: str, key: str) -> list[str]:
+    p = RunLedger.resolve_run_dir(base, key) / "log.jsonl"
+    if not p.exists():
+        return []
+    return [json.loads(line)["stage"] for line in p.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+
+
+def _log_records(base: str, key: str) -> list[dict]:
+    p = RunLedger.resolve_run_dir(base, key) / "log.jsonl"
+    return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()
+            if line.strip()]
+
+
+class TestStartRunRecordsIntentCapture(unittest.TestCase):
+    """B10: INIT and INTENT_CAPTURED are recorded by ``start_run`` itself — code, not
+    model compliance. Measured: 5 of 5 live Codex roots (1521e71, b556c26) called
+    ``start_run`` and then ``advance(TRIAGED)``, so their ledgers began at TRIAGED and
+    floorsynth condition (d) turned the run UNVERIFIED."""
+
+    SESSION = "sess-b10"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = self.tmp.name
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _start(self, **kw) -> str:
+        return RunLedger.start_run(self.base, self.SESSION, dict(_PACKET), **kw)
+
+    def test_start_run_records_init_then_intent_captured(self) -> None:
+        """Killed by: removing the two recorded transitions from ``start_run``."""
+        run_id = self._start()
+        self.assertEqual(_log_stages(self.base, run_id), ["INIT", "INTENT_CAPTURED"])
+        st = RunLedger.get_state(self.base, run_id)
+        self.assertEqual(st["current_state"], "INTENT_CAPTURED")
+        self.assertEqual(st["stages"]["INIT"]["status"], "done")
+        self.assertEqual(st["stages"]["INTENT_CAPTURED"]["status"], "done")
+        # The packet is captured, not frozen: the freeze stays at TRIAGED.
+        self.assertFalse(RunLedger.packet_is_frozen(st))
+        self.assertEqual(st["intent"], _PACKET["intent"])
+        self.assertEqual(st["owner_session_id"], self.SESSION)
+        # The session handle resolves to the recorded run.
+        self.assertEqual(RunLedger.active_run_id(self.base, self.SESSION), run_id)
+
+    def test_old_prose_advances_are_idempotent_no_ops(self) -> None:
+        """Killed by: removing the no-op, which appends INIT after INTENT_CAPTURED —
+        an illegal adjacency floorsynth folds into a blocking CRITICAL."""
+        from scripts import ctxstore, floorsynth
+        run_id = self._start()
+        before = RunLedger.get_state(self.base, run_id)
+        log_path = RunLedger.resolve_run_dir(self.base, run_id) / "log.jsonl"
+        hooks_path = RunLedger.resolve_run_dir(self.base, run_id) / "hooks.jsonl"
+        log_before = log_path.read_bytes()
+        hooks_before = hooks_path.read_bytes() if hooks_path.exists() else b""
+        ctxstore.advance(self.base, self.SESSION, "INIT")
+        ctxstore.advance(self.base, self.SESSION, "INTENT_CAPTURED")
+        self.assertEqual(log_path.read_bytes(), log_before)
+        self.assertEqual((hooks_path.read_bytes() if hooks_path.exists() else b""), hooks_before)
+        self.assertEqual(RunLedger.get_state(self.base, run_id), before)
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, self.SESSION, stage)
+        self.assertEqual(floorsynth.stale_verdict_defects(_log_records(self.base, run_id)), [])
+
+    def test_measured_codex_sequence_now_has_every_pre_output_stage(self) -> None:
+        """The exact live Codex sequence: start_run -> TRIAGED -> GROUNDED -> CODED -> VERIFIED.
+        Killed by: reverting ``start_run`` to record nothing (condition (d) fires)."""
+        from scripts import ctxstore, floorsynth
+        from scripts.run_ledger import MANDATORY_STAGES
+        run_id = ctxstore.start_run(self.base, self.SESSION, dict(_PACKET))
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, self.SESSION, stage)
+        stages = _log_stages(self.base, run_id)
+        self.assertEqual(stages, ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED",
+                                  "VERIFIED"])
+        recorded = RunLedger.get_state(self.base, run_id)["stages"]
+        for stage in MANDATORY_STAGES:
+            if stage != "OUTPUT":
+                self.assertIn(stage, recorded)
+        self.assertEqual(floorsynth.stale_verdict_defects(_log_records(self.base, run_id)), [])
+
+    def test_no_op_is_narrow(self) -> None:
+        """Only INIT/INTENT_CAPTURED, only once recorded, only without updates.
+        Killed by: widening the no-op to any recorded stage, or to updates."""
+        from scripts import ctxstore
+        run_id = self._start()
+        # A recorded later stage re-advanced still appends (crash-resume re-records).
+        ctxstore.advance(self.base, self.SESSION, "TRIAGED")
+        ctxstore.advance(self.base, self.SESSION, "TRIAGED")
+        self.assertEqual(_log_stages(self.base, run_id).count("TRIAGED"), 2)
+        # A legacy run (init_run) still records its first INIT through advance.
+        RunLedger.init_run(self.base, "legacy-run", dict(_PACKET))
+        ctxstore.advance(self.base, "legacy-run", "INIT")
+        ctxstore.advance(self.base, "legacy-run", "INTENT_CAPTURED")
+        self.assertEqual(_log_stages(self.base, "legacy-run"), ["INIT", "INTENT_CAPTURED"])
+        # An advance carrying updates is never swallowed.
+        run2 = RunLedger.start_run(self.base, "sess-two", dict(_PACKET))
+        ctxstore.advance(self.base, "sess-two", "INTENT_CAPTURED",
+                         updates={"draft_ref": "d.md"})
+        self.assertEqual(_log_stages(self.base, run2).count("INTENT_CAPTURED"), 2)
+        self.assertEqual(RunLedger.get_state(self.base, run2)["draft_ref"], "d.md")
+
+    def test_clarify_still_follows_recorded_intent(self) -> None:
+        """CLARIFY and the headless stop are unaffected: INTENT_CAPTURED -> CLARIFY is legal."""
+        from scripts import ctxstore, floorsynth
+        run_id = self._start()
+        ctxstore.advance(self.base, self.SESSION, "INTENT_CAPTURED")  # old prose: no-op
+        ctxstore.advance(self.base, self.SESSION, "CLARIFY",
+                         updates={"clarify_resolution": "user said: calc.py only"})
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, self.SESSION, stage)
+        self.assertEqual(_log_stages(self.base, run_id)[:3], ["INIT", "INTENT_CAPTURED", "CLARIFY"])
+        self.assertEqual(floorsynth.stale_verdict_defects(_log_records(self.base, run_id)), [])
+
+    def test_weave_root_records_no_atlas_stages(self) -> None:
+        """A weave root's machine is DECOMPOSED..OUTPUT; ``machine="weave"`` keeps its
+        ledger canonical. Killed by: ignoring ``machine``."""
+        run_id = self._start(machine="weave")
+        self.assertEqual(_log_stages(self.base, run_id), [])
+        st = RunLedger.get_state(self.base, run_id)
+        self.assertEqual(st["current_state"], "INIT")
+        self.assertEqual(st["stages"], {})
+
+    def test_unknown_machine_refused_before_anything_is_created(self) -> None:
+        with self.assertRaises(ValueError):
+            self._start(machine="bogus")
+        self.assertFalse(pathlib.Path(self.base, "sessions", self.SESSION + ".json").exists())
+        self.assertEqual([p for p in pathlib.Path(self.base).iterdir() if p.name != "sessions"], [])
+
+    def test_weave_node_records_intent_once(self) -> None:
+        """A node runs the inner atlas machine, so its fresh child records INIT and
+        INTENT_CAPTURED too; a re-dispatch (init_run idempotence) records nothing more.
+        Killed by: leaving the node branch out, or recording on every re-dispatch."""
+        from scripts import ctxstore
+        self._start(machine="weave")
+        key = self.SESSION + "/tasks/n1"
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED"])
+        ctxstore.advance(self.base, key, "TRIAGED")
+        RunLedger.start_run(self.base, key, dict(_PACKET))  # lease re-dispatch
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED", "TRIAGED"])
+        self.assertEqual(RunLedger.get_state(self.base, key)["current_state"], "TRIAGED")
+
+    def test_weave_node_legacy_child_without_init_is_not_backfilled(self) -> None:
+        """A pre-fix child that already moved past INTENT_CAPTURED without recording
+        INIT must not get INIT appended after TRIAGED (an illegal adjacency)."""
+        from scripts import ctxstore
+        self._start(machine="weave")
+        key = self.SESSION + "/tasks/n2"
+        RunLedger.init_run(self.base, key, dict(_PACKET))
+        ctxstore.advance(self.base, key, "TRIAGED")
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertEqual(_log_stages(self.base, key), ["TRIAGED"])
+
+    def test_write_failure_leaves_no_half_recorded_run_or_pointer(self) -> None:
+        """Killed by: recording after the pointer moves, or not removing the new run
+        directory when a transition fails."""
+        prior = self._start()
+        real = RunLedger._append_log
+
+        def boom(base, run_id, entry):
+            if entry.get("stage") == "INTENT_CAPTURED":
+                raise OSError("disk full")
+            return real(base, run_id, entry)
+
+        names_before = sorted(p.name for p in pathlib.Path(self.base).iterdir())
+        with mock.patch.object(RunLedger, "_append_log", side_effect=boom):
+            with self.assertRaises(OSError):
+                self._start()
+        self.assertEqual(sorted(p.name for p in pathlib.Path(self.base).iterdir()), names_before)
+        self.assertEqual(RunLedger.active_run_id(self.base, self.SESSION), prior)

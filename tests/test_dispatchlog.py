@@ -42,13 +42,14 @@ class TestRecord(_Run):
         dispatchlog.record(self.base, self.session, "elite-coder", "pro", "77aa-01", "antigravity",
                            assigned_id="coder-pass-0")
         records = dispatchlog.load(self.base, self.session)
+        # B10: start_run records INIT then INTENT_CAPTURED, so that is the run's stage here.
         self.assertEqual([(r["seq"], r["role"], r["model"], r["tier"], r["tier_source"],
                            r["model_id"], r["model_id_reason"], r["dispatch_id"], r["host"], r["stage"])
                           for r in records],
                          [(1, "context-scout", "flash", "flash", "host-requested-tier", "unavailable",
-                           dispatchlog.ANTIGRAVITY_MODEL_ID_REASON, "6447da33-01a9", "antigravity", "INIT"),
+                           dispatchlog.ANTIGRAVITY_MODEL_ID_REASON, "6447da33-01a9", "antigravity", "INTENT_CAPTURED"),
                           (2, "elite-coder", "pro", "pro", "host-requested-tier", "unavailable",
-                           dispatchlog.ANTIGRAVITY_MODEL_ID_REASON, "77aa-01", "antigravity", "INIT")])
+                           dispatchlog.ANTIGRAVITY_MODEL_ID_REASON, "77aa-01", "antigravity", "INTENT_CAPTURED")])
         on_disk = pathlib.Path(self.base) / self.run_id / dispatchlog.ARTIFACT
         self.assertEqual(json.loads(on_disk.read_text(encoding="utf-8")), records)
 

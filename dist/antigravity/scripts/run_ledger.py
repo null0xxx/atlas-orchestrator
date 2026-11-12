@@ -22,6 +22,7 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import time
 from typing import Sequence
 
@@ -55,6 +56,11 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
     "archetype",
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
+
+#: The stages ``start_run`` records itself for the atlas machine (B10), in order.
+INTENT_CAPTURE_STAGES: tuple[str, ...] = ("INIT", "INTENT_CAPTURED")
+#: ``start_run`` machines: ``atlas`` records INTENT_CAPTURE_STAGES, a ``weave`` root does not.
+START_MACHINES: frozenset[str] = frozenset({"atlas", "weave"})
 
 _ROLLBACK_STAGE = "ROLLBACK"
 _ROLLBACK_INTENT = "rollback_intent"
@@ -292,7 +298,8 @@ class RunLedger:
                             secrets.token_hex(6))
 
     @classmethod
-    def start_run(cls, base: str, session_id: str, task_packet: dict) -> str:
+    def start_run(cls, base: str, session_id: str, task_packet: dict,
+                  machine: str = "atlas") -> str:
         """Start a NEW run for one request in ``session_id`` and return its ``run_id``.
 
         For a session id, never touches an earlier run of the session: a new request
@@ -304,9 +311,23 @@ class RunLedger:
         only after the new run's state exists, so a crash in between leaves the
         previous resolution intact.
 
-        Raises ``ValueError`` for an unsafe session id and ``SessionPointerError``
-        (a ``ValueError``) for an unsafe pointer location.
+        B10: for the single-change ``atlas`` machine (the default, and every weave
+        NODE), the new run's ``INIT`` and ``INTENT_CAPTURED`` are recorded HERE, through
+        ``transition`` (log.jsonl lines, ``stages``, ``current_state``), after the state
+        is written and before the pointer moves: the packet handed to ``start_run`` IS
+        the captured intent, so recording its capture is code, not model compliance
+        (5 of 5 live Codex roots skipped the two prose advances). The packet still
+        freezes at ``PACKET_FREEZE_STAGE``. If anything fails before the pointer
+        moves, the freshly minted run directory is removed, so no half-recorded run is
+        left for resume to find. ``machine="weave"`` (a weave ROOT, whose outer machine
+        is ``DECOMPOSED..OUTPUT``) records no atlas stage. ``machine`` is validated
+        before anything is created.
+
+        Raises ``ValueError`` for an unsafe session id or an unknown ``machine``, and
+        ``SessionPointerError`` (a ``ValueError``) for an unsafe pointer location.
         """
+        if machine not in START_MACHINES:
+            raise ValueError("unknown machine %r (one of %s)" % (machine, sorted(START_MACHINES)))
         head, rest = cls.split_handle(session_id)
         if rest:
             # A weave NODE key (`<session>/tasks/<node_id>`): the inner atlas INIT of a
@@ -324,7 +345,23 @@ class RunLedger:
                 raise ValueError("node %r has no root run to live in" % (session_id,))
             # NOTE: a node key keeps init_run's idempotence -- re-dispatching a node with
             # the same packet continues its existing child run (weave lease semantics).
-            return cls.init_run(base, session_id, task_packet)["run_id"]
+            # A node runs the inner atlas machine, so a FRESH child records its intent
+            # capture; a re-dispatched child (state already present) records nothing.
+            fresh = not (cls.resolve_run_dir(base, session_id) / "state.json").exists()
+            st = cls.init_run(base, session_id, task_packet)
+            if fresh and machine == "atlas":
+                try:
+                    cls._record_intent_capture(base, session_id)
+                except BaseException:
+                    # Un-create the child's state (never its directory, which the node's
+                    # worktree may share), so the next dispatch starts it -- and records
+                    # its intent -- afresh instead of continuing a half-recorded child.
+                    try:
+                        (cls.resolve_run_dir(base, session_id) / "state.json").unlink()
+                    except OSError:
+                        pass
+                    raise
+            return st["run_id"]
         if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
             raise ValueError("unsafe session_id: %r" % (session_id,))
         base_dir = pathlib.Path(base)
@@ -343,13 +380,27 @@ class RunLedger:
                 break
             except FileExistsError:
                 continue
-        (base_dir / run_id / "intent.txt").write_text(
-            str(task_packet.get("intent", "")), encoding="utf-8")
-        state = cls._initial_state(run_id, task_packet)
-        state["owner_session_id"] = session_id
-        cls._write_state_atomic(base, run_id, state)
+        try:
+            (base_dir / run_id / "intent.txt").write_text(
+                str(task_packet.get("intent", "")), encoding="utf-8")
+            state = cls._initial_state(run_id, task_packet)
+            state["owner_session_id"] = session_id
+            cls._write_state_atomic(base, run_id, state)
+            if machine == "atlas":
+                cls._record_intent_capture(base, run_id)
+        except BaseException:
+            # Nothing addresses this run yet (the pointer has not moved and the id is
+            # fresh), so removing it is the whole rollback; best effort on a dead disk.
+            shutil.rmtree(base_dir / run_id, ignore_errors=True)
+            raise
         cls._write_pointer(pointer, {"session_id": session_id, "active_run_id": run_id})
         return run_id
+
+    @classmethod
+    def _record_intent_capture(cls, base: str, run_id: str) -> None:
+        """Record ``INIT`` then ``INTENT_CAPTURED`` on a freshly initialised run (B10)."""
+        for stage in INTENT_CAPTURE_STAGES:
+            cls.transition(base, run_id, stage, enforce_fsm=False)
 
     @classmethod
     def _write_pointer(cls, pointer: pathlib.Path, data: dict) -> None:
@@ -571,6 +622,18 @@ class RunLedger:
         """Record stage transition: validate FSM, frame untrusted updates, log telemetry and events, and write state atomically."""
         st = cls.get_state(base, run_id)
         current_state = st.get("current_state", "INIT")
+
+        if (not enforce_fsm and stage in INTENT_CAPTURE_STAGES and not updates
+                and ((st.get("stages") or {}).get(stage) or {}).get("status") == "done"):
+            # B10: ``start_run`` records INIT and INTENT_CAPTURED itself, and no edge of
+            # the machine ever returns to either, so re-recording one is never a
+            # transition. A root still following the old prose (or a resume re-entering
+            # it) would otherwise append INTENT_CAPTURED -> INIT, an illegal adjacency
+            # the OUTPUT floor folds into a blocking CRITICAL. Narrow on purpose: only
+            # the permissive recorder (``ctxstore.advance``; a strict caller still gets
+            # the self-loop refused), only these two stages, only once recorded, only
+            # without state updates.
+            return st
 
         if enforce_fsm:
             from scripts import fsm

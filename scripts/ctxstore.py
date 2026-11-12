@@ -202,13 +202,16 @@ def downgrade_final_status(base: str, run_id: str, reason: str, by: str) -> dict
     return RunLedger.downgrade_final_status(base, run_id, reason, by)
 
 
-def start_run(base: str, session_id: str, task_packet: dict) -> str:
+def start_run(base: str, session_id: str, task_packet: dict, machine: str = "atlas") -> str:
     """Start a NEW run for one request in ``session_id``; return its fresh ``run_id``.
 
     A1 (#29): one request, one run. Earlier runs of the session — interrupted or
     finished — are never touched; the session's handle now resolves to this run.
+    B10: an ``atlas`` run (the default, and every weave node) comes back with ``INIT``
+    and ``INTENT_CAPTURED`` already recorded; ``machine="weave"`` (a weave root)
+    records no atlas stage.
     """
-    return RunLedger.start_run(base, session_id, task_packet)
+    return RunLedger.start_run(base, session_id, task_packet, machine=machine)
 
 
 def activate_run(base: str, session_id: str, run_id: str, adopt: bool = False) -> str:

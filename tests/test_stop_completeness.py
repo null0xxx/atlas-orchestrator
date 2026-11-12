@@ -125,6 +125,18 @@ def _advance_all(base: str, run: str, stages, verdict: str = "OK", evidence: boo
 _FULL = ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT")
 
 
+def _strike_intent_capture(base: str, run: str) -> None:
+    """Rewrite a fresh run as a pre-B10 one: no INIT/INTENT_CAPTURED in log or state."""
+    d = pathlib.Path(ctxstore.run_dir(base, run))
+    log = d / "log.jsonl"
+    log.write_text("".join(ln + "\n" for ln in log.read_text().splitlines()
+                           if json.loads(ln)["stage"] not in ("INIT", "INTENT_CAPTURED")))
+    st = json.loads((d / "state.json").read_text())
+    st["stages"] = {}
+    st["current_state"] = "INIT"
+    (d / "state.json").write_text(json.dumps(st))
+
+
 def _node_run(base: str, node_id: str) -> str:
     """An honest weave node: an inner atlas run at <root>/tasks/<node_id>, through OUTPUT."""
     key = _SID + "/tasks/" + node_id
@@ -661,8 +673,12 @@ class TestIncompleteRuns(_Tmp):
         pair legal. The fold now fires (condition (d)); the notice must quote its diagnosis,
         never call it an order problem the ledger does not have (fold M-1).
 
+        Since B10 ``start_run`` records INIT/INTENT_CAPTURED itself, so the shape is built
+        as the pre-fix ledger it was: both records struck from log and state after start.
+
         Killed by: restoring the "a legal stage order (<id>)" label."""
         base, run = _start(self.cwd)
+        _strike_intent_capture(base, run)
         _advance_all(base, run, ("TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT"))
         out = json.loads(self._hook().stdout)
         self.assertEqual(out["decision"], "block")
@@ -672,6 +688,16 @@ class TestIncompleteRuns(_Tmp):
         self.assertNotIn("ORCHESTRATOR ACTION", out["reason"])
         self.assertNotIn("re-run CODED", out["reason"])                  # no rewind on a finished run
         self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_the_measured_codex_sequence_is_no_longer_missing_a_stage(self):
+        """B10: the live Codex root's exact calls -- start_run, then TRIAGED onward, never the
+        two INIT advances -- now leave a complete ledger the hook does not block.
+
+        Killed by: reverting ``start_run`` to record nothing (condition (d) blocks again)."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, ("TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT"))
+        self.assertEqual(self._hook().stdout.strip(), "")
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "VERIFIED")
 
     def test_a_log_gap_the_state_does_not_show_is_still_reported(self):
         """state.json names GROUNDED missing; the log lacks INIT too (a truncated log). The log's

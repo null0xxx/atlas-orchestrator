@@ -6,6 +6,24 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 
 ## Unreleased
 
+### Fixed — `start_run` records INIT and INTENT_CAPTURED itself (B10)
+Measured on 5 of 5 live Codex runs (candidates 1521e71 and b556c26): the root called
+`ctxstore.start_run` and then advanced straight to TRIAGED, so its ledger never recorded INIT or
+INTENT_CAPTURED and the OUTPUT floor (`floorsynth.stale_verdict_defects`, condition (d)) turned the run
+UNVERIFIED. Recording them is now code, not model compliance, on every host.
+
+- `scripts/run_ledger.py`: `RunLedger.start_run` records `INIT` then `INTENT_CAPTURED` through
+  `transition` after the state is written and before the session pointer moves; on any failure the
+  freshly minted run directory is removed, so no half-recorded run or moved pointer is left. A weave
+  NODE's fresh child records both too (a re-dispatched child records nothing more); a weave ROOT passes
+  `machine="weave"` and keeps its own outer stages. `init_run` is unchanged.
+- `ctxstore.advance(..., "INIT")` / `(..., "INTENT_CAPTURED")` on a run that already recorded that stage
+  is a no-op (no log line, no event, no state change), so a root still following the old prose cannot
+  produce the illegal INTENT_CAPTURED → INIT adjacency. Only those two stages, only the permissive
+  recorder, only without `updates`; a strict `transition` still refuses the self-loop.
+- The atlas SKILL's INIT step now says `start_run` records both stages; the weave root call passes
+  `machine="weave"`.
+
 ### Removed — the old vendored skill catalogue (B9, #48)
 Atlas now publishes exactly `atlas`, `atlas-weave` and `atlas-resume` on every host. The engineering
 skills it applies inside a run are the pinned Matt Pocock Skills under `references/upstream-skills/`,

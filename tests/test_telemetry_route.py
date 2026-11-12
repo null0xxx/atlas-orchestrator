@@ -34,8 +34,11 @@ class _Base(unittest.TestCase):
         self.base = str(self.cwd / ".atlas")
 
     def _lines(self, run_id):
+        """The run's TELEMETRY lines. ``stage_transition`` records are the ledger's own
+        (B10: ``start_run`` records INIT and INTENT_CAPTURED), never the router's."""
         p = pathlib.Path(self.base) / run_id / "hooks.jsonl"
-        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+        lines = [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+        return [l for l in lines if l.get("kind") != "stage_transition"]
 
     def _unattributed(self, sid):
         p = pathlib.Path(self.base) / "sessions" / ("%s.telemetry" % sid) / "unattributed.jsonl"
@@ -242,7 +245,9 @@ class TestReviewRoundOneA3(_Base):
         run = ctxstore.start_run(self.base, "s", {"intent": "a"})
         outside = self.cwd / "outside.jsonl"
         outside.write_text("")
-        (pathlib.Path(self.base) / run / "hooks.jsonl").symlink_to(outside)
+        hooks = pathlib.Path(self.base) / run / "hooks.jsonl"
+        hooks.unlink(missing_ok=True)   # start_run's own stage events (B10)
+        hooks.symlink_to(outside)
         telemetry_route.ingest(self.base, {"session_id": "s"}, {"n": 1})
         self.assertEqual(outside.read_text(), "")
 
@@ -302,8 +307,7 @@ class TestReviewRoundTwoA3(_Base):
         telemetry_route.expect(self.base, "s", "s/tasks/A", "elite-coder")
         self._start("integ", "integration-critic")
         self.assertEqual(self._where("integ"), (None, "ambiguous-dispatch"))
-        self.assertFalse((pathlib.Path(self.base) / ctxstore.active_run_id(self.base, "s")
-                          / "tasks" / "A" / "hooks.jsonl").exists())
+        self.assertEqual(self._lines(ctxstore.active_run_id(self.base, "s") + "/tasks/A"), [])
 
     def test_one_stale_declaration_never_blocks_later_starts_forever(self):
         root = ctxstore.start_run(self.base, "s", {"intent": "weave"})
@@ -420,13 +424,14 @@ class TestHookUsesTheRouter(_Base):
     def test_gate_inputs_are_untouched_by_telemetry(self):
         """Telemetry stays advisory: the hook never writes state.json or log.jsonl."""
         run = ctxstore.start_run(self.base, "s", {"intent": "a"})
+        # B10: start_run itself writes log.jsonl (INIT, INTENT_CAPTURED); the hook must
+        # leave both gate inputs byte-identical.
         before = {n: (pathlib.Path(self.base) / run / n).read_bytes()
-                  for n in ("state.json",)}
+                  for n in ("state.json", "log.jsonl")}
         self._run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "session_id": "s",
                         "cwd": str(self.cwd)})
         after = {n: (pathlib.Path(self.base) / run / n).read_bytes() for n in before}
         self.assertEqual(before, after)
-        self.assertFalse((pathlib.Path(self.base) / run / "log.jsonl").exists())
 
 
 if __name__ == "__main__":
