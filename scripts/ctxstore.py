@@ -118,7 +118,7 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     """Record one canonical stage transition: mark the stage, log it, persist.
 
     Marks ``stages[stage]`` done and sets ``current_state``; appends exactly one
-    ``log.jsonl`` telemetry line (but see the B10 no-op below) (``{run_id, stage, ts}`` plus any ``**telemetry``
+    ``log.jsonl`` telemetry line, save the B10 no-op below (``{run_id, stage, ts}`` plus any ``**telemetry``
     extras such as ``agent`` / ``est_tokens`` / ``verdict``); and — when
     ``stage == "REFINE"`` — refreshes the persisted ``refine_passes`` to the count
     of ``REFINE`` entries now in the ledger (monotonic across re-drafts, PLAN V2).

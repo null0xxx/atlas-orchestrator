@@ -317,14 +317,20 @@ class RunLedger:
         is written and before the pointer moves: the packet handed to ``start_run`` IS
         the captured intent, so recording its capture is code, not model compliance
         (5 of 5 live Codex roots skipped the two prose advances). The packet still
-        freezes at ``PACKET_FREEZE_STAGE``. If anything fails before the pointer
-        moves, the freshly minted run directory is removed, so no half-recorded run is
-        left for resume to find. ``machine="weave"`` (a weave ROOT, whose outer machine
-        is ``DECOMPOSED..OUTPUT``) records no atlas stage. ``machine`` is validated
-        before anything is created.
+        freezes at ``PACKET_FREEZE_STAGE``. For a session id, if anything raises
+        before the pointer moves, the freshly minted run directory is removed, so no
+        half-recorded run is left for resume to find; a hard kill (no ``except`` runs)
+        leaves an owned run with ``machine`` stamped, which resume offers and
+        ``activate_run`` repairs. For a node key, a failure puts back exactly the
+        files the call changed (never the directory), and a re-dispatch completes a
+        prefix a hard kill interrupted. ``machine="weave"`` (a weave ROOT, whose outer
+        machine is ``DECOMPOSED..OUTPUT``) records no atlas stage. ``machine`` is
+        validated before anything is created.
 
-        Raises ``ValueError`` for an unsafe session id or an unknown ``machine``, and
-        ``SessionPointerError`` (a ``ValueError``) for an unsafe pointer location.
+        Raises ``ValueError`` for an unsafe session id or node key, an unknown or
+        non-string ``machine``, or ``machine="weave"`` on a node key (a node always
+        runs the atlas machine); ``SessionPointerError`` (a ``ValueError``) for an
+        unsafe pointer location.
         """
         if not isinstance(machine, str) or machine not in START_MACHINES:
             raise ValueError("unknown machine %r (one of %s)" % (machine, sorted(START_MACHINES)))
@@ -347,28 +353,38 @@ class RunLedger:
                 raise ValueError("node %r has no root run to live in" % (session_id,))
             # NOTE: a node key keeps init_run's idempotence -- re-dispatching a node with
             # the same packet continues its existing child run (weave lease semantics).
-            # A node runs the inner atlas machine, so a child with NOTHING recorded yet --
-            # new, freshly archived-and-restarted by init_run, or created and never
-            # advanced -- records its intent capture. The decision is taken from the
-            # state init_run RETURNS, so init_run's archive path is covered too.
+            # A node runs the inner atlas machine, so the re-dispatch completes whatever
+            # is missing of its INIT/INTENT_CAPTURED prefix (``_intent_prefix_plan``):
+            # all of it for a new or archived-and-restarted child, the remainder for one
+            # a hard kill interrupted, nothing for a child that is complete or past it.
             child = cls.resolve_run_dir(base, session_id)
             names = ("state.json", "log.jsonl", "hooks.jsonl", "intent.txt")
-            before = {n: cls._read_bytes_or_none(child / n) for n in names}
-            archived_before = len(cls._ARCHIVED_RUNS)
-            st = cls.init_run(base, session_id, task_packet)
-            if not st.get("stages") and st.get("current_state") == "INIT" and \
-                    not any(True for _ in cls._iter_log_records(base, session_id)):
-                try:
-                    cls._record_intent_capture(base, session_id)
-                except BaseException:
-                    # Put back exactly what this call changed, never the directory (the
-                    # node's worktree may share it): a child this call created (or that
-                    # init_run archived away) loses every file the call wrote; a child
-                    # that existed is restored byte-for-byte. The retry is then fresh.
-                    archived = len(cls._ARCHIVED_RUNS) != archived_before
-                    for n in names:
+            prior = cls._read_bytes_or_none(child / "state.json")
+            try:
+                prior_stages = set((json.loads(prior) or {}).get("stages") or {}) if prior else set()
+            except (ValueError, AttributeError):
+                prior_stages = set()
+            # A lease re-dispatch of a child already past the prefix writes nothing, so
+            # it needs no undo snapshot (and never reads a long hooks.jsonl).
+            undo = not prior_stages - set(INTENT_CAPTURE_STAGES)
+            before = {n: cls._read_bytes_or_none(child / n) for n in names} if undo else {}
+            tmps = cls._own_tmp_files(child)
+            st, archived = cls._init_run(base, session_id, task_packet)
+            try:
+                if cls._complete_intent_prefix(base, session_id):
+                    st = cls.get_state(base, session_id)
+            except BaseException:
+                # Put back exactly what this call changed, never the directory (the
+                # node's worktree may share it). A child this call created -- or that
+                # init_run archived aside, so every file under the key is this call's --
+                # loses every file the call wrote; a child that existed is restored
+                # byte-for-byte; this call's own state temp files are removed.
+                for n in names:
+                    if archived or n in before:
                         cls._restore_bytes(child / n, None if archived else before[n])
-                    raise
+                for t in cls._own_tmp_files(child) - tmps:
+                    cls._restore_bytes(child / t, None)
+                raise
             return st["run_id"]
         if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
             raise ValueError("unsafe session_id: %r" % (session_id,))
@@ -393,9 +409,12 @@ class RunLedger:
                 str(task_packet.get("intent", "")), encoding="utf-8")
             state = cls._initial_state(run_id, task_packet)
             state["owner_session_id"] = session_id
+            # The machine is stamped with the very first state write, so a run a hard
+            # kill interrupts mid-capture is recognisable to ``activate_run``'s repair.
+            state["machine"] = machine
             cls._write_state_atomic(base, run_id, state)
             if machine == "atlas":
-                cls._record_intent_capture(base, run_id)
+                cls._complete_intent_prefix(base, run_id)
         except BaseException:
             # Nothing addresses this run yet (the pointer has not moved and the id is
             # fresh), so removing it is the whole rollback; best effort on a dead disk.
@@ -406,6 +425,7 @@ class RunLedger:
 
     @staticmethod
     def _read_bytes_or_none(p: pathlib.Path) -> bytes | None:
+        """A regular file's bytes, or ``None`` when it is absent, a symlink or unreadable."""
         try:
             return None if p.is_symlink() else p.read_bytes()
         except OSError:
@@ -418,15 +438,60 @@ class RunLedger:
             if data is None:
                 p.unlink(missing_ok=True)
             else:
-                p.write_bytes(data)
+                tmp = p.with_name("%s.%d.%d.undo" % (p.name, os.getpid(), time.time_ns()))
+                tmp.write_bytes(data)
+                os.replace(tmp, p)
         except OSError:
             pass
 
+    @staticmethod
+    def _own_tmp_files(d: pathlib.Path) -> set[str]:
+        """This process's ``state.json`` temp files in ``d`` (``_write_state_atomic``)."""
+        try:
+            return {p.name for p in d.glob("state.json.%d.*.tmp" % os.getpid())}
+        except OSError:
+            return set()
+
     @classmethod
-    def _record_intent_capture(cls, base: str, run_id: str) -> None:
-        """Record ``INIT`` then ``INTENT_CAPTURED`` on a freshly initialised run (B10)."""
-        for stage in INTENT_CAPTURE_STAGES:
+    def _intent_prefix_plan(cls, state: dict, log_records: list[dict]):
+        """What completing the INIT/INTENT_CAPTURED prefix needs (PURE; B10), or ``None``.
+
+        ``transition`` appends the log line BEFORE it writes state.json, so after a hard
+        kill the LOG is authoritative -- it is also what the OUTPUT floor reads -- and
+        state.json may only lag it. ONE rule: repair iff the log's de-duplicated stage
+        sequence is a prefix of ``INTENT_CAPTURE_STAGES`` and every stage state.json
+        marks done is in that log. Returns ``(align, record)``: logged stages
+        state.json lacks (``{stage: logged ts}``, brought in line without a log line)
+        and the stages the log lacks (recorded through ``transition``). ``None``
+        outside the rule (a later stage, an out-of-order log, state ahead of its log),
+        and ``({}, ())`` when the prefix is complete.
+        """
+        logged = [r.get("stage") for r in log_records]
+        seq = [x for i, x in enumerate(logged) if i == 0 or x != logged[i - 1]]
+        done = set(state.get("stages") or {})
+        if seq != list(INTENT_CAPTURE_STAGES[:len(seq)]) or not done <= set(seq):
+            return None
+        ts = {r.get("stage"): r.get("ts") for r in log_records}
+        align = {x: ts.get(x) or _now() for x in seq if x not in done}
+        return align, tuple(INTENT_CAPTURE_STAGES[len(seq):])
+
+    @classmethod
+    def _complete_intent_prefix(cls, base: str, run_id: str) -> bool:
+        """Complete the run's INIT/INTENT_CAPTURED prefix (B10); True iff it wrote."""
+        st = cls.get_state(base, run_id)
+        plan = cls._intent_prefix_plan(st, list(cls._iter_log_records(base, run_id)))
+        if not plan or not (plan[0] or plan[1]):
+            return False
+        align, record = plan
+        if align:
+            stages = st.setdefault("stages", {})
+            for stage, ts in align.items():
+                stages[stage] = {"status": "done", "ts": ts}
+            st["current_state"] = [x for x in INTENT_CAPTURE_STAGES if x in stages][-1]
+            cls._write_state_atomic(base, run_id, st)
+        for stage in record:
             cls.transition(base, run_id, stage, enforce_fsm=False)
+        return True
 
     @classmethod
     def _write_pointer(cls, pointer: pathlib.Path, data: dict) -> None:
@@ -474,6 +539,14 @@ class RunLedger:
         if owner != session_id and not adopt and cls.adoption(base, session_id) != (run_id, owner):
             raise PermissionError("run %r is owned by session %r, not %r"
                                   % (run_id, owner, session_id))
+        if owner == session_id and st.get("machine") == "atlas":
+            # B10: a hard kill inside start_run leaves an owned, resumable run whose
+            # INIT/INTENT_CAPTURED prefix is incomplete (the pointer never moved, but
+            # resume still offers the run). Complete it here; a complete prefix or a
+            # run past it is left byte-identical, and so is an ADOPTED run, whose files
+            # adoption promises not to touch. A weave root and a pre-B10 (unstamped)
+            # run are never repaired.
+            cls._complete_intent_prefix(base, run_id)
         pointer.parent.mkdir(parents=True, exist_ok=True)
         data = {"session_id": session_id, "active_run_id": run_id}
         if owner != session_id:
@@ -566,6 +639,12 @@ class RunLedger:
     @classmethod
     def init_run(cls, base: str, run_id: str, task_packet: dict) -> dict:
         """Create the run directory, write intent.txt, and initialize state.json atomically."""
+        return cls._init_run(base, run_id, task_packet)[0]
+
+    @classmethod
+    def _init_run(cls, base: str, run_id: str, task_packet: dict) -> tuple[dict, bool]:
+        """``init_run`` that also reports whether it archived a finished run aside."""
+        archived_here = False
         d = cls._run_dir(base, run_id)
         d.mkdir(parents=True, exist_ok=True)
         intent = str(task_packet.get("intent", ""))
@@ -599,6 +678,7 @@ class RunLedger:
                 d.mkdir(parents=True, exist_ok=True)
                 intent_path = d / "intent.txt"
                 cls._ARCHIVED_RUNS.append((run_id, archived))
+                archived_here = True
 
         if not intent_path.exists():
             intent_path.write_text(intent, encoding="utf-8")
@@ -622,7 +702,7 @@ class RunLedger:
                 initial_state = cls._initial_state(run_id, task_packet)
             cls._write_state_atomic(base, run_id, initial_state)
 
-        return cls.get_state(base, run_id)
+        return cls.get_state(base, run_id), archived_here
 
     @classmethod
     def get_state(cls, base: str, run_id: str) -> dict:

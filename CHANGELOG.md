@@ -20,6 +20,13 @@ UNVERIFIED. Recording them is now code, not model compliance, on every host.
   failed recording puts back exactly the files the call changed, never the directory. A weave ROOT
   passes `machine="weave"` and keeps its own outer stages; a node key with `machine="weave"`, or any
   machine other than `"atlas"`/`"weave"`, is a `ValueError`. `init_run` is unchanged.
+- Hard-kill repair: a SIGKILL inside the recording leaves the log ahead of state.json. The log is
+  authoritative: when its stages are a prefix of INIT, INTENT_CAPTURED and state.json marks nothing
+  beyond them, a node re-dispatch completes the prefix — state brought in line with the logged
+  stages, only what the log lacks recorded. A killed SESSION run is not orphaned (resume still offers
+  it, owned and unfinished), so `start_run` stamps `machine` into its first state write and
+  `activate_run` repairs an owned `atlas` run the same way; weave roots, adopted and pre-B10 runs are
+  left untouched.
 - `ctxstore.advance(..., "INIT")` / `(..., "INTENT_CAPTURED")` on a run that already recorded that stage
   never appends a stage line, so a root still following the old prose cannot produce the illegal
   INTENT_CAPTURED → INIT adjacency: without `updates` it is a no-op (nothing is written; telemetry

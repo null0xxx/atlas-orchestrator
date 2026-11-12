@@ -818,3 +818,173 @@ class TestCommittedStartRunCallSites(unittest.TestCase):
         # The template plus its four renders each carry the weave-root call.
         self.assertGreaterEqual(weave_roots, 5)
         self.assertEqual(seen, {"references", "skills", "runtimes", "dist"})
+
+
+class TestIntentPrefixRepair(unittest.TestCase):
+    """A hard kill (SIGKILL/OOM: no ``except`` runs) inside ``start_run``'s recording of
+    INIT/INTENT_CAPTURED leaves one of two shapes, because ``transition`` appends the
+    log line BEFORE it writes state.json: (a) log [INIT], stages {} ; (b) log [INIT],
+    stages {INIT} (killed before INTENT_CAPTURED); (c) log [INIT, INTENT_CAPTURED],
+    stages {INIT}. The prose no longer advances either stage, so the repair is code:
+    a weave node's re-dispatch, or ``activate_run`` on a session run, completes the
+    prefix. The LOG is authoritative (it is what the floor reads, and it is never
+    behind state.json); state.json is brought in line, and only what the log lacks is
+    recorded. Rule: repair iff the de-duplicated log is a prefix of (INIT,
+    INTENT_CAPTURED) and every stage done in state.json is in that log."""
+
+    SESSION = "sess-kill"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = self.tmp.name
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _node(self, name: str = "n1") -> str:
+        if not (pathlib.Path(self.base) / "sessions" / (self.SESSION + ".json")).exists():
+            RunLedger.start_run(self.base, self.SESSION, dict(_PACKET), machine="weave")
+        return "%s/tasks/%s" % (self.SESSION, name)
+
+    def _shape(self, key: str, logged, done) -> None:
+        """Rewrite the run as a hard kill would leave it."""
+        d = RunLedger.resolve_run_dir(self.base, key)
+        (d / "log.jsonl").write_text("".join(
+            json.dumps({"run_id": key, "stage": s, "ts": "2026-11-12T00:00:0%dZ" % i}) + "\n"
+            for i, s in enumerate(logged)), encoding="utf-8")
+        st = RunLedger.get_state(self.base, key)
+        st["stages"] = {s: {"status": "done", "ts": "t"} for s in done}
+        st["current_state"] = done[-1] if done else "INIT"
+        (d / "state.json").write_text(json.dumps(st), encoding="utf-8")
+
+    def _assert_complete(self, key: str) -> None:
+        from scripts import ctxstore, floorsynth
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED"])
+        st = RunLedger.get_state(self.base, key)
+        self.assertEqual(st["current_state"], "INTENT_CAPTURED")
+        self.assertEqual(sorted(st["stages"]), ["INIT", "INTENT_CAPTURED"])
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, key, stage)
+        self.assertEqual(floorsynth.stale_verdict_defects(_log_records(self.base, key)), [])
+
+    def test_node_redispatch_completes_each_kill_shape(self) -> None:
+        """Killed by: deciding from "nothing recorded" only (shapes b, c stay broken), or
+        re-recording a stage the log already holds (INIT, INIT)."""
+        for i, (logged, done) in enumerate(((["INIT"], []), (["INIT"], ["INIT"]),
+                                            (["INIT", "INTENT_CAPTURED"], ["INIT"]))):
+            with self.subTest(logged=logged, done=done):
+                key = self._node("k%d" % i)
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+                self._shape(key, logged, done)
+                RunLedger.start_run(self.base, key, dict(_PACKET))  # re-dispatch
+                self._assert_complete(key)
+
+    def test_state_alignment_takes_the_logged_timestamp(self) -> None:
+        key = self._node()
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        self._shape(key, ["INIT", "INTENT_CAPTURED"], ["INIT"])
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        st = RunLedger.get_state(self.base, key)
+        self.assertEqual(st["stages"]["INTENT_CAPTURED"]["ts"], "2026-11-12T00:00:01Z")
+
+    def test_no_repair_outside_the_rule(self) -> None:
+        """Each clause pinned. Killed by: dropping the log-prefix clause (a log holding
+        only INTENT_CAPTURED, or a later stage, would get INIT appended after it), or the
+        state-subset clause (state ahead of its log, e.g. a truncated log)."""
+        cases = ((["INTENT_CAPTURED"], []), (["TRIAGED"], ["TRIAGED"]),
+                 ([], ["INIT"]), (["INIT"], ["INIT", "INTENT_CAPTURED"]),
+                 (["INIT"], ["TRIAGED"]))
+        for i, (logged, done) in enumerate(cases):
+            with self.subTest(logged=logged, done=done):
+                key = self._node("x%d" % i)
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+                self._shape(key, logged, done)
+                d = RunLedger.resolve_run_dir(self.base, key)
+                before = {n: (d / n).read_bytes() for n in ("log.jsonl", "state.json")}
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+                self.assertEqual({n: (d / n).read_bytes() for n in before}, before)
+
+    def test_session_run_killed_mid_capture_is_resumable_and_repaired(self) -> None:
+        """A SIGKILL'd session start_run leaves its run dir (state.json, owner recorded)
+        while the pointer never moved: ``resume`` still OFFERS it (it is owned and
+        unfinished), so ``activate_run`` completes the prefix. Killed by: leaving
+        activate_run without the repair."""
+        from scripts import resume
+        with mock.patch.object(RunLedger, "_write_pointer", side_effect=KeyboardInterrupt), \
+                mock.patch("scripts.run_ledger.shutil.rmtree"):   # a kill runs no cleanup
+            with self.assertRaises(KeyboardInterrupt):
+                RunLedger.start_run(self.base, self.SESSION, dict(_PACKET))
+        (run_id,) = [p.name for p in pathlib.Path(self.base).iterdir() if p.name != "sessions"]
+        self._shape(run_id, ["INIT"], ["INIT"])
+        plan = resume.plan_resume(resume.scan_runs(self.base), self.SESSION)
+        self.assertEqual((plan["action"], plan["run_id"]), ("resume", run_id))
+        RunLedger.activate_run(self.base, self.SESSION, run_id)
+        self._assert_complete(run_id)
+
+    def test_activate_run_never_repairs_a_weave_root_or_an_unstamped_run(self) -> None:
+        """Only a run ``start_run`` stamped ``machine: atlas`` is repaired: a weave root
+        records no atlas stage, and a pre-B10 run is left as it is.
+        Killed by: repairing on any run at INIT."""
+        weave = RunLedger.start_run(self.base, "sw", dict(_PACKET), machine="weave")
+        self.assertEqual(RunLedger.get_state(self.base, weave)["machine"], "weave")
+        RunLedger.init_run(self.base, "legacy-1", dict(_PACKET))
+        for sid, run_id in (("sw", weave), ("legacy-1", "legacy-1")):
+            d = pathlib.Path(self.base) / run_id
+            before = sorted((p.name, p.read_bytes()) for p in d.iterdir())
+            RunLedger.activate_run(self.base, sid, run_id)
+            self.assertEqual(sorted((p.name, p.read_bytes()) for p in d.iterdir()), before)
+
+    def test_activate_run_leaves_a_healthy_run_byte_identical(self) -> None:
+        run_id = RunLedger.start_run(self.base, self.SESSION, dict(_PACKET))
+        d = pathlib.Path(self.base) / run_id
+        before = sorted((p.name, p.read_bytes()) for p in d.iterdir())
+        RunLedger.activate_run(self.base, self.SESSION, run_id)
+        self.assertEqual(sorted((p.name, p.read_bytes()) for p in d.iterdir()), before)
+
+    def test_archive_then_recording_failure_restores_a_clean_key(self) -> None:
+        """init_run archived the finished child; the recording then failed. The key dir
+        is emptied (its files all belong to this call), tasks/<id>.1 is intact, and the
+        retry is fresh. Killed by: treating the archived case as a pre-existing child
+        (restoring the OLD child's bytes over the new key)."""
+        from scripts import ctxstore
+        key = self._node("a1")
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        ctxstore.advance(self.base, key, "OUTPUT", verdict="UNVERIFIED")
+        archived = RunLedger.resolve_run_dir(self.base, key + ".1")
+        real = RunLedger._append_log
+
+        def boom(base, run_id, entry):
+            if entry.get("stage") == "INTENT_CAPTURED":
+                raise OSError("disk full")
+            return real(base, run_id, entry)
+        with mock.patch.object(RunLedger, "_append_log", side_effect=boom):
+            with self.assertRaises(OSError):
+                RunLedger.start_run(self.base, key, dict(_PACKET, intent="v2"))
+        d = RunLedger.resolve_run_dir(self.base, key)
+        self.assertEqual(sorted(p.name for p in d.iterdir()), [])
+        snapshot = {p.name: p.read_bytes() for p in archived.iterdir()}
+        self.assertEqual(json.loads(snapshot["state.json"])["current_state"], "OUTPUT")
+        RunLedger.start_run(self.base, key, dict(_PACKET, intent="v2"))
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INTENT_CAPTURED"])
+        self.assertEqual((d / "intent.txt").read_text(encoding="utf-8"), "v2")
+        self.assertEqual({p.name: p.read_bytes() for p in archived.iterdir()}, snapshot)
+
+    def test_a_failed_state_replace_leaves_no_temp_file_of_this_call(self) -> None:
+        """Killed by: not removing this call's ``state.json.<pid>.<ns>.tmp``."""
+        key = self._node("t1")
+        d = RunLedger.resolve_run_dir(self.base, key)
+        d.mkdir(parents=True)
+        foreign = d / "state.json.1.1.tmp"
+        foreign.write_text("someone else's")
+        real = os.replace
+        calls = []
+
+        def flaky(src, dst):
+            calls.append(src)
+            if len(calls) == 2:          # the INIT transition's state write
+                raise OSError("replace failed")
+            return real(src, dst)
+        with mock.patch("scripts.run_ledger.os.replace", side_effect=flaky):
+            with self.assertRaises(OSError):
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["state.json.1.1.tmp"])
