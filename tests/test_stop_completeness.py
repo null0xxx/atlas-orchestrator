@@ -673,6 +673,19 @@ class TestIncompleteRuns(_Tmp):
         self.assertNotIn("re-run CODED", out["reason"])                  # no rewind on a finished run
         self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
 
+    def test_a_log_gap_the_state_does_not_show_is_still_reported(self):
+        """state.json names GROUNDED missing; the log lacks INIT too (a truncated log). The log's
+        own gap must not be swallowed by the dedupe.
+
+        Killed by: dropping the missing-stage diagnosis whenever ``skipped`` is non-empty."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED", "OUTPUT"))
+        log = pathlib.Path(base, run, "log.jsonl")
+        log.write_text("".join(ln + "\n" for ln in log.read_text().splitlines() if '"INIT"' not in ln))
+        out = json.loads(self._hook().stdout)
+        self.assertIn("mandatory stage(s) GROUNDED were never recorded", out["reason"])
+        self.assertIn("no record of the mandatory stage(s) INIT, GROUNDED", out["reason"])
+
     def test_a_finished_s10_ledger_quotes_the_diagnosis_without_its_remedy(self):
         """Killed by: quoting the fold's whole ``fix`` (its remedy says re-run CODED → VERIFIED)."""
         base, run = _start(self.cwd)

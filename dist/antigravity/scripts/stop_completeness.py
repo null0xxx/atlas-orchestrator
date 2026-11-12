@@ -533,9 +533,12 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
         missing = ["mandatory stage(s) %s were never recorded" % ", ".join(skipped)] if skipped else []
         # Quote the DIAGNOSIS of each fired condition only (fold M-1): the run is finished, so the
         # fold's in-loop remedies ("re-run CODED → VERIFIED") would tell the model to rewind it.
-        # A missing stage is already named by ``skipped`` above; saying it twice adds nothing.
+        # The log's missing stages are dropped only when ``skipped`` (state.json) already names
+        # every one of them; a log gap the state does not show is still reported.
+        log_seen = {r.get("stage") for r in log if isinstance(r, dict)}
+        log_gap = {s for s in MANDATORY_STAGES if s != "OUTPUT" and s not in log_seen}
         missing += ["a consistent stage ledger (%s)" % why for cond, why in stale
-                    if not (cond == "missing" and skipped)]
+                    if not (cond == "missing" and log_gap <= set(skipped))]
         if absent:
             missing.append("the VERIFIED evidence %s" % ", ".join(absent))
         kind = "skipped-stages" if (skipped or stale) else "missing-evidence"

@@ -84,8 +84,30 @@ class TestDiagnoseReturnsTheSameBranchesWithoutRemedies(unittest.TestCase):
     """``diagnose=True`` feeds the Claude Stop hook, which judges a FINISHED run: it must name
     exactly the conditions that fire, with no in-loop remedy text.
 
-    Killed by: a diagnose path computed apart from the defect branches, or one that keeps the
-    remedy half of a reason."""
+    Killed by: a reason constant that loses (or gains a second) diagnosis/remedy separator, a
+    diagnose path that drops a condition, or one that keeps the remedy half of a reason."""
+
+    _ONLY = {
+        "ordering": ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "REFINE", "CODED"],
+        "adjacency": ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "VERIFIED", "CODED", "VERIFIED"],
+        "refine": ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "REFINE"],
+        "missing": ["TRIAGED", "GROUNDED", "CODED", "VERIFIED"],
+    }
+
+    def test_every_reason_has_exactly_one_separator(self):
+        for name in ("_STALE_REASON_ORDERING", "_STALE_REASON_ADJACENCY",
+                     "_STALE_REASON_REFINE_UNRESOLVED", "_STALE_REASON_MISSING"):
+            with self.subTest(reason=name):
+                self.assertEqual(getattr(floorsynth, name).count(floorsynth._REASON_SPLIT), 1)
+
+    def test_each_condition_alone_is_named_without_any_remedy(self):
+        for cond, seq in self._ONLY.items():
+            got = floorsynth.stale_verdict_defects(_recs(seq), diagnose=True)
+            with self.subTest(condition=cond):
+                self.assertIn(cond, [k for k, _ in got])
+                why = dict(got)[cond]
+                for remedy in ("re-run", "re-enter CODED and", "identify the", "report the", "ends ⚠️"):
+                    self.assertNotIn(remedy, why)
 
     def test_the_s10_shape_names_ordering_without_its_rerun_remedy(self):
         seq = ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED", "REFINE", "CODED"]

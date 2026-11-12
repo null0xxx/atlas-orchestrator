@@ -516,13 +516,14 @@ _STALE_REASON_MISSING = (
 #: half only, for a reader (the Claude Stop hook) that judges a FINISHED run, where an in-loop
 #: remedy ("re-run CODED → VERIFIED") would be an instruction to rewind it.
 _REASON_SPLIT = " — "
-#: The shared tail of the emitted ``fix``. It names no repair: at OUTPUT nothing can be
-#: re-run, and a record written to fill a gap is exactly what condition (b) exists to catch.
+#: The shared tail of the emitted ``fix``. The tail itself names no repair (a record written to
+#: fill a gap is exactly what condition (b) exists to catch); the ordering and refine reasons
+#: keep their in-loop remedies for the in-loop reader (``scripts/verification_harness.py``).
 _STALE_FIX_TAIL = (". Recompute the verdict with this defect folded in before printing any "
                    "status, and never back-fill a stage record with advance().")
 
 
-def stale_verdict_defects(log_records, diagnose: bool = False) -> list:
+def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
     """One blocking DOES-IT-RUN/CRITICAL when the ledger's stage SHAPE is broken.
 
     S10: ``ctxstore.advance`` is a permissive recorder and
@@ -578,9 +579,9 @@ def stale_verdict_defects(log_records, diagnose: bool = False) -> list:
     broken ledger, not two defects — and keeping the arity at one is what lets
     every ``len(...) == 1`` pin in the matrix stay a pin.
 
-    ``diagnose=True`` returns ``[(condition, diagnosis)]`` instead -- condition one of
+    ``diagnose=True`` returns ``[(condition, diagnosis)]`` instead — condition one of
     ``ordering`` / ``adjacency`` / ``refine`` / ``missing``, diagnosis the reason's text before
-    its remedy -- from the SAME branches, so a reader cannot drift from what fires.
+    its remedy — from the SAME branches, so a reader cannot drift from what fires.
 
     NON-RAISING, deliberately: it records a defect; it does not turn
     ``advance`` into a hard error — resume-after-compaction legitimately
