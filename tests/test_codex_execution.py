@@ -72,7 +72,7 @@ class TestExecution(unittest.TestCase):
             self.assertNotIn('-m',args)
 
     def test_actual_core_cli_bootstraps_imports(self):
-        proc=subprocess.run([os.sys.executable,'-I',str(codex_roles.ROOT/'scripts/codex_roles.py'),'core','--run-id','test-run','--','-c','from scripts import verdict; import os; assert os.environ["ATLAS_SESSION_ID"]=="test-run"'],capture_output=True,text=True)
+        proc=subprocess.run([os.sys.executable,'-I',str(codex_roles.ROOT/'scripts/codex_roles.py'),'core','--run-id','test-run','--','-c','from scripts import verdict; import os; assert os.environ["ATLAS_SESSION_ID"]=="test-run"'],capture_output=True,text=True,env={k:v for k,v in os.environ.items() if k!='ATLAS_SESSION_ID'})
         self.assertEqual(proc.returncode,0,proc.stderr)
 
     def test_user_economy_candidates_apply_to_every_role(self):

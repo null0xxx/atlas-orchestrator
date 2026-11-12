@@ -26,15 +26,45 @@ facts** — you only marshal.
 
 Resolve the installed plugin root from this skill's actual loaded file path: ascend until
 `scripts/codex_roles.py` and `references/schemas.json` both exist. Never derive it from the
-target's git root. Record that absolute path and one UUID run id in the run ledger; reuse
-the id on every call and after resume. Shell exports do not survive separate Codex calls.
+target's git root or the working directory.
+
+**Environment bootstrap -- do this before anything else.** Codex shells keep no exports
+between calls and Codex runs no SessionStart hook, so code -- never you -- mints this run's
+id and its isolated Python environment:
+
+1. At INIT, before the resume check, run this ONCE from the target repository, with
+   `<plugin-root>` replaced by the absolute path found above:
+
+   ```
+   python3 -I "<plugin-root>/scripts/codex_roles.py" env
+   ```
+
+2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line verbatim;
+   never substitute a path or an id. Otherwise the text after `ATLAS_ENV: ` is this run's
+   environment line. **Begin EVERY later shell command** with that exact `export ...`
+   statement, then a newline, then the command. Copy it unchanged; never edit it, never
+   invent a run id of your own, never mint a second one in the same run.
+3. In shell words outside a heredoc (argv, paths) write `<plugin-root>` as
+   `$ATLAS_PLUGIN_ROOT` and `<run-id>` as `$ATLAS_SESSION_ID`, inside double quotes; the
+   exported line makes the shell expand them, and an existing `$ATLAS_SESSION_ID` there stays
+   as written. Inside a quoted heredoc (`<<'PY'`) the shell expands nothing, so wherever
+   Python source names `$ATLAS_SESSION_ID`, write the literal session id from your
+   environment line instead (a short, quote-free `cx-` token).
+4. After a resume or a compaction in the same conversation, reuse the environment line
+   already in this conversation. If it is gone, run `env` again: when Codex provides its
+   thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
+   same id back; without it every call mints a fresh id, which then reads as a new session
+   to `/atlas-resume`.
 
 For EVERY shared Python invocation below, replace the command's `python3` prefix with:
-`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" --`.
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" --`,
+written after the environment line as
+`python3 -I "$ATLAS_PLUGIN_ROOT/scripts/codex_roles.py" core --run-id "$ATLAS_SESSION_ID" --`.
 The wrapper launches the same Python program with pinned plugin imports, safe path,
-no user site, scrubbed PYTHONHOME, and the target's original PYTHONPATH recorded.
-Pass shell variables as literal resolved values on each call; quoted heredoc Python bodies
-also require the resolved run-id substitution. Never import the core before this wrapper.
+no user site, scrubbed PYTHONHOME, and the target's original PYTHONPATH recorded. It
+refuses an empty run id, or one that contradicts the exported `ATLAS_SESSION_ID`, with
+`ATLAS-PRECONDITION-FAILED` (abort and report it verbatim). Never import the core before
+this wrapper.
 
 Use the available native `exec_command` tool for shell reads and builds (`login=false`).
 For long operations launch once, retain its session_id, and poll with `write_stdin`;
@@ -61,8 +91,19 @@ end the turn awaiting the answer. A missing user interaction tool is never impli
 Persistence base is always .atlas in the target, including non-git targets.
 
 For each ready node, the sole root executes the complete inner atlas stages with
-the hierarchical run id <outer-id>/tasks/<node-id> and its isolated review worktree.
-The node's INIT calls `ctxstore.start_run(".atlas", "<outer-id>/tasks/<node-id>", packet)`,
+the node run id `$ATLAS_SESSION_ID/tasks/<node-id>` and its isolated review worktree.
+Inside a node's inner stages that node run id replaces rule 3's `$ATLAS_SESSION_ID` for
+every `<run-id>`: write `"$ATLAS_SESSION_ID/tasks/<node-id>"` in shell words, including
+`core --run-id`, and the literal `<session id>/tasks/<node-id>` wherever the inner Python
+source names `$ATLAS_SESSION_ID`, e.g.
+`python3 -I "$ATLAS_PLUGIN_ROOT/scripts/codex_roles.py" core --run-id "$ATLAS_SESSION_ID/tasks/<node-id>" -- -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID/tasks/<node-id>"`.
+A double-quoted `-c "..."` code string counts as Python source, not as a shell word: in a
+node's inner stages replace each `'$ATLAS_SESSION_ID'` inside it with the literal node key,
+e.g. `ctxstore.run_dir('.atlas', '<session id>/tasks/<node-id>')`. Never leave
+`$ATLAS_SESSION_ID` in node code for the shell to expand; it would name the root run.
+`core` accepts only the exported id or `<exported id>/tasks/<node-id>` with one safe
+node id, and refuses every other id with `ATLAS-PRECONDITION-FAILED`.
+The node's INIT calls `ctxstore.start_run(".atlas", "<session id>/tasks/<node-id>", packet)`,
 which creates the child under the active root run and never moves the session pointer (A1).
 It launches the node's coder and critics through the same runner; it never asks a
 child orchestrator to spawn another agent. Keep at most three role/build processes

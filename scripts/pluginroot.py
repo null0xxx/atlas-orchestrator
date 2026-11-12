@@ -32,8 +32,9 @@ file under the candidate root, because the receipt is the ONLY trust anchor and 
 candidate's own code cannot vouch for itself. `scripts/atlasctl.py` registers the
 managed checkout for OpenCode and the copy `agy plugin install` reports for
 Antigravity (A10, #38); the Antigravity bootstrap (A7, #35) reads the receipt with the
-same reader. Codex needs no receipt:
-`scripts/codex_roles.py core` pins the root from its own file location.
+same reader. Codex needs no receipt: `scripts/codex_roles.py env` (B10) validates its
+own install with ``validate_root``, refuses an overlap the same way, and prints the same
+``env_line`` with a fresh ``cx-`` id; ``core`` pins the root from its own file location.
 
 Antigravity (A7, #35) runs ``python3 -I <installed root>/scripts/pluginroot.py env
 antigravity`` — this file, from the INSTALLED copy whose skill the host loaded, never
