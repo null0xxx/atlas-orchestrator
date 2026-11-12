@@ -392,7 +392,7 @@ class TestFailOpenProbes(unittest.TestCase):
         d = pathlib.Path(tmp.name)
         run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
         run_dir.mkdir(parents=True)
-        src = d / "critic.raw.json"
+        src = d / "atlas-RUN-correctness.raw.json"   # P1: the path names the lens
         if write_payload:
             src.write_bytes(payload_bytes)
         # This child must resolve THIS checkout's `scripts`, not the tempdir cwd it
@@ -485,7 +485,7 @@ class TestFailOpenProbes(unittest.TestCase):
         """A stale scratch file must never be re-read as a fresh lens."""
         proc, d, _run_dir = self._run(self._critic("fine"))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertFalse((d / "critic.raw.json").exists(),
+        self.assertFalse((d / "atlas-RUN-correctness.raw.json").exists(),
                          "the scratch file survived and can be re-read next pass")
 
     def test_the_pass_stamp_survives(self):

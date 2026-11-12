@@ -131,13 +131,14 @@ class _RunDirMixin:
         ``Write`` tool and reaches the block as ``sys.argv[1]``. This driver
         mirrors that exactly: bytes to disk, path in argv, nothing substituted
         into the Python. The block CONSUMES the scratch file, so each call gets
-        a fresh one.
+        a fresh one. P1: the lens is the scratch path's ``<lens>`` token
+        (``atlas-<run>-<lens>.raw.json``), from which the block derives ``name``.
         """
         body = _VALIDATE_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
-        body = body.replace('NAME = "critic_correctness.json"', 'NAME = "%s"' % name)
         self.assertNotIn("<the critic's returned JSON text>", body,
                          "the Step-3.4 block still interpolates model text (C1)")
-        src = pathlib.Path(root) / ("%s.raw.json" % name)
+        lens = name[len("critic_"):-len(".json")]
+        src = pathlib.Path(root) / ("atlas-RUN-%s.raw.json" % lens)
         src.write_text(raw, encoding="utf-8")
         return subprocess.run([sys.executable, "-c", body, str(src)],
                               cwd=root, env=env, capture_output=True, text=True)

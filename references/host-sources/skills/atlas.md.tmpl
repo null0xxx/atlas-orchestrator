@@ -1882,11 +1882,16 @@ critic attempting a break-out has nothing to break out of.
   truncated file, i.e. an honest false RED). The path is deliberately outside `.atlas/` (which is
   coder-writable in interactive mode) and outside the review root.
 - **(b) Run the block below**, passing that path as the **argument** (the block reads it from
-  `sys.argv[1]`; nothing is interpolated into the source) and setting `NAME` to this lens's
-  artifact (`critic_correctness.json` / `critic_code_quality.json` / `critic_security.json`).
-  `NAME` is the only lens-specific line in the block: which axis (if any) the artifact is
-  claimed and verified under comes from `review_axis.LENS_AXIS` in code, so the block is
-  correct for every lens however the substitution is made:
+  `sys.argv[1]`; nothing is interpolated into the source). **The scratch path's `<lens>` is the
+  ONLY lens-specific token** — change `correctness` in the launch line to this lens and nothing
+  else. The block derives the artifact it persists (`critic_correctness.json` /
+  `critic_code_quality.json` / `critic_security.json`) from that path
+  (`review_axis.critic_artifact_from_raw`) and the review axis from `review_axis.LENS_AXIS`, so
+  the file it reads and the name it persists under cannot disagree. It refuses, persisting
+  nothing, a path with no recognised `<lens>` (`CRITIC_PATH_INVALID`: nothing was read, the
+  scratch file is kept — re-run with the right path) and a critic whose own `axis` belongs to
+  another lens (`CRITIC_LENS_MISMATCH`: an axis on the security critic, or `spec`/`standards`
+  on the other axis's lens — a critic's judgment is never stored as another lens's):
 
 ```
 <!-- atlas-host: claude opencode -->
@@ -1897,8 +1902,13 @@ python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - 
 import json, pathlib, sys
 from scripts import ctxstore, floorsynth, quality, review_axis
 run = "$ATLAS_SESSION_ID"
-NAME = "critic_correctness.json"
 SRC = pathlib.Path(sys.argv[1])       # the critic's text arrives as a PATH, never as source
+try:
+    # P1: the artifact is the path's <lens>, never a second hand-edited literal
+    NAME = review_axis.critic_artifact_from_raw(SRC)
+except ValueError as exc:
+    print("CRITIC_PATH_INVALID: %s" % exc)
+    raise SystemExit(2)
 
 def _no_dupes(pairs):
     seen, out = set(), {}
@@ -1944,18 +1954,23 @@ obj["pass"] = p
 # selection; observed = the axis verifier's check against the axis the root assigned,
 # on review_axis.current_axis_dispatch_id(...) -- the retry id once a sanctioned
 # re-dispatch is recorded, else critic-<axis>-pass-<p>. P1: the lens -> axis map is
-# review_axis.LENS_AXIS, in code, so NAME above is the ONLY lens-specific text here;
-# the security lens records nothing. Advisory: a refusal never blocks the persist.
+# review_axis.LENS_AXIS, in code; the security lens records nothing. The record is
+# advisory, so its own refusal never blocks; the lens check below does.
+lens_error = review_axis.lens_axis_error(NAME, obj)
 try:
     review_axis.record_critic_axis(".atlas", run, NAME, p, obj)
 except ValueError as exc:
     print("AXIS_NOT_RECORDED: %s" % exc)
+if lens_error:
+    # an object whose own axis names another lens is never stored as this lens
+    print("CRITIC_LENS_MISMATCH: %s" % lens_error)
+    raise SystemExit(2)
 ctxstore.write_artifact(".atlas", run, NAME, obj)
 print("PERSISTED " + NAME)
 PY
 ```
 
-On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS`, re-dispatch that **one** critic **once**,
+On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS` / `CRITIC_LENS_MISMATCH`, re-dispatch that **one** critic **once**,
 quoting the exact errors and the required shape. **Any** exit other than `PERSISTED` —
 including the block itself failing to run, or the scratch file being absent (`CRITIC_INVALID`
 <!-- atlas-host: claude opencode -->

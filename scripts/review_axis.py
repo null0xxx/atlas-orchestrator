@@ -429,22 +429,83 @@ def record_critic_claim(base_dir: str, run_id: str, role: str, pass_no: int, cri
     return entry
 
 
+#: The ``<lens>`` token of the Step-3.4 scratch path ``/tmp/atlas-<run>-<lens>.raw.json`` and
+#: the artifact that lens persists. P1 follow-up: the block used to carry BOTH the path and a
+#: ``NAME`` literal, two lens-specific tokens nothing bound together -- measured, changing
+#: only ``NAME`` stored the correctness critic's judgment as ``critic_security.json``. The
+#: artifact is now derived from the path, so the path is the block's one lens token.
+RAW_LENS_ARTIFACT: dict[str, str] = {
+    "correctness": "critic_correctness.json",
+    "code_quality": "critic_code_quality.json",
+    "security": "critic_security.json",
+}
+
+
+def critic_artifact_from_raw(raw_path) -> str:
+    """The critic artifact a Step-3.4 scratch path belongs to (pure).
+
+    The basename must be ``atlas-<run>-<lens>.raw.json`` with ``<lens>`` a key of
+    :data:`RAW_LENS_ARTIFACT`; anything else is ``ValueError`` -- never a default lens.
+    """
+    name = pathlib.PurePath(str(raw_path)).name
+    if name.startswith("atlas-") and name.endswith(".raw.json"):
+        stem = name[:-len(".raw.json")]
+        for lens, artifact in RAW_LENS_ARTIFACT.items():
+            if stem.endswith("-" + lens) and len(stem) > len("atlas-") + len(lens):
+                return artifact
+    raise ValueError("scratch path %r names no critic lens: expected atlas-<run>-<lens>.raw.json "
+                     "with <lens> one of %s" % (name, "/".join(RAW_LENS_ARTIFACT)))
+
+
+def _reported_axis(critic_obj) -> str | None:
+    """The critic's self-reported axis, normalised; ``None`` when it reported none."""
+    if not isinstance(critic_obj, dict) or critic_obj.get("axis") is None:
+        return None
+    return str(critic_obj["axis"]).strip().lower()
+
+
+def lens_axis_error(artifact: str, critic_obj) -> str | None:
+    """Why ``critic_obj`` must not be persisted as ``artifact``, or ``None`` (pure).
+
+    A critic that reported no axis is not refused here (the verifier records that as
+    ``AXIS_ABSENT``). One that reported an axis other than :data:`LENS_AXIS` ``[artifact]``
+    -- any axis at all on the security lens -- was produced for another lens, so storing it
+    under this one would let that lens's own judgment go missing (a false green) or read
+    as stale.
+    """
+    if artifact not in LENS_AXIS:
+        return "not a critic artifact: %r" % (artifact,)
+    reported = _reported_axis(critic_obj)
+    if reported is None:
+        return None
+    expected = LENS_AXIS[artifact]
+    if reported != expected:
+        return ("%s holds a critic that reported axis %r; this lens's axis is %s"
+                % (artifact, reported, "none" if expected is None else repr(expected)))
+    return None
+
+
 def record_critic_axis(base_dir: str, run_id: str, artifact: str, pass_no: int,
                        critic_obj) -> dict | None:
     """Claim and verify the axis of one persisted critic artifact (the Step-3.4 call site).
 
     The axis is :data:`LENS_AXIS` ``[artifact]`` -- a code constant, never a mapping the SKILL
-    block carries -- so the model substituting the block's ``NAME`` cannot move an artifact
-    onto another lens's dispatch (P1). The security artifact has no axis and records nothing
-    (``None``). An artifact that is not a critic lens is refused (``ValueError``, nothing
-    written). Otherwise: ``claimed`` (:func:`record_critic_claim`) then ``observed``
+    block carries -- so no edit of the block can move an artifact onto another lens's
+    dispatch (P1). Refused (``ValueError``, nothing written): an artifact that is not a critic
+    lens, and a security object that reports an axis at all (it was produced for an axis lens,
+    and there is no security dispatch to bind it to). A clean security object records nothing
+    (``None``). Otherwise: ``claimed`` (:func:`record_critic_claim`) then ``observed``
     (:func:`verify_critic_axis`) on :func:`current_axis_dispatch_id`; returns the verifier's
-    result. Advisory: nothing here feeds ``verdict.merge``/``gate``.
+    result -- a wrong axis on an axis lens is still RECORDED as ``EVIDENCE_MISMATCH`` (B3
+    criterion 2), and refusing to persist it is the caller's job (:func:`lens_axis_error`).
+    Advisory: nothing here feeds ``verdict.merge``/``gate``.
     """
     if artifact not in LENS_AXIS:
         raise ValueError("not a critic artifact: %r" % (artifact,))
     axis = LENS_AXIS[artifact]
     if axis is None:
+        if _reported_axis(critic_obj) is not None:
+            raise ValueError(lens_axis_error(artifact, critic_obj))
         return None
     role = AXIS_ROLE[axis]
     record_critic_claim(base_dir, run_id, role, pass_no, critic_obj)
