@@ -435,3 +435,58 @@ class TestArchetypeFrozenAtTriaged(unittest.TestCase):
     def test_a_freeze_without_an_archetype_leaves_it_absent_not_guessed(self):
         RunLedger.transition(self.base, "r-arch", PACKET_FREEZE_STAGE, enforce_fsm=False)
         self.assertNotIn("archetype", self._state())
+
+
+class TestDowngradeFinalStatus(unittest.TestCase):
+    """B10: the one sanctioned writer that corrects a FINISHED run's VERIFIED (never upgrades)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = self.tmp.name
+        self.run = "r-down"
+        RunLedger.init_run(self.base, self.run, _PACKET)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _finish(self, verdict="OK"):
+        RunLedger.transition(self.base, self.run, "OUTPUT", enforce_fsm=False, verdict=verdict)
+
+    def test_downgrades_a_verified_run_and_records_who_and_why(self):
+        self._finish()
+        log_before = (pathlib.Path(self.base) / self.run / "log.jsonl").read_bytes()
+        st = RunLedger.downgrade_final_status(self.base, self.run, "evidence missing", "stop-completeness")
+        self.assertEqual(st["final_status"], "UNVERIFIED")
+        self.assertEqual(st["final_status_override"],
+                         {"from": "VERIFIED", "by": "stop-completeness", "reason": "evidence missing"})
+        on_disk = RunLedger.get_state(self.base, self.run)
+        self.assertEqual((on_disk["final_status"], on_disk["current_state"]), ("UNVERIFIED", "OUTPUT"))
+        self.assertEqual((pathlib.Path(self.base) / self.run / "log.jsonl").read_bytes(), log_before)
+        kinds = [json.loads(x)["kind"] for x in
+                 (pathlib.Path(self.base) / self.run / "hooks.jsonl").read_text().splitlines()]
+        self.assertEqual(kinds.count("final_status_override"), 1)
+
+    def test_is_idempotent(self):
+        self._finish()
+        RunLedger.downgrade_final_status(self.base, self.run, "r", "w")
+        RunLedger.downgrade_final_status(self.base, self.run, "r2", "w2")
+        self.assertEqual(RunLedger.get_state(self.base, self.run)["final_status_override"]["reason"], "r")
+
+    def test_refuses_an_unfinished_run_and_leaves_it_untouched(self):
+        RunLedger.transition(self.base, self.run, "CODED", enforce_fsm=False)
+        before = (pathlib.Path(self.base) / self.run / "state.json").read_bytes()
+        with self.assertRaises(ValueError):
+            RunLedger.downgrade_final_status(self.base, self.run, "r", "w")
+        self.assertEqual((pathlib.Path(self.base) / self.run / "state.json").read_bytes(), before)
+
+    def test_refuses_unsafe_ids_and_anonymous_writers(self):
+        self._finish()
+        for args in (("../x", "r", "w"), (self.run, "", "w"), (self.run, "r", "")):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                RunLedger.downgrade_final_status(self.base, *args)
+
+    def test_ctxstore_exposes_it(self):
+        from scripts import ctxstore
+        self._finish()
+        self.assertEqual(ctxstore.downgrade_final_status(self.base, self.run, "r", "w")["final_status"],
+                         "UNVERIFIED")

@@ -143,6 +143,14 @@ python3 -c "from scripts import <mod>; ..."
 > line from the INIT resume check. The environment cannot give the gate its integrity, so the run
 > ends there and reports; it does not wait for the user and it does not continue.
 >
+> On Claude Code a plugin **Stop hook** (`hooks/stop-completeness.sh`) checks this invariant from
+> outside the model: when this session invoked atlas and the ledger shows no run, a run stopped
+> before `OUTPUT` outside the pauses above, or a `VERIFIED` whose ledger lacks a mandatory stage or
+> the VERIFIED evidence, it blocks the stop with a reason naming what is missing. Continue the
+> machine from the recorded stage — never answer it with a summary, and never call `advance` to
+> patch the ledger. After two blocks it lets the stop through and records the run INCOMPLETE /
+> UNVERIFIED; a finished run's unbacked `VERIFIED` is downgraded to UNVERIFIED at once.
+>
 > A returned tool call, a finished stage, a completed `Agent` dispatch, or a `###` heading is **NOT**
 > a stopping point — immediately begin the next stage **in the same turn**. Each `###` stage block
 > ends with a `→` checkpoint naming the next stage; obey it.

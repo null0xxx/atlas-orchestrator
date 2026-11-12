@@ -323,7 +323,7 @@ skills/atlas-weave/         the multi-agent meta-machine (decompose → integrat
 skills/atlas-resume/        graph-aware, compaction-surviving resume
 Makefile                    the local gate: `make ci` runs all eight targets (mirrors .github/workflows/check.yml)
 runtimes/opencode/          the OpenCode target — 7 role files + 3 host skills, kept apart so neither host corrupts the other
-hooks/                      SessionStart env export, fail-open telemetry, session-resume pointer, opt-in destructive-Bash guard
+hooks/                      SessionStart env export, fail-open telemetry, session-resume pointer, bounded Stop completeness control (Claude Code), opt-in destructive-Bash guard
 bench/                      benchmark harness — scores gate TRUSTWORTHINESS, not just correctness
 .github/workflows/          three CI lanes: check.yml (= `make ci`), native-floor.yml, sast-floor.yml
 agents/*.md                 role files — tools:/model: frontmatter is the REAL, enforced permission set (Claude Code auto-loads it as each subagent's own system prompt; not documentation)

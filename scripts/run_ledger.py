@@ -822,6 +822,39 @@ class RunLedger:
         return resolved
 
     @classmethod
+    def downgrade_final_status(cls, base: str, run_id: str, reason: str, by: str) -> dict:
+        """Mark a FINISHED run's persisted ``final_status`` UNVERIFIED; never upgrade (B10).
+
+        The one sanctioned writer that changes a terminal run's verdict after OUTPUT: an
+        external completeness check (the Claude Code Stop hook) that proves the ledger
+        behind a ``VERIFIED`` is incomplete. It refuses a run that is not at a terminal
+        state (an unfinished run has no final status to correct, and a ``final_status``
+        there would make ``headless_gate``/resume refuse it). Records
+        ``final_status_override`` ``{from, by, reason}`` in ``state.json`` and a
+        ``final_status_override`` event in ``hooks.jsonl``; ``log.jsonl`` is untouched, so
+        the stage shape every other check folds over is unchanged. Idempotent.
+        """
+        if not cls.valid_run_id(run_id):
+            raise ValueError("unsafe run_id: %r" % (run_id,))
+        if not (isinstance(reason, str) and reason and isinstance(by, str) and by):
+            raise ValueError("a downgrade names its reason and its writer")
+        st = cls.get_state(base, run_id)
+        if st.get("current_state") not in TERMINAL_RUN_STATES:
+            raise ValueError("run %r is at %s: only a finished run's final status can be downgraded"
+                             % (run_id, st.get("current_state")))
+        if st.get("final_status") == "UNVERIFIED" and isinstance(st.get("final_status_override"), dict):
+            return st
+        prior = st.get("final_status")
+        st["final_status"] = "UNVERIFIED"
+        st["final_status_override"] = {"from": prior if isinstance(prior, str) else None,
+                                       "by": by, "reason": reason}
+        cls._write_state_atomic(base, run_id, st)
+        ctxevents.append_event(str(cls._run_dir(base, run_id)), "final_status_override",
+                               {"from": st["final_status_override"]["from"], "to": "UNVERIFIED",
+                                "by": by, "reason": reason})
+        return st
+
+    @classmethod
     def last_green_stage(cls, state: dict) -> str | None:
         checkpoints = state.get("checkpoints") or {}
         named = [s for s in checkpoints if s in STAGES]

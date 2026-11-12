@@ -197,6 +197,11 @@ def write_artifact_confined(base: str, run_id: str, name: str, data) -> pathlib.
     return RunLedger.write_artifact_confined(base, run_id, name, data)
 
 
+def downgrade_final_status(base: str, run_id: str, reason: str, by: str) -> dict:
+    """Mark a FINISHED run's ``final_status`` UNVERIFIED (never upgrades; B10)."""
+    return RunLedger.downgrade_final_status(base, run_id, reason, by)
+
+
 def start_run(base: str, session_id: str, task_packet: dict) -> str:
     """Start a NEW run for one request in ``session_id``; return its fresh ``run_id``.
 
