@@ -54,7 +54,8 @@
   ctxstore.advance(".atlas", run, "REFINE", updates=upd)
   print("REFINE_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("CODED") or "none"))
   PY
-  ``` Because the re-dispatch re-enters CODED,
+  ```
+  Because the re-dispatch re-enters CODED,
   its **GRAPH_LOOKUP** step re-runs and the run-state graph is **recomputed** from the now-updated
   ledger + `hooks.jsonl` (reflecting this pass's failure/error events), so the coder sees the refreshed
   architectural-state DATA context, not a stale graph. Then re-run CODED → VERIFIED.

@@ -20,15 +20,20 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   Both blocks get the ref AND the rebuilt map from `checkpoint.updates(".atlas", run, <stage>)`.
   `updates` **replaces** the whole top-level key (`ctxstore.advance` does `st.update(updates)`), so
   the helper rebuilds the map from the persisted one — a bare one-entry map would **erase every
-  checkpoint recorded earlier**, including a genuinely green VERIFIED ref. The ref is an
-  unreferenced snapshot commit of the persisted `review_root` (`presnap.snapshot`: a temporary
-  index and a fixed atlas identity), so it needs **no git identity**, never reads or writes the
-  user's git config, and never moves HEAD, a branch or the index. **Never make a checkpoint any
-  other way:** an identity-needing commit or stash fails on a host without `user.name`/`user.email`,
-  and a failure raised before the advance loses the stage itself (measured: an all-green run ended
-  ⚠️ UNVERIFIED with VERIFIED never recorded). A checkpoint is rollback support only: when no ref
-  can be made the helper returns `None`, the checkpoint is omitted from `updates`, the advance
-  still happens, and the reason is recorded as a `checkpoint_skipped` event.
+  checkpoint recorded earlier**, including a genuinely green VERIFIED ref. The ref is a
+  snapshot commit of the persisted `review_root` (`presnap.snapshot`: a temporary index and a
+  fixed atlas identity), so it needs **no git identity** — it never writes the user's git config
+  and its identity never comes from it — and never moves HEAD, a branch or the index. It
+  captures tracked and untracked (not ignored) files; `git reset --hard <sha>` restores those,
+  while an untracked file created after the checkpoint survives the reset. It is reachable from
+  **no ref** (dangling): `git gc --prune` past `gc.pruneExpire` may collect it, which only
+  removes a rollback target. **Never make a checkpoint any other way:** an ordinary commit fails
+  on a host without `user.name`/`user.email`, and a failure raised before the advance loses the
+  stage itself (measured: an all-green run ended ⚠️ UNVERIFIED with VERIFIED never recorded); a
+  stash misses untracked files and is not a deterministic ref across git versions. A checkpoint
+  is rollback support only: when no ref can be made the helper returns `None`, the checkpoint is
+  omitted from `updates`, the advance still happens, and the reason is recorded as a
+  `checkpoint_skipped` event.
   `ctxstore.last_green_stage(state)` then names the **last STABLE** ref — the recorded
   `checkpoints` entry furthest along `STAGES` — so a rollback targets *that* ref, never
   `baseline_sha`.

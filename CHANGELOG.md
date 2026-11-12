@@ -20,9 +20,14 @@ ended UNVERIFIED with VERIFIED never recorded.
 - The atlas SKILL's two carriers (the VERIFIED advance and the REFINE advance) are now heredocs that
   make the ref with `checkpoint.updates` in the same process as the advance; a `None` is omitted and
   the stage is still recorded. The VERIFIED carrier re-takes `provisional_status` from
-  `merged_critic.json` and `gate_results.json` through `verdict.gate` instead of a typed placeholder
-  (unreadable evidence records UNVERIFIED). No SKILL on any host offers a raw `git commit` or
-  `git stash create` any more.
+  `.atlas/<run_id>/merged_critic.json` and `.atlas/<run_id>/gate_results.json` through
+  `verdict.gate` instead of a typed placeholder, and only when Step 4+5 stamped that evidence with
+  the CURRENT refine pass (`checkpoint.carrier_status`): stale, unstamped or unreadable evidence
+  records VERIFIED as UNVERIFIED with no checkpoint and prints `EVIDENCE_STALE`. No SKILL on any
+  host offers a raw `git commit` or `git stash create` any more; the checkpoint commit is dangling
+  (no ref), so `git gc --prune` may collect it — it is rollback support only.
+- A fence-balance contract over every rendered skill (a closing fence alone on its line) caught and
+  fixed a broken fence in the REFINE carrier.
 
 ### Fixed — `start_run` records INIT and INTENT_CAPTURED itself (B10)
 Measured on 5 of 5 live Codex runs (candidates 1521e71 and b556c26): the root called

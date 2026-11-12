@@ -377,8 +377,10 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         from scripts import checkpoint, verdict
         # The artifacts the Step 4+5 block writes before the VERIFIED carrier re-takes
         # the gate from them (their content is irrelevant here: the gate is stubbed).
-        for name in ("merged_critic.json", "gate_results.json"):
-            ctxstore.write_artifact(base, rid, name, {})
+        # gate_results.json carries Step 4+5's pass stamp for the CURRENT pass (B10).
+        ctxstore.write_artifact(base, rid, "merged_critic.json", {})
+        ctxstore.write_artifact(base, rid, "gate_results.json",
+                                {"refine_pass": ctxstore.get_refine_passes(base, rid)})
         src = (calls[stage].replace('".atlas"', repr(base))
                .replace('"$ATLAS_SESSION_ID"', repr(rid)))
         self.assertNotIn("<", src, "a placeholder survived substitution: %s" % src)
@@ -397,8 +399,6 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
             ctxstore.init_run(base, rid, dict(self.PACKET))
             for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"):
                 ctxstore.advance(base, rid, stage)
-            # pass 1's VERIFIED is RED, so it carries no checkpoint (the prose
-            # rides the VERIFIED advance "only when that status is OK").
             # pass 1's VERIFIED is RED: the SKILL's own carrier records it with no
             # checkpoint (it rides the VERIFIED advance only when the gate says OK).
             self._exec_checkpoint(calls, "VERIFIED", base, rid, "badbad1", status="UNVERIFIED")

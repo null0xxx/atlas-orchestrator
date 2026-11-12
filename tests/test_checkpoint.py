@@ -124,9 +124,62 @@ class TestMerged(unittest.TestCase):
                          {"CODED": "a" * 40, "VERIFIED": "b" * 40})
         self.assertEqual(checkpoint.merged(None, "CODED", "c" * 40), {"CODED": "c" * 40})
 
+    def test_a_non_sha_is_refused(self) -> None:
+        """Killed by: accepting any string as a checkpoint ref."""
+        for bad in ("", "HEAD", "abc", "g" * 40, "a" * 41, None, 7, "a" * 39 + "\n"):
+            with self.subTest(sha=bad), self.assertRaises(ValueError):
+                checkpoint.merged({}, "VERIFIED", bad)
+
     def test_only_the_two_carried_stages(self) -> None:
         with self.assertRaises(ValueError):
             checkpoint.merged({}, "GROUNDED", "a" * 40)
+
+
+class TestCreateReturnsOnlyAValidatedSha(unittest.TestCase):
+    def test_anything_but_a_sha_from_the_snapshot_is_none(self) -> None:
+        """Killed by: passing the snapshot's return value through unvalidated."""
+        for bad in ("", "not-a-sha", "a" * 41, b"a" * 40, 1):
+            with self.subTest(out=bad), \
+                    mock.patch("scripts.checkpoint.presnap.snapshot", return_value=bad):
+                self.assertIsNone(checkpoint.create("."))
+        with mock.patch("scripts.checkpoint.presnap.snapshot", return_value="a" * 40):
+            self.assertEqual(checkpoint.create("."), "a" * 40)
+
+
+class TestCarrierStatus(unittest.TestCase):
+    """The VERIFIED carrier's verdict (PURE). Killed by: ignoring the pass stamp,
+    accepting a non-integer stamp, or handing the gate the stamp key."""
+
+    OK_GR = {"runcheck": {"ok": True, "test_count": 1, "new_tests_collected": True},
+             "schema_errors": [], "lint_defects": [], "reqcoverage_defects": [],
+             "pathcheck_defects": [], "docs_clean": True}
+    OK_MERGED = {"verdict": "PASS", "dimensions": {}, "defects": []}
+
+    def test_the_current_pass_is_judged_by_the_gate(self) -> None:
+        self.assertEqual(checkpoint.carrier_status(
+            self.OK_MERGED, dict(self.OK_GR, refine_pass=1), 1), ("OK", ""))
+
+    def test_the_gate_sees_exactly_the_unstamped_dict(self) -> None:
+        with mock.patch("scripts.checkpoint.verdict.gate", return_value="OK") as gate:
+            checkpoint.carrier_status(self.OK_MERGED, dict(self.OK_GR, refine_pass=0), 0)
+        self.assertEqual(gate.call_args[0][1], self.OK_GR)
+
+    def test_stale_unstamped_or_malformed_is_unverified(self) -> None:
+        for gr, cur in ((dict(self.OK_GR, refine_pass=0), 1), (dict(self.OK_GR), 0),
+                        (dict(self.OK_GR, refine_pass="0"), 0),
+                        (dict(self.OK_GR, refine_pass=True), 1),
+                        (dict(self.OK_GR, refine_pass=0.0), 0), (None, 0), ([], 0)):
+            with self.subTest(gr=gr, cur=cur):
+                status, why = checkpoint.carrier_status(self.OK_MERGED, gr, cur)
+                self.assertEqual(status, "UNVERIFIED")
+                self.assertTrue(why)
+        self.assertEqual(checkpoint.carrier_status(None, dict(self.OK_GR, refine_pass=0), 0)[0],
+                         "UNVERIFIED")
+
+    def test_a_gate_error_is_unverified(self) -> None:
+        with mock.patch("scripts.checkpoint.verdict.gate", side_effect=KeyError("x")):
+            self.assertEqual(checkpoint.carrier_status(
+                self.OK_MERGED, dict(self.OK_GR, refine_pass=0), 0)[0], "UNVERIFIED")
 
 
 class TestUpdates(_Repo):
@@ -201,10 +254,14 @@ class TestCommittedSkillUsesTheHelper(unittest.TestCase):
         self.assertNotIn("<provisional_status>", _verified_block(
             (_ROOT / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8")))
 
-    def test_both_carriers_use_the_helper_on_every_host(self) -> None:
-        carriers = {"VERIFIED": re.compile(
-                        r'checkpoint\.updates\("\.atlas", run, "VERIFIED"\) if status == "OK"'),
-                    "CODED": re.compile(r'checkpoint\.updates\("\.atlas", run, "CODED"\)')}
+    def test_both_carriers_use_the_helper_inside_their_block_on_every_host(self) -> None:
+        """Checked WITHIN each carrier heredoc of every render, not as a whole-file
+        substring: the helper call and the advance it feeds sit in the same block."""
+        want = {"VERIFIED": ('upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None',
+                             'ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)',
+                             "checkpoint.carrier_status("),
+                "REFINE": ('upd = checkpoint.updates(".atlas", run, "CODED")',
+                           'ctxstore.advance(".atlas", run, "REFINE", updates=upd)')}
         renders = {"template": [], "claude": [], "codex": [], "opencode": [], "antigravity": []}
         for p in _atlas_skills():
             s = str(p)
@@ -214,24 +271,87 @@ class TestCommittedSkillUsesTheHelper(unittest.TestCase):
             renders[key].append(p.read_text(encoding="utf-8"))
         for host, texts in renders.items():
             text = "\n".join(texts)
-            for stage, pat in carriers.items():
-                with self.subTest(host=host, stage=stage):
-                    self.assertTrue(pat.search(text))
-            with self.subTest(host=host, carrier="advance"):
-                self.assertIn('ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, '
-                              'updates=upd)', text)
-                self.assertIn('ctxstore.advance(".atlas", run, "REFINE", updates=upd)', text)
+            for tag, lines in want.items():
+                with self.subTest(host=host, carrier=tag):
+                    block = _carrier_block(text, tag)
+                    for line in lines:
+                        self.assertIn(line, block)
+
+    def test_step45_stamps_its_evidence_with_the_pass_on_every_host(self) -> None:
+        """Killed by: writing gate_results.json without the pass stamp."""
+        stamped = ('ctxstore.write_artifact(".atlas", run, "gate_results.json", '
+                   'dict(gate_results, refine_pass=current_pass))')
+        for p in _atlas_skills():
+            text = p.read_text(encoding="utf-8")
+            if '"gate_results.json", ' not in text or "write_artifact" not in text:
+                continue
+            with self.subTest(path=str(p.relative_to(_ROOT))):
+                writes = [ln.strip() for ln in text.splitlines()
+                          if "write_artifact(" in ln and '"gate_results.json"' in ln]
+                self.assertEqual(writes, [stamped])
 
 
-def _verified_block(skill: str) -> str:
-    """The VERIFIED-advance heredoc body exactly as the rendered Claude SKILL has it."""
-    m = re.search(r"python3 - <<'PY'\n((?:(?!PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: VERIFIED.*?)\n\s*PY\n",
-                  skill, re.S)
+#: Every rendered skill of the three published names, plus the templates.
+def _all_skill_files():
+    yield from sorted((_ROOT / "references" / "host-sources" / "skills").glob("*.md.tmpl"))
+    yield from sorted((_ROOT / "skills").glob("atlas*/SKILL.md"))
+    for host in ("codex", "opencode"):
+        yield from sorted((_ROOT / "runtimes" / host / "skill").glob("atlas*/SKILL.md"))
+    yield from sorted((_ROOT / "dist" / "antigravity" / "skills").glob("atlas*/**/*.md"))
+
+
+def fence_problems(text: str) -> list[str]:
+    """Unbalanced or malformed backtick fences (CommonMark): a closing fence is a line
+    holding only the fence (and whitespace); an opening fence may carry an info string."""
+    problems, open_at, open_len = [], None, 0
+    for n, line in enumerate(text.splitlines(), 1):
+        m = re.match(r"^\s{0,}(`{3,})(.*)$", line)
+        if not m:
+            continue
+        ticks, rest = m.group(1), m.group(2)
+        if open_at is None:
+            if "`" in rest:
+                problems.append("%d: inline code, not a fence: %s" % (n, line.strip()))
+                continue
+            open_at, open_len = n, len(ticks)
+        elif len(ticks) >= open_len and not rest.strip():
+            open_at = None
+        else:
+            problems.append("%d: text after a closing fence (opened at %d): %s"
+                            % (n, open_at, line.strip()))
+            open_at = None
+    if open_at is not None:
+        problems.append("%d: fence never closed" % open_at)
+    return problems
+
+
+class TestCommittedFencesBalance(unittest.TestCase):
+    """Killed by: a closing fence with text after it (the REFINE carrier once read
+    "``` Because the re-dispatch ...", which renders the rest of the step as code)."""
+
+    def test_the_checker_catches_the_measured_shape(self) -> None:
+        self.assertTrue(fence_problems("  ```\n  x\n  ``` Because\n"))
+        self.assertTrue(fence_problems("```\nx\n"))
+        self.assertEqual(fence_problems("```python\nx\n```\n"), [])
+
+    def test_every_rendered_skill_has_balanced_fences(self) -> None:
+        for p in _all_skill_files():
+            with self.subTest(path=str(p.relative_to(_ROOT))):
+                self.assertEqual(fence_problems(p.read_text(encoding="utf-8")), [])
+
+def _carrier_block(skill: str, tag: str) -> str:
+    """The ``# ATLAS-CHECKPOINT-CARRIER: <tag>`` heredoc body exactly as rendered."""
+    m = re.search(r"<<'PY'\n((?:(?!\n\s*PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: %s\n.*?)\n\s*PY\n"
+                  % tag, skill, re.S)
     if not m:
-        raise AssertionError("VERIFIED carrier heredoc not found")
+        raise AssertionError("%s carrier heredoc not found" % tag)
     lines = m.group(1).splitlines()
     indent = min(len(x) - len(x.lstrip()) for x in lines if x.strip())
     return "\n".join(x[indent:] for x in lines)
+
+
+def _verified_block(skill: str) -> str:
+    return _carrier_block(skill, "VERIFIED")
 
 
 class TestRenderedVerifiedAdvanceRunsWithoutIdentity(_Repo):
@@ -239,31 +359,137 @@ class TestRenderedVerifiedAdvanceRunsWithoutIdentity(_Repo):
     identity, records VERIFIED and carries a checkpoint. Killed by: any carrier that
     makes a raw identity-needing commit before the advance."""
 
-    def _run_block(self, status: str) -> subprocess.CompletedProcess:
+    _STAMP = object()   # default: stamp with the run's CURRENT pass, as Step 4+5 does
+
+    def _setup_run(self) -> str:
         base = self.repo / ".atlas"
-        (self.repo / ".git" / "info").mkdir(exist_ok=True)
-        (self.repo / ".git" / "info" / "exclude").write_text(".atlas/\n")
-        ctxstore.start_run(str(base), "sess", dict(_PACKET))
-        ctxstore.write_artifact(str(base), "sess", "review_root", ".")
-        for stage in ("TRIAGED", "GROUNDED", "CODED"):
-            ctxstore.advance(str(base), "sess", stage)
-        (self.repo / "calc.py").write_text("def subtract(a, b):\n    return a - b\n")
-        # The artifacts the Step 4+5 block writes; the carrier re-takes the gate from them.
+        if not (base / "sessions" / "sess.json").exists():
+            (self.repo / ".git" / "info").mkdir(exist_ok=True)
+            (self.repo / ".git" / "info" / "exclude").write_text(".atlas/\n")
+            ctxstore.start_run(str(base), "sess", dict(_PACKET))
+            ctxstore.write_artifact(str(base), "sess", "review_root", ".")
+            for stage in ("TRIAGED", "GROUNDED", "CODED"):
+                ctxstore.advance(str(base), "sess", stage)
+        return str(base)
+
+    def _write_evidence(self, status: str, stamp=_STAMP) -> None:
+        """The two artifacts Step 4+5 writes, ``gate_results.json`` pass-stamped."""
+        base = self._setup_run()
         ok = status == "OK"
-        ctxstore.write_artifact(str(base), "sess", "merged_critic.json", {
+        ctxstore.write_artifact(base, "sess", "merged_critic.json", {
             "verdict": "PASS" if ok else "FAIL", "dimensions": {},
             "defects": [] if ok else [{"id": "x", "severity": "HIGH", "category": "CORRECTNESS",
                                        "location": "calc.py", "fix": "f"}]})
-        ctxstore.write_artifact(str(base), "sess", "gate_results.json", {
-            "runcheck": {"ok": True, "test_count": 1, "new_tests_collected": True},
-            "schema_errors": [], "lint_defects": [], "reqcoverage_defects": [],
-            "pathcheck_defects": [], "docs_clean": True})
-        block = _verified_block((_ROOT / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8"))
+        gr = {"runcheck": {"ok": True, "test_count": 1, "new_tests_collected": True},
+              "schema_errors": [], "lint_defects": [], "reqcoverage_defects": [],
+              "pathcheck_defects": [], "docs_clean": True}
+        if stamp is self._STAMP:
+            stamp = ctxstore.get_refine_passes(base, "sess")
+        if stamp is not None:
+            gr["refine_pass"] = stamp
+        ctxstore.write_artifact(base, "sess", "gate_results.json", gr)
+
+    def _exec_carrier(self, tag: str) -> subprocess.CompletedProcess:
+        block = _carrier_block((_ROOT / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8"),
+                               tag)
         self.assertNotIn("<", block, "the carrier must take no placeholder")
         block = block.replace("$ATLAS_SESSION_ID", "sess")
         env = dict(self.env, PYTHONSAFEPATH="1", PYTHONNOUSERSITE="1", PYTHONPATH=str(_ROOT))
-        return subprocess.run([sys.executable, "-", ], input=block, cwd=self.repo, env=env,
+        return subprocess.run([sys.executable, "-"], input=block, cwd=self.repo, env=env,
                               capture_output=True, text=True)
+
+    def _run_block(self, status: str, stamp=_STAMP) -> subprocess.CompletedProcess:
+        self._setup_run()
+        (self.repo / "calc.py").write_text("def subtract(a, b):\n    return a - b\n")
+        self._write_evidence(status, stamp)
+        return self._exec_carrier("VERIFIED")
+
+    def _last(self) -> dict:
+        p = pathlib.Path(ctxstore.run_dir(str(self.repo / ".atlas"), "sess"), "log.jsonl")
+        return json.loads(p.read_text().splitlines()[-1])
+
+    def test_evidence_from_an_earlier_pass_is_never_a_pass(self) -> None:
+        """Step 4+5 crashed or was skipped after a REFINE: the artifacts still hold pass
+        0's OK. Killed by: a carrier that ignores the stamp (it would record VERIFIED OK
+        and checkpoint a tree no lens verified)."""
+        base = self._setup_run()
+        self._write_evidence("OK")                     # pass 0, stamped 0
+        self.assertEqual(self._exec_carrier("VERIFIED").returncode, 0)
+        self.assertEqual(self._exec_carrier("REFINE").returncode, 0)
+        ctxstore.advance(base, "sess", "CODED")
+        (self.repo / "calc.py").write_text("broken, never verified\n")
+        r = self._exec_carrier("VERIFIED")             # no fresh Step 4+5
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self._last()["stage"], "VERIFIED")
+        self.assertEqual(self._last()["verdict"], "UNVERIFIED")
+        self.assertIn("EVIDENCE_STALE", r.stdout)
+        st = ctxstore.get_state(base, "sess")
+        self.assertNotEqual(st["checkpoints"].get("VERIFIED"), None)   # pass 0's, kept
+        sha0 = st["checkpoints"]["VERIFIED"]
+        self.assertNotIn("broken", _git(self.repo, "show", sha0 + ":calc.py").stdout)
+
+    def test_rerunning_step45_after_a_stale_carrier_ends_green_and_silent(self) -> None:
+        """The SKILL's EVIDENCE_STALE remedy: re-run Step 4+5, then the carrier. The
+        ledger gains one adjacent VERIFIED repeat, which every fold reads as benign."""
+        base = self._setup_run()
+        self._write_evidence("UNVERIFIED")
+        self._exec_carrier("VERIFIED")
+        self._exec_carrier("REFINE")
+        ctxstore.advance(base, "sess", "CODED")
+        self.assertIn("EVIDENCE_STALE", self._exec_carrier("VERIFIED").stdout)
+        self._write_evidence("OK")                     # Step 4+5 re-run for pass 1
+        r = self._exec_carrier("VERIFIED")
+        self.assertNotIn("EVIDENCE_STALE", r.stdout)
+        self.assertEqual(self._last()["verdict"], "OK")
+        records = [json.loads(x) for x in pathlib.Path(
+            ctxstore.run_dir(base, "sess"), "log.jsonl").read_text().splitlines()]
+        self.assertEqual(floorsynth.stale_verdict_defects(records), [])
+        merged = ctxstore.read_artifact(base, "sess", "merged_critic.json")
+        self.assertEqual(floorsynth.refine_skipped_defects(merged, records), [])
+
+    def test_unstamped_evidence_is_never_a_pass(self) -> None:
+        """Killed by: treating a missing stamp as the current pass."""
+        r = self._run_block("OK", stamp=None)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self._last()["verdict"], "UNVERIFIED")
+        self.assertNotIn("checkpoints", ctxstore.get_state(str(self.repo / ".atlas"), "sess"))
+
+    def test_a_non_integer_stamp_is_never_a_pass(self) -> None:
+        for bad in ("0", True, 0.0):
+            with self.subTest(stamp=bad):
+                self.tearDown_run()
+                r = self._run_block("OK", stamp=bad)
+                self.assertEqual(self._last()["verdict"], "UNVERIFIED", r.stderr)
+
+    def tearDown_run(self) -> None:
+        import shutil
+        shutil.rmtree(self.repo / ".atlas", ignore_errors=True)
+
+    def test_honest_two_pass_run_records_the_step45_verdict_each_pass(self) -> None:
+        """Pass 0 red, REFINE, pass 1 green: each VERIFIED carries exactly the verdict
+        Step 4+5 computed for its own pass, and only the green one a checkpoint.
+        Killed by: comparing the stamp against anything but the current pass."""
+        from scripts import verdict
+        base = self._setup_run()
+        self._write_evidence("UNVERIFIED")
+        self._exec_carrier("VERIFIED")
+        self.assertEqual(self._last()["verdict"], "UNVERIFIED")
+        self._exec_carrier("REFINE")
+        ctxstore.advance(base, "sess", "CODED")
+        (self.repo / "calc.py").write_text("def subtract(a, b):\n    return a - b\n")
+        self._write_evidence("OK")                     # pass 1, stamped 1
+        r = self._exec_carrier("VERIFIED")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        merged = ctxstore.read_artifact(base, "sess", "merged_critic.json")
+        gr = ctxstore.read_artifact(base, "sess", "gate_results.json")
+        gr.pop("refine_pass")
+        self.assertEqual(self._last()["verdict"], verdict.gate(merged, gr))
+        self.assertEqual(self._last()["verdict"], "OK")
+        st = ctxstore.get_state(base, "sess")
+        self.assertEqual(set(st["checkpoints"]), {"CODED", "VERIFIED"})
+        stages = [json.loads(x)["stage"] for x in pathlib.Path(
+            ctxstore.run_dir(base, "sess"), "log.jsonl").read_text().splitlines()]
+        self.assertEqual(stages[-4:], ["VERIFIED", "REFINE", "CODED", "VERIFIED"])
 
     def test_ok_records_verified_with_a_checkpoint(self) -> None:
         r = self._run_block("OK")
