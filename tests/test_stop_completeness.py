@@ -656,6 +656,46 @@ class TestIncompleteRuns(_Tmp):
         _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED", "OUTPUT"))
         self._assert_downgraded_once(base, run, "GROUNDED")
 
+    def test_a_skipped_init_is_not_reported_as_a_stage_order_fault(self):
+        """B10 Codex shape on 1521e71: INIT/INTENT_CAPTURED never recorded, every remaining
+        pair legal. The fold now fires (condition (d)); the notice must quote its diagnosis,
+        never call it an order problem the ledger does not have (fold M-1).
+
+        Killed by: restoring the "a legal stage order (<id>)" label."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, ("TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT"))
+        out = json.loads(self._hook().stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("mandatory stage(s) INIT, INTENT_CAPTURED were never recorded", out["reason"])
+        self.assertNotIn("no record of the mandatory", out["reason"])   # not said twice
+        self.assertNotIn("a legal stage order", out["reason"])
+        self.assertNotIn("ORCHESTRATOR ACTION", out["reason"])
+        self.assertNotIn("re-run CODED", out["reason"])                  # no rewind on a finished run
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
+    def test_a_log_gap_the_state_does_not_show_is_still_reported(self):
+        """state.json names GROUNDED missing; the log lacks INIT too (a truncated log). The log's
+        own gap must not be swallowed by the dedupe.
+
+        Killed by: dropping the missing-stage diagnosis whenever ``skipped`` is non-empty."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED", "OUTPUT"))
+        log = pathlib.Path(base, run, "log.jsonl")
+        log.write_text("".join(ln + "\n" for ln in log.read_text().splitlines() if '"INIT"' not in ln))
+        out = json.loads(self._hook().stdout)
+        self.assertIn("mandatory stage(s) GROUNDED were never recorded", out["reason"])
+        self.assertIn("no record of the mandatory stage(s) INIT, GROUNDED", out["reason"])
+
+    def test_a_finished_s10_ledger_quotes_the_diagnosis_without_its_remedy(self):
+        """Killed by: quoting the fold's whole ``fix`` (its remedy says re-run CODED → VERIFIED)."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL[:-1] + ("REFINE", "CODED", "OUTPUT"))
+        out = json.loads(self._hook().stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("post-dates the last VERIFIED", out["reason"])
+        self.assertNotIn("re-run CODED", out["reason"])
+        self.assertNotIn("ORCHESTRATOR ACTION", out["reason"])
+
     def test_a_bare_ledger_without_verified_evidence_is_downgraded(self):
         """Reviewer probe 1: seven advance calls and nothing else must not read as VERIFIED."""
         base, run = _start(self.cwd)

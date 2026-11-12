@@ -136,8 +136,9 @@ live-probe evidence that shaped dispatch-by-name). The platform facts below gove
    frontmatter (now enforced by the runtime); `elite-coder` declares `Write`/`Edit` because
    implementation needs them.
    **Every role dispatch runs in the FOREGROUND (binding, B10).** Call `Agent` for every role
-   without `run_in_background` — never `run_in_background: true` — so the role's result IS that
-   `Agent` call's own tool result. The three critics may run in parallel as three foreground `Agent` calls in ONE message. Never wait for, rely on, or act on a task notification:
+   with `run_in_background: false` set explicitly — never `run_in_background: true`, and never
+   an omitted flag, which Claude Code backgrounds (measured on Claude Code 2.1.322, headless; B10 on 1521e71) — so the
+   role's result IS that `Agent` call's own tool result. The three critics may run in parallel as three foreground `Agent` calls in ONE message. Never wait for, rely on, or act on a task notification:
    a notification is not a result, and a run that waits for one can stop before OUTPUT with every
    task already finished (measured on Claude Code 2.1.319, headless). If an `Agent` task was
    nevertheless backgrounded,
@@ -2375,7 +2376,9 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   print(json.dumps({"status": status, "missing": verdict.missing_stages(st)}))
   PY
   ```
-  If `missing` is non-empty, an earlier transition's `advance` was skipped. **Record the missing
+  If `missing` is non-empty, an earlier transition's `advance` was skipped (or its state write
+  was lost after the ledger line). When the ledger itself lacks the stage, the fold above has
+  already made the status ⚠️ UNVERIFIED (`stale-verdict` names the missing stage). **Record the missing
   mandatory key(s) only** — note them in the status — and do **NOT** re-execute the stage's work:
   re-running CODED would mutate the diff after VERIFIED and void the gate.
   **Never "repair" the gap by calling `advance` for the missing stage.** `ctxstore.advance` has one

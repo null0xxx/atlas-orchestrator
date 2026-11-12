@@ -47,6 +47,12 @@ per-invocation prefix back: Kimi CLI's `${KIMI_SKILL_DIR}` token has no Claude C
 is unbound here, so a reintroduced prefix would shadow the session's correct values with a broken
 relative path instead of reinforcing them.
 
+**Role dispatch.** Any role this skill re-dispatches (the coder at step 5s, the critics) is an
+`Agent` call with `run_in_background: false` set explicitly — never an omitted flag, which
+Claude Code backgrounds (measured on Claude Code 2.1.322, headless; B10 on 1521e71), so the
+role's result is that call's own tool result. This body may be the only instruction left after
+compaction, so the rule is restated here rather than left to `/atlas-orchestrator:atlas`.
+
 1. **Look in the current working directory only.** If there is **no `.atlas/` here, do nothing** —
    stop silently and proceed with the session normally.
 

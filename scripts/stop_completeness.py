@@ -59,8 +59,8 @@ persisted (the pre-CODE approval gate); a run at a terminal state
 claims no success (UNVERIFIED -- a cancelled run included) or is backed by its
 ledger: for the single-change machine no mandatory stage missing
 (``verdict.missing_stages``), no broken stage shape
-(``floorsynth.stale_verdict_defects``, i.e. ``fsm.legal_transition`` over the
-ledger) and the VERIFIED evidence the SKILL writes (:data:`ATLAS_VERIFIED_EVIDENCE`);
+(``floorsynth.stale_verdict_defects``: stage order, ``fsm.legal_transition`` over the
+ledger, and a mandatory stage with no record) and the VERIFIED evidence the SKILL writes (:data:`ATLAS_VERIFIED_EVIDENCE`);
 for a weave root (only for an ``atlas-weave`` invocation, or ``atlas-resume`` of a run
 marked weave -- ``machine.json`` never re-labels a plain ``/atlas`` run) at least one
 node run under ``tasks/`` holding that evidence, or the root itself holding it (the
@@ -527,11 +527,18 @@ def evaluate(invocation: dict | None, view: dict | None) -> dict:
                    ["a node run under tasks/ (or the degraded 1-node run) holding the VERIFIED "
                     "evidence %s" % ", ".join(ATLAS_VERIFIED_EVIDENCE)], terminal=True)
     skipped = verdict.missing_stages(st)
-    stale = floorsynth.stale_verdict_defects(log)
+    stale = floorsynth.stale_verdict_defects(log, diagnose=True)
     absent = [a for a in ATLAS_VERIFIED_EVIDENCE if a not in artifacts]
     if skipped or stale or absent:
         missing = ["mandatory stage(s) %s were never recorded" % ", ".join(skipped)] if skipped else []
-        missing += ["a legal stage order (%s)" % d.get("reason", d.get("id", "stale-verdict")) for d in stale]
+        # Quote the DIAGNOSIS of each fired condition only (fold M-1): the run is finished, so the
+        # fold's in-loop remedies ("re-run CODED → VERIFIED") would tell the model to rewind it.
+        # The log's missing stages are dropped only when ``skipped`` (state.json) already names
+        # every one of them; a log gap the state does not show is still reported.
+        log_seen = {r.get("stage") for r in log if isinstance(r, dict)}
+        log_gap = {s for s in MANDATORY_STAGES if s != "OUTPUT" and s not in log_seen}
+        missing += ["a consistent stage ledger (%s)" % why for cond, why in stale
+                    if not (cond == "missing" and log_gap <= set(skipped))]
         if absent:
             missing.append("the VERIFIED evidence %s" % ", ".join(absent))
         kind = "skipped-stages" if (skipped or stale) else "missing-evidence"

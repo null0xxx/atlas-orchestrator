@@ -31,8 +31,9 @@ below:
    frontmatter (now enforced by the runtime); `elite-coder` declares `Write`/`Edit` because
    implementation needs them.
    **Every role dispatch runs in the FOREGROUND (binding, B10).** Call `Agent` for every role
-   without `run_in_background` — never `run_in_background: true` — so the role's result IS that
-   `Agent` call's own tool result. The three critics may run in parallel as three foreground `Agent` calls in ONE message. Never wait for, rely on, or act on a task notification:
+   with `run_in_background: false` set explicitly — never `run_in_background: true`, and never
+   an omitted flag, which Claude Code backgrounds (measured on Claude Code 2.1.322, headless; B10 on 1521e71) — so the
+   role's result IS that `Agent` call's own tool result. The three critics may run in parallel as three foreground `Agent` calls in ONE message. Never wait for, rely on, or act on a task notification:
    a notification is not a result, and a run that waits for one can stop before OUTPUT with every
    task already finished (measured on Claude Code 2.1.319, headless). If an `Agent` task was
    nevertheless backgrounded,

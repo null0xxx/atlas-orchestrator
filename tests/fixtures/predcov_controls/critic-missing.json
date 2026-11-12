@@ -1,5 +1,5 @@
 {
-  "branch_line": 627,
+  "branch_line": 656,
   "branch_source": "if name in present:",
   "derivation": "The membership branch over CRITIC_ARTIFACTS. Both arms supply THREE loaded names, so a rule counting the list rather than matching the artifact names scores them identically; the firing arm's third name is one character off, which is what an artifact that failed to load looks like from here.",
   "emitter": "critic-missing",

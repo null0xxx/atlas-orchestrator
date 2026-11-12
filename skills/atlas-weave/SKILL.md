@@ -51,8 +51,9 @@ as `atlas` govern everything, plus the outer-loop specifics:
    node runs the **inner atlas** via `context-scout → atlas-orchestrator:context-scout`,
    `elite-coder → atlas-orchestrator:elite-coder`, the 3 critics `→ atlas-orchestrator:<lens>-critic`.
    **Every role dispatch runs in the FOREGROUND (binding, B10).** Call `Agent` for every role
-   without `run_in_background` — never `run_in_background: true` — so the role's result IS that
-   `Agent` call's own tool result. Concurrent dispatches (the ≤3 node runs of a wave, or an inner run's three critics) are several foreground `Agent` calls in ONE message. Never wait for, rely on, or act on a task notification:
+   with `run_in_background: false` set explicitly — never `run_in_background: true`, and never
+   an omitted flag, which Claude Code backgrounds (measured on Claude Code 2.1.322, headless; B10 on 1521e71) — so the
+   role's result IS that `Agent` call's own tool result. Concurrent dispatches (the ≤3 node runs of a wave, or an inner run's three critics) are several foreground `Agent` calls in ONE message. Never wait for, rely on, or act on a task notification:
    a notification is not a result, and a run that waits for one can stop before OUTPUT with every
    task already finished (measured on Claude Code 2.1.319, headless). If an `Agent` task was
    nevertheless backgrounded,

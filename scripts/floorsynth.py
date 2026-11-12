@@ -485,7 +485,7 @@ def critics_stale_defects(loaded_map, current_pass: int) -> list[dict]:
 
 # One reason string per INDEPENDENT ledger-shape failure ``stale_verdict_defects``
 # detects. They are separate constants, and the emitted ``fix`` names ONLY the
-# reasons that actually fired, because the three shapes have genuinely different
+# reasons that actually fired, because the four shapes have genuinely different
 # diagnoses and genuinely different remedies (fold M-1). Handing an honest
 # ROLLBACK-after-REFINE or a coder-timeout run "the tree may have mutated after
 # verification" would be a fabricated accusation about work nobody did: neither
@@ -498,7 +498,7 @@ _STALE_REASON_ORDERING = (
 _STALE_REASON_ADJACENCY = (
     "the ledger contains a stage pair that is not a legal transition of this "
     "machine, so the recorded trajectory is not a path the run can have taken — "
-    "reconstruct the transition that was skipped or mis-recorded"
+    "identify the transition that was skipped or mis-recorded and report it"
 )
 _STALE_REASON_REFINE_UNRESOLVED = (
     "a REFINE record post-dates the last CODED, so the refine pass the gate "
@@ -507,18 +507,36 @@ _STALE_REASON_REFINE_UNRESOLVED = (
     "re-run at all (timeout, budget spent), this is the degraded could-not-verify "
     "path and the run must end ⚠️ UNVERIFIED with budget_exhausted = True"
 )
+_STALE_REASON_MISSING = (
+    "the ledger has no record of the mandatory stage(s) %s, so the run never "
+    "recorded passing through them and its verdict does not cover the machine it "
+    "claims — report the skipped stage(s); the run ends ⚠️ UNVERIFIED"
+)
+#: Every reason above is ``<diagnosis> — <remedy>``; ``diagnose=True`` returns the diagnosis
+#: half only, for a reader (the Claude Stop hook) that judges a FINISHED run, where an in-loop
+#: remedy ("re-run CODED → VERIFIED") would be an instruction to rewind it.
+_REASON_SPLIT = " — "
+#: The shared tail of the emitted ``fix``. The tail itself names no repair (a record written to
+#: fill a gap is exactly what condition (b) exists to catch); the ordering and refine reasons
+#: keep their in-loop remedies for the in-loop reader (``scripts/verification_harness.py``).
+_STALE_FIX_TAIL = (". Recompute the verdict with this defect folded in before printing any "
+                   "status, and never back-fill a stage record with advance().")
 
 
-def stale_verdict_defects(log_records) -> list[dict]:
+def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
     """One blocking DOES-IT-RUN/CRITICAL when the ledger's stage SHAPE is broken.
 
     S10: ``ctxstore.advance`` is a permissive recorder and
     ``verdict.missing_stages`` is set-membership — order-blind — so a ledger
     reading ``[..., VERIFIED, REFINE, CODED, OUTPUT]`` (the tree mutated AFTER
-    verification) printed a stale ✅. THREE conditions, any one sufficient:
+    verification) printed a stale ✅. FOUR conditions, any one sufficient:
     (a) the last CODED record's APPEND-ORDER index exceeds the last
     VERIFIED record's; (b) any adjacent pair fails ``fsm.legal_transition``;
-    (c) the last REFINE record's index exceeds the last CODED record's.
+    (c) the last REFINE record's index exceeds the last CODED record's;
+    (d) a mandatory stage other than OUTPUT has no record at all. (d) closes the
+    B10 Codex false green on candidate 1521e71: a root that skipped INIT and
+    INTENT_CAPTURED left a ledger whose every remaining pair is legal, and
+    ``verdict.missing_stages`` at OUTPUT is a reporting rung, never a gate.
     Append-order index, NEVER a timestamp — the ledger clock is
     second-granular, so a fast honest run shares one ``ts`` across entries
     (fold T4-F2).
@@ -555,11 +573,15 @@ def stale_verdict_defects(log_records) -> list[dict]:
     the UNVERIFIED terminal. The S10 attack shape has no duplicates and still
     trips (a) and (b) after normalization.
 
-    At most ONE defect is ever returned: the three conditions share one id, one
+    At most ONE defect is ever returned: the four conditions share one id, one
     location and one remedy sentence, and differ only in the reason text, which
     names exactly the conditions that fired. A ledger tripping two of them is one
     broken ledger, not two defects — and keeping the arity at one is what lets
     every ``len(...) == 1`` pin in the matrix stay a pin.
+
+    ``diagnose=True`` returns ``[(condition, diagnosis)]`` instead — condition one of
+    ``ordering`` / ``adjacency`` / ``refine`` / ``missing``, diagnosis the reason's text before
+    its remedy — from the SAME branches, so a reader cannot drift from what fires.
 
     NON-RAISING, deliberately: it records a defect; it does not turn
     ``advance`` into a hard error — resume-after-compaction legitimately
@@ -581,17 +603,25 @@ def stale_verdict_defects(log_records) -> list[dict]:
     last_coded = max((i for i, s in enumerate(deduped) if s == "CODED"), default=-1)
     last_verified = max((i for i, s in enumerate(deduped) if s == "VERIFIED"), default=-1)
     last_refine = max((i for i, s in enumerate(deduped) if s == "REFINE"), default=-1)
-    reasons: list[str] = []
+    reasons: list[tuple[str, str]] = []
     if last_coded >= 0 and last_verified >= 0 and last_coded > last_verified:
-        reasons.append(_STALE_REASON_ORDERING)
+        reasons.append(("ordering", _STALE_REASON_ORDERING))
     if any(not fsm.legal_transition(a, b) for a, b in zip(deduped, deduped[1:])):
-        reasons.append(_STALE_REASON_ADJACENCY)
+        reasons.append(("adjacency", _STALE_REASON_ADJACENCY))
     # No ``last_refine >= 0`` guard is needed or wanted: the absent-REFINE
     # sentinel is -1 and ``last_coded`` is never below -1, so an empty or
     # pre-CODED ledger cannot satisfy this. A redundant conjunct here would be a
     # branch no mutation could kill.
     if last_refine > last_coded:
-        reasons.append(_STALE_REASON_REFINE_UNRESOLVED)
+        reasons.append(("refine", _STALE_REASON_REFINE_UNRESOLVED))
+    # (d) B10 Codex, candidate 1521e71: a root that skipped INIT/INTENT_CAPTURED left
+    # a ledger whose every adjacent pair is legal, so (a)-(c) were silent and the run
+    # printed a green. OUTPUT is excluded: the SKILL folds BEFORE advance(OUTPUT).
+    missing = [s for s in verdict.MANDATORY_STAGES if s != "OUTPUT" and s not in deduped]
+    if missing:
+        reasons.append(("missing", _STALE_REASON_MISSING % ", ".join(missing)))
+    if diagnose:
+        return [(k, r.split(_REASON_SPLIT, 1)[0]) for k, r in reasons]
     if not reasons:
         return []
     return [{
@@ -599,9 +629,8 @@ def stale_verdict_defects(log_records) -> list[dict]:
         "category": "DOES-IT-RUN",
         "severity": "CRITICAL",
         "location": ".atlas/<run_id>/log.jsonl",
-        "fix": "ORCHESTRATOR ACTION — not a coder task: " + "; also ".join(reasons)
-               + ". Recompute the verdict from the repaired ledger before printing "
-                 "any status.",
+        "fix": "ORCHESTRATOR ACTION — not a coder task: " + "; also ".join(r for _, r in reasons)
+               + _STALE_FIX_TAIL,
     }]
 
 

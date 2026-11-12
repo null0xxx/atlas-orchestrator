@@ -914,6 +914,23 @@ class TestForegroundRoleDispatch(unittest.TestCase):
                 with self.subTest(skill=rel, phrase=phrase):
                     self.assertIn(phrase, text)
 
+    def test_the_foreground_flag_is_passed_explicitly(self):
+        """B10 on candidate 1521e71 (Claude Code 2.1.322, token 20261112T121146Z-1ebf988a-claude-code):
+        an ``Agent`` call that OMITTED ``run_in_background`` was launched asynchronously
+        ("Async agent launched successfully") in failing and resume; the root waited, then
+        re-dispatched the scout with ``run_in_background: false``, leaving one host
+        dispatch with no ledger record. Every call that passed ``false`` stayed foreground.
+        Omission is the host's default, not foreground, so the rule must name the value.
+
+        Killed by: restoring "without `run_in_background`" or dropping the explicit value.
+        """
+        for rel in ("skills/atlas/SKILL.md", "skills/atlas-weave/SKILL.md", "skills/atlas-resume/SKILL.md"):
+            text = self._text(rel)
+            with self.subTest(skill=rel):
+                self.assertIn("`run_in_background: false` set explicitly", text)
+                self.assertNotIn("without `run_in_background`", text)
+                self.assertIn("an omitted flag", text)
+
     def test_hosts_without_async_role_dispatch_do_not_carry_it(self):
         for rel in ("runtimes/codex/skill/atlas/SKILL.md", "runtimes/codex/skill/atlas-weave/SKILL.md",
                     "runtimes/opencode/skill/atlas/SKILL.md", "runtimes/opencode/skill/atlas-weave/SKILL.md"):
