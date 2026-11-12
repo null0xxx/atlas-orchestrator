@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -390,11 +391,19 @@ class TestRollbackJournal(_Fixture):
             if len(writes) == 2:
                 target = os.readlink(link)
                 link.unlink()
+                # A replacement comes AFTER the original (a person or another tool acts
+                # later): let the clock pass one timestamp tick of a nanosecond-precision
+                # filesystem (0.05 s covers a jiffy at every standard HZ; a filesystem with
+                # 1-second timestamps would need more). On ext4 the new link often takes
+                # the freed inode, so this test only sometimes catches inode-only identity;
+                # test_a_same_inode_replacement_is_told_apart_by_its_change_time always does.
+                time.sleep(0.05)
                 link.symlink_to(target)  # same target string, a different link
                 raise OSError("injected: final write")
             return real_write(path, value)
         with mock.patch.object(atlasctl, "_write_json", final_fails):
-            with self.assertRaisesRegex(ValueError, "could not all be undone.*not the link"):
+            with self.assertRaisesRegex(ValueError, "could not all be undone.*not the link.*move it "
+                                        "aside.*once the path that error names is resolved"):
                 atlasctl.rollback(self.home)
         self.assertTrue(link.is_symlink())
         self.assertEqual(json.loads(self.state.read_text())["status"], "rolling-back")
@@ -405,6 +414,76 @@ class TestRollbackJournal(_Fixture):
         link = self.base / "made"
         journal.record({"op": "link", "path": str(link), "target": str(self.base)})
         link.symlink_to(self.base)
+        atlasctl._undo_journal(journal.path)
+        self.assertFalse(os.path.lexists(link))
+
+    def test_a_same_inode_replacement_is_told_apart_by_its_change_time(self):
+        """ext4 reuses a just-freed inode for the next symlink (measured 200/200), so
+        inode-only identity mistook a later same-target replacement for the link this
+        rollback made. Filesystem-independent: the recorded identity carries ctime_ns,
+        and a link whose ctime_ns differs is refused even when dev and ino match.
+
+        Killed by: recording or comparing (st_dev, st_ino) only."""
+        journal = self.journal()
+        link = self.base / "made"
+        journal.link(link, self.base)
+        (index, entry), = atlasctl._read_journal(journal.path)
+        made = os.lstat(link)
+        self.assertEqual(entry["identity"], [made.st_dev, made.st_ino, made.st_ctime_ns])
+        # forge the journal into "same inode, earlier change time" -- what a replacement on
+        # the reused inode looks like from the undo's side
+        lines = journal.path.read_text().splitlines()
+        rec = json.loads(lines[1])
+        rec["ctime_ns"] -= 1
+        journal.path.write_text("\n".join([lines[0], json.dumps(rec, sort_keys=True)]) + "\n")
+        with self.assertRaisesRegex(ValueError, "not the link this rollback made"):
+            atlasctl._undo_journal(journal.path)
+        self.assertTrue(link.is_symlink())
+
+    def test_a_link_identity_with_a_malformed_ctime_is_unreadable(self):
+        """A present ctime_ns that is not an int must not quietly fall back to (dev, ino),
+        the comparison ext4 inode reuse defeats (review probe: the undo then removed a
+        replacement). It is refused like a malformed dev or ino.
+
+        Killed by: treating a non-int ctime_ns as absent."""
+        for bad in ("123", [1], 1.5, None, True):
+            with self.subTest(ctime_ns=bad):
+                journal = self.journal()
+                link = self.base / "made"
+                index = journal.record({"op": "link", "path": str(link), "target": str(self.base)})
+                link.symlink_to(self.base)
+                made = os.lstat(link)
+                journal.record({"op": "link-identity", "index": index, "dev": made.st_dev,
+                                "ino": made.st_ino, "ctime_ns": bad})
+                with self.assertRaisesRegex(ValueError, "unreadable at line 2; nothing was undone"):
+                    atlasctl._undo_journal(journal.path)
+                self.assertTrue(link.is_symlink())
+                link.unlink()
+                journal.path.unlink()
+
+    def test_a_refused_link_undo_names_the_remedy(self):
+        """The refusal must say what lets the undo finish: the next apply or rollback re-runs
+        the same refusal until the path is moved aside.
+
+        Killed by: a refusal message that names no remedy."""
+        journal = self.journal()
+        link = self.base / "made"
+        journal.link(link, self.base)
+        lines = journal.path.read_text().splitlines()
+        rec = json.loads(lines[1])
+        rec["ctime_ns"] -= 1
+        journal.path.write_text("\n".join([lines[0], json.dumps(rec, sort_keys=True)]) + "\n")
+        with self.assertRaisesRegex(ValueError, "move it aside"):
+            atlasctl._undo_journal(journal.path)
+
+    def test_a_journal_without_ctime_compares_dev_and_ino_only(self):
+        """A journal from before ctime_ns was recorded must still undo its own link."""
+        journal = self.journal()
+        link = self.base / "made"
+        index = journal.record({"op": "link", "path": str(link), "target": str(self.base)})
+        link.symlink_to(self.base)
+        made = os.lstat(link)
+        journal.record({"op": "link-identity", "index": index, "dev": made.st_dev, "ino": made.st_ino})
         atlasctl._undo_journal(journal.path)
         self.assertFalse(os.path.lexists(link))
 
