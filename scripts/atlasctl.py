@@ -734,9 +734,11 @@ class _RollbackJournal:
     same-target replacement. The inode number alone is NOT an identity: ext4 hands the
     freed inode of a just-unlinked symlink to the next one created (measured: 200 of 200
     unlink/re-make pairs on ext4, 0 on tmpfs), so a replacement made after the unlink
-    would match it. The change time tells them apart once the clock has ticked between
-    the two creations; a replacement made inside one timestamp tick of the original is
-    indistinguishable and is treated as ours. A journal written before ``ctime_ns`` was
+    would match it. The change time tells them apart once the filesystem's timestamp has
+    ticked between the two creations; a replacement made inside one tick of the original
+    (nanoseconds to a jiffy on ext4, a whole second on a 1-second-timestamp filesystem)
+    is indistinguishable and is treated as ours. A ``ctime_ns`` that is present but not
+    an int makes the journal unreadable. A journal written before ``ctime_ns`` was
     recorded compares ``(st_dev, st_ino)`` only. (Killed between the two writes, only
     the target string identifies it.)
     An ``undone`` entry, written AFTER an undo step, names the entry it reversed, so an
@@ -814,8 +816,14 @@ def _read_journal(path: Path) -> list[tuple[int, dict[str, str]]]:
                 continue
             if op == "link-identity" and all(isinstance(entry.get(k), int)
                                              for k in ("index", "dev", "ino")):
-                identity[entry["index"]] = (entry["dev"], entry["ino"]) + (
-                    (entry["ctime_ns"],) if isinstance(entry.get("ctime_ns"), int) else ())
+                if "ctime_ns" in entry:
+                    # present but malformed is unreadable, never the weaker (dev, ino) check
+                    ctime = entry["ctime_ns"]
+                    if not isinstance(ctime, int) or isinstance(ctime, bool):
+                        raise ValueError("not a journal entry")
+                    identity[entry["index"]] = (entry["dev"], entry["ino"], ctime)
+                else:  # a journal written before ctime_ns was recorded
+                    identity[entry["index"]] = (entry["dev"], entry["ino"])
                 continue
             keys = _JOURNAL_KEYS.get(op)
             if keys is None or not all(isinstance(entry.get(key), str) for key in keys):
@@ -855,11 +863,14 @@ def _undo_journal(path: Path) -> None:
             is_ours = link.is_symlink() and os.readlink(link) == target
             if op == "link" and is_ours and "identity" in entry:
                 made = os.lstat(link)
+                # a legacy two-field identity compares (dev, ino) only
                 is_ours = ([made.st_dev, made.st_ino, made.st_ctime_ns][:len(entry["identity"])]
                            == entry["identity"])
                 if not is_ours:
                     raise ValueError("cannot undo the link %s: it is not the link this "
-                                     "rollback made (replaced since)" % link)
+                                     "rollback made (replaced, or its metadata changed, "
+                                     "since); move it aside and the next apply or "
+                                     "rollback finishes the undo" % link)
             if op == "link" and is_ours:
                 link.unlink()
             elif op == "link" and os.path.lexists(link):
@@ -1808,8 +1819,9 @@ def rollback(home: Path, workspace: Path | None = None,
             # The `rolling-back` receipt (with rollback_head and the journal) stays:
             # the next apply or rollback finishes the undo, then retries (_reconcile).
             raise ValueError("rollback failed (%s) and its changes could not all be undone: "
-                             "%s; the journal %s is kept and the next apply or rollback "
-                             "finishes undoing it" % (exc, undo_error, journal.path)) from exc
+                             "%s; the journal %s is kept; once the path that error names "
+                             "is resolved, the next apply or rollback finishes undoing it"
+                             % (exc, undo_error, journal.path)) from exc
         if isinstance(exc, AntigravityRestoreError) and isinstance(agy, dict):
             # The pre-rollback receipt is true for head_before; add the restore
             # record so nothing moved is lost.
