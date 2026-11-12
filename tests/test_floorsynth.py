@@ -855,15 +855,19 @@ class TestStaleVerdictDefects(unittest.TestCase):
         out = floorsynth.critics_stale_defects(raw, 1)
         self.assertEqual([d["id"] for d in out], ["critic-stale:security"])
 
-    def test_early_ledger_is_silent(self):
-        self.assertEqual(floorsynth.stale_verdict_defects([]), [])
-        # Honest prefixes of a live run are legal adjacents and never fire.
-        self.assertEqual(floorsynth.stale_verdict_defects(self._seq("INIT")), [])
-        self.assertEqual(
-            floorsynth.stale_verdict_defects(self._seq("INIT", "INTENT_CAPTURED")), [])
-        self.assertEqual(
-            floorsynth.stale_verdict_defects(
-                self._seq("INIT", "INTENT_CAPTURED", "CLARIFY", "TRIAGED")), [])
+    def test_early_ledger_reports_only_its_missing_stages(self):
+        # The fold is evaluated at OUTPUT (and by the Stop hook on a terminal run), where
+        # a prefix is never an honest shape: condition (d) names exactly the mandatory
+        # stages it lacks. Its pairs ARE legal adjacents, so the adjacency reason must
+        # not be invented for it (fold M-1: a wrong diagnosis on a correct RED).
+        for seq, absent in (((), "INIT, INTENT_CAPTURED, TRIAGED, GROUNDED, CODED, VERIFIED"),
+                            (("INIT",), "INTENT_CAPTURED, TRIAGED, GROUNDED, CODED, VERIFIED"),
+                            (("INIT", "INTENT_CAPTURED", "CLARIFY", "TRIAGED"),
+                             "GROUNDED, CODED, VERIFIED")):
+            out = floorsynth.stale_verdict_defects(self._seq(*seq))
+            self.assertEqual(len(out), 1, seq)
+            self.assertIn("mandatory stage(s) %s," % absent, out[0]["fix"])
+            self.assertNotIn("not a legal transition", out[0]["fix"])
 
     def test_broken_prefix_fires_even_without_coded_or_verified(self):
         # An illegal adjacency is broken at any length — the check must not
@@ -909,9 +913,12 @@ class TestStaleVerdictDefects(unittest.TestCase):
         self.assertEqual(verdict.final_status(merged, False), "UNVERIFIED")
 
     def test_tolerates_garbage(self):
-        self.assertEqual(floorsynth.stale_verdict_defects(None), [])
-        self.assertEqual(floorsynth.stale_verdict_defects([{}]), [])
-        self.assertEqual(floorsynth.stale_verdict_defects([{"stage": None}, "x", 3]), [])
+        # Never raises; garbage carries no stage, so it is reported as a ledger that
+        # recorded none of the mandatory stages -- one defect, never a crash or a green.
+        for junk in (None, [{}], [{"stage": None}, "x", 3]):
+            out = floorsynth.stale_verdict_defects(junk)
+            self.assertEqual([d["id"] for d in out], ["stale-verdict"], junk)
+            self.assertIn("mandatory stage(s) INIT,", out[0]["fix"])
 
 
 class TestStaleVerdictAtTheRealEvaluationPoint(unittest.TestCase):

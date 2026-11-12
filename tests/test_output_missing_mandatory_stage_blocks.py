@@ -1,0 +1,92 @@
+"""A ledger that skipped a mandatory stage must not print a green at OUTPUT.
+
+THE DEFECT (measured, B10 Codex on candidate 1521e71, all four fixtures). The root called
+``ctxstore.start_run`` and went straight to ``advance(..., "TRIAGED")``, never recording
+``INIT`` or ``INTENT_CAPTURED``. Every adjacent pair of the remaining ledger
+(``TRIAGED → GROUNDED → CODED → VERIFIED``) is a legal transition, so none of the three
+``stale_verdict_defects`` conditions fired, and the OUTPUT block's ``verdict.missing_stages``
+is a REPORTING rung only (``tests/test_output_missing_stage_is_reported_not_written.py``
+pins why it may never be "repaired" by ``advance``). The run printed ``✅ VERIFIED``.
+The only other reader of ``missing_stages`` is the Claude Code Stop hook
+(``scripts/stop_completeness.py``), so on every other host nothing blocked it.
+
+THE FIX pins a fourth condition on the same single ``stale-verdict`` defect: a mandatory
+stage that precedes OUTPUT is absent from the ledger. OUTPUT itself is excluded, because the
+SKILL evaluates the fold BEFORE its own ``advance(..., "OUTPUT")``.
+
+Every fixture here is truncated exactly where the SKILL calls the fold (no OUTPUT record),
+per the H6 lesson recorded in ``tests/test_v1521_regressions.py``.
+"""
+from __future__ import annotations
+
+import pathlib
+import sys
+import unittest
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts import floorsynth  # noqa: E402
+
+_HONEST = ["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"]
+
+
+def _recs(stages):
+    return [{"run_id": "r", "stage": s, "ts": "2026-11-12T11:10:30Z"} for s in stages]
+
+
+class TestSkippedMandatoryStageBlocks(unittest.TestCase):
+
+    def test_the_measured_codex_ledger_is_blocked(self):
+        """Killed by: a fold that only checks adjacency/ordering (the shipped 1521e71 shape)."""
+        got = floorsynth.stale_verdict_defects(
+            _recs(["TRIAGED", "GROUNDED", "CODED", "VERIFIED"]))
+        self.assertEqual([(d["id"], d["severity"]) for d in got],
+                         [("stale-verdict", "CRITICAL")])
+        self.assertIn("INIT", got[0]["fix"])
+        self.assertIn("INTENT_CAPTURED", got[0]["fix"])
+
+    def test_a_skipped_middle_stage_is_blocked(self):
+        """GROUNDED skipped: ``TRIAGED → CODED`` may or may not be an fsm edge; the
+        missing-stage condition must fire on its own either way, and name the stage."""
+        got = floorsynth.stale_verdict_defects(
+            _recs(["INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED"]))
+        self.assertEqual(len(got), 1)
+        self.assertIn("GROUNDED", got[0]["fix"])
+
+    def test_the_reason_names_only_the_missing_stages(self):
+        got = floorsynth.stale_verdict_defects(
+            _recs(["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"]))
+        self.assertEqual(len(got), 1)
+        self.assertIn("VERIFIED", got[0]["fix"])
+        self.assertNotIn("INTENT_CAPTURED", got[0]["fix"])
+
+
+class TestHonestLedgersStaySilent(unittest.TestCase):
+
+    def test_the_honest_single_pass_is_silent_at_the_evaluation_point(self):
+        """OUTPUT is not yet recorded when the fold runs; it must never count as missing."""
+        self.assertEqual(floorsynth.stale_verdict_defects(_recs(_HONEST)), [])
+
+    def test_the_clarify_path_is_silent(self):
+        seq = ["INIT", "INTENT_CAPTURED", "CLARIFY", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"]
+        self.assertEqual(floorsynth.stale_verdict_defects(_recs(seq)), [])
+
+    def test_the_two_pass_refine_is_silent(self):
+        seq = _HONEST + ["REFINE", "CODED", "VERIFIED"]
+        self.assertEqual(floorsynth.stale_verdict_defects(_recs(seq)), [])
+
+    def test_a_terminated_honest_run_is_silent(self):
+        self.assertEqual(floorsynth.stale_verdict_defects(_recs(_HONEST + ["OUTPUT"])), [])
+
+    def test_a_sanctioned_cancel_is_still_skipped(self):
+        """The early return for ``OUTPUT{cancelled}`` precedes every condition; a pre-CODE
+        cancel legitimately has no CODED/VERIFIED and must stay silent."""
+        recs = _recs(["INIT", "INTENT_CAPTURED", "TRIAGED"])
+        recs.append({"run_id": "r", "stage": "OUTPUT", "ts": "t", "cancelled": True})
+        self.assertEqual(floorsynth.stale_verdict_defects(recs), [])
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()

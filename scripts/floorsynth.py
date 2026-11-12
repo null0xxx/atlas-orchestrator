@@ -31,6 +31,7 @@ import json
 
 from scripts import quality, verdict
 from scripts.rubric import BLOCKING as _BLOCKING_SEV, DIMENSIONS as _DIMENSIONS
+from scripts.run_ledger import MANDATORY_STAGES as _MANDATORY_STAGES
 
 # Mandatory evidence keys that ARE defect lists: collected AND absence-checked.
 # The pre-floorsynth SKILL read these with ``ev[...]`` and died on absence.
@@ -507,6 +508,11 @@ _STALE_REASON_REFINE_UNRESOLVED = (
     "re-run at all (timeout, budget spent), this is the degraded could-not-verify "
     "path and the run must end ⚠️ UNVERIFIED with budget_exhausted = True"
 )
+_STALE_REASON_MISSING = (
+    "the ledger has no record of the mandatory stage(s) %s, so the run never "
+    "recorded passing through them and its verdict does not cover the machine it "
+    "claims — report the skipped stage(s); never call advance() to back-fill them"
+)
 
 
 def stale_verdict_defects(log_records) -> list[dict]:
@@ -515,10 +521,14 @@ def stale_verdict_defects(log_records) -> list[dict]:
     S10: ``ctxstore.advance`` is a permissive recorder and
     ``verdict.missing_stages`` is set-membership — order-blind — so a ledger
     reading ``[..., VERIFIED, REFINE, CODED, OUTPUT]`` (the tree mutated AFTER
-    verification) printed a stale ✅. THREE conditions, any one sufficient:
+    verification) printed a stale ✅. FOUR conditions, any one sufficient:
     (a) the last CODED record's APPEND-ORDER index exceeds the last
     VERIFIED record's; (b) any adjacent pair fails ``fsm.legal_transition``;
-    (c) the last REFINE record's index exceeds the last CODED record's.
+    (c) the last REFINE record's index exceeds the last CODED record's;
+    (d) a mandatory stage other than OUTPUT has no record at all. (d) closes the
+    B10 Codex false green on candidate 1521e71: a root that skipped INIT and
+    INTENT_CAPTURED left a ledger whose every remaining pair is legal, and
+    ``verdict.missing_stages`` at OUTPUT is a reporting rung, never a gate.
     Append-order index, NEVER a timestamp — the ledger clock is
     second-granular, so a fast honest run shares one ``ts`` across entries
     (fold T4-F2).
@@ -555,7 +565,7 @@ def stale_verdict_defects(log_records) -> list[dict]:
     the UNVERIFIED terminal. The S10 attack shape has no duplicates and still
     trips (a) and (b) after normalization.
 
-    At most ONE defect is ever returned: the three conditions share one id, one
+    At most ONE defect is ever returned: the four conditions share one id, one
     location and one remedy sentence, and differ only in the reason text, which
     names exactly the conditions that fired. A ledger tripping two of them is one
     broken ledger, not two defects — and keeping the arity at one is what lets
@@ -592,6 +602,12 @@ def stale_verdict_defects(log_records) -> list[dict]:
     # branch no mutation could kill.
     if last_refine > last_coded:
         reasons.append(_STALE_REASON_REFINE_UNRESOLVED)
+    # (d) B10 Codex, candidate 1521e71: a root that skipped INIT/INTENT_CAPTURED left
+    # a ledger whose every adjacent pair is legal, so (a)-(c) were silent and the run
+    # printed a green. OUTPUT is excluded: the SKILL folds BEFORE advance(OUTPUT).
+    missing = [s for s in _MANDATORY_STAGES if s != "OUTPUT" and s not in deduped]
+    if missing:
+        reasons.append(_STALE_REASON_MISSING % ", ".join(missing))
     if not reasons:
         return []
     return [{
