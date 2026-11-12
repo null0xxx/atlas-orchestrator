@@ -921,6 +921,144 @@ class TestIntentPrefixRepair(unittest.TestCase):
         RunLedger.activate_run(self.base, self.SESSION, run_id)
         self._assert_complete(run_id)
 
+    _KILL_SHAPES = ((["INIT"], []), (["INIT"], ["INIT"]),
+                    (["INIT", "INTENT_CAPTURED"], ["INIT"]))
+
+    def _killed_session_run(self, sid: str, logged, done) -> str:
+        run_id = RunLedger.start_run(self.base, sid, dict(_PACKET))
+        self._shape(run_id, logged, done)
+        return run_id
+
+    def test_activate_run_repairs_an_owned_or_adopted_atlas_run(self) -> None:
+        """Repaired: a run the activating session owns, adopts now (``adopt=True``), or
+        adopted earlier (the pointer's adoption record) -- each atlas-stamped, each kill
+        shape. Killed by: restricting the repair to owned runs (an adopter's
+        TRIAGED..VERIFIED then ends stale-verdict UNVERIFIED)."""
+        for i, (logged, done) in enumerate(self._KILL_SHAPES):
+            with self.subTest(how="owned", logged=logged, done=done):
+                run_id = self._killed_session_run("own%d" % i, logged, done)
+                RunLedger.activate_run(self.base, "own%d" % i, run_id)
+                self._assert_complete(run_id)
+            with self.subTest(how="adopt", logged=logged, done=done):
+                run_id = self._killed_session_run("theirs%d" % i, logged, done)
+                RunLedger.activate_run(self.base, "mine%d" % i, run_id, adopt=True)
+                self._assert_complete(run_id)
+        # Adopted earlier (pointer record), the kill shape found later, re-activated
+        # without adopt=: the recorded adoption counts.
+        run_id = RunLedger.start_run(self.base, "orig", dict(_PACKET))
+        RunLedger.activate_run(self.base, "adopter", run_id, adopt=True)
+        self._shape(run_id, ["INIT"], ["INIT"])
+        RunLedger.activate_run(self.base, "adopter", run_id)
+        self._assert_complete(run_id)
+
+    def test_activate_run_never_repairs_a_foreign_run_it_refuses(self) -> None:
+        """Another session's run without adoption is refused BEFORE anything is written.
+        Killed by: repairing ahead of the ownership check."""
+        run_id = self._killed_session_run("other", ["INIT"], ["INIT"])
+        d = pathlib.Path(self.base) / run_id
+        before = sorted((p.name, p.read_bytes()) for p in d.iterdir())
+        with self.assertRaises(PermissionError):
+            RunLedger.activate_run(self.base, "intruder", run_id)
+        self.assertEqual(sorted((p.name, p.read_bytes()) for p in d.iterdir()), before)
+
+    def test_activate_run_leaves_a_healthy_adopted_run_byte_identical(self) -> None:
+        run_id = RunLedger.start_run(self.base, "first", dict(_PACKET))
+        d = pathlib.Path(self.base) / run_id
+        before = sorted((p.name, p.read_bytes()) for p in d.iterdir())
+        RunLedger.activate_run(self.base, "second", run_id, adopt=True)
+        self.assertEqual(sorted((p.name, p.read_bytes()) for p in d.iterdir()), before)
+
+    def test_a_torn_non_utf8_log_tail_does_not_refuse_the_resume(self) -> None:
+        """A kill mid-append can leave undecodable bytes; the run stays resumable and the
+        torn line is skipped like any malformed line. Killed by: a strict UTF-8 read
+        (UnicodeDecodeError is a ValueError -> RESUME_REFUSED)."""
+        run_id = self._killed_session_run(self.SESSION, ["INIT"], ["INIT"])
+        with (pathlib.Path(self.base) / run_id / "log.jsonl").open("ab") as f:
+            f.write(b'{"stage": "INTENT_CAP\xff\xfe')
+        RunLedger.activate_run(self.base, self.SESSION, run_id)
+        st = RunLedger.get_state(self.base, run_id)
+        self.assertEqual(sorted(st["stages"]), ["INIT", "INTENT_CAPTURED"])
+        self.assertEqual(st["current_state"], "INTENT_CAPTURED")
+
+    def test_duplicate_logged_init_is_completed_without_another_init(self) -> None:
+        """The de-duplication clause: log [INIT, INIT] (adjacent repeat), stages {INIT}.
+        Killed by: comparing the raw log instead of its de-duplicated sequence."""
+        from scripts import ctxstore, floorsynth
+        key = self._node("dd")
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        self._shape(key, ["INIT", "INIT"], ["INIT"])
+        RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertEqual(_log_stages(self.base, key), ["INIT", "INIT", "INTENT_CAPTURED"])
+        for stage in ("TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            ctxstore.advance(self.base, key, stage)
+        self.assertEqual(floorsynth.stale_verdict_defects(_log_records(self.base, key)), [])
+
+    def test_a_failed_restore_leaves_no_undo_temp(self) -> None:
+        """Killed by: leaving ``<file>.<pid>.<ns>.undo`` behind when its replace fails."""
+        key = self._node("u1")
+        RunLedger.init_run(self.base, key, dict(_PACKET))   # pre-existing: restore path
+        d = RunLedger.resolve_run_dir(self.base, key)
+        real_replace, real_append = os.replace, RunLedger._append_log
+
+        def boom(base, run_id, entry):
+            if entry.get("stage") == "INTENT_CAPTURED":
+                raise OSError("disk full")
+            return real_append(base, run_id, entry)
+
+        def replace(src, dst):
+            if str(src).endswith(".undo"):
+                raise OSError("replace failed")
+            return real_replace(src, dst)
+        with mock.patch.object(RunLedger, "_append_log", side_effect=boom), \
+                mock.patch("scripts.run_ledger.os.replace", side_effect=replace):
+            with self.assertRaises(OSError):
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertEqual([p.name for p in d.iterdir() if p.name.endswith(".undo")], [])
+
+    def test_restore_bytes_removes_its_own_undo_temp_on_failure(self) -> None:
+        """Killed by: ``_restore_bytes`` leaving its ``.undo`` temp when the replace fails."""
+        target = pathlib.Path(self.base) / "f.txt"
+        target.write_text("old")
+        with mock.patch("scripts.run_ledger.os.replace", side_effect=OSError("no")):
+            RunLedger._restore_bytes(target, b"new")
+        self.assertEqual(sorted(p.name for p in pathlib.Path(self.base).iterdir()), ["f.txt"])
+
+    def test_node_cleanup_sweeps_an_undo_temp_restore_could_not_remove(self) -> None:
+        """Belt and braces: if the restore's own unlink of its ``.undo`` fails too, the
+        node cleanup's temp sweep removes it. Killed by: a sweep that ignores ``.undo``."""
+        key = self._node("u2")
+        RunLedger.init_run(self.base, key, dict(_PACKET))
+        d = RunLedger.resolve_run_dir(self.base, key)
+        real_replace, real_append, real_unlink = os.replace, RunLedger._append_log, pathlib.Path.unlink
+        failed = []
+
+        def boom(base, run_id, entry):
+            if entry.get("stage") == "INTENT_CAPTURED":
+                raise OSError("disk full")
+            return real_append(base, run_id, entry)
+
+        def replace(src, dst):
+            if str(src).endswith(".undo"):
+                raise OSError("replace failed")
+            return real_replace(src, dst)
+
+        def unlink(self_, missing_ok=False):
+            if self_.name.endswith(".undo") and self_ not in failed:
+                failed.append(self_)
+                raise OSError("unlink failed once")
+            return real_unlink(self_, missing_ok=missing_ok)
+        with mock.patch.object(RunLedger, "_append_log", side_effect=boom), \
+                mock.patch("scripts.run_ledger.os.replace", side_effect=replace), \
+                mock.patch.object(pathlib.Path, "unlink", unlink):
+            with self.assertRaises(OSError):
+                RunLedger.start_run(self.base, key, dict(_PACKET))
+        self.assertTrue(failed)
+        self.assertEqual([p.name for p in d.iterdir() if p.name.endswith(".undo")], [])
+
+    def test_intent_prefix_plan_is_a_pure_static_function(self) -> None:
+        plan = RunLedger._intent_prefix_plan({"stages": {}}, [{"stage": "INIT"}], now="T")
+        self.assertEqual(plan, ({"INIT": "T"}, ("INTENT_CAPTURED",)))
+
     def test_activate_run_never_repairs_a_weave_root_or_an_unstamped_run(self) -> None:
         """Only a run ``start_run`` stamped ``machine: atlas`` is repaired: a weave root
         records no atlas stage, and a pre-B10 run is left as it is.

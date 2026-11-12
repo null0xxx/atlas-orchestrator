@@ -25,8 +25,10 @@ UNVERIFIED. Recording them is now code, not model compliance, on every host.
   beyond them, a node re-dispatch completes the prefix — state brought in line with the logged
   stages, only what the log lacks recorded. A killed SESSION run is not orphaned (resume still offers
   it, owned and unfinished), so `start_run` stamps `machine` into its first state write and
-  `activate_run` repairs an owned `atlas` run the same way; weave roots, adopted and pre-B10 runs are
-  left untouched.
+  `activate_run` repairs an owned or adopted `atlas` run the same way (a foreign run it refuses is never
+  written); weave roots and pre-B10 runs are left untouched, and so is any healthy run. A torn,
+  undecodable log tail is skipped as a malformed line instead of refusing the resume. `resume.scan_runs`
+  treats a root stamped `machine: weave` as a graph run even before `machine.json` exists.
 - `ctxstore.advance(..., "INIT")` / `(..., "INTENT_CAPTURED")` on a run that already recorded that stage
   never appends a stage line, so a root still following the old prose cannot produce the illegal
   INTENT_CAPTURED → INIT adjacency: without `updates` it is a no-op (nothing is written; telemetry

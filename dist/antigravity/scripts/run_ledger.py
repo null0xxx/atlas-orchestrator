@@ -439,22 +439,32 @@ class RunLedger:
                 p.unlink(missing_ok=True)
             else:
                 tmp = p.with_name("%s.%d.%d.undo" % (p.name, os.getpid(), time.time_ns()))
-                tmp.write_bytes(data)
-                os.replace(tmp, p)
+                try:
+                    tmp.write_bytes(data)
+                    os.replace(tmp, p)
+                except OSError:
+                    tmp.unlink(missing_ok=True)
+                    raise
         except OSError:
             pass
 
     @staticmethod
     def _own_tmp_files(d: pathlib.Path) -> set[str]:
-        """This process's ``state.json`` temp files in ``d`` (``_write_state_atomic``)."""
+        """This process's temp files in ``d``: ``state.json`` ``.tmp`` (``_write_state_atomic``)
+        and ``.undo`` (``_restore_bytes``)."""
+        pid = os.getpid()
         try:
-            return {p.name for p in d.glob("state.json.%d.*.tmp" % os.getpid())}
+            return {p.name for pat in ("state.json.%d.*.tmp" % pid, "*.%d.*.undo" % pid)
+                    for p in d.glob(pat)}
         except OSError:
             return set()
 
-    @classmethod
-    def _intent_prefix_plan(cls, state: dict, log_records: list[dict]):
+    @staticmethod
+    def _intent_prefix_plan(state: dict, log_records: list[dict], now: str
+                            ) -> tuple[dict[str, str], tuple[str, ...]] | None:
         """What completing the INIT/INTENT_CAPTURED prefix needs (PURE; B10), or ``None``.
+
+        ``now`` is the timestamp for a logged stage whose record carries no ``ts``.
 
         ``transition`` appends the log line BEFORE it writes state.json, so after a hard
         kill the LOG is authoritative -- it is also what the OUTPUT floor reads -- and
@@ -472,14 +482,14 @@ class RunLedger:
         if seq != list(INTENT_CAPTURE_STAGES[:len(seq)]) or not done <= set(seq):
             return None
         ts = {r.get("stage"): r.get("ts") for r in log_records}
-        align = {x: ts.get(x) or _now() for x in seq if x not in done}
+        align = {x: ts.get(x) or now for x in seq if x not in done}
         return align, tuple(INTENT_CAPTURE_STAGES[len(seq):])
 
     @classmethod
     def _complete_intent_prefix(cls, base: str, run_id: str) -> bool:
         """Complete the run's INIT/INTENT_CAPTURED prefix (B10); True iff it wrote."""
         st = cls.get_state(base, run_id)
-        plan = cls._intent_prefix_plan(st, list(cls._iter_log_records(base, run_id)))
+        plan = cls._intent_prefix_plan(st, list(cls._iter_log_records(base, run_id)), _now())
         if not plan or not (plan[0] or plan[1]):
             return False
         align, record = plan
@@ -509,8 +519,15 @@ class RunLedger:
         run being continued, not the session's newest run. ``run_id`` is a literal
         single-component run id (a legacy run whose id equals a session id included).
         The run must be a real directory holding ``state.json``. A run owned by another
-        session is refused with ``PermissionError`` unless ``adopt`` is set; adoption is
-        recorded in the pointer only, so the run's own files stay byte-identical.
+        session is refused with ``PermissionError`` unless ``adopt`` is set (or the
+        session's pointer already records that adoption); adoption itself is recorded in
+        the pointer only.
+
+        B10 repair: for a run ``start_run`` stamped ``machine: "atlas"`` -- owned or
+        adopted -- a hard kill inside ``start_run`` may have left the INIT/INTENT_CAPTURED
+        prefix incomplete; it is completed here (``_intent_prefix_plan``'s one rule),
+        before the pointer moves. A healthy run's files stay byte-identical, as do a
+        weave root's and a pre-B10 unstamped run's; a refused run is never written.
         """
         if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
             raise ValueError("unsafe session_id: %r" % (session_id,))
@@ -539,13 +556,14 @@ class RunLedger:
         if owner != session_id and not adopt and cls.adoption(base, session_id) != (run_id, owner):
             raise PermissionError("run %r is owned by session %r, not %r"
                                   % (run_id, owner, session_id))
-        if owner == session_id and st.get("machine") == "atlas":
-            # B10: a hard kill inside start_run leaves an owned, resumable run whose
-            # INIT/INTENT_CAPTURED prefix is incomplete (the pointer never moved, but
-            # resume still offers the run). Complete it here; a complete prefix or a
-            # run past it is left byte-identical, and so is an ADOPTED run, whose files
-            # adoption promises not to touch. A weave root and a pre-B10 (unstamped)
-            # run are never repaired.
+        if st.get("machine") == "atlas":
+            # B10: a hard kill inside start_run leaves a resumable run (owned and
+            # unfinished, though the pointer never moved) whose INIT/INTENT_CAPTURED
+            # prefix is incomplete. The session reaching this line owns or adopts the
+            # run, so it completes the prefix here, under the one rule; a complete or
+            # later prefix is left byte-identical. A weave root and a pre-B10
+            # (unstamped) run are never repaired; a foreign run without adoption was
+            # refused above, before anything was written.
             cls._complete_intent_prefix(base, run_id)
         pointer.parent.mkdir(parents=True, exist_ok=True)
         data = {"session_id": session_id, "active_run_id": run_id}
@@ -625,7 +643,9 @@ class RunLedger:
         p = cls._run_dir(base, run_id) / "log.jsonl"
         if not p.exists():
             return
-        for line in p.read_text(encoding="utf-8").splitlines():
+        # errors="replace": a kill mid-append can leave a torn, undecodable tail; it is
+        # skipped as a malformed line, never a decode abort (that would RESUME_REFUSE).
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
             if not line:
                 continue
