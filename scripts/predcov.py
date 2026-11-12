@@ -135,6 +135,7 @@ EMITTERS: tuple[str, ...] = (
     "dimension-dissent",
     "critic-stale",
     "stale-verdict",
+    "refine-skipped",
     "critic-missing",
     "critic-schema",
 )
@@ -574,6 +575,26 @@ def emit_stale_verdict(records) -> bool:
     return fired("stale-verdict", defects_stale_verdict(records))
 
 
+def defects_refine_skipped(critic, records) -> list[dict]:
+    """``refine_skipped_defects``' defects for one item.
+
+    Takes the merged critic the OUTPUT block reads (``merged_critic.json``) and the
+    SAME eval-point ledger as ``stale-verdict``. Both are refused rather than
+    defaulted: ``{}`` and ``[]`` are each a guaranteed silence, so a read failure
+    substituted with either would report a skipped refine as restraint.
+    """
+    from scripts import floorsynth
+
+    merged = _require_dict("merged", critic)
+    log_records = _require_list("log_records", records)
+    return floorsynth.refine_skipped_defects(merged, log_records)
+
+
+def emit_refine_skipped(critic, records) -> bool:
+    """Did ``refine-skipped`` fire on this item?"""
+    return fired("refine-skipped", defects_refine_skipped(critic, records))
+
+
 def defects_critic_missing(artifacts) -> list[dict]:
     """``critics_missing_defects``' defects for one item.
 
@@ -613,6 +634,7 @@ ADAPTER_ARGUMENTS: dict[str, tuple[str, ...]] = {
     "dimension_dissent_defects": ("loaded_map",),
     "critics_stale_defects": ("loaded_map", "current_pass"),
     "stale_verdict_defects": ("log_records",),
+    "refine_skipped_defects": ("merged", "log_records"),
     "merge_and_validate": ("critics", "script_defects"),
 }
 
@@ -632,6 +654,7 @@ ADAPTERS: dict[str, tuple] = {
     "dimension-dissent": (emit_dimension_dissent, ("loaded_map",)),
     "critic-stale": (emit_critic_stale, ("loaded_map", "current_pass")),
     "stale-verdict": (emit_stale_verdict, ("log_records",)),
+    "refine-skipped": (emit_refine_skipped, ("merged", "log_records")),
     "critic-missing": (emit_critic_missing, ("loaded_critics",)),
     "critic-schema": (emit_critic_schema, ("critics", "script_defects")),
 }
@@ -1003,6 +1026,7 @@ def run_item_inputs(item_dir: pathlib.Path, meta: dict) -> dict:
         "loaded_critics": loaded_critics,
         "loaded_map": dict(zip(loaded_critics, critics)),
         "log_records": _read_jsonl(item_dir / "log.eval.jsonl"),
+        "merged": _read_json(item_dir / "merged_critic.json"),
     }
     if isinstance(current_pass, int) and not isinstance(current_pass, bool):
         inputs["current_pass"] = current_pass
@@ -1188,6 +1212,25 @@ def _dim_stale_verdict(inputs) -> tuple:
     return tuple(s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1])
 
 
+def _dim_refine_skipped(inputs) -> tuple:
+    """Whether a decision was due after the last VERIFIED, the ledger pass count, and the
+    (category, severity) of every coder-actionable defect -- the rule's own inputs.
+
+    The rule is not re-evaluated here: this module calls emitters only (pinned by
+    ``tests/test_predcov.py``), and a re-derivation would be another hand-copy of it.
+    """
+    from scripts import floorsynth
+
+    stages = [r.get("stage") for r in inputs["log_records"] if isinstance(r, dict)]
+    last_v = max((i for i, s in enumerate(stages) if s == "VERIFIED"), default=-1)
+    due = last_v >= 0 and "REFINE" not in stages[last_v + 1:]
+    actionable = tuple(sorted(
+        (str(d.get("category")), str(d.get("severity")))
+        for d in inputs["merged"].get("defects") or () if isinstance(d, dict)
+        and d.get("id") not in floorsynth.ORCHESTRATOR_DEFECT_IDS))
+    return (due, stages.count("REFINE"), actionable)
+
+
 def _dim_critic_missing(inputs) -> tuple:
     """Which of the three judgment artifacts loaded."""
     return tuple(sorted(inputs["loaded_critics"]))
@@ -1214,6 +1257,7 @@ DIMENSIONS = {
     "dimension-dissent": _dim_dimension_dissent,
     "critic-stale": _dim_critic_stale,
     "stale-verdict": _dim_stale_verdict,
+    "refine-skipped": _dim_refine_skipped,
     "critic-missing": _dim_critic_missing,
     "critic-schema": _dim_critic_schema,
 }
@@ -1325,8 +1369,9 @@ def recompute_delta(item_dir: pathlib.Path, inputs: dict) -> dict:
         script_defects += defects_out_of_scope(inputs["full_paths"], inputs["st"])
     basis = "partial:%s" % ",".join(basis_missing) if basis_missing else "complete"
     merged, schema_errors = merge_fold(inputs["critics"], script_defects)
-    # The OUTPUT block folds this one AFTER the merge and writes it back.
+    # The OUTPUT block folds these two AFTER the merge and writes them back.
     stale = defects_stale_verdict(inputs["log_records"])
+    stale += defects_refine_skipped(merged, inputs["log_records"])
     replayed_ids = sorted(set(_blocking_ids(merged.get("defects")))
                           | set(_blocking_ids(stale)))
     recorded_ids = _blocking_ids(recorded.get("defects"))

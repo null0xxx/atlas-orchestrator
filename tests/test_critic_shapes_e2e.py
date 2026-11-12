@@ -56,7 +56,7 @@ _VALIDATE_BLOCK = _one(
 _STEP45_BLOCK = _one(
     lambda b: "floorsynth.merge_and_validate(" in b, "Step-4+5 merge/gate")
 _REFINE_BLOCK = _one(
-    lambda b: "verdict.should_refine(" in b, "REFINE? decision")
+    lambda b: "floorsynth.refine_required(" in b, "REFINE? decision")
 _OUTPUT_BLOCK = _one(
     lambda b: "verdict.final_status(" in b, "OUTPUT final-status")
 
@@ -463,6 +463,59 @@ class TestStageOrderE2E(_RunDirMixin, unittest.TestCase):
             self._advance(root, env, stage)
         out = self._output(root, env)
         self.assertEqual(out["status"], "OK")
+
+
+class TestRefineSkippedE2E(_RunDirMixin, unittest.TestCase):
+    """B10: a root that skipped the REFINE? block and went VERIFIED → OUTPUT.
+
+    The REAL REFINE? and OUTPUT heredocs execute here. A LOW coder-actionable
+    CORRECTNESS defect is not blocking, so before the fold this run printed ✅
+    with the V7-forced pass never taken. The honest twin takes that pass, and
+    the clean ledger is the vacuity guard.
+    """
+
+    _LOW = _critic(defects=[{"id": "C1", "category": "CORRECTNESS", "severity": "LOW",
+                             "location": "a.py:1", "fix": "f"}])
+
+    def _verified(self, root, env, critic):
+        for name in _ARTIFACTS:
+            body = critic if name == "critic_correctness.json" else _CLEAN
+            proc = self._persist(root, env, name, json.dumps(body))
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+        return self._gate(root, env)
+
+    def _refine_says(self, root, env):
+        body = _REFINE_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
+        proc = subprocess.run([sys.executable, "-c", body], cwd=root, env=env,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout.strip()
+
+    def test_a_skipped_v7_pass_turns_output_red(self):
+        """Killed by: the OUTPUT fold not calling ``refine_skipped_defects``."""
+        root, env = self._make_run()
+        gate = self._verified(root, env, self._LOW)
+        self.assertEqual(gate["provisional_status"], "OK")   # LOW blocks nothing
+        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            self._advance(root, env, stage)
+        self.assertEqual(self._refine_says(root, env), "REFINE=True PASSES=0")
+        out = self._output(root, env)                       # the root went straight on
+        self.assertEqual(out["status"], "UNVERIFIED")
+        merged = json.loads((root / ".atlas" / "RUN" / "merged_critic.json").read_text())
+        self.assertIn("refine-skipped", [d["id"] for d in merged["defects"]])
+        self.assertEqual(merged["verdict"], "FAIL")
+
+    def test_the_v7_pass_taken_stays_green(self):
+        root, env = self._make_run()
+        self._verified(root, env, self._LOW)
+        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
+            self._advance(root, env, stage)
+        self._advance(root, env, "REFINE")
+        self._verified(root, env, self._LOW)                # pass-1 critics, LOW remains
+        for stage in ("CODED", "VERIFIED"):
+            self._advance(root, env, stage)
+        self.assertEqual(self._refine_says(root, env), "REFINE=False PASSES=1")
+        self.assertEqual(self._output(root, env)["status"], "OK")
 
 
 class TestS4Controls(_RunDirMixin, unittest.TestCase):

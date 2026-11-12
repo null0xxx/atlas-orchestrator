@@ -116,7 +116,7 @@ Every defect's `id` is **your own, lens-local** label: the letter `S` followed b
 numbered from `S1` in the order you emit them (`S1`, `S2`, `S3`, ...). It names *your* finding —
 it is not a category, not a rule name, and not copied from any evidence you were shown.
 **Never claim an id the orchestrator synthesizes for itself:** `evidence-incomplete`,
-`critic-schema`, `stale-verdict`, or any `critic-missing:<lens>` / `critic-stale:<lens>` /
+`critic-schema`, `stale-verdict`, `refine-skipped`, or any `critic-missing:<lens>` / `critic-stale:<lens>` /
 `dimension-dissent:<lens>`. Those ids are deliberately fenced out of the coder re-dispatch, so a
 defect wearing one is **removed from the refine loop** — claiming one deletes your own finding.
 The orchestrator rejects a critic that uses one, and a second failure costs you the whole lens.

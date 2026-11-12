@@ -15,6 +15,10 @@
   # block's residual list (which reads merged_critic.json) can show it.
   log_records = list(ctxstore._iter_log_records(".atlas", "$ATLAS_SESSION_ID"))
   stale = floorsynth.stale_verdict_defects(log_records)
+  # B10: the REFINE? decision re-taken from the SAME critic and ledger. A VERIFIED the
+  # rule says must be followed by a REFINE, and is not, is a skipped pass -- under V7 a
+  # LOW/MEDIUM correctness defect would otherwise print a green.
+  stale += floorsynth.refine_skipped_defects(merged, log_records)
   if stale:
       merged["defects"] = list(merged.get("defects", [])) + stale
       merged["verdict"] = "FAIL"

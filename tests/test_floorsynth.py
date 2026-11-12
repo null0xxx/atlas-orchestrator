@@ -198,6 +198,10 @@ def _every_synthesized_defect():
     out += floorsynth.stale_verdict_defects(
         [{"stage": s} for s in
          ("INIT", "CODED", "VERIFIED", "REFINE", "CODED", "OUTPUT")])
+    out += floorsynth.refine_skipped_defects(                          # refine-skipped
+        {"defects": [{"id": "C1", "category": "CORRECTNESS", "severity": "LOW",
+                      "location": "a.py:1", "fix": "f"}]},
+        [{"stage": s} for s in ("INIT", "CODED", "VERIFIED")])
     out += floorsynth.critics_missing_defects([])
     bad = {"dimensions": {}, "verdict": "OK",
            "defects": [{"id": "x", "category": "NOPE", "severity": "MEDIUM",
@@ -219,7 +223,7 @@ class TestFixStringAudience(unittest.TestCase):
                "dimension-dissent:correctness", "dimension-dissent:code-quality",
                "dimension-dissent:security",
                "critic-stale:correctness", "critic-stale:code-quality",
-               "critic-stale:security", "stale-verdict",
+               "critic-stale:security", "stale-verdict", "refine-skipped",
                "critic-missing:correctness", "critic-missing:code-quality",
                "critic-missing:security", "critic-schema"}
 

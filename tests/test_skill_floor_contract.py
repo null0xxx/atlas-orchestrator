@@ -677,6 +677,10 @@ class TestContradictionsResolved(unittest.TestCase):
                        + floorsynth.stale_verdict_defects(
                            [{"stage": s} for s in
                             ("INIT", "CODED", "VERIFIED", "REFINE", "CODED", "OUTPUT")])
+                       + floorsynth.refine_skipped_defects(
+                           {"defects": [{"id": "C1", "category": "SECURITY", "severity": "LOW",
+                                         "location": "l", "fix": "f"}]},
+                           [{"stage": s} for s in ("INIT", "CODED", "VERIFIED")])
                        + [d for d in schema_probe["defects"] if d["id"] == "critic-schema"])
         self.assertEqual(
             {d["id"] for d in synthesised} & floorsynth.ORCHESTRATOR_DEFECT_IDS,

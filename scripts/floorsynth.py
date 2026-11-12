@@ -136,7 +136,7 @@ CRITIC_ARTIFACTS: tuple[tuple[str, str], ...] = (
 # (SKILL.md:328) — so a fix telling the coder to "persist the critic JSON" would
 # invite the LLM under review to author gate input. These ids are never coder tasks.
 ORCHESTRATOR_DEFECT_IDS: frozenset[str] = frozenset(
-    {"evidence-incomplete", "critic-schema", "stale-verdict"}
+    {"evidence-incomplete", "critic-schema", "stale-verdict", "refine-skipped"}
     | {"critic-missing:%s" % d.lower() for _n, d in CRITIC_ARTIFACTS}
     | {"dimension-dissent:%s" % d.lower() for _n, d in CRITIC_ARTIFACTS}
     | {"critic-stale:%s" % d.lower() for _n, d in CRITIC_ARTIFACTS}
@@ -631,6 +631,108 @@ def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | l
         "location": ".atlas/<run_id>/log.jsonl",
         "fix": "ORCHESTRATOR ACTION — not a coder task: " + "; also ".join(r for _, r in reasons)
                + _STALE_FIX_TAIL,
+    }]
+
+
+# V7 rule (rubric.md, "Severity-trust caveat (V7)"): these categories force a pass at ANY severity.
+_V7_CATEGORIES: tuple[str, ...] = ("CORRECTNESS", "SECURITY")
+_REFINE_REASON_BASE = (
+    "a coder-actionable CRITICAL/HIGH defect remained with %d refine pass(es) recorded, "
+    "under the MAX_PASSES=%d cap"
+)
+_REFINE_REASON_V7 = (
+    "a coder-actionable CORRECTNESS/SECURITY defect remained with %d refine pass(es) "
+    "recorded, and V7 forces one pass at any severity"
+)
+
+
+def _refine_reasons(merged, passes: int) -> list[str]:
+    """Which REFINE? clauses fire for ``merged`` at ``passes`` (``"base"``, ``"v7"``)."""
+    actionable = {"defects": [d for d in (merged or {}).get("defects", []) or []
+                              if isinstance(d, dict)
+                              and d.get("id") not in ORCHESTRATOR_DEFECT_IDS]}
+    reasons: list[str] = []
+    if verdict.should_refine(actionable, passes):
+        reasons.append("base")
+    if passes < 1 and any(d.get("category") in _V7_CATEGORIES for d in actionable["defects"]):
+        reasons.append("v7")
+    return reasons
+
+
+def refine_required(merged, passes: int) -> bool:
+    """THE REFINE? decision (SKILL ``### REFINE?``) — the one place the rule is written.
+
+    The base rule is ``verdict.should_refine`` (a CRITICAL/HIGH defect and
+    ``passes < MAX_PASSES``); layered on top is V7 — any CORRECTNESS/SECURITY
+    defect at ANY severity forces one pass, guarded by ``passes < 1`` so the loop
+    still halts at ``MAX_PASSES``. Both read only coder-actionable defects: ids in
+    ``ORCHESTRATOR_DEFECT_IDS`` have their own remediation paths and never burn a
+    coder pass. ``passes`` MUST be the ledger count (``ctxstore.get_refine_passes``).
+
+    It lived inline in the REFINE? heredoc until B10 measured roots that never ran
+    that heredoc and typed their own ``{"refine": false}``. The heredoc now calls
+    this function, and :func:`refine_skipped_defects` calls it again at OUTPUT, so
+    the decision the run was owed and the decision checked afterwards cannot drift.
+    Pure; emits nothing.
+    """
+    return bool(_refine_reasons(merged, passes))
+
+
+def refine_skipped_defects(merged, log_records) -> list[dict]:
+    """One blocking CRITICAL when the ledger shows a refine pass the rule required was skipped.
+
+    B10 (Codex run r-20261112T111554Z-28ebd8ea945e, and Claude Code roots on the
+    failing fixture): the root skipped the REFINE? block and went VERIFIED →
+    OUTPUT with ``should_refine`` True. With a CRITICAL left, ``final_status``
+    still said UNVERIFIED; but V7 fires on a LOW/MEDIUM CORRECTNESS/SECURITY
+    defect, which ``final_status`` does not block on, so the same skip over such a
+    defect printed ✅ with the rule enforced by prose alone.
+
+    The SKILL's OUTPUT block calls this BEFORE ``final_status``, on the merged
+    critic of the last VERIFIED and the append-only ledger. The decision that was
+    due after that VERIFIED is re-taken exactly: ``passes`` is the number of
+    ``REFINE`` records (the ``ctxstore.get_refine_passes`` count), and the rule is
+    :func:`refine_required`. Silent, by construction, on every honest shape:
+
+    - a REFINE record after the last VERIFIED means the pass WAS taken (and the
+      re-verification is missing — the degraded ``budget_exhausted`` path or
+      ``stale_verdict_defects`` (c) owns that, so it is not accused of a skip);
+    - no VERIFIED record means no decision was ever due;
+    - a final ``OUTPUT{cancelled}`` record is a sanctioned exit, as in
+      ``stale_verdict_defects``;
+    - at ``MAX_PASSES`` passes, or with only orchestrator defects left, the rule
+      itself says no.
+
+    At most ONE defect; its ``fix`` names only the clause(s) that fired and
+    interpolates no critic-authored text. Orchestrator-facing (the id is in
+    ``ORCHESTRATOR_DEFECT_IDS``): the coder cannot take a pass the root skipped.
+    """
+    records = [r for r in (log_records or []) if isinstance(r, dict)]
+    if records and records[-1].get("stage") == "OUTPUT" and records[-1].get("cancelled"):
+        return []
+    stages = [r.get("stage") for r in records]
+    last_verified = max((i for i, s in enumerate(stages) if s == "VERIFIED"), default=-1)
+    if last_verified < 0 or "REFINE" in stages[last_verified + 1:]:
+        return []
+    passes = stages.count("REFINE")
+    reasons = _refine_reasons(merged, passes)
+    if not reasons:
+        return []
+    text = []
+    if "base" in reasons:
+        text.append(_REFINE_REASON_BASE % (passes, verdict.MAX_PASSES))
+    if "v7" in reasons:
+        text.append(_REFINE_REASON_V7 % passes)
+    return [{
+        "id": "refine-skipped",
+        "category": "DOES-IT-RUN",
+        "severity": "CRITICAL",
+        "location": ".atlas/<run_id>/log.jsonl",
+        "fix": "ORCHESTRATOR ACTION — not a coder task: the REFINE? decision "
+               "(floorsynth.refine_required) required a refine pass after the last "
+               "VERIFIED, and the ledger records none — " + "; also ".join(text)
+               + ". The fixes that pass owed were never attempted, so the run ends "
+               "⚠️ UNVERIFIED; never decide REFINE? by hand.",
     }]
 
 
