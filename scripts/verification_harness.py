@@ -331,6 +331,11 @@ class VerificationGate:
 
         if "log_records" in packet:
             script_defects.extend(floorsynth.stale_verdict_defects(_pkt_get(packet, "log_records")))
+        # floorsynth.refine_skipped_defects is deliberately NOT folded here. It asks whether
+        # the REFINE? decision due AFTER the last VERIFIED was taken, so it belongs to OUTPUT
+        # (the SKILL's fold and the Stop hook). This evaluator IS the VERIFIED step: the
+        # decision it would audit has not been made yet, and a ledger already carrying the
+        # current VERIFIED would accuse every run that is about to refine.
 
         # Critic validation & folding
         raw_critics = critics if critics is not None else _pkt_get(packet, "critics")
@@ -399,10 +404,11 @@ class VerificationGate:
             status = cls.gate(merged, gate_results)
 
         verdict_str = merged.get("verdict", "FAIL")
-        has_blocking = any(d.get("severity") in _BLOCKING for d in merged.get("defects", []))
 
-        # Refinement Legitimacy Law: provably halts at MAX_PASSES=2
-        should_refine = has_blocking and (passes_val < MAX_PASSES) and not budget_exhausted_val
+        # Refinement Legitimacy Law: provably halts at MAX_PASSES=2. B10: the SAME rule the
+        # SKILL's REFINE? block calls (should_refine + V7, coder-actionable defects only),
+        # never a local copy -- the copy here had neither V7 nor the orchestrator filter.
+        should_refine = floorsynth.refine_required(merged, passes_val) and not budget_exhausted_val
 
         blocking_defects = [
             d for d in merged.get("defects", [])

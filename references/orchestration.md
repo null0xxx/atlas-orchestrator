@@ -50,7 +50,7 @@ Durable state lives on disk in `ctxstore` (`.atlas/<run_id>/`): immutable intent
 
 - **CLARIFY (conditional, CMP-04).** Deterministic trigger: `validate.py` flags a missing field, or `verify_cmd`/`success_criteria`/`scope_paths` is empty (or scope is ambiguous). If triggered and interactive → one batched `AskUserQuestion` (never re-asked); headless (`-p`) → deterministic defaults recorded as assumptions. Records `clarify_resolution` + a `CLARIFY` ledger entry; skipped entirely when the packet is fully specified.
 - **Pre-CODE human gate (SAFE-1/OPS-4).** Before the coder mutates anything: interactive → `AskUserQuestion` approval on a plan preview; headless → confine the coder to an isolated git worktree/branch (off `baseline_sha`) or a throwaway sandbox — never the working tree / default branch.
-- **REFINE (conditional).** `verdict.should_refine(merged_critic, ctxstore.get_refine_passes(...))`; loops back to CODED on `True` (re-recording a `REFINE` ledger entry), hard-capped at `MAX_PASSES = 2`.
+- **REFINE (conditional).** `floorsynth.refine_required(merged_critic, ctxstore.get_refine_passes(...))` — `verdict.should_refine` plus the V7 clause (any CORRECTNESS/SECURITY defect at any severity forces one pass), over coder-actionable defects only; loops back to CODED on `True` (re-recording a `REFINE` ledger entry), hard-capped at `MAX_PASSES = 2`. OUTPUT re-takes the decision (`floorsynth.refine_skipped_defects`): a required pass the ledger never recorded is a blocking `refine-skipped`.
 
 ## Completion Invariant
 

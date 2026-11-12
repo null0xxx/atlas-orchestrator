@@ -696,6 +696,55 @@ class TestIncompleteRuns(_Tmp):
         self.assertNotIn("re-run CODED", out["reason"])
         self.assertNotIn("ORCHESTRATOR ACTION", out["reason"])
 
+    _LOW_CORRECTNESS = {"dimensions": {}, "verdict": "OK", "defects": [{
+        "id": "C1", "category": "CORRECTNESS", "severity": "LOW", "location": "a.py:1",
+        "fix": "f"}]}
+
+    def test_a_skipped_refine_pass_is_downgraded_and_blocked_once(self):
+        """B10: a root that skipped both the REFINE? block and the OUTPUT fold, and recorded
+        VERIFIED by hand over a V7-forcing LOW correctness defect. The notice quotes the
+        diagnosis only. Killed by: dropping the hook's refine_skipped_defects call."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL)
+        ctxstore.write_artifact(base, run, "merged_critic.json", self._LOW_CORRECTNESS)
+        self._assert_downgraded_once(base, run, "required a refine pass after the last VERIFIED")
+
+    def test_a_skipped_refine_notice_carries_no_remedy(self):
+        """Killed by: quoting the emitted ``fix`` instead of its diagnosis."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL)
+        ctxstore.write_artifact(base, run, "merged_critic.json", self._LOW_CORRECTNESS)
+        reason = json.loads(self._hook().stdout)["reason"]
+        self.assertIn("V7", reason)
+        self.assertNotIn("ORCHESTRATOR ACTION", reason)
+        self.assertNotIn("never decide", reason)
+
+    def test_the_refine_pass_taken_stays_silent(self):
+        """The honest twin: the V7 pass was taken and re-verified. Killed by: a hook that
+        counts passes from the whole ledger without the rule (or ignores the REFINE record)."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL[:-1] + ("REFINE", "CODED", "VERIFIED", "OUTPUT"))
+        ctxstore.write_artifact(base, run, "merged_critic.json", self._LOW_CORRECTNESS)
+        res = self._hook()
+        self.assertEqual((res.returncode, res.stdout), (0, ""))
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "VERIFIED")
+
+    def test_an_unreadable_merged_critic_is_downgraded_not_a_crash(self):
+        """FAIL-CLOSED by decision: ``merged_critic.json`` is already mandatory VERIFIED
+        evidence, and a VERIFIED the refine rule cannot be checked against is not backed.
+        The hook must not crash on it (a crash would be fail-open: exit 0, no output).
+        Killed by: treating an unreadable critic as clean, or letting the parse raise."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL)
+        pathlib.Path(base, run, "merged_critic.json").write_text("{not json", encoding="utf-8")
+        self._assert_downgraded_once(base, run, "a readable merged_critic.json")
+
+    def test_a_non_object_merged_critic_is_downgraded(self):
+        base, run = _start(self.cwd)
+        _advance_all(base, run, _FULL)
+        ctxstore.write_artifact(base, run, "merged_critic.json", ["not", "an", "object"])
+        self._assert_downgraded_once(base, run, "a readable merged_critic.json")
+
     def test_a_bare_ledger_without_verified_evidence_is_downgraded(self):
         """Reviewer probe 1: seven advance calls and nothing else must not read as VERIFIED."""
         base, run = _start(self.cwd)

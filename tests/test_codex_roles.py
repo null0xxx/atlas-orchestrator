@@ -417,10 +417,6 @@ class TestCodexInitGuardEndToEnd(unittest.TestCase):
         self.assertIn("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty", r.stdout)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 # --------------------------------------------------------------------------- B10 observability
 # Measured (B10, Codex): role children ran `--ephemeral`, so no child rollout existed and no
 # per-process acceptance proof (tool inventory, sandbox policy) was possible. The opt-in keeps
@@ -497,3 +493,7 @@ class TestRoleTranscriptOptIn(unittest.TestCase):
         for value in ("", "0", "false", "yes", "true", " 1"):
             with self.subTest(value=value):
                 self.assertIn("--ephemeral", self._argv(value))
+
+
+if __name__ == "__main__":
+    unittest.main()

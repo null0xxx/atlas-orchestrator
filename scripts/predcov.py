@@ -39,7 +39,8 @@ number, per plan §7:
     one repository, one orchestrator, one model, one afternoon. Twelve items is
     not twelve observations.
   * It CANNOT speak for a predicate the corpus hands a CONSTANT input. Eight of
-    the ten are fed one value on the recorded arm, and in every case it is the
+    the ten emitters of the Phase 1 measurement were fed one value on the recorded
+    arm (seven of the eleven since B10 added ``refine-skipped``), and in every case it is the
     non-firing value; their silence is that constant handed back, not restraint.
     Those cells render ``— (constant)``, never ``0``.
   * It CANNOT generalise past Python micro-tasks: no ``.md``, no ``.rb``/
@@ -156,8 +157,8 @@ class AdapterInputError(ValueError):
     in OPPOSITE directions: one inflates the numerator, the other reports a blind
     predicate as restraint. A degraded adapter of that kind fires 4 of 10 on every
     item and reads SUPPORTED; one that swallows its exceptions reads FALSIFIED.
-    Neither is visible in a corpus replay, because eight of the ten emitters are
-    fed a constant on the recorded arm.
+    Neither is visible in a corpus replay, because most emitters (eight of the ten
+    at Phase 1) are fed a constant on the recorded arm.
 
     Refusal is NOT a rule about emptiness. ``critics_missing_defects([])`` and
     ``empty_diff_defect("")`` fire on genuinely empty inputs and those fires are
@@ -1099,7 +1100,7 @@ ARM_INPUT_BUILDERS = {
 #: module wrote. ``runcheck`` on the same dict raises instead, which is louder but
 #: no more correct: the key is not lost, it was never part of this arm.
 #:
-#: The recorded-run arms declare all ten by construction, so nothing can be hidden
+#: The recorded-run arms declare every emitter by construction, so nothing can be hidden
 #: there. The derived arms declare only what their own source establishes, and
 #: ``tests/test_predcov.py`` pins the hazard directly rather than trusting the list.
 ARM_SUPPLIES: dict[str, tuple[str, ...]] = {
@@ -1216,8 +1217,11 @@ def _dim_refine_skipped(inputs) -> tuple:
     """Whether a decision was due after the last VERIFIED, the ledger pass count, and the
     (category, severity) of every coder-actionable defect -- the rule's own inputs.
 
-    The rule is not re-evaluated here: this module calls emitters only (pinned by
-    ``tests/test_predcov.py``), and a re-derivation would be another hand-copy of it.
+    ``floorsynth.refine_required`` is not CALLED here -- this module calls emitters only
+    (pinned by ``tests/test_predcov.py``). The ``due`` projection below does re-state
+    the emitter's own not-due test (last VERIFIED not followed by a REFINE), and the
+    orchestrator-id filter is the rule's; both are hand-copies, so a change to either in
+    ``scripts/floorsynth.py`` must be mirrored here.
     """
     from scripts import floorsynth
 
@@ -1641,7 +1645,8 @@ def evaluate_corpus(corpus_root: str = "tests/corpus") -> dict:
     """Replay the whole corpus and return the RECORD. Report only; blocks nothing.
 
     The record's shape is the RC-05 fold: ``rows`` is keyed by row id and every row
-    declares a ``kind``, so the ten ``floorsynth-emitter`` rows and the two
+    declares a ``kind``, so the ``floorsynth-emitter`` rows (one per
+    :data:`EMITTERS` member; eleven since B10) and the two
     ``runtime-observation`` rows (R1, R2) live in one table while only the former
     are the denominator. ``denominator.emitters`` is DERIVED by
     :func:`discover_emitters`, never listed by hand, so an eleventh predicate cannot
@@ -2249,7 +2254,7 @@ def render(report: dict) -> str:
     """The human report. REPORT ONLY — it prints no verdict about any run.
 
     INDENTATION IS PART OF THE CONTRACT, and it is why the form test can count rows
-    at all: the ten emitter rows are the ONLY lines this report indents. Everything
+    at all: the emitter rows (one per :data:`EMITTERS` member) are the ONLY lines this report indents. Everything
     else — the header, the separators, the pass-through bucket, the two runtime
     rows, the fail-open block and the prediction — sits at column 0. A row is
     emitted for every member of :data:`EMITTERS` whatever the corpus says, so a

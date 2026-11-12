@@ -158,6 +158,44 @@ class TestRefineSkippedBlocks(unittest.TestCase):
         self.assertEqual(quality.enforce_critic_schema(merged), [])
 
 
+class TestDiagnoseMode(unittest.TestCase):
+    """``diagnose=True`` for the Claude Stop hook, which judges a FINISHED run: the same
+    branches, diagnosis text only -- no remedy, no ORCHESTRATOR ACTION prefix."""
+
+    def test_diagnose_returns_condition_and_diagnosis_from_the_same_branches(self):
+        """Killed by: a diagnose mode that ignores which clause fired."""
+        got = floorsynth.refine_skipped_defects(
+            _merged(_d(severity="HIGH")), _recs(_ONE_PASS), diagnose=True)
+        self.assertEqual([k for k, _ in got], ["base", "v7"])
+        got = floorsynth.refine_skipped_defects(
+            _merged(_d(severity="LOW")), _recs(_ONE_PASS), diagnose=True)
+        self.assertEqual([k for k, _ in got], ["v7"])
+        self.assertIn("V7", got[0][1])
+
+    def test_diagnosis_carries_no_remedy(self):
+        """Killed by: returning the emitted ``fix`` (its remedy is an in-loop instruction)."""
+        for _k, why in floorsynth.refine_skipped_defects(
+                _merged(_d(severity="HIGH")), _recs(_ONE_PASS), diagnose=True):
+            self.assertIn("required a refine pass after the last VERIFIED", why)
+            self.assertNotIn("ORCHESTRATOR ACTION", why)
+            self.assertNotIn("never decide", why)
+            self.assertNotIn("UNVERIFIED", why)
+
+    def test_diagnose_is_silent_where_the_emitter_is(self):
+        self.assertEqual(floorsynth.refine_skipped_defects(
+            _merged(_d(severity="LOW")), _recs(_TWO_PASS), diagnose=True), [])
+        self.assertEqual(floorsynth.refine_skipped_defects(
+            _merged(_d(severity="LOW")), _recs(_ONE_PASS + ["OUTPUT"], cancelled=True),
+            diagnose=True), [])
+
+    def test_a_finished_ledger_with_its_output_record_still_fires(self):
+        """The hook reads the ledger AFTER advance(OUTPUT); the trailing OUTPUT record must not
+        hide the skip. Killed by: treating any record after VERIFIED as a taken pass."""
+        got = floorsynth.refine_skipped_defects(
+            _merged(_d()), _recs(_ONE_PASS + ["OUTPUT"]), diagnose=True)
+        self.assertEqual([k for k, _ in got], ["v7"])
+
+
 class TestHonestRunsAreUnaffected(unittest.TestCase):
     """The vacuity guards: every honest terminal shape is silent."""
 
@@ -211,10 +249,14 @@ class TestHonestRunsAreUnaffected(unittest.TestCase):
         self.assertEqual(floorsynth.refine_skipped_defects(_merged(_d()), None), [])
 
     def test_a_cancelled_ledger(self):
-        """The two sanctioned ``cancelled=True`` exits never reach a decision.
+        """A ledger ending ``OUTPUT{cancelled}`` is a sanctioned exit, as in
+        ``stale_verdict_defects``. The SKILL's two producers (pre-CODE cancel, the E-1
+        unresolvable-baseline abort) never run the OUTPUT fold, but the Stop hook reads the
+        finished ledger, so the guard is live there. This fixture is not one of those two
+        producer shapes; it isolates the guard: VERIFIED then a cancelled OUTPUT, with a
+        V7-forcing defect that would otherwise fire.
 
-        Killed by: dropping the cancelled early return (this ledger has VERIFIED, then the
-        E-1 abort on the refine pass's re-verification).
+        Killed by: dropping the cancelled early return.
         """
         recs = _recs(_ONE_PASS + ["OUTPUT"], cancelled=True)
         self.assertEqual(floorsynth.refine_skipped_defects(_merged(_d()), recs), [])

@@ -646,6 +646,11 @@ _REFINE_REASON_V7 = (
 )
 
 
+#: The Stop hook's diagnosis per fired clause (``diagnose=True``): what happened, no remedy.
+_REFINE_SKIPPED_DIAGNOSIS = ("the REFINE? rule required a refine pass after the last VERIFIED "
+                             "and the ledger records none (%s)")
+
+
 def _refine_reasons(merged, passes: int) -> list[str]:
     """Which REFINE? clauses fire for ``merged`` at ``passes`` (``"base"``, ``"v7"``)."""
     actionable = {"defects": [d for d in (merged or {}).get("defects", []) or []
@@ -678,7 +683,7 @@ def refine_required(merged, passes: int) -> bool:
     return bool(_refine_reasons(merged, passes))
 
 
-def refine_skipped_defects(merged, log_records) -> list[dict]:
+def refine_skipped_defects(merged, log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
     """One blocking CRITICAL when the ledger shows a refine pass the rule required was skipped.
 
     B10 (Codex run r-20261112T111554Z-28ebd8ea945e, and Claude Code roots on the
@@ -695,8 +700,8 @@ def refine_skipped_defects(merged, log_records) -> list[dict]:
     :func:`refine_required`. Silent, by construction, on every honest shape:
 
     - a REFINE record after the last VERIFIED means the pass WAS taken (and the
-      re-verification is missing — the degraded ``budget_exhausted`` path or
-      ``stale_verdict_defects`` (c) owns that, so it is not accused of a skip);
+      re-verification is missing — the degraded ``budget_exhausted`` path and
+      ``stale_verdict_defects`` (a)/(c) own that, so it is not accused of a skip);
     - no VERIFIED record means no decision was ever due;
     - a final ``OUTPUT{cancelled}`` record is a sanctioned exit, as in
       ``stale_verdict_defects``;
@@ -706,6 +711,12 @@ def refine_skipped_defects(merged, log_records) -> list[dict]:
     At most ONE defect; its ``fix`` names only the clause(s) that fired and
     interpolates no critic-authored text. Orchestrator-facing (the id is in
     ``ORCHESTRATOR_DEFECT_IDS``): the coder cannot take a pass the root skipped.
+
+    ``diagnose=True`` returns ``[(clause, diagnosis)]`` instead — clause ``base`` or
+    ``v7`` — from the SAME branches, with no remedy text, for the Claude Stop hook,
+    which judges a FINISHED run (as ``stale_verdict_defects(..., diagnose=True)``). A
+    trailing OUTPUT record does not hide a skip: only a REFINE after the last VERIFIED
+    counts as the pass taken.
     """
     records = [r for r in (log_records or []) if isinstance(r, dict)]
     if records and records[-1].get("stage") == "OUTPUT" and records[-1].get("cancelled"):
@@ -720,9 +731,11 @@ def refine_skipped_defects(merged, log_records) -> list[dict]:
         return []
     text = []
     if "base" in reasons:
-        text.append(_REFINE_REASON_BASE % (passes, verdict.MAX_PASSES))
+        text.append(("base", _REFINE_REASON_BASE % (passes, verdict.MAX_PASSES)))
     if "v7" in reasons:
-        text.append(_REFINE_REASON_V7 % passes)
+        text.append(("v7", _REFINE_REASON_V7 % passes))
+    if diagnose:
+        return [(k, _REFINE_SKIPPED_DIAGNOSIS % why) for k, why in text]
     return [{
         "id": "refine-skipped",
         "category": "DOES-IT-RUN",
@@ -730,7 +743,7 @@ def refine_skipped_defects(merged, log_records) -> list[dict]:
         "location": ".atlas/<run_id>/log.jsonl",
         "fix": "ORCHESTRATOR ACTION — not a coder task: the REFINE? decision "
                "(floorsynth.refine_required) required a refine pass after the last "
-               "VERIFIED, and the ledger records none — " + "; also ".join(text)
+               "VERIFIED, and the ledger records none — " + "; also ".join(w for _, w in text)
                + ". The fixes that pass owed were never attempted, so the run ends "
                "⚠️ UNVERIFIED; never decide REFINE? by hand.",
     }]

@@ -230,6 +230,11 @@ def _check_sandbox(role: str, stdout: str) -> None:
 #: per-process record of what a child was given (its tool inventory and
 #: ``turn_context.sandbox_policy``) -- ``run_role`` itself keeps only the final message -- so
 #: without it a child is unobservable. Off by default so a user's thread history is unchanged.
+#: SIDE EFFECTS of opting in, which is why it is for acceptance harnesses and operators only:
+#: every role child's rollout is persisted under ``$CODEX_HOME/sessions``, INCLUDING its full
+#: role packet (intent, diff, evidence, critic inputs) and its tool outputs, and stays there
+#: after the run; and those rollouts are ordinary Codex threads, so in the interactive lane
+#: ``codex resume --last`` can pick a role child instead of the user's own session.
 #: It changes no gate input: the flag decides only whether the host persists a transcript, and
 #: a harness must treat a missing child rollout as UNPROVEN, so a root that clears the
 #: variable can withhold evidence but never manufacture it.

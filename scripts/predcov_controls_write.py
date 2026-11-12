@@ -1,18 +1,18 @@
 """Recompute each predcov control's ``branch_line`` from its ``branch_source``.
 
-WHY THIS EXISTS. `tests/test_predcov.py` pins ten fixtures against
+WHY THIS EXISTS. `tests/test_predcov.py` pins one fixture per emitter (eleven since B10) against
 `scripts/floorsynth.py` by ABSOLUTE line number, and separately proves each
 fixture's `branch_source` text is **unique inside its function**. Those two facts
 together mean the absolute number is *derivable* — and therefore that the only
 thing the strict pin actually costs is a trap: any line-count-changing edit to
-`floorsynth.py` breaks all ten, with no command to fix them.
+`floorsynth.py` breaks every one of them, with no command to fix them.
 
 The open-defect register records the consequence. `A3` — the one item that must
 land as a single commit — carries this warning: *"A line-count-changing edit
 additionally requires regenerating the fixtures programmatically by
 `branch_source` match — never by hand."* A regeneration that must be done
 programmatically, with no program to do it, is a coupling nobody can satisfy
-safely. Editing ten JSON files by hand to chase line numbers is exactly how a pin
+safely. Editing every JSON fixture by hand to chase line numbers is exactly how a pin
 stops describing what it claims to.
 
 So this is **not a loosening of the pin** — the test still asserts the exact line,
