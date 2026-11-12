@@ -240,6 +240,26 @@ def _check_sandbox(role: str, stdout: str) -> None:
 #: variable can withhold evidence but never manufacture it.
 KEEP_TRANSCRIPT_ENV = "ATLAS_CODEX_ROLE_TRANSCRIPTS"
 
+#: Every role child is a headless worker whose contract is to RETURN its result; it must
+#: never ask the user, so it is never offered ``request_user_input``. MEASURED (B10 Codex
+#: ``unavailable`` phase on 62cba8e, codex 0.167.0-alpha.4.1): the root, started with these
+#: two switches, listed neither ``request_user_input`` nor ``request_user_input_async``
+#: (without them, run 20261112T162150Z, it listed both), while all nine children, started
+#: with neither, listed ``functions.request_user_input`` in their rollout ``world_state``. The
+#: root's ``-c`` flags never reach a child (separate process, ``--ignore-user-config``), and a
+#: root-owned /etc/codex/requirements.toml ``[feature_requirements]
+#: default_mode_request_user_input = false`` did not remove it either. Both switches, because
+#: the root evidence cannot tell them apart (it set both at once). The binary's evidence
+#: points at the TOOL switch for the inventory: the listed tool already describes itself as
+#: "only available in Plan mode" in every child and in the unflagged root, i.e. the feature
+#: (which decides whether Default mode may call it) was already off, and the tool was listed
+#: anyway; ``tools.experimental_request_user_input`` (``ToolsToml`` ->
+#: ``ExperimentalRequestUserInput``) is the remaining registration switch. The feature is
+#: pinned off as well so a changed default can never re-admit Default-mode use. UNMEASURED
+#: until a live child rollout shows the tool absent.
+NO_USER_INPUT = ("-c", "features.default_mode_request_user_input=false",
+                 "-c", "tools.experimental_request_user_input.enabled=false")
+
 
 def command(role: str, review_root: str, model: str | None = None,
             effort: str | None = None, ephemeral: bool = True) -> list[str]:
@@ -261,6 +281,7 @@ def command(role: str, review_root: str, model: str | None = None,
            "-c", "agents.enabled=false", "-c", "features.apps=false",
            "-c", "features.plugins=false", "-c", "features.multi_agent=false",
            "-c", "features.multi_agent_v2=false", "-c", "features.hooks=false",
+           *NO_USER_INPUT,
            "-c", "developer_instructions=" + json.dumps(instruction)]
     # ignore-user-config does not exclude trusted project layers. Deny every
     # project MCP server explicitly: remote writes are outside the OS sandbox.

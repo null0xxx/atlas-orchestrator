@@ -6,6 +6,28 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 
 ## Unreleased
 
+### Fixed — Codex role children are never offered `request_user_input` (B10)
+Measured on the B10 Codex `unavailable` phase at candidate 62cba8e (codex 0.167.0-alpha.4.1): the
+root, started by the harness with `-c features.default_mode_request_user_input=false -c
+tools.experimental_request_user_input.enabled=false`, listed no `request_user_input` tool, but all
+nine role children started by `scripts/codex_roles.py` listed `functions.request_user_input` in
+their rollout `world_state`. Root cause: no child argv carried either switch — the root's `-c`
+flags never reach a child (separate process, `--ignore-user-config`), and the root-owned
+/etc/codex/requirements.toml (`[feature_requirements] default_mode_request_user_input = false`)
+did not remove the tool (the listed tool already described itself as Plan-mode-only, i.e. that
+feature was already off; inferred from the binary: it governs Default-mode use, not the tool
+inventory).
+
+- `codex_roles.command` now adds `-c features.default_mode_request_user_input=false -c
+  tools.experimental_request_user_input.enabled=false` (`NO_USER_INPUT`) to every role child, right
+  after `features.hooks=false`; nothing else in the argv changes. Both are set because the root
+  evidence set both at once; the tool switch is the one the binary evidence points at.
+- `tests/test_codex_roles.py::TestRoleChildNoUserInput` pins the real argv of `command` (every role,
+  both sandboxes, ephemeral and transcript lanes, with and without model/effort), of the CLI, and the
+  argv `run_role` actually executes in the default and the `ATLAS_CODEX_ROLE_TRANSCRIPTS=1` lane:
+  each switch exactly once with value `false`, no second setting of either key, and every
+  pre-existing switch still present. UNMEASURED until a live child rollout shows the tool absent.
+
 ### Fixed — checkpoints need no git identity and never block a stage (B10)
 Measured on the B10 Codex happy run at candidate f89a1aa: the SKILL told the root to make the
 checkpoint ref with `git commit --no-verify` (or `git stash create`); the guest had no git identity,

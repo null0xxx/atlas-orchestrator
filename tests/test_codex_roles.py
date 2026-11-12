@@ -495,5 +495,115 @@ class TestRoleTranscriptOptIn(unittest.TestCase):
                 self.assertIn("--ephemeral", self._argv(value))
 
 
+class TestRoleChildNoUserInput(unittest.TestCase):
+    """Every Codex role child is a headless worker that RETURNS its result; it never asks.
+
+    Measured (B10 Codex ``unavailable`` phase on 62cba8e): the root, launched with the two
+    switches below, offered no ``request_user_input``; all nine role children, launched by
+    ``run_role`` with neither, listed ``functions.request_user_input`` in their rollout
+    ``world_state``. A root-owned ``[feature_requirements]`` pin did not remove it, and the
+    root's ``-c`` flags never reach a child (``--ignore-user-config``, separate process). The
+    literals are written out here on purpose: a test that read them from the module would
+    pass a wrong value.
+    """
+    SWITCHES = ("features.default_mode_request_user_input=false",
+                "tools.experimental_request_user_input.enabled=false")
+    #: The pre-existing child switches; the fix must leave every one of them in place.
+    EXISTING = ('approval_policy="never"', "agents.enabled=false", "features.apps=false",
+                "features.plugins=false", "features.multi_agent=false",
+                "features.multi_agent_v2=false", "features.hooks=false")
+    SANDBOX = {"read-only": codex_roles.READ_ONLY, "workspace-write": {"elite-coder"}}
+    CRITIC = TestRoleTranscriptOptIn.MSG
+    SCOUT = json.dumps({"repo_mode": "git", "relevant_files": [], "conventions": [],
+                        "constraints": [], "entry_points": [], "conflicts": [],
+                        "untrusted_excerpts": [], "index": []})
+
+    def _check(self, argv, role):
+        values = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
+        shown = [v for v in values if not v.startswith("developer_instructions=")]
+        for switch in self.SWITCHES + self.EXISTING:
+            with self.subTest(role=role, switch=switch):
+                self.assertEqual(values.count(switch), 1, shown)
+                self.assertEqual(argv.count(switch), 1, shown)
+        # No second, contradicting setting of either key (e.g. a later ``=true``).
+        for key in ("default_mode_request_user_input", "experimental_request_user_input"):
+            with self.subTest(role=role, key=key):
+                self.assertEqual(len([v for v in values if v.split("=", 1)[0].endswith(key)
+                                      or v.split("=", 1)[0].endswith(key + ".enabled")]), 1, shown)
+        sandbox = argv[argv.index("-s") + 1]
+        self.assertIn(role, self.SANDBOX[sandbox])
+        return sandbox
+
+    def test_command_carries_the_switches_for_every_role_and_sandbox(self):
+        """Killed by: dropping either switch; ``=true``; adding them only for READ_ONLY roles."""
+        seen = set()
+        for role in sorted(codex_roles.ROLES):
+            for ephemeral in (True, False):
+                for extra in ((), ("m-x", "high")):
+                    argv = codex_roles.command(role, "/tmp/review", *extra, ephemeral=ephemeral)
+                    seen.add(self._check(argv, role))
+        self.assertEqual(seen, {"read-only", "workspace-write"})
+
+    def test_cli_printed_command_carries_the_switches(self):
+        """The argv the CLI prints (no ``--packet``). Killed by: dropping either switch; ``=true``;
+        adding them only for READ_ONLY roles."""
+        import io
+        from unittest.mock import patch
+        for role in sorted(codex_roles.ROLES):
+            with self.subTest(role=role), patch("sys.stdout", new_callable=io.StringIO) as out:
+                self.assertEqual(codex_roles.main([role, "--review-root", "/tmp"]), 0)
+                self._check(json.loads(out.getvalue()), role)
+
+    def _run_role_argv(self, role, env_value):
+        from unittest.mock import patch
+        seen = []
+        message = {"planner": json.dumps({"nodes": {}}), "context-scout": self.SCOUT,
+                   "elite-coder": "STATUS: DONE"}.get(role, self.CRITIC)
+
+        def child(args, **kwargs):
+            seen.append(list(args))
+            Path(args[args.index("--output-last-message") + 1]).write_text(message)
+            stream = "".join(json.dumps(x) + "\n" for x in (
+                {"type": "thread.started", "thread_id": "t"},
+                {"type": "item.completed", "item": {
+                    "id": "c1", "type": "command_execution", "command": "ls",
+                    "aggregated_output": "", "exit_code": 0, "status": "completed"}},
+                {"type": "turn.completed", "usage": {}}))
+            return subprocess.CompletedProcess(args, 0, stream, "")
+
+        env = dict(os.environ)
+        env.pop(codex_roles.KEEP_TRANSCRIPT_ENV, None)
+        if env_value is not None:
+            env[codex_roles.KEEP_TRANSCRIPT_ENV] = env_value
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, env, clear=True), \
+                patch("scripts.codex_roles.subprocess.run", side_effect=child):
+            self.assertEqual(codex_roles.run_role(role, root, "packet", model="m-x",
+                                                  effort="high"), message)
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def test_run_role_executes_the_switches_for_every_role(self):
+        """The argv the child is actually started with, default (ephemeral) lane.
+
+        Killed by: dropping either switch; ``=true``; adding them only for READ_ONLY roles.
+        """
+        seen = set()
+        for role in sorted(codex_roles.ROLES):
+            argv = self._run_role_argv(role, None)
+            self.assertIn("--ephemeral", argv)
+            seen.add(self._check(argv, role))
+        self.assertEqual(seen, {"read-only", "workspace-write"})
+
+    def test_run_role_transcript_opt_in_keeps_the_switches(self):
+        """The opt-in transcript lane (the one the B10 kit measured) carries them too.
+
+        Killed by: tying the switches to ``ephemeral`` (e.g. emitting them only with it).
+        """
+        for role in sorted(codex_roles.ROLES):
+            argv = self._run_role_argv(role, "1")
+            self.assertNotIn("--ephemeral", argv)
+            self._check(argv, role)
+
+
 if __name__ == "__main__":
     unittest.main()
