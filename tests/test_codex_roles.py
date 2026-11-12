@@ -419,3 +419,81 @@ class TestCodexInitGuardEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --------------------------------------------------------------------------- B10 observability
+# Measured (B10, Codex): role children ran `--ephemeral`, so no child rollout existed and no
+# per-process acceptance proof (tool inventory, sandbox policy) was possible. The opt-in keeps
+# the rollout; the default is unchanged.
+
+class TestRoleTranscriptOptIn(unittest.TestCase):
+    MSG = json.dumps({"dimensions": dict.fromkeys(
+        ("CORRECTNESS", "CODE-QUALITY", "SECURITY", "TEST-ADEQUACY", "DOES-IT-RUN",
+         "REQUIREMENTS-COVERAGE"), "yes"), "defects": [], "verdict": "OK"})
+
+    def _argv(self, env_value):
+        """The argv run_role hands the child, under ``ATLAS_CODEX_ROLE_TRANSCRIPTS=env_value``."""
+        from unittest.mock import patch
+        seen = []
+
+        def child(args, **kwargs):
+            seen.append(list(args))
+            Path(args[args.index("--output-last-message") + 1]).write_text(self.MSG)
+            stream = "".join(json.dumps(x) + "\n" for x in (
+                {"type": "thread.started", "thread_id": "t"},
+                {"type": "item.completed", "item": {
+                    "id": "c1", "type": "command_execution", "command": "ls",
+                    "aggregated_output": "", "exit_code": 0, "status": "completed"}},
+                {"type": "turn.completed", "usage": {}}))
+            return subprocess.CompletedProcess(args, 0, stream, "")
+
+        env = dict(os.environ)
+        env.pop(codex_roles.KEEP_TRANSCRIPT_ENV, None)
+        if env_value is not None:
+            env[codex_roles.KEEP_TRANSCRIPT_ENV] = env_value
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, env, clear=True), \
+                patch("scripts.codex_roles.subprocess.run", side_effect=child):
+            codex_roles.run_role("security-critic", root, "packet", model="m-x", effort="high")
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def test_the_variable_name_is_the_documented_one(self):
+        self.assertEqual(codex_roles.KEEP_TRANSCRIPT_ENV, "ATLAS_CODEX_ROLE_TRANSCRIPTS")
+
+    def test_command_defaults_to_ephemeral(self):
+        """Killed by: flipping the parameter default."""
+        self.assertIn("--ephemeral", codex_roles.command("security-critic", "/tmp/r"))
+
+    def test_command_opt_out_drops_only_ephemeral(self):
+        """Killed by: dropping or reordering anything else along with the flag."""
+        for role in ("security-critic", "elite-coder"):
+            with self.subTest(role=role):
+                on = codex_roles.command(role, "/tmp/r", "m-x", "high")
+                off = codex_roles.command(role, "/tmp/r", "m-x", "high", ephemeral=False)
+                self.assertNotIn("--ephemeral", off)
+                self.assertEqual([a for a in on if a != "--ephemeral"], off)
+                self.assertEqual(on.count("--ephemeral"), 1)
+
+    def test_run_role_is_ephemeral_by_default(self):
+        """Killed by: an inverted env test (``!= "1"`` → ``== "1"``)."""
+        self.assertIn("--ephemeral", self._argv(None))
+
+    def test_run_role_opt_in_keeps_the_transcript(self):
+        """Killed by: run_role ignoring the variable."""
+        on = self._argv(None)
+        off = self._argv("1")
+        self.assertNotIn("--ephemeral", off)
+        # Nothing else changes; the temp review root (-C) and the scratch
+        # --output-last-message path differ per call, so both are normalised.
+        def norm(argv):
+            argv = list(argv)
+            for flag in ("-C", "--output-last-message"):
+                argv[argv.index(flag) + 1] = "<%s>" % flag
+            return argv
+        self.assertEqual([a for a in norm(on) if a != "--ephemeral"], norm(off))
+
+    def test_only_the_exact_value_1_opts_in(self):
+        """Killed by: a truthiness test (``"0"``/``"false"``/empty would keep transcripts)."""
+        for value in ("", "0", "false", "yes", "true", " 1"):
+            with self.subTest(value=value):
+                self.assertIn("--ephemeral", self._argv(value))

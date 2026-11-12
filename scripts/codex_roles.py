@@ -223,9 +223,25 @@ def _check_sandbox(role: str, stdout: str) -> None:
             "user namespaces) and start a new run" % (role, len(failed), failed[0]))
 
 
+#: Opt-in, read from the ENVIRONMENT of the process that calls ``run_role`` (an operator or an
+#: acceptance harness), never from the role packet, which travels on stdin as data. Exactly
+#: ``"1"`` keeps each role child's rollout under ``$CODEX_HOME/sessions`` instead of running it
+#: ``--ephemeral``; any other value, or none, keeps the default. The rollout is the only
+#: per-process record of what a child was given (its tool inventory and
+#: ``turn_context.sandbox_policy``) -- ``run_role`` itself keeps only the final message -- so
+#: without it a child is unobservable. Off by default so a user's thread history is unchanged.
+#: It changes no gate input: the flag decides only whether the host persists a transcript, and
+#: a harness must treat a missing child rollout as UNPROVEN, so a root that clears the
+#: variable can withhold evidence but never manufacture it.
+KEEP_TRANSCRIPT_ENV = "ATLAS_CODEX_ROLE_TRANSCRIPTS"
+
+
 def command(role: str, review_root: str, model: str | None = None,
-            effort: str | None = None) -> list[str]:
-    """Return a safe noninteractive invocation; packet is supplied on stdin."""
+            effort: str | None = None, ephemeral: bool = True) -> list[str]:
+    """Return a safe noninteractive invocation; packet is supplied on stdin.
+
+    ``ephemeral=False`` (see :data:`KEEP_TRANSCRIPT_ENV`) drops ``--ephemeral`` and nothing else.
+    """
     if role not in ROLES:
         raise ValueError("unknown Atlas role: %s" % role)
     role_file = ROOT / "runtimes" / "codex" / "roles" / (role + ".md")
@@ -235,8 +251,8 @@ def command(role: str, review_root: str, model: str | None = None,
         raise ValueError("Atlas Codex roles require reasoning effort medium or higher")
     sandbox = "read-only" if role in READ_ONLY else "workspace-write"
     instruction = role_file.read_text(encoding="utf-8")
-    cmd = ["codex", "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-           "-C", review_root, "-s", sandbox, "-c", "approval_policy=\"never\"",
+    cmd = ["codex", "exec", *(["--ephemeral"] if ephemeral else []), "--ignore-user-config",
+           "--ignore-rules", "--skip-git-repo-check", "-C", review_root, "-s", sandbox, "-c", "approval_policy=\"never\"",
            "-c", "agents.enabled=false", "-c", "features.apps=false",
            "-c", "features.plugins=false", "-c", "features.multi_agent=false",
            "-c", "features.multi_agent_v2=false", "-c", "features.hooks=false",
@@ -377,7 +393,8 @@ def run_role(role: str, review_root: str, packet: str, model: str | None = None,
         env.pop(name, None)
     with tempfile.TemporaryDirectory(prefix="atlas-codex-role-") as scratch:
         final = Path(scratch) / "final.txt"
-        args = command(role, str(root), model, effort)
+        args = command(role, str(root), model, effort,
+                       ephemeral=os.environ.get(KEEP_TRANSCRIPT_ENV) != "1")
         args.extend(["--json", "--output-last-message", str(final), "-"])
         proc = subprocess.run(args, input=packet, text=True, capture_output=True,
                               env=env, timeout=timeout_s, check=False)
