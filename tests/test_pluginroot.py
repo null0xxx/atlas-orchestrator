@@ -541,7 +541,9 @@ class TestCodexCoreIgnoresTheTarget(_Tmp):
 
     def test_codex_core_imports_the_plugin_gate_from_a_hostile_cwd(self):
         target = _hostile_target(self.tmp / "target")
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        # ATLAS_SESSION_ID too: `core` refuses a --run-id contradicting an exported id.
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("PYTHON") and k != "ATLAS_SESSION_ID"}
         r = subprocess.run(
             [sys.executable, "-I", str(_ROOT / "scripts" / "codex_roles.py"), "core",
              "--run-id", "r-x", "--", "-c", "from scripts import verdict; print(verdict.__file__)"],

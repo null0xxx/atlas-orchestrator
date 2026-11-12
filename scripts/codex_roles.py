@@ -4,6 +4,35 @@ This is deliberately a command builder, not a replacement orchestrator.  The
 shared Atlas ledger owns sequencing and verdicts.  Codex 0.154 plugin manifests
 do not package agents, and its registered-agent sandbox override is not proven
 enforced, so read-only roles use an OS-enforced ``codex exec`` sandbox instead.
+
+Environment bootstrap (B10, measured defect). Codex shells keep no exports between
+tool calls and Codex has no SessionStart hook, so nothing exported a run id: the
+binding told the model to "record one UUID run id", no command minted one, and every
+measured ``/atlas`` run aborted at the INIT guard with ``$ATLAS_SESSION_ID is empty``.
+``env`` is now the one place the id is created -- by code, never by the model:
+
+- The plugin root is THIS file's own install (``ROOT``), never the working
+  directory and never a receipt: ``codex plugin`` copies the plugin into its own
+  cache and Atlas registers no plugin-root receipt for Codex. The root must pass
+  ``pluginroot.validate_root`` and must not overlap the working directory or the
+  target's toplevel (the nearest ``.git`` above it, found without running git);
+  Atlas never trusts a gate the target can edit.
+- On success it prints exactly one ``ATLAS_ENV: export ...`` line
+  (``pluginroot.env_line``): ``PYTHONSAFEPATH=1``, ``PYTHONNOUSERSITE=1``,
+  ``PYTHONPATH``/``ATLAS_PLUGIN_ROOT`` pinned to the root, the ambient
+  ``PYTHONPATH`` kept as ``ATLAS_ORIG_PYTHONPATH`` (an already-recorded value wins,
+  as in ``core_env``), a fresh ``ATLAS_SESSION_ID=cx-<16 hex>`` on every call, and
+  ``ATLAS_HOST=codex``. On failure it prints ``ATLAS-PRECONDITION-FAILED: ...`` on
+  stderr, exit 2, and no env line.
+- ``PYTHONHOME`` is not in the line: an ``export`` statement can set but not unset
+  it, and it needs no help -- ``python3 -I`` already ignores every ``PYTHON*``
+  variable for the wrapper itself, and ``core_env`` drops ``PYTHONHOME`` for the
+  core child it launches.
+
+``core`` takes the run id from ``--run-id`` or, when omitted, from the exported
+``ATLAS_SESSION_ID``. It refuses (``ATLAS-PRECONDITION-FAILED``, exit 2, the core is
+never started) an empty id and an ``--run-id`` that contradicts the exported one, so
+a second id can never be minted silently inside one run.
 """
 from __future__ import annotations
 
@@ -25,6 +54,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # than silently narrowing an advanced user override.
 EFFORTS = {"medium", "high", "xhigh", "max", "ultra"}
 sys.path.insert(0, str(ROOT))
+
+from scripts import pluginroot  # noqa: E402  (stdlib-only; pinned by the line above)
+
+#: Prefix of the run id ``env`` mints (Antigravity uses ``ag-``).
+SESSION_PREFIX = "cx-"
+HOST = "codex"
 
 
 def command(role: str, review_root: str, model: str | None = None,
@@ -69,8 +104,50 @@ def core_env(run_id: str) -> dict[str, str]:
     env.pop("PYTHONHOME", None)
     env["ATLAS_ORIG_PYTHONPATH"] = env.get("ATLAS_ORIG_PYTHONPATH", env.get("PYTHONPATH", ""))
     env.update(PYTHONPATH=str(ROOT), PYTHONSAFEPATH="1", PYTHONNOUSERSITE="1",
-               ATLAS_PLUGIN_ROOT=str(ROOT), ATLAS_SESSION_ID=run_id)
+               ATLAS_PLUGIN_ROOT=str(ROOT), ATLAS_SESSION_ID=run_id, ATLAS_HOST=HOST)
     return env
+
+
+def bootstrap_env(root: str | os.PathLike = ROOT, cwd: str | os.PathLike | None = None,
+                  target_root: str | os.PathLike | None = None,
+                  environ: dict | None = None) -> str:
+    """The run's ``export ...`` line for the Codex host; raises ``PluginRootError``.
+
+    ``root`` defaults to this install. It is validated and refused when it overlaps
+    ``cwd`` (default: the current directory) or ``target_root`` (default: the
+    nearest ``.git`` at or above ``cwd``). Every call mints a fresh run id.
+    """
+    environ = os.environ if environ is None else environ
+    cwd = os.getcwd() if cwd is None else cwd
+    if target_root is None:
+        target_root = pluginroot.find_toplevel(cwd)
+    resolved = pluginroot.validate_root(root)
+    for label, other in (("working directory", cwd), ("target repository", target_root)):
+        if other and os.path.isabs(str(other)) and pluginroot.overlaps(resolved, Path(other)):
+            raise pluginroot.PluginRootError(
+                "plugin root %s overlaps the %s %s; Atlas does not review the checkout "
+                "it runs from" % (resolved, label, Path(other).resolve()))
+    orig = environ.get("ATLAS_ORIG_PYTHONPATH", environ.get("PYTHONPATH", ""))
+    return pluginroot.env_line(resolved, HOST, pluginroot.session_id(SESSION_PREFIX, None), orig)
+
+
+def core_run_id(flag: str | None, environ: dict | None = None) -> str:
+    """The run id ``core`` launches under: ``--run-id`` or the exported one (pure-ish).
+
+    Raises ``PluginRootError`` for an empty id or a flag contradicting the export.
+    """
+    environ = os.environ if environ is None else environ
+    exported = environ.get("ATLAS_SESSION_ID", "")
+    if flag and exported and flag != exported:
+        raise pluginroot.PluginRootError(
+            "--run-id %r contradicts the exported ATLAS_SESSION_ID %r; reuse the ATLAS_ENV "
+            "line of this run, never mint a second id" % (flag, exported))
+    run_id = flag or exported
+    if not run_id:
+        raise pluginroot.PluginRootError(
+            "$ATLAS_SESSION_ID is empty -- run codex_roles.py env once at INIT and begin "
+            "every shell command with the export line it prints")
+    return run_id
 
 
 def role_settings(path: str | None, role: str) -> dict[str, str]:
@@ -146,13 +223,29 @@ def run_role(role: str, review_root: str, packet: str, model: str | None = None,
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "env":
+        parser = argparse.ArgumentParser(description="print this run's ATLAS_ENV export line")
+        parser.add_argument("--target-root", help="target repository root (default: nearest .git above cwd)")
+        args = parser.parse_args(argv[1:])
+        try:
+            line = bootstrap_env(target_root=args.target_root)
+        except pluginroot.PluginRootError as exc:
+            sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % exc)
+            return 2
+        sys.stdout.write("ATLAS_ENV: %s\n" % line)
+        return 0
     if argv and argv[0] == "core":
         parser = argparse.ArgumentParser(description="run the shared Atlas Python core")
-        parser.add_argument("--run-id", required=True)
+        parser.add_argument("--run-id", help="default: the exported ATLAS_SESSION_ID")
         parser.add_argument("args", nargs=argparse.REMAINDER)
         args = parser.parse_args(argv[1:])
+        try:
+            run_id = core_run_id(args.run_id)
+        except pluginroot.PluginRootError as exc:
+            sys.stderr.write("ATLAS-PRECONDITION-FAILED: %s\n" % exc)
+            return 2
         trailing = args.args[1:] if args.args[:1] == ["--"] else args.args
-        return subprocess.run([sys.executable, *trailing], env=core_env(args.run_id), check=False).returncode
+        return subprocess.run([sys.executable, *trailing], env=core_env(run_id), check=False).returncode
     parser = argparse.ArgumentParser(description="print an isolated Codex Atlas role command")
     parser.add_argument("role", choices=sorted(ROLES))
     parser.add_argument("--review-root", required=True)

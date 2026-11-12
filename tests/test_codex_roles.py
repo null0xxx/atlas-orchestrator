@@ -1,10 +1,16 @@
 from __future__ import annotations
 import json
+import os
+import re
+import shlex
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts import codex_roles
+from scripts import codex_roles, ctxstore, hostbundle, pluginroot
 
 class TestCodexRoles(unittest.TestCase):
     def test_read_only_critic_is_os_sandboxed_and_has_no_nesting(self):
@@ -21,3 +27,230 @@ class TestCodexRoles(unittest.TestCase):
         for effort in ("none", "minimal", "low"):
             with self.subTest(effort=effort), self.assertRaisesRegex(ValueError, "medium or higher"):
                 codex_roles.command("elite-coder", "/tmp/r", effort=effort)
+
+
+# --------------------------------------------------------------------------- B10 bootstrap
+# Measured defect (Codex CLI, candidate dd27652): every /atlas run aborted at INIT with
+# "$ATLAS_SESSION_ID is empty" because the binding told the model to record a UUID run id
+# and no command minted one. `codex_roles.py env` now mints it, in code.
+
+_REPO = Path(__file__).resolve().parents[1]
+_SCRIPT = _REPO / "scripts" / "codex_roles.py"
+_ENV_RE = re.compile(r"\AATLAS_ENV: (export .+)\n\Z")
+
+
+def _fake_root(base: Path, name: str = "plugin root") -> Path:
+    """A minimal directory pluginroot.validate_root accepts (the space tests quoting)."""
+    root = base / name
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "__init__.py").write_text("")
+    (root / "scripts" / "verdict.py").write_text("")
+    (root / ".claude-plugin").mkdir()
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "atlas-orchestrator"}))
+    return root
+
+
+def _parse_export(line: str) -> dict[str, str]:
+    words = shlex.split(line)
+    if words[0] != "export":
+        raise AssertionError(line)
+    return dict(w.split("=", 1) for w in words[1:])
+
+
+def _clean_env() -> dict[str, str]:
+    """The caller's env without any PYTHON* or ATLAS_* value (a fresh Codex shell)."""
+    return {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "ATLAS_"))}
+
+
+class TestCodexEnvBootstrap(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name).resolve()
+        self.root = _fake_root(self.tmp)
+        self.target = self.tmp / "target"
+        (self.target / ".git").mkdir(parents=True)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_success_line_shape_and_quoting(self):
+        line = codex_roles.bootstrap_env(self.root, cwd=self.target,
+                                         environ={"PYTHONPATH": "/target's own"})
+        self.assertTrue(line.startswith("export PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1 "), line)
+        env = _parse_export(line)
+        self.assertEqual(list(env), ["PYTHONSAFEPATH", "PYTHONNOUSERSITE", "PYTHONPATH",
+                                     "ATLAS_PLUGIN_ROOT", "ATLAS_ORIG_PYTHONPATH",
+                                     "ATLAS_SESSION_ID", "ATLAS_HOST"])
+        self.assertEqual(env["PYTHONPATH"], str(self.root))
+        self.assertEqual(env["ATLAS_PLUGIN_ROOT"], str(self.root))
+        self.assertEqual(env["ATLAS_ORIG_PYTHONPATH"], "/target's own")
+        self.assertEqual(env["ATLAS_HOST"], "codex")
+        self.assertRegex(env["ATLAS_SESSION_ID"], r"\Acx-[0-9a-f]{16}\Z")
+        self.assertTrue(ctxstore.valid_run_id(env["ATLAS_SESSION_ID"]))
+
+    def test_already_recorded_orig_pythonpath_wins(self):
+        line = codex_roles.bootstrap_env(self.root, cwd=self.target, environ={
+            "PYTHONPATH": str(self.root), "ATLAS_ORIG_PYTHONPATH": "/orig"})
+        self.assertEqual(_parse_export(line)["ATLAS_ORIG_PYTHONPATH"], "/orig")
+
+    def test_each_call_mints_a_fresh_id(self):
+        ids = {_parse_export(codex_roles.bootstrap_env(self.root, cwd=self.target, environ={}))
+               ["ATLAS_SESSION_ID"] for _ in range(5)}
+        self.assertEqual(len(ids), 5)
+
+    def test_root_overlapping_cwd_or_target_is_refused(self):
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "overlaps the working directory"):
+            codex_roles.bootstrap_env(self.root, cwd=self.root / "scripts", environ={})
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "overlaps the target repository"):
+            codex_roles.bootstrap_env(self.root, cwd=self.target, target_root=self.tmp, environ={})
+        # Default target root: the nearest .git above cwd, found without running git.
+        (self.tmp / "elsewhere").mkdir()
+        (self.tmp / ".git").mkdir()
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "overlaps the target repository"):
+            codex_roles.bootstrap_env(self.root, cwd=self.tmp / "elsewhere", environ={})
+
+    def test_invalid_root_is_refused(self):
+        (self.root / "scripts" / "verdict.py").unlink()
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "lacks scripts/verdict.py"):
+            codex_roles.bootstrap_env(self.root, cwd=self.target, environ={})
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "not absolute"):
+            codex_roles.bootstrap_env("relative/root", cwd=self.target, environ={})
+
+    def test_cli_prints_one_env_line_for_its_own_install(self):
+        r = subprocess.run([sys.executable, "-I", str(_SCRIPT), "env"], cwd=self.target,
+                           env=_clean_env(), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = _ENV_RE.match(r.stdout)
+        self.assertIsNotNone(m, r.stdout)
+        self.assertEqual(_parse_export(m.group(1))["ATLAS_PLUGIN_ROOT"], str(_REPO))
+
+    def test_cli_failure_prints_no_env_line(self):
+        # From inside the plugin checkout itself: the root overlaps the cwd.
+        r = subprocess.run([sys.executable, "-I", str(_SCRIPT), "env"], cwd=_REPO / "scripts",
+                           env=_clean_env(), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertTrue(r.stderr.startswith("ATLAS-PRECONDITION-FAILED: "), r.stderr)
+        self.assertIn("overlaps", r.stderr)
+
+
+class TestCodexCoreRunId(unittest.TestCase):
+    def test_flag_env_and_agreement(self):
+        self.assertEqual(codex_roles.core_run_id("cx-1", {}), "cx-1")
+        self.assertEqual(codex_roles.core_run_id(None, {"ATLAS_SESSION_ID": "cx-2"}), "cx-2")
+        self.assertEqual(codex_roles.core_run_id("cx-2", {"ATLAS_SESSION_ID": "cx-2"}), "cx-2")
+
+    def test_empty_and_contradicting_ids_are_refused(self):
+        for flag, env in ((None, {}), ("", {}), ("", {"ATLAS_SESSION_ID": ""})):
+            with self.subTest(flag=flag, env=env), \
+                    self.assertRaisesRegex(pluginroot.PluginRootError, "is empty"):
+                codex_roles.core_run_id(flag, env)
+        with self.assertRaisesRegex(pluginroot.PluginRootError, "never mint a second id"):
+            codex_roles.core_run_id("cx-other", {"ATLAS_SESSION_ID": "cx-run"})
+
+    def test_cli_empty_id_never_starts_the_core(self):
+        with tempfile.TemporaryDirectory() as d:
+            marker = Path(d) / "ran"
+            r = subprocess.run([sys.executable, "-I", str(_SCRIPT), "core", "--run-id", "", "--",
+                                "-c", "open(%r, 'w').close()" % str(marker)],
+                               env=_clean_env(), capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 2)
+            self.assertTrue(r.stderr.startswith("ATLAS-PRECONDITION-FAILED: "), r.stderr)
+            self.assertFalse(marker.exists())
+
+    def test_cli_takes_the_exported_id_when_flag_omitted(self):
+        env = dict(_clean_env(), ATLAS_SESSION_ID="cx-exported")
+        r = subprocess.run([sys.executable, "-I", str(_SCRIPT), "core", "--", "-c",
+                            "import os; assert os.environ['ATLAS_SESSION_ID'] == 'cx-exported'; "
+                            "assert os.environ['ATLAS_HOST'] == 'codex'"],
+                           env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+def _rendered(skill: str) -> str:
+    """The Codex SKILL.md exactly as hostbundle renders it (the call site that ships)."""
+    profile = hostbundle.load_profile(hostbundle.default_profile_path("codex"))
+    files = hostbundle.build(_REPO, profile)
+    return files["runtimes/codex/skill/%s/SKILL.md" % skill].decode("utf-8")
+
+
+class TestRenderedCodexBindingBootstraps(unittest.TestCase):
+    BOOTSTRAP = 'python3 -I "<plugin-root>/scripts/codex_roles.py" env'
+
+    def test_every_codex_skill_runs_the_bootstrap_and_invents_no_id(self):
+        for skill in ("atlas", "atlas-weave", "atlas-resume"):
+            with self.subTest(skill=skill):
+                text = _rendered(skill)
+                self.assertEqual(text, (_REPO / "runtimes/codex/skill" / skill / "SKILL.md")
+                                 .read_text(encoding="utf-8"), "committed bundle is stale")
+                binding = text[text.index("## Codex host bindings"):]
+                binding = binding[:binding.index("`run_codex_role(")]
+                self.assertIn(self.BOOTSTRAP, binding)
+                self.assertIn("**Begin EVERY later shell command**", binding)
+                self.assertIn("ATLAS-PRECONDITION-FAILED", binding)
+                self.assertNotIn("UUID", text)
+                self.assertNotIn("Shell exports do not survive", text)
+
+    def test_atlas_bootstraps_before_the_resume_check(self):
+        text = _rendered("atlas")
+        self.assertLess(text.index(self.BOOTSTRAP), text.index("**Resume check FIRST.**"))
+
+
+def _init_guard_block(text: str) -> str:
+    """The INIT resume-check command block as shipped (first line through ``PY``)."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if "codex_roles.py" in line
+                 and line.rstrip().endswith('-- - "$ATLAS_SESSION_ID" <<\'PY\''))
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "PY")
+    return textwrap.dedent("\n".join(lines[start:end + 1])) + "\n"
+
+
+class TestCodexInitGuardEndToEnd(unittest.TestCase):
+    """The INIT guard run exactly as the binding instructs, one fresh shell per call."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name).resolve() / "target"
+        (self.target / ".git").mkdir(parents=True)
+        self.block = _init_guard_block(_rendered("atlas"))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _bash(self, script: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", "-c", script], cwd=self.target, env=_clean_env(),
+                              capture_output=True, text=True, timeout=120)
+
+    def _export(self) -> str:
+        boot = self._bash('python3 -I "%s" env' % _SCRIPT)
+        self.assertEqual(boot.returncode, 0, boot.stderr)
+        return _ENV_RE.match(boot.stdout).group(1)
+
+    def _as_instructed(self) -> str:
+        return (self.block.replace("<plugin-root>", "$ATLAS_PLUGIN_ROOT")
+                .replace("<run-id>", "$ATLAS_SESSION_ID"))
+
+    def test_bootstrapped_guard_passes(self):
+        ok = self._bash(self._export() + "\n" + self._as_instructed())
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        self.assertNotIn("ATLAS-PRECONDITION-FAILED", ok.stdout + ok.stderr)
+        self.assertEqual(ok.stdout.strip(), "NONE")
+
+    def test_measured_old_form_still_fails(self):
+        # The command the model ran on candidate dd27652: no export, the id expanded
+        # from an empty shell.
+        old = self._bash(self.block.replace("<plugin-root>", str(_REPO))
+                         .replace('"<run-id>"', '"${ATLAS_SESSION_ID:-}"')
+                         .replace('-- - "$ATLAS_SESSION_ID"', '-- - "${ATLAS_SESSION_ID:-}"'))
+        self.assertEqual(old.returncode, 2)
+        self.assertIn("ATLAS-PRECONDITION-FAILED", old.stdout + old.stderr)
+
+    def test_guard_itself_still_refuses_an_empty_argv_id(self):
+        guard = self._as_instructed().replace('-- - "$ATLAS_SESSION_ID"', '-- - ""')
+        r = self._bash(self._export() + "\n" + guard)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
