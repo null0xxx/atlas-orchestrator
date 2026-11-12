@@ -195,4 +195,15 @@ release record above: `scripts/host_acceptance.py` installs, upgrades from v4.10
 upstream coexistence and rolls back on each host's real CLI in temporary homes, without any
 agent run. Results: the [B10 acceptance matrix](host-evidence/acceptance/matrix.md), one JSON
 record per host beside it. The agent fixture runs are planned in
-[the B10 owner VM fixture runs](host-evidence/acceptance/owner-vm-runs.md).
+[the B10 owner VM fixture runs](host-evidence/acceptance/owner-vm-runs.md); their records live
+under `references/host-evidence/acceptance/owner-vm/` per Atlas commit, and the matrix fills a
+host's fixture rows only from the record of its own commit (any other commit's record is never
+used), stating whether all four host rows use one Atlas SHA.
+
+## Controlled evaluation of old and new skill profiles (B11)
+
+B11 (#50) ran the v4.10.0 profile (`40ddb59`) and the new contract (`86fa525`) on four equal
+tasks with the same model and hidden acceptance tests on Claude Code:
+[the B11 controlled evaluation report](b11-controlled-evaluation.md), record
+`references/host-evidence/b11/summary.json`. Result: 0 false greens for both profiles, n=1 per
+task; no improvement is claimed, and any later claim must cite that report.
