@@ -31,7 +31,6 @@ import json
 
 from scripts import quality, verdict
 from scripts.rubric import BLOCKING as _BLOCKING_SEV, DIMENSIONS as _DIMENSIONS
-from scripts.run_ledger import MANDATORY_STAGES as _MANDATORY_STAGES
 
 # Mandatory evidence keys that ARE defect lists: collected AND absence-checked.
 # The pre-floorsynth SKILL read these with ``ev[...]`` and died on absence.
@@ -486,7 +485,7 @@ def critics_stale_defects(loaded_map, current_pass: int) -> list[dict]:
 
 # One reason string per INDEPENDENT ledger-shape failure ``stale_verdict_defects``
 # detects. They are separate constants, and the emitted ``fix`` names ONLY the
-# reasons that actually fired, because the three shapes have genuinely different
+# reasons that actually fired, because the four shapes have genuinely different
 # diagnoses and genuinely different remedies (fold M-1). Handing an honest
 # ROLLBACK-after-REFINE or a coder-timeout run "the tree may have mutated after
 # verification" would be a fabricated accusation about work nobody did: neither
@@ -605,7 +604,7 @@ def stale_verdict_defects(log_records) -> list[dict]:
     # (d) B10 Codex, candidate 1521e71: a root that skipped INIT/INTENT_CAPTURED left
     # a ledger whose every adjacent pair is legal, so (a)-(c) were silent and the run
     # printed a green. OUTPUT is excluded: the SKILL folds BEFORE advance(OUTPUT).
-    missing = [s for s in _MANDATORY_STAGES if s != "OUTPUT" and s not in deduped]
+    missing = [s for s in verdict.MANDATORY_STAGES if s != "OUTPUT" and s not in deduped]
     if missing:
         reasons.append(_STALE_REASON_MISSING % ", ".join(missing))
     if not reasons:
@@ -616,8 +615,9 @@ def stale_verdict_defects(log_records) -> list[dict]:
         "severity": "CRITICAL",
         "location": ".atlas/<run_id>/log.jsonl",
         "fix": "ORCHESTRATOR ACTION — not a coder task: " + "; also ".join(reasons)
-               + ". Recompute the verdict from the repaired ledger before printing "
-                 "any status.",
+               + ". Recompute the verdict before printing any status; a ledger is "
+                 "repaired only by re-running stages, never by back-filling a record "
+                 "with advance().",
     }]
 
 

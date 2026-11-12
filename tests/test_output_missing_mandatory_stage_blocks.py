@@ -48,25 +48,41 @@ class TestSkippedMandatoryStageBlocks(unittest.TestCase):
         self.assertIn("INTENT_CAPTURED", got[0]["fix"])
 
     def test_a_skipped_middle_stage_is_blocked(self):
-        """GROUNDED skipped: ``TRIAGED → CODED`` may or may not be an fsm edge; the
-        missing-stage condition must fire on its own either way, and name the stage."""
+        """GROUNDED skipped: ``TRIAGED → CODED`` is not an fsm edge, so the adjacency reason
+        fires too; both are named in the ONE defect, and (d) names the stage.
+
+        Killed by: dropping condition (d) (the GROUNDED name disappears) or emitting two defects.
+        """
         got = floorsynth.stale_verdict_defects(
             _recs(["INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED"]))
         self.assertEqual(len(got), 1)
-        self.assertIn("GROUNDED", got[0]["fix"])
+        self.assertIn("mandatory stage(s) GROUNDED,", got[0]["fix"])
+        self.assertIn("not a legal transition", got[0]["fix"])
 
     def test_the_reason_names_only_the_missing_stages(self):
+        """Fold M-1: a ledger whose only fault is the absent VERIFIED gets that diagnosis and
+        no other -- not the ordering, adjacency or trailing-REFINE reason.
+
+        Killed by: a reason text that lists every mandatory stage, or a shared remedy that
+        invites a back-fill.
+        """
         got = floorsynth.stale_verdict_defects(
             _recs(["INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"]))
         self.assertEqual(len(got), 1)
-        self.assertIn("VERIFIED", got[0]["fix"])
-        self.assertNotIn("INTENT_CAPTURED", got[0]["fix"])
+        fix = got[0]["fix"]
+        self.assertIn("mandatory stage(s) VERIFIED,", fix)
+        for other in ("post-dates the last VERIFIED", "not a legal transition",
+                      "a REFINE record post-dates"):
+            self.assertNotIn(other, fix)
+        self.assertIn("never by back-filling a record with advance()", fix)
 
 
 class TestHonestLedgersStaySilent(unittest.TestCase):
 
     def test_the_honest_single_pass_is_silent_at_the_evaluation_point(self):
-        """OUTPUT is not yet recorded when the fold runs; it must never count as missing."""
+        """OUTPUT is not yet recorded when the fold runs; it must never count as missing.
+
+        Killed by: including OUTPUT in the mandatory set condition (d) checks."""
         self.assertEqual(floorsynth.stale_verdict_defects(_recs(_HONEST)), [])
 
     def test_the_clarify_path_is_silent(self):

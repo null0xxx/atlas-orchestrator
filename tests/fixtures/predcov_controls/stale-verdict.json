@@ -1,5 +1,5 @@
 {
-  "branch_line": 603,
+  "branch_line": 602,
   "branch_source": "if last_refine > last_coded:",
   "derivation": "H6, the trailing-REFINE condition: a forced refine that never re-entered CODED. Both arms are legal-transition records with no ROLLBACK, no duplicate and no trailing OUTPUT -- truncated where the SKILL evaluates them, per this function's own fixture-author corollary -- and both carry every mandatory stage before OUTPUT, so the missing-stage condition (d) is quiet. The firing arm trips this condition ONLY: its CODED precedes its VERIFIED, so the ordering condition is quiet, and every adjacent pair is a legal edge, so the adjacency condition is quiet too.",
   "emitter": "stale-verdict",

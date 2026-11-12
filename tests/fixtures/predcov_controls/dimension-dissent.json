@@ -1,5 +1,5 @@
 {
-  "branch_line": 424,
+  "branch_line": 423,
   "branch_source": "if dims.get(d) == \"no\" and not _corresponds(d)]",
   "derivation": "BOTH arms dissent: dimensions.CORRECTNESS is 'no' and verdict is FAIL in each. The silent arm is silent only because the critic also FILED the corresponding blocking defect, which is the _corresponds half of the branch -- so an adapter or refactor that dropped that half fires on both.",
   "emitter": "dimension-dissent",

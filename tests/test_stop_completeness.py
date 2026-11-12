@@ -656,6 +656,21 @@ class TestIncompleteRuns(_Tmp):
         _advance_all(base, run, ("INIT", "INTENT_CAPTURED", "TRIAGED", "CODED", "VERIFIED", "OUTPUT"))
         self._assert_downgraded_once(base, run, "GROUNDED")
 
+    def test_a_skipped_init_is_not_reported_as_a_stage_order_fault(self):
+        """B10 Codex shape on 1521e71: INIT/INTENT_CAPTURED never recorded, every remaining
+        pair legal. The fold now fires (condition (d)); the notice must quote its diagnosis,
+        never call it an order problem the ledger does not have (fold M-1).
+
+        Killed by: restoring the "a legal stage order (<id>)" label."""
+        base, run = _start(self.cwd)
+        _advance_all(base, run, ("TRIAGED", "GROUNDED", "CODED", "VERIFIED", "OUTPUT"))
+        out = json.loads(self._hook().stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("INIT, INTENT_CAPTURED", out["reason"])
+        self.assertIn("no record of the mandatory stage(s) INIT, INTENT_CAPTURED", out["reason"])
+        self.assertNotIn("a legal stage order", out["reason"])
+        self.assertEqual(ctxstore.get_state(base, run)["final_status"], "UNVERIFIED")
+
     def test_a_bare_ledger_without_verified_evidence_is_downgraded(self):
         """Reviewer probe 1: seven advance calls and nothing else must not read as VERIFIED."""
         base, run = _start(self.cwd)
