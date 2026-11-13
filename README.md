@@ -129,8 +129,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v4.10.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v4.10.0
+git clone --branch v5.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted

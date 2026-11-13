@@ -5,7 +5,7 @@ machine without a single agent turn: see the [matrix](matrix.md), produced by
 `scripts/host_acceptance.py`. The four fixture scenarios below need real agent runs, so every
 record marks them `OWNER-VM`. This page says what the owner runs, per host, inside a disposable
 VM, and how the evidence comes back. Atlas SHA for every run: the SHA named in the matrix
-(today `996301058c23073f46ad7b32bd588d5953574c19`); a run on any other SHA does not count for #49.
+(for the v5.0.0 acceptance, `482ab76d3d91b0842e14aa23180ac16d4421e76c`); a run on any other SHA does not count for #49.
 
 ## The four scenarios
 
@@ -40,7 +40,11 @@ modified by B10) runs only Antigravity: `kit.py` drives `agy` as the unprivilege
 a throwaway KVM guest, with an egress firewall, per-phase process kill, drift checks on the
 installed copy, and a root-run judge that writes `summary.json` and the A11 record.
 
-Missing for B10, stated as gaps for the kit owner (none of this is built):
+**Historical.** The list below was written before B10 ran. The kit owner has since built every
+item in the kit's b10.py judge (four host drivers, the unavailable-capability proof, the resume
+scenario and the record converter), and the matrix's fixture rows at `482ab76` come from it.
+
+Missing for B10 at the time, stated as gaps for the kit owner:
 
 1. **Host drivers for Claude Code, Codex and OpenCode.** The kit hard-codes `agy` (install
    step, `--print` invocation, `agy plugin list` preflight and the `agy` stream shape).

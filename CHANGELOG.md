@@ -4,7 +4,67 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [5.0.0] — 2026-11-13
+
+**Breaking:** Atlas now publishes exactly three skills on every host: `atlas`, `atlas-weave` and
+`atlas-resume`. The 114 vendored catalogue packages are gone (see *Removed* below). The engineering
+skills Atlas applies inside a run are the pinned Matt Pocock Skills `v1.3.2`, injected by stage and
+role. All four hosts — Claude Code, Codex, OpenCode and Antigravity CLI — are accepted on one
+candidate commit, `482ab76`.
+
+### Known issues — not regressions, open for the next release
+B10 found these. Each one was checked against v4.10.0 and is already present there. None fails a
+B10 or B11 acceptance criterion.
+- **#56:** OpenCode's read-only roles are not as narrow as their role files say. The roles deny
+  shell, edit, write, subagent, web and question explicitly, but OpenCode's default `"*": allow`
+  still applies to any permission they do not name. The fix is a `"*": deny` first.
+- **#57:** in an isolated run, the critics read the main tree, not the run's worktree. The
+  deterministic floor still runs on the right tree.
+- **#59:** `/tmp` scratch paths are keyed by the session, not the run. Parallel `atlas-weave`
+  nodes can read each other's critic output. Single `atlas` runs are unaffected.
+- Also open, none blocking: #58, #60, #61, #62, #63, and #64 (the owner-VM kit).
+
+### Verified — four-host acceptance on one commit (B10, #49, #51–#54)
+Every cell of the [B10 acceptance matrix](references/host-evidence/acceptance/matrix.md) is PASS at
+`482ab76d3d91b0842e14aa23180ac16d4421e76c`, on Claude Code 2.1.322, Codex 0.167.0-alpha.4.1,
+OpenCode 2.2.5 and Antigravity CLI 1.5.6:
+- **Install lifecycle:** clean install (exactly the three skills, read from each host's own
+  inventory), upgrade from v4.10.0, upstream coexistence, and rollback followed by an idempotent
+  apply. OpenCode also passes the copy-receipt upgrade.
+- **Agent fixtures:** a scoped task, a failing check, an unavailable capability and an
+  interrupted-then-resumed run. These ran on real host CLIs in a disposable VM. An independent
+  audit re-derived every host from the primary evidence.
+- **Unavailable capability:** proven for every process, from the host's own tool inventory plus a
+  uid-scoped egress lock.
+
+### Verified — controlled evaluation against v4.10.0 (B11, #50)
+On Claude Code, with `claude-sonnet-5-5`, the same four tasks and the same hidden tests, both
+profiles scored 4/4 true greens and 0 false greens (n=1 per task; see
+[the B11 report](references/b11-controlled-evaluation.md)). What this supports is: no correctness
+regression observed. Time, tokens and cost support no claim at n=1.
+
+### Fixed — a run that skipped a mandatory stage could end VERIFIED (B10)
+Measured on Codex at `1521e71`: the root never recorded `INIT` or `INTENT_CAPTURED` and still
+printed a green. `floorsynth.stale_verdict_defects` gains condition (d), so a mandatory stage absent
+from the ledger is now the blocking `stale-verdict` CRITICAL on every host. The Claude Code Stop
+hook quotes only the diagnosis.
+
+### Fixed — Claude Code `Agent` dispatches are always foreground (B10)
+Claude Code 2.1.322 backgrounds an `Agent` call that omits `run_in_background`, so a role could be
+re-dispatched while one host dispatch went unrecorded. The `atlas`, `atlas-weave` and
+`atlas-resume` skills now set `run_in_background: false` explicitly.
+
+### Fixed — rollback identifies its symlink by `ctime_ns` too
+`atlasctl` rollback identified its own symlink by `(dev, ino)` alone. ext4 reuses a freed inode,
+which made rollback fail on the PR CI runner. The identity is now `(dev, ino, ctime_ns)`, and a
+malformed identity is refused.
+
+### Cost
+- Removing the catalogue deletes 2,004 tracked files, about 316 MB. Anyone who relied on a
+  vendored skill must now install it separately.
+- Reaching one accepted commit took five candidates (`1521e71`, `b556c26`, `62cba8e`, `86fa525`,
+  `482ab76`). Each product defect found along the way was fixed with a regression test. Nine
+  follow-ups are filed as #56–#64 and are not part of this release.
 
 ### Fixed — the OpenCode install-lifecycle checks read OpenCode's real skill inventory (B10, #49)
 The acceptance harness marked OpenCode clean-install, upgrade, upstream-coexistence and rollback
@@ -33,8 +93,8 @@ and exactly atlas, atlas-weave and atlas-resume (14 of 14 runs, within 1.1 s).
   itself keeps its status and fails the inventory. The wrapper's late log line for the server is
   drained, so it never shows up as a nested command of a later step.
 - A server that never lists every sentinel within 30 s is now a FAIL of the host inventory, not
-  NOT_RUN. The committed acceptance records still show the old NOT_RUN until the acceptance is
-  re-run.
+  NOT_RUN. The OpenCode records were re-run with this harness at `482ab76`: all five install
+  rows PASS.
 
 ### Fixed — VERIFIED is recorded by the Step 4+5 block itself (B10)
 Measured twice on OpenCode 2.2.5 at candidate 86fa525: recording VERIFIED was a separate prose step

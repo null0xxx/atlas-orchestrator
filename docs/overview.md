@@ -6,7 +6,7 @@
 > reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
 > **No language model ever computes pass or fail.**
 
-`Claude Code, Codex, and OpenCode adapters` · `v4.10.0 · MIT` · `3 published skills per host`
+`Claude Code, Codex, and OpenCode adapters` · `v5.0.0 · MIT` · `3 published skills per host`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
