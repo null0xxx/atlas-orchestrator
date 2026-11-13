@@ -132,6 +132,9 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     event, no state write, ``**telemetry`` dropped — and a repeat carrying ``updates``
     raises ``ValueError`` and writes nothing. Either way no second stage line can make
     the illegal ``INTENT_CAPTURED → INIT`` adjacency (``RunLedger.transition``).
+    Likewise ``VERIFIED`` while the current stage is ``VERIFIED`` (Step 4+5 re-run in
+    the same pass) appends no line: its ``updates`` are applied and the repeat is a
+    ``stage_repeat`` event carrying the telemetry.
     """
     return RunLedger.transition(base, run_id, stage, updates=updates, enforce_fsm=False, **telemetry)
 

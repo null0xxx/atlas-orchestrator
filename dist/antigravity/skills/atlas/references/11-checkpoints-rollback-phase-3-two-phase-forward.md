@@ -9,9 +9,9 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   the red `VERIFIED` is an illegal `VERIFIED → CODED` trajectory that
   `floorsynth.stale_verdict_defects` blocks on — the bookkeeping alone would end an honest 2-pass run
   that fixed everything at ⚠️ UNVERIFIED. There are exactly two checkpoints, and each has one carrier:
-  - **A *passing* VERIFIED** → ride the **VERIFIED** advance itself (the call closing Step 4+5, made
-    once `provisional_status` is known), and only when that status is `OK`: the
-    `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` block there.
+  - **A *passing* VERIFIED** → ride the **VERIFIED** advance itself, which the Step 4+5 block
+    makes as its last act once `provisional_status` is known, and only when that status is
+    `OK` (its `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` lines).
   - **CODED, just before a REFINE re-dispatch** → ride the **REFINE** advance (the REFINE? `True`
     branch). A re-dispatch is only *knowable* after `REFINE?=True`, so that transition is the first
     point at which this checkpoint is even decidable: the `# ATLAS-CHECKPOINT-CARRIER: REFINE` block.

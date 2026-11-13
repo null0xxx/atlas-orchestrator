@@ -310,18 +310,24 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
     def _skill(self):
         return _SKILL.read_text(encoding="utf-8")
 
-    # B10: the two carriers are heredocs marked ``# ATLAS-CHECKPOINT-CARRIER: <stage>``;
-    # each makes its ref with ``checkpoint.updates`` (no git identity) in the SAME
-    # process as its advance, so a failed ref can never raise before the stage is
-    # recorded (measured f89a1aa: a raw `git commit` exited 128 and VERIFIED was lost).
+    # B10: the two carriers are marked ``# ATLAS-CHECKPOINT-CARRIER: <stage>``; each makes
+    # its ref with ``checkpoint.updates`` (no git identity) in the SAME process as its
+    # advance, so a failed ref can never raise before the stage is recorded (measured
+    # f89a1aa: a raw `git commit` exited 128 and VERIFIED was lost). The VERIFIED carrier
+    # is the TAIL of the Step 4+5 heredoc (B10, OpenCode 86fa525: a separate VERIFIED step
+    # was skipped); the REFINE carrier is a heredoc of its own.
     CARRIER_RE = re.compile(
         r"<<'PY'\n((?:(?!\n\s*PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: [A-Z]+.*?)\n\s*PY\n", re.S)
 
     def _carrier_blocks(self):
-        """The checkpoint carrier heredocs as SOURCE, dedented, in SKILL order."""
+        """Each carrier as SOURCE -- from its marker line to the end of its heredoc --
+        dedented, in SKILL order."""
         out = []
         for m in self.CARRIER_RE.finditer(self._skill()):
-            lines = m.group(1).splitlines()
+            body = m.group(1)
+            body = body[body.rindex("\n", 0, body.index("# ATLAS-CHECKPOINT-CARRIER")) + 1:] \
+                if "\n" in body[:body.index("# ATLAS-CHECKPOINT-CARRIER")] else body
+            lines = body.splitlines()
             indent = min(len(x) - len(x.lstrip()) for x in lines if x.strip())
             out.append("\n".join(x[indent:] for x in lines))
         return out
@@ -368,26 +374,23 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         """Run one extracted carrier, with only the run-local values substituted.
 
         ``checkpoint.create`` is the git seam (``tests/test_checkpoint.py`` covers it
-        against real git); here it returns ``sha``. ``verdict.gate`` returns ``status``
-        so the VERIFIED carrier's own re-take of the gate is driven, not retyped.
+        against real git); here it returns ``sha``. The VERIFIED carrier is the tail of
+        the Step 4+5 block, so it runs with the names that block defined above it --
+        ``run``, ``status`` (the gate's verdict) and what its final print reports.
         """
         import contextlib
         import io
+        import json as _json
         from unittest import mock
-        from scripts import checkpoint, verdict
-        # The artifacts the Step 4+5 block writes before the VERIFIED carrier re-takes
-        # the gate from them (their content is irrelevant here: the gate is stubbed).
-        # gate_results.json carries Step 4+5's pass stamp for the CURRENT pass (B10).
-        ctxstore.write_artifact(base, rid, "merged_critic.json", {})
-        ctxstore.write_artifact(base, rid, "gate_results.json",
-                                {"refine_pass": ctxstore.get_refine_passes(base, rid)})
+        from scripts import checkpoint
         src = (calls[stage].replace('".atlas"', repr(base))
                .replace('"$ATLAS_SESSION_ID"', repr(rid)))
         self.assertNotIn("<", src, "a placeholder survived substitution: %s" % src)
+        scope = {"ctxstore": ctxstore, "json": _json, "run": rid, "status": status,
+                 "schema_errors": [], "loaded_critics": [], "blocking": []}
         with mock.patch.object(checkpoint, "create", return_value=sha), \
-                mock.patch.object(verdict, "gate", return_value=status), \
                 contextlib.redirect_stdout(io.StringIO()):
-            exec(compile(src, "<SKILL.md checkpoint carrier>", "exec"), {})
+            exec(compile(src, "<SKILL.md checkpoint carrier>", "exec"), scope)
 
     def test_the_checkpoint_shape_is_silent(self):
         """The ledger the FIXED prose produces — driven through the real ctxstore

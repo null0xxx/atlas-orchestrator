@@ -135,6 +135,10 @@ class _RunDirMixin:
             " 'runcheck': {'ok': True, 'test_count': 5, 'new_tests_collected': True},\n"
             " 'lint_defects': [], 'reqcoverage_defects': [], "
             " 'pathcheck_defects': [], 'docs_clean': True})\n"
+            # B10: the Step 4+5 block records VERIFIED itself, so -- as in a real run --
+            # the ledger is at CODED when it runs.
+            "for s in ('INIT', 'INTENT_CAPTURED', 'TRIAGED', 'GROUNDED', 'CODED'):\n"
+            "    ctxstore.advance('.atlas', 'RUN', s)\n"
         )
         proc = subprocess.run([sys.executable, "-c", init], cwd=root, env=env,
                               capture_output=True, text=True)
@@ -412,10 +416,8 @@ class TestStageOrderE2E(_RunDirMixin, unittest.TestCase):
 
     def _green_merged(self, root, env):
         self._persist_clean(root, env)
-        out = self._gate(root, env)
+        out = self._gate(root, env)                 # records VERIFIED (B10)
         self.assertEqual(out["provisional_status"], "OK")
-        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
-            self._advance(root, env, stage)
 
     def test_coded_after_verified_turns_output_red(self):
         root, env = self._make_run()
@@ -453,14 +455,11 @@ class TestStageOrderE2E(_RunDirMixin, unittest.TestCase):
         # VERIFIED → OUTPUT is the legitimate loop and must NOT fire.
         root, env = self._make_run()
         self._persist_clean(root, env)
-        self._gate(root, env)
-        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
-            self._advance(root, env, stage)
+        self._gate(root, env)                      # records pass 0's VERIFIED (B10)
         self._advance(root, env, "REFINE")
+        self._advance(root, env, "CODED")
         self._persist_clean(root, env)      # pass-1 critics for the second VERIFIED
-        self._gate(root, env)
-        for stage in ("CODED", "VERIFIED"):
-            self._advance(root, env, stage)
+        self._gate(root, env)                      # records pass 1's VERIFIED
         out = self._output(root, env)
         self.assertEqual(out["status"], "OK")
 
@@ -494,10 +493,8 @@ class TestRefineSkippedE2E(_RunDirMixin, unittest.TestCase):
     def test_a_skipped_v7_pass_turns_output_red(self):
         """Killed by: the OUTPUT fold not calling ``refine_skipped_defects``."""
         root, env = self._make_run()
-        gate = self._verified(root, env, self._LOW)
+        gate = self._verified(root, env, self._LOW)          # records VERIFIED (B10)
         self.assertEqual(gate["provisional_status"], "OK")   # LOW blocks nothing
-        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
-            self._advance(root, env, stage)
         self.assertEqual(self._refine_says(root, env), "REFINE=True PASSES=0")
         out = self._output(root, env)                       # the root went straight on
         self.assertEqual(out["status"], "UNVERIFIED")
@@ -507,13 +504,10 @@ class TestRefineSkippedE2E(_RunDirMixin, unittest.TestCase):
 
     def test_the_v7_pass_taken_stays_green(self):
         root, env = self._make_run()
-        self._verified(root, env, self._LOW)
-        for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED", "VERIFIED"):
-            self._advance(root, env, stage)
+        self._verified(root, env, self._LOW)                # records VERIFIED (B10)
         self._advance(root, env, "REFINE")
+        self._advance(root, env, "CODED")
         self._verified(root, env, self._LOW)                # pass-1 critics, LOW remains
-        for stage in ("CODED", "VERIFIED"):
-            self._advance(root, env, stage)
         self.assertEqual(self._refine_says(root, env), "REFINE=False PASSES=1")
         self.assertEqual(self._output(root, env)["status"], "OK")
 

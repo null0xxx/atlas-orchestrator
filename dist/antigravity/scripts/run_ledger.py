@@ -57,6 +57,9 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
 
+#: The stage the Step 4+5 block records itself; a same-pass repeat appends no line (B10).
+VERIFIED_STAGE = "VERIFIED"
+
 #: The stages ``start_run`` records itself for the atlas machine (B10), in order.
 INTENT_CAPTURE_STAGES: tuple[str, ...] = ("INIT", "INTENT_CAPTURED")
 #: ``start_run`` machines: ``atlas`` records INTENT_CAPTURE_STAGES, a ``weave`` root does not.
@@ -758,9 +761,20 @@ class RunLedger:
         ``updates`` is REFUSED with ``ValueError``, writing nothing: it can be neither
         recorded (that is the adjacency) nor silently dropped. With ``enforce_fsm=True``
         the FSM decides, and every such repeat raises ``InvalidTransitionError``.
+
+        Second exception (B10), permissive recorder only: ``VERIFIED`` while the current
+        stage IS ``VERIFIED`` is a repeat in the same pass -- the Step 4+5 block records
+        VERIFIED itself and is re-run after a sanctioned critic re-dispatch. It appends NO
+        log.jsonl line (``VERIFIED -> VERIFIED`` is a self-loop, illegal in the raw
+        ledger), passes every check a transition passes (frozen fields included), applies
+        its ``updates`` (e.g. the green checkpoint) to state, and records a
+        ``stage_repeat`` hooks.jsonl event carrying its ``**telemetry`` (the verdict). A
+        VERIFIED after REFINE -> CODED is a new pass and appends as always.
         """
         st = cls.get_state(base, run_id)
         current_state = st.get("current_state", "INIT")
+        repeat = (not enforce_fsm and stage == VERIFIED_STAGE
+                  and current_state == VERIFIED_STAGE)
 
         if (not enforce_fsm and stage in INTENT_CAPTURE_STAGES
                 and ((st.get("stages") or {}).get(stage) or {}).get("status") == "done"):
@@ -900,17 +914,19 @@ class RunLedger:
                 st["archetype"] = archetype
         st.setdefault("stages", {})[stage] = {"status": "done", "ts": _now()}
 
-        # Canonical log.jsonl append
-        entry = {"run_id": st.get("run_id") or run_id, "stage": stage, "ts": _now()}
-        entry.update(telemetry)
-        cls._append_log(base, run_id, entry)
+        # Canonical log.jsonl append -- never for a same-pass VERIFIED repeat (see above)
+        if not repeat:
+            entry = {"run_id": st.get("run_id") or run_id, "stage": stage, "ts": _now()}
+            entry.update(telemetry)
+            cls._append_log(base, run_id, entry)
 
         # Monotonic event logging via ctxevents.append_event
         event_payload = {"stage": stage}
         if telemetry:
             event_payload.update(telemetry)
         ctxevents.append_event(
-            str(cls._run_dir(base, run_id)), "stage_transition", event_payload
+            str(cls._run_dir(base, run_id)),
+            "stage_repeat" if repeat else "stage_transition", event_payload
         )
 
         if stage == "REFINE":

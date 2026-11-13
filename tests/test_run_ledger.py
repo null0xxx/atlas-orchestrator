@@ -1126,3 +1126,55 @@ class TestIntentPrefixRepair(unittest.TestCase):
             with self.assertRaises(OSError):
                 RunLedger.start_run(self.base, key, dict(_PACKET))
         self.assertEqual(sorted(p.name for p in d.iterdir()), ["state.json.1.1.tmp"])
+
+
+class TestVerifiedRepeatInThePass(unittest.TestCase):
+    """B10: Step 4+5 records VERIFIED itself, and a sanctioned critic re-dispatch re-runs
+    it in the same pass. A repeat of VERIFIED while VERIFIED is the current stage appends
+    no ledger line (the raw ledger stays legal); its ``updates`` are applied and the
+    repeat is recorded as a ``stage_repeat`` event carrying its telemetry."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = self.tmp.name
+        self.run_id = RunLedger.start_run(self.base, "s", dict(_PACKET))
+        for stage in ("TRIAGED", "GROUNDED", "CODED"):
+            RunLedger.transition(self.base, "s", stage, enforce_fsm=False)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _stages(self):
+        return [r["stage"] for r in RunLedger._iter_log_records(self.base, "s")]
+
+    def _events(self):
+        p = RunLedger.resolve_run_dir(self.base, "s") / "hooks.jsonl"
+        return [json.loads(x) for x in p.read_text().splitlines()]
+
+    def test_a_repeat_appends_no_line_and_applies_its_updates(self) -> None:
+        """Killed by: appending the repeat (VERIFIED -> VERIFIED), or dropping its updates."""
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False, verdict="UNVERIFIED")
+        st = RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False,
+                                  updates={"checkpoints": {"VERIFIED": "a" * 40}}, verdict="OK")
+        self.assertEqual(self._stages().count("VERIFIED"), 1)
+        self.assertEqual(st["checkpoints"], {"VERIFIED": "a" * 40})
+        self.assertEqual(RunLedger.get_state(self.base, "s")["checkpoints"], {"VERIFIED": "a" * 40})
+        rep = [e for e in self._events() if e["kind"] == "stage_repeat"]
+        self.assertEqual(rep[-1]["payload"], {"stage": "VERIFIED", "verdict": "OK"})
+
+    def test_a_new_pass_still_appends_its_verified(self) -> None:
+        """Killed by: treating any recorded VERIFIED as a repeat."""
+        for stage in ("VERIFIED", "REFINE", "CODED", "VERIFIED"):
+            RunLedger.transition(self.base, "s", stage, enforce_fsm=False)
+        self.assertEqual(self._stages()[-4:], ["VERIFIED", "REFINE", "CODED", "VERIFIED"])
+
+    def test_the_strict_path_still_refuses_the_self_loop(self) -> None:
+        RunLedger.transition(self.base, "s", "VERIFIED")
+        with self.assertRaises(InvalidTransitionError):
+            RunLedger.transition(self.base, "s", "VERIFIED")
+
+    def test_frozen_fields_stay_frozen_on_a_repeat(self) -> None:
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False)
+        with self.assertRaises(FrozenPacketError):
+            RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False,
+                                 updates={"verify_cmd": "true"})

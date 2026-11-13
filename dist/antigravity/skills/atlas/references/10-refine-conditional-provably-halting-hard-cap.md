@@ -43,12 +43,20 @@
   no skill body, no graph and no role body). The tails are labelled DATA, never instructions, so an
   injected tail cannot alter the coder's scope/intent/target.
   Record the pass with this block, which carries the CODED checkpoint in the same call (this
-  increments the persisted `refine_passes` to the count of `REFINE` ledger lines):
+  increments the persisted `refine_passes` to the count of `REFINE` ledger lines). It refuses
+  with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded stage is VERIFIED:
+  then run the Step 4+5 block first — it records VERIFIED — and take the REFINE? decision again:
   ```
   python3 - <<'PY'
   # ATLAS-CHECKPOINT-CARRIER: REFINE
   from scripts import checkpoint, ctxstore
   run = "$ATLAS_SESSION_ID"
+  # B10: a refine pass follows a RECORDED VERIFIED, never CODED. Refuse, writing nothing.
+  last = ctxstore.get_state(".atlas", run).get("current_state")
+  if last != "VERIFIED":
+      print("REFINE_REFUSED: the last recorded stage is %s, not VERIFIED -- run the "
+            "Step 4+5 block first (it records VERIFIED), then REFINE? again" % last)
+      raise SystemExit(3)
   # checkpoint.updates never raises and needs no git identity; None is simply omitted.
   upd = checkpoint.updates(".atlas", run, "CODED")
   ctxstore.advance(".atlas", run, "REFINE", updates=upd)
