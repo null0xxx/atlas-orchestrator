@@ -179,9 +179,27 @@ Before 5s, inspect the selected run's structured `clarify_resolution`. If TRIAGE
 
 5s. **Resume from the last recorded stage.** Re-enter the **atlas** state machine at the stage
     **after** the last one recorded `done`, in the **same** run (same `run_id`) — **with the one
-    exception below**. Do not start a new
+    exception below**. "Last recorded" means the last record in `.atlas/<run_id>/log.jsonl`, not
+    `current_state`: the ledger appends that line before it writes `.atlas/<run_id>/state.json`, so after a kill
+    the two can differ. When log and state disagree, trust the log and resume after its last stage;
+    re-running the step that stage belongs to is safe (a re-run VERIFIED of the same pass adds no
+    second line and brings `.atlas/<run_id>/state.json` in line). Do not start a new
     run, re-run completed stages, or re-capture intent.
 
+    > **A last recorded `VERIFIED` is resumed at its remediation first.** The Step 4+5 block
+    > records VERIFIED itself, so a run interrupted between a red Step 4+5 and its sanctioned
+    > critic re-dispatch resumes AFTER VERIFIED. Before REFINE?, read `.atlas/<run_id>/merged_critic.json`: if
+    > any defect id is in `floorsynth.ORCHESTRATOR_DEFECT_IDS` (`critic-missing:*`,
+    > `critic-stale:*`, `critic-schema`, `dimension-dissent:*`, `evidence-incomplete`, …),
+    > re-run the Step 4+5 remediation — the one sanctioned re-dispatch of that critic, then the
+    > Step 4+5 block — before REFINE?, which comes only after that. Those defects never burn a coder pass, so
+    > skipping this ends the run ⚠️ UNVERIFIED for bookkeeping. `evidence-incomplete` has no critic to
+    > re-dispatch: re-run the VERIFIED steps from Step 1 (they re-take the deterministic evidence),
+    > which ends in the Step 4+5 block. If that critic's one sanctioned retry was already spent
+    > before the crash (`dispatchlog show` lists it; a second is refused), do not re-dispatch: run
+    > the Step 4+5 block once more and take REFINE? on what it records — the run then ends
+    > ⚠️ UNVERIFIED, which is the honest outcome.
+    >
     > **`REFINE` is the one entry whose successor is NOT the next `STAGES` member.** A last recorded
     > `REFINE` means the gate already decided `REFINE?=True`, so resume by **re-entering the refine
     > loop at `CODED`, never `OUTPUT`** — re-dispatch the coder, then `VERIFIED`. Resuming at

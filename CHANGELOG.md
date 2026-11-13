@@ -6,6 +6,42 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 
 ## Unreleased
 
+### Fixed — VERIFIED is recorded by the Step 4+5 block itself (B10)
+Measured twice on OpenCode 2.2.5 at candidate 86fa525: recording VERIFIED was a separate prose step
+after Step 4+5. The root ran Step 4+5, then REFINE?, then the REFINE advance, and never the VERIFIED
+step, so the ledger read `CODED → REFINE` with no pass-0 VERIFIED; on later passes it ran REFINE?
+before the VERIFIED step. The floor caught it (stale-verdict, UNVERIFIED, no false green), but the
+ledger was illegal.
+
+- The Step 4+5 heredoc (every host) now ends by advancing VERIFIED with the verdict it just
+  computed, carrying the identity-free checkpoint only when that verdict is `OK`. A root that runs
+  the gate cannot skip recording it, and the evidence is current by construction, so the separate
+  VERIFIED carrier heredoc, its pass stamp on `.atlas/<run_id>/gate_results.json` and
+  `checkpoint.carrier_status` are retired.
+- Every VERIFIED carries an identity on its `log.jsonl` line and in state (`verified_identity`):
+  the refine pass and the sha256 of `.atlas/<run_id>/diff.patch`. `RunLedger.transition`
+  (permissive `ctxstore.advance`) treats a VERIFIED as a same-pass REPEAT only when the current
+  stage is VERIFIED and both match — Step 4+5 re-run after a sanctioned critic re-dispatch. A
+  repeat appends no line (the raw ledger stays legal; the line keeps the first run's verdict),
+  applies its `updates`, records a `stage_repeat` event with the re-run's verdict, and, when that
+  verdict is not `OK`, drops the green VERIFIED checkpoint it superseded (an earlier pass's green
+  ref is kept). A VERIFIED over a new diff without `REFINE → CODED` appends, and
+  `floorsynth.stale_verdict_defects` no longer collapses two adjacent VERIFIED records naming
+  different diffs, so a hidden refine pass is a blocking `stale-verdict` instead of a green. The
+  strict path still refuses the self-loop. Two honest shapes stay silent: a kill after the
+  VERIFIED log line and before `.atlas/<run_id>/state.json` (the log's last record is a VERIFIED of this pass
+  while state lags) makes the resumed VERIFIED the repeat of that logged record, whatever its
+  re-captured diff; and a ROLLBACK between two VERIFIED records separates them (re-verifying a
+  restored tree). `scripts/predcov.py` mirrors the new normalization.
+- `atlas-resume`: "last recorded" is the last record in `.atlas/<run_id>/log.jsonl` (trust it when it
+  and `.atlas/<run_id>/state.json` disagree); a run resumed after a red Step 4+5 whose merged critic holds
+  orchestrator defects (`critic-missing:*`, `critic-stale:*`, …) re-runs that remediation before
+  REFINE? (`evidence-incomplete`: re-run VERIFIED from Step 1; a retry already spent: re-run
+  Step 4+5 only and end ⚠️ UNVERIFIED).
+- The REFINE block refuses with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded
+  stage is VERIFIED, so REFINE can never be recorded straight after CODED.
+- `tests/test_verified_in_step45.py` executes the rendered Step 4+5 and REFINE heredocs of every host.
+
 ### Fixed — Codex role children are never offered `request_user_input` (B10)
 Measured on the B10 Codex `unavailable` phase at candidate 62cba8e (codex 0.167.0-alpha.4.1): the
 root, started by the harness with `-c features.default_mode_request_user_input=false -c
@@ -39,15 +75,12 @@ ended UNVERIFIED with VERIFIED never recorded.
   too) and returns a sha or `None`, never raising; `updates(base, run, stage)` rebuilds the
   `checkpoints` map from the persisted one, returns `None` on any failure and records a
   `checkpoint_skipped` event; `merged` is the pure core.
-- The atlas SKILL's two carriers (the VERIFIED advance and the REFINE advance) are now heredocs that
-  make the ref with `checkpoint.updates` in the same process as the advance; a `None` is omitted and
-  the stage is still recorded. The VERIFIED carrier re-takes `provisional_status` from
-  `.atlas/<run_id>/merged_critic.json` and `.atlas/<run_id>/gate_results.json` through
-  `verdict.gate` instead of a typed placeholder, and only when Step 4+5 stamped that evidence with
-  the CURRENT refine pass (`checkpoint.carrier_status`): stale, unstamped or unreadable evidence
-  records VERIFIED as UNVERIFIED with no checkpoint and prints `EVIDENCE_STALE`. No SKILL on any
-  host offers a raw `git commit` or `git stash create` any more; the checkpoint commit is dangling
-  (no ref), so `git gc --prune` may collect it — it is rollback support only.
+- The atlas SKILL's two carriers (the VERIFIED advance and the REFINE advance) make the ref with
+  `checkpoint.updates` in the same process as the advance; a `None` is omitted and the stage is
+  still recorded. (The VERIFIED carrier is now the tail of the Step 4+5 block — see the entry
+  above.) No SKILL on any host offers a raw `git commit` or `git stash create` any more; the
+  checkpoint commit is dangling (no ref), so `git gc --prune` may collect it — it is rollback
+  support only.
 - A fence-balance contract over every rendered skill (a closing fence alone on its line) caught and
   fixed a broken fence in the REFINE carrier.
 

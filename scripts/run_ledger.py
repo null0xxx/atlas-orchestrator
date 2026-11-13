@@ -17,6 +17,7 @@ Encapsulates the lifecycle of an atlas-orchestrator run under `<base>/<run_id>/`
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
@@ -56,6 +57,9 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
     "archetype",
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
+
+#: The stage the Step 4+5 block records itself; a same-pass repeat appends no line (B10).
+VERIFIED_STAGE = "VERIFIED"
 
 #: The stages ``start_run`` records itself for the atlas machine (B10), in order.
 INTENT_CAPTURE_STAGES: tuple[str, ...] = ("INIT", "INTENT_CAPTURED")
@@ -758,9 +762,54 @@ class RunLedger:
         ``updates`` is REFUSED with ``ValueError``, writing nothing: it can be neither
         recorded (that is the adjacency) nor silently dropped. With ``enforce_fsm=True``
         the FSM decides, and every such repeat raises ``InvalidTransitionError``.
+
+        Second exception (B10), permissive recorder only: a same-pass VERIFIED repeat.
+        Every VERIFIED carries an identity -- ``refine_pass`` (the ledger's REFINE count)
+        and ``diff_sha256`` (sha256 of the run's ``diff.patch``, ``None`` when absent) --
+        on its log line and in state (``verified_identity``). A VERIFIED is a REPEAT only
+        when the current stage is VERIFIED AND both match the recorded identity: the Step
+        4+5 block re-run after a sanctioned critic re-dispatch, same pass, same diff. A
+        repeat appends NO log.jsonl line (``VERIFIED -> VERIFIED`` is illegal in the raw
+        ledger), so the line keeps the FIRST run's verdict; it passes every check a
+        transition passes (frozen fields included), applies its ``updates`` to state, and
+        records a ``stage_repeat`` hooks.jsonl event carrying its ``**telemetry`` (the
+        verdict). A repeat whose verdict is not ``OK`` drops ``checkpoints.VERIFIED`` when
+        this identity carried one (only a passing VERIFIED is a green checkpoint); an
+        earlier pass's green ref is kept. One more repeat: when state LAGS the log (a
+        kill after the log line, before state.json -- the log's LAST record is a
+        VERIFIED of this pass while state does not read VERIFIED), the VERIFIED is the
+        repeat of that logged record whatever its diff: no new line, state aligned. Anything else -- a new diff in
+        the same pass (a pass whose REFINE and CODED were skipped), or a new pass --
+        APPENDS, so a hidden pass shows as an illegal pair the floor folds.
         """
         st = cls.get_state(base, run_id)
         current_state = st.get("current_state", "INIT")
+        identity = cls._verified_identity(base, run_id) if stage == VERIFIED_STAGE else None
+        prev_identity = st.get("verified_identity") if isinstance(
+            st.get("verified_identity"), dict) else {}
+        # ``not enforce_fsm`` is redundant with the FSM refusal just below (a strict
+        # VERIFIED -> VERIFIED is refused before a repeat could matter); kept so this rule
+        # reads on its own.
+        repeat = (not enforce_fsm and identity is not None
+                  and current_state == VERIFIED_STAGE
+                  and {k: prev_identity.get(k) for k in identity} == identity)
+        # The crash window: ``transition`` appends the log line BEFORE it writes state, so
+        # a kill in between leaves the LOG at VERIFIED while state still reads CODED. The
+        # log is authoritative: when its LAST record is a VERIFIED of this very pass, the
+        # resumed VERIFIED is the repeat of THAT record -- no second line; state is
+        # aligned below -- even though the re-captured diff may differ (build leftovers).
+        lagging = False
+        if not repeat and not enforce_fsm and identity is not None \
+                and current_state != VERIFIED_STAGE:
+            last = None
+            for last in cls._iter_log_records(base, run_id):
+                pass
+            if isinstance(last, dict) and last.get("stage") == VERIFIED_STAGE \
+                    and last.get("refine_pass") == identity["refine_pass"]:
+                repeat = lagging = True
+                # The lost state write never recorded a checkpoint for that record.
+                prev_identity = {"refine_pass": last.get("refine_pass"),
+                                 "diff_sha256": last.get("diff_sha256"), "checkpoint": None}
 
         if (not enforce_fsm and stage in INTENT_CAPTURE_STAGES
                 and ((st.get("stages") or {}).get(stage) or {}).get("status") == "done"):
@@ -899,18 +948,37 @@ class RunLedger:
             if given:
                 st["archetype"] = archetype
         st.setdefault("stages", {})[stage] = {"status": "done", "ts": _now()}
+        if identity is not None:
+            carried = ((framed_updates or {}).get("checkpoints") or {}).get(VERIFIED_STAGE) \
+                if isinstance((framed_updates or {}).get("checkpoints"), dict) else None
+            ref = carried
+            if repeat and not carried:
+                # A repeat carrying no ref inherits the one its identity recorded; a
+                # non-OK repeat drops it from the map (only a passing VERIFIED is a green
+                # checkpoint) and forgets it.
+                ref = prev_identity.get("checkpoint")
+                if telemetry.get("verdict") != "OK" and ref:
+                    cps = st.get("checkpoints")
+                    if isinstance(cps, dict):
+                        st["checkpoints"] = {k: v for k, v in cps.items() if k != VERIFIED_STAGE}
+                    ref = None
+            st["verified_identity"] = dict(identity, checkpoint=ref)
 
-        # Canonical log.jsonl append
-        entry = {"run_id": st.get("run_id") or run_id, "stage": stage, "ts": _now()}
-        entry.update(telemetry)
-        cls._append_log(base, run_id, entry)
+        # Canonical log.jsonl append -- never for a same-pass VERIFIED repeat (see above)
+        if not repeat:
+            entry = {"run_id": st.get("run_id") or run_id, "stage": stage, "ts": _now()}
+            entry.update(telemetry)
+            if identity is not None:
+                entry.update(identity)
+            cls._append_log(base, run_id, entry)
 
         # Monotonic event logging via ctxevents.append_event
         event_payload = {"stage": stage}
         if telemetry:
             event_payload.update(telemetry)
         ctxevents.append_event(
-            str(cls._run_dir(base, run_id)), "stage_transition", event_payload
+            str(cls._run_dir(base, run_id)),
+            "stage_repeat" if repeat else "stage_transition", event_payload
         )
 
         if stage == "REFINE":
@@ -924,6 +992,16 @@ class RunLedger:
         # Atomic state write
         cls._write_state_atomic(base, run_id, st)
         return st
+
+    @classmethod
+    def _verified_identity(cls, base: str, run_id: str) -> dict:
+        """What a VERIFIED judged: the refine pass and the sha256 of ``diff.patch`` (B10)."""
+        try:
+            data = (cls._run_dir(base, run_id) / "diff.patch").read_bytes()
+        except OSError:
+            data = None
+        return {"refine_pass": cls.get_refine_passes(base, run_id),
+                "diff_sha256": hashlib.sha256(data).hexdigest() if data is not None else None}
 
     @classmethod
     def get_refine_passes(cls, base: str, run_id: str) -> int:

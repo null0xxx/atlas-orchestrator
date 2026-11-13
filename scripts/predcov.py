@@ -1207,10 +1207,29 @@ def _dim_critic_stale(inputs) -> tuple:
 
 
 def _dim_stale_verdict(inputs) -> tuple:
-    """The ledger's normalized stage SEQUENCE — the only thing this emitter reads."""
-    stages = [r.get("stage") for r in inputs["log_records"] if isinstance(r, dict)]
-    stages = [s for s in stages if isinstance(s, str) and s != "ROLLBACK"]
-    return tuple(s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1])
+    """The ledger's normalized stage SEQUENCE — the only thing this emitter reads.
+
+    A hand-copy of ``floorsynth._normalized_stages`` (this module calls emitters only):
+    ROLLBACK dropped, adjacent repeats collapsed, EXCEPT two VERIFIED records adjacent in
+    the RAW log naming different ``diff_sha256`` values (B10), which stay a pair unless a
+    ROLLBACK lies between them. A change there must be mirrored here.
+    """
+    out, prev, rolled_back = [], None, False
+    for r in inputs["log_records"]:
+        stage = r.get("stage") if isinstance(r, dict) else None
+        if not isinstance(stage, str):
+            continue
+        if stage == "ROLLBACK":
+            rolled_back = True
+            continue
+        da = prev.get("diff_sha256") if prev is not None else None
+        db = r.get("diff_sha256")
+        distinct = (prev is not None and prev.get("stage") == stage == "VERIFIED"
+                    and isinstance(da, str) and isinstance(db, str) and da != db)
+        if prev is None or stage != prev.get("stage") or (not rolled_back and distinct):
+            out.append(stage)
+        prev, rolled_back = r, False
+    return tuple(out)
 
 
 def _dim_refine_skipped(inputs) -> tuple:

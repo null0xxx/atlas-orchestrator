@@ -31,15 +31,14 @@ THE CONTRACT.
   ``gc.pruneExpire`` (two weeks by default) may collect it. Far longer than a run, and
   rollback support only -- a collected checkpoint is a missing rollback target, never
   a wrong one (``git reset --hard`` of an absent sha fails, it restores nothing).
-* The VERIFIED carrier records the verdict Step 4+5 computed for THIS pass, never a
-  previous one's: :func:`carrier_status` (PURE) honours ``.atlas/<run_id>/gate_results.json`` only
-  when its ``refine_pass`` stamp equals the run's current pass.
+* The VERIFIED carrier is the tail of the Step 4+5 block itself: VERIFIED is recorded
+  in the process that computed the gate, with that verdict, so its evidence is the
+  current pass's by construction (no separate step that could read a stale artifact).
 * ``updates=`` REPLACES the whole ``checkpoints`` key (``ctxstore.advance`` does
   ``st.update(updates)``), so :func:`merged` rebuilds the map from the persisted one;
   a bare one-entry map would erase an earlier green ref.
 
-Pure core: :func:`merged`, :func:`carrier_status`. Thin I/O: :func:`create`,
-:func:`updates`.
+Pure core: :func:`merged`. Thin I/O: :func:`create`, :func:`updates`.
 """
 from __future__ import annotations
 
@@ -49,7 +48,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from scripts import ctxevents, ctxstore, presnap, verdict  # noqa: E402
+from scripts import ctxevents, ctxstore, presnap  # noqa: E402
 from scripts.difftool import _SHA  # noqa: E402
 
 #: The two checkpoints the machine records, each with one carrier advance: a passing
@@ -70,34 +69,6 @@ def merged(checkpoints, stage: str, sha: str) -> dict:
     out = dict(checkpoints) if isinstance(checkpoints, dict) else {}
     out[stage] = sha
     return out
-
-
-#: The key Step 4+5 stamps into ``.atlas/<run_id>/gate_results.json``: the refine pass it judged.
-PASS_STAMP = "refine_pass"
-
-
-def carrier_status(merged_critic, gate_results, current_pass: int) -> tuple[str, str]:
-    """``(status, why)`` the VERIFIED carrier records (PURE; never raises).
-
-    ``status`` is ``verdict.gate`` over the artifacts Step 4+5 wrote -- with the stamp
-    removed, so the gate sees exactly the dict it judged there -- but ONLY when
-    ``gate_results`` carries an integer ``refine_pass`` equal to ``current_pass``.
-    Evidence from an earlier pass (Step 4+5 crashed or was skipped after a REFINE),
-    unstamped or unreadable evidence is ``"UNVERIFIED"`` with ``why`` saying so;
-    ``why`` is ``""`` when the gate itself decided.
-    """
-    if not isinstance(gate_results, dict) or not isinstance(merged_critic, dict):
-        return "UNVERIFIED", "the Step 4+5 evidence is missing or unreadable"
-    stamp = gate_results.get(PASS_STAMP)
-    if type(stamp) is not int or stamp != current_pass:
-        return "UNVERIFIED", ("gate_results.json is stamped for pass %r, the run is at pass %r"
-                              % (stamp, current_pass))
-    try:
-        status = verdict.gate(merged_critic,
-                              {k: v for k, v in gate_results.items() if k != PASS_STAMP})
-    except Exception as exc:  # noqa: BLE001 -- malformed evidence is never a pass
-        return "UNVERIFIED", "the gate could not read the evidence: %s" % (exc,)
-    return (status if status in ("OK", "UNVERIFIED") else "UNVERIFIED"), ""
 
 
 def create(review_root: str) -> str | None:

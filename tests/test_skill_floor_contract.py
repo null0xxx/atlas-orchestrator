@@ -565,7 +565,11 @@ class TestEveryHeredocParses(unittest.TestCase):
         # in the SAME process as the advance, so a failure to make it can never raise
         # before the stage is recorded (measured f89a1aa: a `git commit` without an
         # identity exited 128 and VERIFIED was never recorded).
-        self.assertEqual(len(bodies), 18)
+        # 17 with B10's OpenCode finding: the separate VERIFIED carrier heredoc is gone --
+        # VERIFIED is recorded by the Step 4+5 block itself (measured 86fa525: a root ran
+        # Step 4+5 and REFINE but never the separate VERIFIED step), so a root that runs
+        # the gate cannot skip recording it.
+        self.assertEqual(len(bodies), 17)
         for i, b in enumerate(bodies):
             with self.subTest(block=i):
                 ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")
