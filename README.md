@@ -1,19 +1,19 @@
 # atlas-orchestrator
 
-**A many-agent, quality-calibrated orchestrator for Claude Code, Codex, and OpenCode — with 116 manifest-anchored skill packages built in. No line ships until a *pure, deterministic* gate says so, and no LLM ever computes pass/fail. Now with a first-class agentic backbone: a live ContextGraph, an explicit state machine, and forward-only rollback.**
+**A many-agent, quality-calibrated orchestrator for Claude Code, Codex, and OpenCode — with pinned engineering skills applied by stage and role. No line ships until a *pure, deterministic* gate says so, and no LLM ever computes pass/fail. Now with a first-class agentic backbone: a live ContextGraph, an explicit state machine, and forward-only rollback.**
 
 [![ci](https://github.com/null0xxx/atlas-orchestrator/actions/workflows/check.yml/badge.svg)](https://github.com/null0xxx/atlas-orchestrator/actions/workflows/check.yml)
 ![tests](https://img.shields.io/badge/tests-passing-brightgreen)
-![skills](https://img.shields.io/badge/skill%20packages-116-blue)
+![skills](https://img.shields.io/badge/published%20skills-3-blue)
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)** — what it does and why, without the source.
 
-atlas-orchestrator turns a rough coding request into elite, human-gated, *verified* implemented code — and gives your host a curated library of 116 ready-to-use skills it can select and apply at the right moment. It is five composable capabilities:
+atlas-orchestrator turns a rough coding request into elite, human-gated, *verified* implemented code. It publishes exactly three skills on every host (`atlas`, `atlas-weave`, `atlas-resume`) and applies a small, pinned set of engineering skills inside its own runs, by stage and role. It is five composable capabilities:
 
 - **atlas** — the single-change core. One root SKILL drives a deterministic `INIT → … → OUTPUT` state machine over subagents Claude Code dispatches by name, gated by a **6-lens verification harness** and a **pure quality backbone** that owns the pass/fail decision.
 - **ATLAS-WEAVE** — the multi-agent meta-machine. It decomposes a larger change into a **file-disjoint plan-DAG**, drains it with a **flat pool of ≤3 concurrent node runs**, and merges results through a **combined-tree differential gate** — degrading *byte-identically* to a single atlas run when the work doesn't decompose.
 - **atlas-resume** — on-disk run resumption. At session start, and after a compaction, it picks an interrupted `atlas` / `atlas-weave` run back up from its durable `.atlas/<run_id>/` ledger instead of restarting it — and is a safe no-op when there is no unfinished run.
-- **The skill system** — **116 manifest-anchored skill packages** under `skills/<name>/`, integrity-anchored by a committed sha256 manifest, plus a **deterministic selector** (`scripts/skillselect.py`) that picks the right skill for a task intent and injects it into atlas runs — with a user-editable override file.
+- **The skill system** — Matt Pocock Skills (`v1.3.2`, pinned by commit, MIT) bundled as **internal references** under `references/upstream-skills/` with a per-file sha256 provenance record, and an **activation contract** (`scripts/activation_contract.py`) that injects each one into the right role packet at the right stage (`tdd` for the coder, the two `code-review` axes for two separate critics, `grilling` at CLARIFY, ...). Activations are recorded in separate selected, loaded, claimed and observed layers; none of it can gate a run.
 
 - **The agentic backbone (Graph + Loop + Verification)** — atlas now carries a first-class, *live* **ContextGraph**: a pure read-time projection of the run's state (task hierarchy, tools used, errors) that is injected into the coder at the `CODED` stage and recomputed on every refine pass. It runs on an **explicit finite-state machine** (`scripts/fsm.py` — legal transitions *derived* from the canonical stages), with **two-phase forward-only rollback** confined to the isolated worktree (never your real tree), and a stdlib **`ast` syntax/lint lens** added to the deterministic floor. Its design was hardened by the plugin's *own* 6-lens harness across six rounds (**27 → 0 defects**) before a line was written.
 
@@ -24,8 +24,7 @@ The design goal was set explicitly, back when the plugin targeted Kimi CLI (reti
 ## Table of contents
 
 - [Quick start](#quick-start)
-- [Using the 116 skills](#using-the-116-skills)
-- [Automatic skill selection](#automatic-skill-selection)
+- [Skills: three published, the rest applied by role](#skills-three-published-the-rest-applied-by-role)
 - [How atlas guarantees quality](#how-atlas-guarantees-quality)
 - [The agentic backbone — Graph + Loop + Verification](#the-agentic-backbone--graph--loop--verification)
 - [ATLAS-WEAVE — the multi-agent layer](#atlas-weave--the-multi-agent-layer)
@@ -41,9 +40,25 @@ The design goal was set explicitly, back when the plugin targeted Kimi CLI (reti
 
 ## Quick start
 
+### Host support
+
+What this release claims for each host. The table is generated from [`references/host-support.json`](references/host-support.json); a host that needs live proof is marked supported only with an evidence record bound to the release commit ([release host evidence](references/release-host-evidence.md)).
+
+<!-- host-support:begin -->
+<!-- generated from references/host-support.json by `python3 scripts/hostevidence.py readme --write`; do not edit by hand -->
+
+| Host | Support | Live evidence |
+| --- | --- | --- |
+| Antigravity CLI | supported | required when supported (references/host-evidence/antigravity.json) |
+| Claude Code | supported | not required |
+| Codex | supported | not required |
+| OpenCode | supported | not required |
+
+<!-- host-support:end -->
+
 ### Install or update all three hosts
 
-From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or updates Claude Code, Codex, and OpenCode together. It requires Git, Python 3.11+, and the Claude and Codex CLIs; OpenCode discovers the installed skill/agent files. Review `python3 scripts/atlasctl.py plan` first for a read-only preview. The full catalogue adapters and their accurate preview ship in v4.8.1. To describe the selected ref accurately, `plan` inspects it in a temporary checkout without changing the managed checkout or host configuration; if the ref cannot be inspected, it reports a deferred catalogue rather than a partial native-only deployment. The default commands fetch the official GitHub repository; `--repo PATH_OR_URL` can instead test a local committed branch. Uncommitted workspace changes are not installed.
+From an Atlas Git checkout, `python3 scripts/atlasctl.py apply` installs or updates Claude Code, Codex, and OpenCode together. It requires Git, Python 3.11+, and the Claude and Codex CLIs; OpenCode discovers the installed skill/agent files. Review `python3 scripts/atlasctl.py plan` first for a read-only preview. To describe the selected ref accurately, `plan` inspects it in a temporary checkout without changing the managed checkout or host configuration; if the ref cannot be inspected, it reports a deferred source rather than a partial deployment. The default commands fetch the official GitHub repository; `--repo PATH_OR_URL` can instead test a local committed branch. Uncommitted workspace changes are not installed.
 
 ```bash
 python3 scripts/atlasctl.py apply                       # latest stable vMAJOR.MINOR.PATCH tag
@@ -52,9 +67,9 @@ python3 scripts/atlasctl.py apply --ref COMMIT_OR_TAG    # replace with the desi
 python3 scripts/atlasctl.py rollback                     # restore the previous managed revision
 ```
 
-The manager owns `~/.local/share/atlas-orchestrator/current`, records the previous revision, and refuses dirty checkouts or conflicting user files. For a revision containing the full adapters, it registers the native Claude and Codex plugins and installs the OpenCode catalogue, five native Atlas/grilling skills, and OpenCode role files. Existing managed native links and recognized legacy OpenCode native links are preserved; unrelated files and ambiguous targets are refused. Host command failures restore the managed Git revision, newly created links, and saved Claude/Codex settings and registration files; existing caches are retained. `--home <directory>` scopes every host command and path to that home. `--repo PATH_OR_URL` selects a different Git repository, including a local checkout; `--hosts codex opencode` limits installation to those hosts (the default remains all three). No model call is made during installation. Restart Claude/OpenCode or open a new Codex thread after updating.
+The manager owns `~/.local/share/atlas-orchestrator/current`, records the previous revision, and refuses dirty checkouts or conflicting user files. It registers the native Claude and Codex plugins and links the three Atlas skills and the OpenCode role files. Existing managed links and recognized legacy OpenCode native links are preserved; unrelated files and ambiguous targets are refused. Over an install made before the catalogue was removed, it moves only the entries it can prove it made into a recorded backup and keeps everything else ([migration details](docs/skill-install-and-discovery.md#migrating-an-install-made-before-b9)). Host command failures restore the managed Git revision, newly created links, and saved Claude/Codex settings and registration files; existing caches are retained. `--home <directory>` scopes every host command and path to that home. `--repo PATH_OR_URL` selects a different Git repository, including a local checkout; `--hosts codex opencode` limits installation to those hosts (the default remains all three). No model call is made during installation. Restart Claude/OpenCode or open a new Codex thread after updating.
 
-The Codex manifest selects tracked Codex-native catalogue adapters and five native overrides while preserving the vendored source catalogue. Both Codex and OpenCode expose **156 native skill names from 116 registry packages**, including 37 nested GitLab entries. See [full catalogue support, local installation, and verification](docs/catalogue-support.md). Its seven workers use the packaged quality-oriented profile: Terra at medium for the context scout, Terra at high for the code-quality critic, and Sol at high for the coder, planner, correctness, security, and integration critics. The root session model is user- or host-selected. Model availability failures stop; they never silently upgrade to a stronger model. The runner rejects reasoning below medium; override the profile with `--role-config` or explicit model/effort flags. Cross-role quality and quota costs require measurement; see [Codex runtime details](runtimes/codex/README.md).
+The Codex manifest names only `runtimes/codex/skill/`, so Codex and OpenCode each expose exactly the three Atlas skills. See [skill install, migration and discovery](docs/skill-install-and-discovery.md). Its seven workers use the packaged quality-oriented profile: Terra at medium for the context scout, Terra at high for the code-quality critic, and Sol at high for the coder, planner, correctness, security, and integration critics. The root session model is user- or host-selected. Model availability failures stop; they never silently upgrade to a stronger model. The runner rejects reasoning below medium; override the profile with `--role-config` or explicit model/effort flags. Cross-role quality and quota costs require measurement; see [Codex runtime details](runtimes/codex/README.md).
 
 | Codex worker role | Model | Effort | Why |
 |---|---|---|---|
@@ -140,7 +155,7 @@ Then hand it real work. **Inside a Claude Code session**, type a slash command:
 ```
 /atlas-orchestrator:atlas fix the off-by-one in pagination  verify_cmd: pytest -q  success: page 2 returns rows 11–20  scope: api/pagination.py
 /atlas-orchestrator:atlas-weave add a --json flag to the export, importer, and CLI  verify_cmd: make test  success: all three accept --json  scope: src/export.py src/import.py src/cli.py
-/atlas-orchestrator:atlas-resume                # pick up the newest interrupted run from its on-disk ledger
+/atlas-orchestrator:atlas-resume                # continue this session's interrupted run (asks when ambiguous)
 ```
 
 **Headless / CI** — one-shot, non-interactive:
@@ -156,64 +171,25 @@ The four fields are the contract: `verify_cmd:` the command that must pass, `suc
 
 ---
 
-## Using the 116 skills
+## Skills: three published, the rest applied by role
 
-The registry names **116 skill packages**. Their immutable manifest-owned payload contains **661 files and 153 `SKILL.md` entries**: one entry per package plus 37 nested GitLab skills. Codex and OpenCode each have a tracked generated adapter tree, so direct Git Codex plugin installation does not depend on a build step or raw Claude instructions. The five native skills (`atlas`, `atlas-weave`, `atlas-resume`, `grill-me`, `grilling`) replace the two vendored grilling entries and add the three first-party orchestrators: **151 generated entries + 5 native entries = 156 discovered names**.
+Atlas publishes **three skills** on every host — `atlas`, `atlas-weave` and `atlas-resume` — and nothing else, so your own skills stay easy to find and no Atlas copy can shadow a skill you installed yourself.
 
-Complete inventories were verified through native Codex `skills/list` and OpenCode `debug skill` responses in temporary host configuration roots. This proves discovery, including all 37 nested entries; it does not prove automatic triggering or successful execution of every workflow. A rendered Codex prompt may show fewer entries than the complete native catalogue. [Catalogue support](docs/catalogue-support.md) explains the integrity boundary, capability guards, commands, and evidence limits. Earlier Claude discovery measurements remain documented in [plugin install validation](references/plugin-install-live-validation.md).
+Inside a run, Atlas applies a pinned subset of [Matt Pocock Skills](https://github.com/mattpocock/skills) (`v1.3.2`, commit `d1478fcb140db0b93c0c8df17bcfd311844749d0`, MIT) by **stage and role**, through the data-driven activation contract in `scripts/activation_contract.py`:
 
-| Category | Count | Examples |
+| Skill | Stage | Role |
 |---|---|---|
-| Engineering | 28 | `code-mentor`, `code-vuln-audit`, `repo-audit`, `kubectl`, `test-suite-architect`, `deep-module-refactor` |
-| Finance | 19 | `financial-ratio-toolkit`, `discounted-cashflow-model`, `equity-research-report`, `stock-signal-analyzer` |
-| Featured | 18 | `find-skills`, `browse`, `docx`, `xlsx`, `gitlab-cli-skills`, `fast-browser-use` |
-| Productivity | 15 | `gantt-planner`, `sprint-plan-builder`, `structured-minutes`, `okr-strategist`, `work-recap-writer` |
-| Creative | 15 | `keynote-composer`, `x-thread-crafter`, `photo-magazine`, `podcast-episode-writer`, `theme-factory` |
-| Marketing | 11 | `seo-audit`, `copywriting`, `ad-creative`, `x-thread-crafter`, `email-newsletter-builder` |
-| Academic | 8 | `cv-tailor`, `anki-card-maker`, `scholarly-writing-refiner`, `mock-interview-drill` |
+| `grilling` | CLARIFY | root (interactive sessions; headless runs follow the stop rule) |
+| `domain-modeling` (read mode) | GROUNDED | context-scout, when the target has a glossary or ADRs |
+| `research` | GROUNDED | context-scout, for an external-fact question |
+| `diagnosing-bugs` | GROUNDED, CODED | reproduction, then the coder's fix (bug fixes) |
+| `tdd` (+ `codebase-design` vocabulary) | CODED, REFINE | elite-coder |
+| `codebase-design` | CODED (refactors), weave planning | elite-coder, planner |
+| `code-review` Standards / Spec axes | VERIFIED | code-quality-critic / correctness-critic, as separate dispatches |
 
-Each package is self-contained: its `SKILL.md` instructions plus its payload — scripts, references, templates (e.g. `skills/financial-ratio-toolkit/scripts/analyze.py`). Integrity is anchored by a **committed sha256 manifest** ([`references/skills-manifest.json`](references/skills-manifest.json)) that CI re-verifies byte-for-byte against the tree — so what you install is exactly what was vetted, with no network fetch and no zip step.
+The upstream bytes live under `references/upstream-skills/`, which no host scans, with the upstream licence and a provenance record of every file's sha256; `make check-upstream-skills` re-proves them. They are injected unmodified as untrusted data with a short Atlas role note. Activations are recorded in the run's ledger in four separate layers — selected, loaded, claimed, observed — so a role's claim is never presented as proof. Skill telemetry is advisory: the deterministic gate and your approval stay the only authorities. Workflows you start yourself (`/to-spec`, `/grill-with-docs`, ...) come from your own, separately installed upstream plugin.
 
-Three things to know:
-
-- **Two packages are locally patched, and a re-import will clobber them.** The vendored set arrived
-  branded for a different agent runtime. Two packages did not merely *read* oddly, they behaved
-  wrongly: `find-skills` (shipped as `kimi-find-skills`) told the agent to scan
-  `/app/.agents/skills/` and `/app/.user/skills/` — that runtime's sandbox paths, which exist on
-  neither Claude Code nor opencode — so it could only ever report "nothing found"; and
-  `equity-research` hardcoded a third-party research brand as the **issuing entity** of every report
-  it generates, in the cover branding and in the compliance disclaimer, in three languages. That is
-  a false attribution on a financial document, so the name is gone and `<ISSUING ENTITY>` must be
-  configured (or the report issued unattributed) before use. Both patches are re-anchored in
-  `references/skills-manifest.json`, so `make skills-extract --verify` is green — but re-running
-  `make skills-extract` against the original archives would overwrite them. **Re-apply both after
-  any re-import.**
-- **Skills are data, treated with care.** Import and catalogue generation verify payloads without executing package workflows. Native catalogue discovery is verified; execution and automatic triggering are separate checks. Adapters validate actual tool availability, schemas, modes, and isolation before a capability is used. Missing or incompatible capabilities stop that operation with `ATLAS-UNSUPPORTED-OPERATION` rather than inventing a replacement.
-- **Your own skills coexist safely.** The three orchestrator skills (`atlas`, `atlas-weave`, `atlas-resume`) are first-party; the 116 packaged skills live alongside them under the same `skills/` tree, and the repo's documentation gates treat every skill package as a self-contained unit.
-
----
-
-## Automatic skill selection
-
-Beyond platform triggering, atlas itself picks skills for your task — the *right skill at the right time*:
-
-1. At the **GROUNDED** stage of every atlas run, `scripts/skillselect.py` ranks the committed registry ([`references/skill-registry.json`](references/skill-registry.json)) against your frozen intent — weighted, explainable matching (`name` > `triggers` > `description`, word-boundary category prior, deterministic tie-breaks; every result carries `matched_tokens` and a `why`).
-2. The selection is persisted to the run ledger and injected into the **coder packet only**: the **TOP-1 skill's full `SKILL.md` body** becomes the coder's *active skill* (its on-disk payload paths included), the remaining top-3 stay advisory names + paths + why. The critics never see it — their packets carry the diff, the frozen intent, one rubric lens and the evidence slice, and nothing else; that isolation is what buys anti-anchoring.
-3. **You steer it manually** by editing [`references/skill-overrides.json`](references/skill-overrides.json): `pin` (force-include, in order), `exclude`, `boost` (score multiplier — `0` zeroes a skill out), `categories` (whitelist). The file is optional; selection is advisory (V6) and can never gate a run.
-
-Try the selector yourself:
-
-```bash
-PYTHONPATH=. python3 scripts/skillselect.py "turn my notes into anki flashcards"
-PYTHONPATH=. python3 scripts/skillselect.py "analyze company financials for a board deck" --top-n 5
-```
-
-The registry is rebuilt from the extracted tree (never from zips) and is schema-validated in CI:
-
-```bash
-make skill-registry    # rebuild references/skill-registry.json from skills/
-make skills-extract    # re-extract + verify the vendored packages against the manifest
-```
+Up to v4.10.0 Atlas instead shipped a vendored catalogue of 114 third-party packages plus two grilling overrides, picked by keyword score. It was removed from the shipped source and every generated bundle, without rewriting Git history; an update moves only what Atlas can prove it installed. See [skill install, migration and discovery](docs/skill-install-and-discovery.md).
 
 ---
 
@@ -327,7 +303,7 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 - **Decomposition incoherence** is the deepest residual: the gates catch defects and *test-observable* regressions, not a *coherent-looking yet semantically wrong* split. Mitigated (degrade-to-atlas, coupling check, seam critics, criteria-conservation) — **not solved**.
 - **The differential is sound, not complete:** an emergent seam interaction with *no covering test* can still merge green.
 - **The integration node is a serial bottleneck** — useful K per run is ~12–16, not hundreds. By design: quality over quantity.
-- **The 116 packaged skills are third-party content.** They are integrity-anchored (sha256 manifest, CI-verified) and their SKILL.md bodies are injected with explicit untrusted-content framing — but they are *instructions written by their authors*, used on your behalf. Skim a skill's directory before relying on its payload scripts in sensitive environments.
+- **The bundled upstream skills are third-party content.** They are integrity-anchored (per-file sha256 provenance, CI-verified by `make check-upstream-skills`) and injected with explicit untrusted-content framing — but they are *instructions written by their author*, applied on your behalf. Skill telemetry records what a role claimed and what an independent check observed; a claim is never presented as proof.
 - **The judgment lenses are model critics.** The deterministic floor blocks mechanically-detectable defects; a subtle bug behind an adequate-looking test remains a named soft spot (rubric §V3/V5/V7).
 - **One test is red by design on most modern hosts.** `test_at_least_one_discovered_shell_rejects_pipefail` fails unless a shell *without* `set -o pipefail` is installed — and current `dash` (0.5.12+) supports it, so a stock Ubuntu box has no qualifying shell. It **fails rather than skips** deliberately: a silent skip is how the original portability outage survived a green `make check-shell` for its whole lifetime. Treat it as a statement about the host, not the tree.
 - **Two live OOM tests are opt-in.** `ATLAS_LIVE_MEMCAP=1` runs them; by default they skip. They drive a real kernel memcg OOM against this suite's own 50 MB cap, which a desktop reports as a (false) *"Device memory is nearly full"* alert. The code-level regression they guard — dropping `MemorySwapMax=0` — stays pinned on every host by host-independent structural tests; what opt-in gives up is one level lower, that systemd and the kernel still honour that argv.
@@ -340,23 +316,21 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 ```
 .codex-plugin/plugin.json   native Codex manifest (explicit Codex skill paths; shared core retained)
 .agents/plugins/marketplace.json native Codex Git/local marketplace metadata
-runtimes/codex/             7 isolated role contracts, 5 host skills, selected economy profile
+runtimes/codex/             7 isolated role contracts, 3 host skills, selected economy profile
 .claude-plugin/plugin.json  manifest (name/version/description/keywords/license/author — no `skills` key; hooks registered separately via hooks/hooks.json)
 skills/atlas/               the single-change root orchestrator (state machine)
 skills/atlas-weave/         the multi-agent meta-machine (decompose → integrate → aggregate)
 skills/atlas-resume/        graph-aware, compaction-surviving resume
-skills/<name>/              116 vendored skill packages (manifest-anchored)
 Makefile                    the local gate: `make ci` runs all eight targets (mirrors .github/workflows/check.yml)
-runtimes/opencode/          the OpenCode target — 7 role files + 5 host skills, kept apart so neither host corrupts the other
-hooks/                      SessionStart env export, fail-open telemetry, session-resume pointer, opt-in destructive-Bash guard
+runtimes/opencode/          the OpenCode target — 7 role files + 3 host skills, kept apart so neither host corrupts the other
+hooks/                      SessionStart env export, fail-open telemetry, session-resume pointer, bounded Stop completeness control (Claude Code), opt-in destructive-Bash guard
 bench/                      benchmark harness — scores gate TRUSTWORTHINESS, not just correctness
 .github/workflows/          three CI lanes: check.yml (= `make ci`), native-floor.yml, sast-floor.yml
 agents/*.md                 role files — tools:/model: frontmatter is the REAL, enforced permission set (Claude Code auto-loads it as each subagent's own system prompt; not documentation)
 scripts/*.py                the PURE decision cores + the deterministic I/O "hands" (importable, unit-tested)
-scripts/skillextract.py     zip → skills/<name>/ extractor + manifest builder + --verify (audit-gated)
-scripts/skillregistry.py    builds references/skill-registry.json from the extracted skills/ tree
-scripts/skillselect.py      ranks the registry for a task intent (advisory; pin/exclude/boost overrides)
-scripts/skillpkgs.py        shared skill-package-aware markdown walk for the doc gates
+scripts/activation_contract.py  which bundled upstream skill each role gets at each stage, and the activation record
+scripts/import_upstream.py  reproduces references/upstream-skills/ from the pinned tag; --verify is a CI gate
+scripts/skillpkgs.py        shared skill-package-aware markdown walk for the doc gates (declared package roots only)
 scripts/contextgraph.py     the live ContextGraph read-time projection (injected into the coder at CODED)
 scripts/ctxevents.py        records tool_call/error events into the run's hooks.jsonl (never log.jsonl)
 scripts/fsm.py              explicit legal_transition / legal_path, derived from ctxstore.STAGES
@@ -373,9 +347,7 @@ scripts/inventory_drift.py           gate: the docs index never drifts from the 
 scripts/opencode_tiers.py            derives opencode model tiers from `opencode models --verbose` capability data
 tests/                      the full unit-test suite + the red-team negative-gate fixtures
 references/*.md             the design corpus — architecture, atlas-weave spec, rubric, runtime, live validation
-references/skills-manifest.json  sha256 authority for all 661 vendored files in 116 registry packages
-references/skill-registry.json   authoritative 116-package inventory (nested entries remain package resources)
-references/skill-overrides.json  manual selector overrides (pin / exclude / boost / categories)
+references/upstream-skills/  pinned Matt Pocock Skills subset + LICENSE + provenance.json (internal; no host scans it)
 docs/superpowers/plans/     the test-first build plans, one per phase (P6–P12)
 probe/                      residual-runtime-unknown probes
 ```
@@ -429,8 +401,7 @@ make test             # unit tests only (python3 -m unittest discover -s tests -
 make check-rename     # just the rename gate: the FORMER project name in any live tracked file
 
 ATLAS_LIVE_MEMCAP=1 python3 -m unittest tests.test_proccap   # opt-in: the real OOM-kill tests
-make skill-registry   # rebuild references/skill-registry.json from the extracted skills/ tree
-make skills-extract   # re-extract the vendored packages + verify against the sha256 manifest
+make check-upstream-skills  # verify references/upstream-skills against its pinned provenance
 make negative-gate    # red-team fixture matrix: good→OK, each bad_*→UNVERIFIED
 make help             # everything else
 ```
@@ -450,7 +421,8 @@ one failure. Everything else must be green; a second failure is a real failure.
 
 Conventions that keep the tree clean: every new script gets a `tests/test_<module>.py`; new design
 docs live in `references/*.md` and are linked (the inventory-drift gate enforces it); skill packages
-under `skills/` are self-contained and exempt from the first-party doc gates. A line that must name
+at declared roots (`skills/<name>/`, each host's skill tree, the generated bundles and
+`references/upstream-skills/<name>/`) are self-contained and exempt from the first-party doc gates. A line that must name
 the project's former name needs an explicit `RENAME-RESIDUE-OK` (or `former name` / `formerly` /
 `legacy name` / `pre-rename`) admission on that line or the comment directly above it — the gate
 accepts nothing else.
@@ -459,20 +431,14 @@ accepts nothing else.
 
 ## FAQ
 
-**Do the 116 skills slow down every session?**
-Atlas's own selection path is cheap regardless: the registry that powers automatic selection is a single 80 KB JSON read once per atlas run, and bodies/payload load lazily only when a skill is actually triggered or selected. Claude Code does find the whole tree off disk — `claude plugin details atlas-orchestrator` counts all 119 skills with no `skills` key in the manifest ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)) — so the packages are enumerated in a session. What that measurement does not cover is whether the CLI also auto-triggers them, which stays unconfirmed above.
+**Which skills does Atlas add to my host?**
+Exactly three: `atlas`, `atlas-weave` and `atlas-resume`. The engineering skills Atlas applies inside a run are internal references under `references/upstream-skills/`; no host lists them, so they never shadow a skill you installed yourself.
 
-**Are the vendored skills safe?**
-They are vendored skill packages, preserved byte-identically and anchored by a CI-verified sha256 manifest — tampering fails the build. The extractor itself was hardened against hostile archives (name-traversal, zip-slip, symlink and backslash escapes) with a dedicated hostile-input test matrix. Payload scripts are ordinary third-party code: the platform never executes them unless you or a skill run them.
+**What happened to the 114 vendored packages?**
+They were removed in B9 (#48), together with their generated Codex and OpenCode trees, the registry, manifest and override files, and the keyword selector. Git history still has them. Updating an older install moves only the entries Atlas can prove it installed into a recorded backup; `rollback` puts them back. See [skill install, migration and discovery](docs/skill-install-and-discovery.md).
 
-**Can I disable or reprioritize a skill?**
-Yes — [`references/skill-overrides.json`](references/skill-overrides.json): add it to `exclude` (never selected), `pin` (always selected first), `boost` (reprioritize), or restrict `categories`. No rebuild needed; the selector reads it live.
-
-**A skill is missing / I have a newer version of one.**
-The extracted `skills/` tree is the source of truth. Replace the package directory, then run `make skills-extract` (re-anchors the manifest) and `make skill-registry` (rebuilds the registry). `make ci` must stay green — it will tell you if anything drifted.
-
-**Where are the original zips?**
-They were a one-time import source and are intentionally *not* committed (41 MB). Everything they contained is in the committed tree, byte-identical and manifest-anchored.
+**Can I use the upstream workflows myself?**
+Yes — install Matt Pocock Skills separately in your host. Atlas never runs a user-invoked workflow such as `/to-spec` on your behalf, and its own runs keep using the pinned copy, so a run is reproducible whatever upstream version you have.
 
 **Does atlas ever change my code without asking?**
 No. Interactive runs edit the real tree only after the pre-CODE plan gate you approve; headless runs are confined to an isolated `git worktree`; and every change is presented at the OUTPUT human gate. Nothing is ever auto-merged.
@@ -481,8 +447,9 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 
 ## Documentation
 
-- [Full Codex and OpenCode catalogue support](docs/catalogue-support.md) — counts, installation, regeneration, native discovery, and evidence limits.
-- [Catalogue implementation plan](docs/superpowers/plans/2026-09-16-atlas116-catalogue-support.md) — local implementation scope; no publication.
+- [Skill install, migration and discovery](docs/skill-install-and-discovery.md) — the three published skills, installing and updating Codex and OpenCode, receipt-proven migration of a pre-B9 install, and native inventory validation.
+- [Catalogue implementation plan](docs/superpowers/plans/2026-09-16-atlas116-catalogue-support.md) — historical: how the now-removed vendored catalogue was adapted for Codex and OpenCode.
+- [Skills-era hardening analysis](docs/superpowers/plans/2026-07-19-skills-era-hardening-analysis.md) — historical: the D1–D7 defect analysis of the now-removed registry and extractor.
 
 - [`docs/overview.md`](docs/overview.md) — a plain-language overview of what atlas-orchestrator offers: the pipeline, the 6-lens gate, and the five capabilities (start here)
 - [`runtimes/opencode/README.md`](runtimes/opencode/README.md) — the secondary opencode target: layout, install steps, and known differences from the Claude Code target. Its 7 role files: [`context-scout`](runtimes/opencode/agent/context-scout.md), [`elite-coder`](runtimes/opencode/agent/elite-coder.md), [`correctness-critic`](runtimes/opencode/agent/correctness-critic.md), [`code-quality-critic`](runtimes/opencode/agent/code-quality-critic.md), [`security-critic`](runtimes/opencode/agent/security-critic.md), [`planner`](runtimes/opencode/agent/planner.md), [`integration-critic`](runtimes/opencode/agent/integration-critic.md)
@@ -526,12 +493,12 @@ No. Interactive runs edit the real tree only after the pre-CODE plan gate you ap
 - [`docs/superpowers/plans/2026-07-30-s3v2-challenge-ledger.md`](docs/superpowers/plans/2026-07-30-s3v2-challenge-ledger.md) — **the S3 v2 frozen challenge ledger**: a 6-lens adversarial challenge run *before* any code was written returned four independent BLOCKERs and one `DO_NOT_BUILD`. Records why the design's premise is false on the shipped Kimi runtime, why S3 is blocked on H2, and the three places in this repo that disagree about whether `AskUserQuestion` can fire headless
 - [`docs/superpowers/plans/2026-07-30-v154-judgment-ledger.md`](docs/superpowers/plans/2026-07-30-v154-judgment-ledger.md) — **the v1.5.4 frozen judgment ledger**: two blind judges on an immutable target returned **ESCALATED**, so v1.5.4 was not released. Records the executed proof that the S3 fix manufactured a blocking CRITICAL on every honest interactive run — re-entering an anti-pattern `skills/atlas/SKILL.md` already forbids — why S3 and H2 were reverted, and what R1 does and does not close
 - [`docs/superpowers/plans/2026-07-27-h2-dirty-tree-plan.md`](docs/superpowers/plans/2026-07-27-h2-dirty-tree-plan.md) — the designed-but-deferred H2 fix: a content-and-mode pre-coder snapshot used as an input filter, six-lens challenged (15 CRITICAL folded, three of four designs rejected outright)
-- [`references/skill-registry.md`](references/skill-registry.md) — registry schema, selection algorithm, override semantics, rebuild
 - [`references/live-validation.md`](references/live-validation.md) — the live-on-Kimi-3 validation reports
 - [`references/kimi-runtime.md`](references/kimi-runtime.md) · [`references/orchestration.md`](references/orchestration.md) — runtime facts and orchestration notes
 - [`docs/superpowers/plans/2026-09-16-codex-port-grill-install.md`](docs/superpowers/plans/2026-09-16-codex-port-grill-install.md) — Codex adapter, grilling, and lifecycle implementation plan
 - [Codex adapter](runtimes/codex/README.md): [context scout](runtimes/codex/roles/context-scout.md), [elite coder](runtimes/codex/roles/elite-coder.md), [planner](runtimes/codex/roles/planner.md), [correctness critic](runtimes/codex/roles/correctness-critic.md), [quality critic](runtimes/codex/roles/code-quality-critic.md), [security critic](runtimes/codex/roles/security-critic.md), and [integration critic](runtimes/codex/roles/integration-critic.md).
-- [Antigravity adapter](runtimes/antigravity/README.md): native runtime plugin, [rules](rules/AGENTS.md), protojson lifecycle hooks, and subagent mappings.
+- [Antigravity adapter](runtimes/antigravity/README.md): native runtime plugin, [generated rules](dist/antigravity/rules/AGENTS.md) (the repo-root [rules file](rules/AGENTS.md) is superseded by the generated bundle and retires with the native install, ticket A10), protojson lifecycle hooks, and subagent mappings.
+- [Host bundles](references/host-bundles.md): the generated, strictly valid Antigravity plugin root under `dist/antigravity/` and how to regenerate and verify it.
 - [`docs/superpowers/plans/`](docs/superpowers/plans/) — the test-first build plans, one per phase (P6–P12)
 
 ---

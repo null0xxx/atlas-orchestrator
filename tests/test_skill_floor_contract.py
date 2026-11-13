@@ -238,7 +238,7 @@ class TestStep45FoldIsStructural(unittest.TestCase):
         expression, parsed from that block rather than pattern-matched.
         """
         blocks = [b for b in _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
-                  if "runcheck.run(" in b]
+                  if "doesitrun.run_lens5(" in b]
         self.assertEqual(len(blocks), 1, "expected exactly one Step-2 block")
         tree = ast.parse(blocks[0].replace("${KIMI_SESSION_ID}", "SID"))
         assigns = [n for n in ast.walk(tree)
@@ -556,7 +556,20 @@ class TestEveryHeredocParses(unittest.TestCase):
         # existing block: its input is the coder's returned text, which arrives
         # as a PATH in argv (C1), and that write happens between the coder
         # return and the CODED dispatch marker.
-        self.assertEqual(len(bodies), 15)
+        # 16 with the #28 code-review dispatch recorder at VERIFIED Step 3. It cannot
+        # ride the Step-3.4 persist block: the spec has the root write `selected` and
+        # `loaded` AT DISPATCH, before the critic returns, and on a host that records
+        # host dispatch ids the id exists only once the host has returned it.
+        # 18 with the two B10 checkpoint carriers (VERIFIED and REFINE). Each REPLACES a
+        # one-line backticked advance, not adds a stage: the ref must be made and carried
+        # in the SAME process as the advance, so a failure to make it can never raise
+        # before the stage is recorded (measured f89a1aa: a `git commit` without an
+        # identity exited 128 and VERIFIED was never recorded).
+        # 17 with B10's OpenCode finding: the separate VERIFIED carrier heredoc is gone --
+        # VERIFIED is recorded by the Step 4+5 block itself (measured 86fa525: a root ran
+        # Step 4+5 and REFINE but never the separate VERIFIED step), so a root that runs
+        # the gate cannot skip recording it.
+        self.assertEqual(len(bodies), 17)
         for i, b in enumerate(bodies):
             with self.subTest(block=i):
                 ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")
@@ -615,22 +628,15 @@ class TestContradictionsResolved(unittest.TestCase):
         self.assertNotIn("look\n    them up by name in `references/skill-registry.json`", self.text)
         self.assertNotIn("them up by name in `references/skill-registry.json`", self.text)
 
-    def test_e1_names_only_fields_skills_json_actually_carries(self):
-        """The advisory block may promise only fields `.atlas/<run_id>/skills.json`
-        really carries. `select` PROJECTS each registry entry, dropping `description`,
-        so the fixture entry deliberately HAS one. The plan's fixture was
-        `{"skills": []}`; that returns `[]` and makes the loop below vacuous, so a
-        non-empty result is asserted first."""
-        from scripts import skillselect
-        registry = {"skills": [{"name": "leap-year", "category": "dates",
-                                "path": "skills/leap-year/",
-                                "description": "fix leap year bugs",
-                                "triggers": ["leap year"]}]}
-        got = skillselect.select("fix a leap year bug in python", registry, {})
-        self.assertTrue(got, "fixture must rank something, or the loop below is vacuous")
-        for entry in got:
-            self.assertNotIn("description", entry)
-        self.assertNotIn("`description` already carried", self.text)
+    def test_keyword_ranking_is_retired_from_the_skill(self):
+        """The advisory block once promised fields of a ranked `skills.json`; B9 (#48)
+        removed the ranking (`skillselect`) and the registry it ranked, so the skill
+        may name neither, and the old `description` promise stays gone. Population
+        first (rule 2.5): the contract that replaced them must be named."""
+        self.assertIn("scripts/activation_contract.py", self.text)
+        for retired in ("skillselect", "skill-registry.json", "skills-manifest.json",
+                        "skill-overrides.json", "`description` already carried"):
+            self.assertNotIn(retired, self.text)
 
     def test_orchestrator_defects_are_not_coder_instructions(self):
         """The fence must keep naming its authoritative source AND stay executable:
@@ -680,6 +686,10 @@ class TestContradictionsResolved(unittest.TestCase):
                        + floorsynth.stale_verdict_defects(
                            [{"stage": s} for s in
                             ("INIT", "CODED", "VERIFIED", "REFINE", "CODED", "OUTPUT")])
+                       + floorsynth.refine_skipped_defects(
+                           {"defects": [{"id": "C1", "category": "SECURITY", "severity": "LOW",
+                                         "location": "l", "fix": "f"}]},
+                           [{"stage": s} for s in ("INIT", "CODED", "VERIFIED")])
                        + [d for d in schema_probe["defects"] if d["id"] == "critic-schema"])
         self.assertEqual(
             {d["id"] for d in synthesised} & floorsynth.ORCHESTRATOR_DEFECT_IDS,

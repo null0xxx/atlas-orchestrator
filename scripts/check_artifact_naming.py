@@ -16,14 +16,16 @@ Two behavioural changes for atlas-orchestrator:
   and *silently skipped* any subdirectory, so nested ``.md`` files went
   unchecked. ``main`` now walks the tree recursively.
 
-Plus one walk-level exemption for the vendored skill tree:
+Plus one walk-level exemption for skill packages:
 
-* **Skill-package exemption:** a directory containing a ``SKILL.md`` is a
-  vendored skill package (``skills/<name>/``) whose payload markdown (e.g.
-  ``skills/chart-image/CAPABILITY.md``) is third-party data, not a project
-  artifact — the walk does not descend into it. The exemption lives in the
-  shared walk (``scripts/skillpkgs.py``) ONLY; :func:`check_file` stays pure
-  per-path.
+* **Skill-package exemption:** a directory containing a ``SKILL.md`` at a
+  declared package root (``skillpkgs.PACKAGE_ROOTS``: the first-party skills and
+  their host copies, the generated host bundles, and the pinned upstream
+  references) holds payload markdown (e.g.
+  ``references/upstream-skills/codebase-design/DEEPENING.md``) that is
+  third-party data or generated output, not a project artifact — the walk does
+  not descend into it. The exemption lives in the shared walk
+  (``scripts/skillpkgs.py``) ONLY; :func:`check_file` stays pure per-path.
 """
 from __future__ import annotations
 

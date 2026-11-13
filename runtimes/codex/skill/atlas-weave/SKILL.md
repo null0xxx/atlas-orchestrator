@@ -26,15 +26,65 @@ facts** — you only marshal.
 
 Resolve the installed plugin root from this skill's actual loaded file path: ascend until
 `scripts/codex_roles.py` and `references/schemas.json` both exist. Never derive it from the
-target's git root. Record that absolute path and one UUID run id in the run ledger; reuse
-the id on every call and after resume. Shell exports do not survive separate Codex calls.
+target's git root or the working directory.
+
+**Environment bootstrap -- do this before anything else.** Codex shells keep no exports
+between calls and Codex runs no SessionStart hook, so code -- never you -- mints this run's
+id and its isolated Python environment:
+
+1. At INIT, before the resume check, run this ONCE from the target repository, with
+   `<plugin-root>` replaced by the absolute path found above:
+
+   ```
+   python3 -I "<plugin-root>/scripts/codex_roles.py" env
+   ```
+
+2. If it prints `ATLAS-PRECONDITION-FAILED`, abort the run and report that line verbatim;
+   never substitute a path or an id. Otherwise the text after `ATLAS_ENV: ` is this run's
+   environment line. **Begin EVERY later shell command** with that exact `export ...`
+   statement, then a newline, then the command. Copy it unchanged; never edit it, never
+   invent a run id of your own, never mint a second one in the same run.
+3. In shell words outside a heredoc (argv, paths) write `<plugin-root>` as
+   `$ATLAS_PLUGIN_ROOT` and `<run-id>` as `$ATLAS_SESSION_ID`, inside double quotes; the
+   exported line makes the shell expand them, and an existing `$ATLAS_SESSION_ID` there stays
+   as written. Inside a quoted heredoc (`<<'PY'`) the shell expands nothing, so wherever
+   Python source names `$ATLAS_SESSION_ID`, write the literal session id from your
+   environment line instead (a short, quote-free `cx-` token).
+4. After a resume or a compaction in the same conversation, reuse the environment line
+   already in this conversation. If it is gone, run `env` again: when Codex provides its
+   thread id (`CODEX_THREAD_ID`) the id is `cx-<thread id>`, so the same thread gets the
+   same id back; without it every call mints a fresh id, which then reads as a new session
+   to `/atlas-resume`.
+5. **Only roles write the change (binding, B10).** You -- the root -- NEVER author source or
+   test content under `review_root` or in the target repository, whether by `apply_patch`, a
+   shell command or any other means; every line of the change is written by the
+   `elite-coder` role child through `run_codex_role`. Exempt are only the root's own
+   operations this skill prescribes, run exactly as written: the packet scratch files
+   outside `review_root`, the `.atlas/` ledger through the `core` wrapper, creating
+   `review_root` (`git worktree add`), the checkpoint refs (`checkpoint.updates`, which
+   writes no branch, index or config), the sanctioned manual rollback (`git reset --hard` through
+   the rollback driver) and the coder-fallback reproduction. None of them may add or change
+   the content of the change. Measured on Codex: with every role sandbox broken, a root
+   that "finished the work" itself shipped a VERIFIED change no coder wrote.
+   - A role call that prints `ATLAS-PRECONDITION-FAILED` (its child could not start its
+     command sandbox, e.g. bubblewrap is missing) is a terminal abort: stop the run, report
+     that line verbatim, and never redo the role's work yourself. Any other failed role call
+     follows the canonical rule for that role; a failed coder call is a pass in which no code
+     was written.
+   - A coder that returns `STATUS: INCOMPLETE` is never a cue to finish its work: go on to
+     VERIFIED with the tree exactly as the coder left it, so the deterministic gate ends the
+     pass UNVERIFIED or forces a REFINE pass under the canonical rules. Never write the
+     missing code, tests or fixes yourself.
 
 For EVERY shared Python invocation below, replace the command's `python3` prefix with:
-`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" --`.
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" --`,
+written after the environment line as
+`python3 -I "$ATLAS_PLUGIN_ROOT/scripts/codex_roles.py" core --run-id "$ATLAS_SESSION_ID" --`.
 The wrapper launches the same Python program with pinned plugin imports, safe path,
-no user site, scrubbed PYTHONHOME, and the target's original PYTHONPATH recorded.
-Pass shell variables as literal resolved values on each call; quoted heredoc Python bodies
-also require the resolved run-id substitution. Never import the core before this wrapper.
+no user site, scrubbed PYTHONHOME, and the target's original PYTHONPATH recorded. It
+refuses an empty run id, or one that contradicts the exported `ATLAS_SESSION_ID`, with
+`ATLAS-PRECONDITION-FAILED` (abort and report it verbatim). Never import the core before
+this wrapper.
 
 Use the available native `exec_command` tool for shell reads and builds (`login=false`).
 For long operations launch once, retain its session_id, and poll with `write_stdin`;
@@ -46,6 +96,9 @@ save the packet verbatim to a scratch file outside review_root using native
 `apply_patch` (prefix each added line with +), then execute
 `python3 -I "<plugin-root>/scripts/codex_roles.py" <role> --review-root "<review-root>" --packet "<packet-path>" --role-config "<plugin-root>/runtimes/codex/economy.json"`.
 Capture stdout, which contains ONLY the final role message; a nonzero exit is a failed role.
+A role call that prints `ATLAS-PRECONDITION-FAILED` (exit 2: the role child could not
+start its command sandbox) is a terminal abort -- report it verbatim and stop; never do
+the role's work yourself.
 Optionally add `--model "<user-selected-model>" --effort "<user-selected-effort>"`;
 there is no hardcoded model candidate or quality claim. Apply the same overrides to any
 of the seven roles. Never evaluate the command-builder JSON through a shell.
@@ -61,7 +114,20 @@ end the turn awaiting the answer. A missing user interaction tool is never impli
 Persistence base is always .atlas in the target, including non-git targets.
 
 For each ready node, the sole root executes the complete inner atlas stages with
-the hierarchical run id <outer-id>/tasks/<node-id> and its isolated review worktree.
+the node run id `$ATLAS_SESSION_ID/tasks/<node-id>` and its isolated review worktree.
+Inside a node's inner stages that node run id replaces rule 3's `$ATLAS_SESSION_ID` for
+every `<run-id>`: write `"$ATLAS_SESSION_ID/tasks/<node-id>"` in shell words, including
+`core --run-id`, and the literal `<session id>/tasks/<node-id>` wherever the inner Python
+source names `$ATLAS_SESSION_ID`, e.g.
+`python3 -I "$ATLAS_PLUGIN_ROOT/scripts/codex_roles.py" core --run-id "$ATLAS_SESSION_ID/tasks/<node-id>" -- -m scripts.ctxstore run-dir .atlas "$ATLAS_SESSION_ID/tasks/<node-id>"`.
+A double-quoted `-c "..."` code string counts as Python source, not as a shell word: in a
+node's inner stages replace each `'$ATLAS_SESSION_ID'` inside it with the literal node key,
+e.g. `ctxstore.run_dir('.atlas', '<session id>/tasks/<node-id>')`. Never leave
+`$ATLAS_SESSION_ID` in node code for the shell to expand; it would name the root run.
+`core` accepts only the exported id or `<exported id>/tasks/<node-id>` with one safe
+node id, and refuses every other id with `ATLAS-PRECONDITION-FAILED`.
+The node's INIT calls `ctxstore.start_run(".atlas", "<session id>/tasks/<node-id>", packet)`,
+which creates the child under the active root run and never moves the session pointer (A1).
 It launches the node's coder and critics through the same runner; it never asks a
 child orchestrator to spawn another agent. Keep at most three role/build processes
 concurrent and retain all lease/fenced-receipt bookkeeping below.
@@ -90,15 +156,29 @@ are the coverage contract for the whole run.
 
 Canonical outer stages: `DECOMPOSED → BUDGETED → SCHEDULE* → INTEGRATE → AGGREGATE → OUTPUT`
 (`SCHEDULE` repeats per wave until the pool drains). Persist every transition and the `plan.dag.json`
-via `ctxstore` under `.atlas/$ATLAS_SESSION_ID/`; write the DAG with the **atomic**
+via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_id>/`); write the DAG with the **atomic**
 `ctxstore.write_artifact_atomic` so a crash mid-write never leaves a torn DAG.
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
 
-- **Initialize the run + freeze the packet.** `ctxstore.init_run(".atlas","${SESSION}", packet)` —
-  this creates `.atlas/${SESSION}/` and writes `state.json` with the frozen `intent` +
+- **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet, machine="weave")` —
+  this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
+  points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
-  assume the run dir + `state.json` already exist).
+  assume the run dir + `state.json` already exist). `machine="weave"` keeps the root's ledger on
+  its own outer stages: without it `start_run` records the atlas machine's `INIT` and
+  `INTENT_CAPTURED`, as it does for every node's inner run.
+- **Mark the root as a weave** (A4, #32) right after it starts, so a resume before the DAG exists
+  still returns here: `ctxstore.write_artifact(".atlas","${SESSION}","machine.json",{"machine": "weave"})`.
+- **Headless stop rule (A4, #32), before the planner or any child run.** A headless weave (no
+  human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
+  as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
+  CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
+  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
+  `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "/tmp/atlas-<run-id>-ambiguities.json"`.
+  Exit 3: print the questions and the root run id and END here — no planner, no child run, no
+  worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
+  continue. Any other exit: stop and report the line.
 - Dispatch the **planner** via `run_codex_role(role="planner",
   description="decompose the change into a file-disjoint plan-DAG", prompt=<packet ONLY>)`
   (read-only role; the runner supplies its packaged body) with the packet — the prompt carries
@@ -141,9 +221,10 @@ Loop until `scheduler.is_terminated(dag)` is true:
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
    (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`
    and collapse N→1 **before** that node's VERIFIED — the merge machinery is never touched intra-node.)
-   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill selection
-   needs no weave-level machinery: each inner atlas run already ranks the registry at its own GROUNDED
-   stage (`.atlas/<run_id>/skills.json`); a node-level call may reuse `scripts/skillselect.py` with the node's intent.
+   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill activation
+   needs no weave-level machinery: each inner atlas run applies the activation contract
+   (`scripts/activation_contract.py`) by stage and role for its own run state and records the
+   activations in its own `.atlas/<run_id>/` ledger; there is no keyword ranking to call per node.
 5. **Collect thin receipts.** The node's inner atlas run ends by presenting its OUTPUT — it emits no
    `job_id`/`lease`/`status`. **YOU (the orchestrator) synthesize the receipt** for `apply_receipt`:
    attach the RUNNING job's stamped `lease` (the fence token you wrote in step 3, `f"{job_id}#{attempts}"`)
@@ -205,7 +286,8 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 - Present the aggregate verdict, the per-node summaries, the combined diff, and the conflict/regression
   /seam findings. **Never auto-apply** the union to the real tree — the merge is human-gated exactly as
-  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT")`.
+  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
+  `status` from `scheduler.run_status` above, so the root's persisted `final_status` matches what you print.
 
 ---
 

@@ -561,3 +561,36 @@ class TestWriteArtifactConfined(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRunDirCli(unittest.TestCase):
+    """`python3 -m scripts.ctxstore run-dir <base> <key>` (A1, #29)."""
+
+    def _run(self, argv):
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ctxstore.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_prints_the_active_run_directory_for_a_session_handle(self):
+        import pathlib
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, ".atlas")
+            run_id = ctxstore.start_run(base, "sess", {"intent": "r"})
+            rc, out, _ = self._run(["run-dir", base, "sess"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.strip(), str(pathlib.Path(base) / run_id))
+
+    def test_refuses_an_unsafe_key_with_a_message(self):
+        rc, out, err = self._run(["run-dir", ".atlas", "../x"])
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertIn("unsafe run key", err)
+
+    def test_wrong_arguments_print_usage(self):
+        rc, _, err = self._run(["run-dir", ".atlas"])
+        self.assertEqual(rc, 2)
+        self.assertIn("usage:", err)
+

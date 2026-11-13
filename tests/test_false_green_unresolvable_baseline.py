@@ -206,7 +206,7 @@ class TestSkillGatesCaptureOnBaselineResolvability(unittest.TestCase):
         """It must reuse the could-not-verify path, never a new defect id or a new terminal.
 
         The window is anchored on the FIRST ``git_tree_has_baseline`` and closed at
-        ``runcheck.run`` — the point where the deterministic lenses begin consuming the
+        ``doesitrun.run_lens5`` (which runs ``runcheck.run``) — the point where the deterministic lenses begin consuming the
         evidence. An earlier draft of this test windowed on ``### VERIFIED`` instead, which is
         simply wrong: the capture happens INSIDE the VERIFIED section, so that window excluded
         the very code it meant to inspect and the test could not have passed for any fix.
@@ -215,7 +215,7 @@ class TestSkillGatesCaptureOnBaselineResolvability(unittest.TestCase):
                       "the existing could-not-verify terminal must still be present")
         lines = self.text.splitlines()
         guard_at = self._executable_guard_line()
-        consume_at = self._line_of(r"runcheck\.run\(")
+        consume_at = self._line_of(r"doesitrun\.run_lens5\(")
         self.assertLess(guard_at, consume_at,
                         "the baseline check must precede the lenses consuming the diff")
         window = "\n".join(lines[guard_at - 1:consume_at])

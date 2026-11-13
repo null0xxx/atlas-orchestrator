@@ -21,6 +21,7 @@
 # session adopt another session's packet if the re-keying is got wrong. This guard
 # re-keys nothing.
 import os
+import re
 import pathlib
 import tempfile
 import unittest
@@ -197,46 +198,40 @@ if __name__ == "__main__":
 
 
 class TestBothRuntimesDocumentTheClosedBehaviour(unittest.TestCase):
-    """The runtimes must describe what now happens, and must still carry the
-    fail-closed instruction for the one case that can still refuse.
+    """The runtimes must describe what now happens (A1, #29: one request, one
+    run) and keep a fail-closed instruction for the one case that still refuses.
 
-    Killed by: dropping the archive description, dropping the `-B` worktree flag,
-    or softening "do not retry" on the fail-closed path -- retrying is the
-    dangerous reflex there, since any other id runs THIS request against a packet
-    it did not freeze."""
+    H5's archive-and-reuse design is superseded: the FIRST run is no longer moved;
+    the second request gets its own run id. Killed by: dropping the one-run-per-
+    request description, re-keying the scratch branch by the session (an
+    interrupted earlier run keeps its own branch checked out, so a session-keyed
+    `-B` would collide with or reset it), or softening "do not pick a different
+    id" on the unsafe-session path."""
 
     SKILLS = (_ROOT / "skills" / "atlas" / "SKILL.md",
+              _ROOT / "runtimes" / "codex" / "skill" / "atlas" / "SKILL.md",
               _ROOT / "runtimes" / "opencode" / "skill" / "atlas" / "SKILL.md")
 
-    def test_both_describe_the_archive(self):
+    def test_both_describe_one_run_per_request(self):
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
-                text = skill.read_text(encoding="utf-8")
-                self.assertIn("second request in the same session is now supported", text)
-                self.assertIn("archives the finished run", text)
+                flat = re.sub(r"\s+", " ", skill.read_text(encoding="utf-8"))
+                self.assertIn("One request, one run", flat)
+                self.assertIn("are never touched", flat)
 
     def test_both_keep_the_fail_closed_instruction(self):
-        import re
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
-                text = skill.read_text(encoding="utf-8")
-                # Whitespace-normalised: this instruction sits in prose that wraps,
-                # and a line-break is not a change of meaning. Pinning the raw
-                # string would make the guard fail on a reflow and pass on a
-                # deletion that happened to keep the line short.
-                flat = re.sub(r"\s+", " ", text.lower())
-                self.assertIn("fail-closed path only", flat)
-                self.assertIn("do not retry, do not pick a different run id", flat)
+                flat = re.sub(r"\s+", " ", skill.read_text(encoding="utf-8").lower())
+                self.assertIn("session_id_unsafe", flat)
+                self.assertIn("do not pick a different id, do not continue", flat)
 
-    def test_the_worktree_branch_cannot_collide_with_the_archived_run(self):
-        """`-b` aborts when `atlas/<sid>` already exists, which it does after a
-        first request in the same session. `-B` resets it -- correct for a scratch
-        branch whose run is archived with its evidence."""
+    def test_the_worktree_branch_is_keyed_by_the_run(self):
         for skill in self.SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
                 text = skill.read_text(encoding="utf-8")
-                self.assertIn("git worktree add -B atlas/$ATLAS_SESSION_ID", text)
-                self.assertNotIn("git worktree add -b atlas/$ATLAS_SESSION_ID", text)
+                self.assertIn('git worktree add -B "atlas/$(printf %s "${RUN_DIR#.atlas/}" | tr / -)" "$RUN_DIR/worktree"', text)
+                self.assertNotIn("atlas/$ATLAS_SESSION_ID", text)
 
 
 class TestTheClassificationFoldIsRecorded(unittest.TestCase):

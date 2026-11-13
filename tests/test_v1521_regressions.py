@@ -145,9 +145,13 @@ class TestC1ModelTextNeverBecomesSource(unittest.TestCase):
 
     @staticmethod
     def _honest_critic(message="all good"):
-        """A critic object that is honest in EVERY respect the schema checks."""
+        """A critic object that is honest in EVERY respect the schema checks.
+
+        It is the correctness critic's body (the driver's path is the correctness lens),
+        so it carries the axis that role mandates; P1 refuses one without it."""
         from scripts import rubric
         return {
+            "axis": "spec",
             "dimensions": {d: "yes" for d in rubric.DIMENSIONS},
             "defects": [{
                 "id": "C1", "severity": "LOW", "category": "CORRECTNESS",
@@ -162,7 +166,7 @@ class TestC1ModelTextNeverBecomesSource(unittest.TestCase):
         d = pathlib.Path(tmp.name)
         run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
         run_dir.mkdir(parents=True)
-        payload = d / "critic.raw.json"
+        payload = d / "atlas-RUN-correctness.raw.json"   # P1: the path names the lens
         payload.write_bytes(payload_bytes)
         env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONSAFEPATH="1")
         proc = subprocess.run([sys.executable, "-c", block, str(payload)],
@@ -306,10 +310,32 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
     def _skill(self):
         return _SKILL.read_text(encoding="utf-8")
 
+    # B10: the two carriers are marked ``# ATLAS-CHECKPOINT-CARRIER: <stage>``; each makes
+    # its ref with ``checkpoint.updates`` (no git identity) in the SAME process as its
+    # advance, so a failed ref can never raise before the stage is recorded (measured
+    # f89a1aa: a raw `git commit` exited 128 and VERIFIED was lost). The VERIFIED carrier
+    # is the TAIL of the Step 4+5 heredoc (B10, OpenCode 86fa525: a separate VERIFIED step
+    # was skipped); the REFINE carrier is a heredoc of its own.
+    CARRIER_RE = re.compile(
+        r"<<'PY'\n((?:(?!\n\s*PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: [A-Z]+.*?)\n\s*PY\n", re.S)
+
+    def _carrier_blocks(self):
+        """Each carrier as SOURCE -- from its marker line to the end of its heredoc --
+        dedented, in SKILL order."""
+        out = []
+        for m in self.CARRIER_RE.finditer(self._skill()):
+            body = m.group(1)
+            body = body[body.rindex("\n", 0, body.index("# ATLAS-CHECKPOINT-CARRIER")) + 1:] \
+                if "\n" in body[:body.index("# ATLAS-CHECKPOINT-CARRIER")] else body
+            lines = body.splitlines()
+            indent = min(len(x) - len(x.lstrip()) for x in lines if x.strip())
+            out.append("\n".join(x[indent:] for x in lines))
+        return out
+
     def _checkpoint_advances(self):
-        """Every SKILL line whose ``advance`` carries a ``checkpoints`` update."""
-        return [ln.strip() for ln in self._skill().splitlines()
-                if "ctxstore.advance(" in ln and '"checkpoints"' in ln]
+        """Every ``advance`` line inside a checkpoint carrier block."""
+        return [ln.strip() for blk in self._carrier_blocks() for ln in blk.splitlines()
+                if "ctxstore.advance(" in ln]
 
     def _refine_loop_region(self):
         """The SKILL text from the VERIFIED advance to the stale-fold CALL SITE.
@@ -330,35 +356,41 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         return self.ADVANCE_STAGE_RE.findall(self._refine_loop_region())
 
     def _checkpoint_calls(self):
-        """The checkpoint ``advance`` calls as SOURCE, extracted from the SKILL.
+        """The carrier blocks keyed by the stage their advance records.
 
-        Keyed by the stage each one rides. Nothing here is retyped: the tests
-        below EXECUTE the exact text the orchestrator is told to run, so an edit
-        that still satisfies every substring pin but breaks the call's meaning
-        (e.g. ``or {}`` → ``and {} or {}``, which always yields the empty map and
-        so always erases the previously recorded green ref) is caught by
-        execution rather than by review.
+        Nothing here is retyped: the tests below EXECUTE the exact text the
+        orchestrator is told to run, so an edit that still satisfies every substring
+        pin but breaks the call's meaning is caught by execution rather than review.
         """
         calls = {}
-        for ln in self._checkpoint_advances():
-            m = re.search(r"`(ctxstore\.advance\(.*\))`", ln)
-            self.assertIsNotNone(m, "a checkpoint line is not one backticked call: %s" % ln)
-            src = m.group(1)
-            stage = re.search(r'ctxstore\.advance\([^)]*?"([A-Z_]+)"', src).group(1)
-            calls[stage] = src
+        for blk in self._carrier_blocks():
+            stage = re.search(r'ctxstore\.advance\([^)]*?"([A-Z_]+)"', blk).group(1)
+            calls[stage] = blk
         self.assertEqual(sorted(calls), ["REFINE", "VERIFIED"],
                          "the SKILL no longer shows exactly the two checkpoint carriers")
         return calls
 
     def _exec_checkpoint(self, calls, stage, base, rid, sha, status="OK"):
-        """Run one extracted call, with only the run-local values substituted."""
-        src = (calls[stage]
-               .replace('".atlas"', repr(base))
-               .replace('"$ATLAS_SESSION_ID"', repr(rid))
-               .replace('"<sha>"', repr(sha))
-               .replace('"<provisional_status>"', repr(status)))
+        """Run one extracted carrier, with only the run-local values substituted.
+
+        ``checkpoint.create`` is the git seam (``tests/test_checkpoint.py`` covers it
+        against real git); here it returns ``sha``. The VERIFIED carrier is the tail of
+        the Step 4+5 block, so it runs with the names that block defined above it --
+        ``run``, ``status`` (the gate's verdict) and what its final print reports.
+        """
+        import contextlib
+        import io
+        import json as _json
+        from unittest import mock
+        from scripts import checkpoint
+        src = (calls[stage].replace('".atlas"', repr(base))
+               .replace('"$ATLAS_SESSION_ID"', repr(rid)))
         self.assertNotIn("<", src, "a placeholder survived substitution: %s" % src)
-        eval(compile(src, "<SKILL.md checkpoint prose>", "eval"), {"ctxstore": ctxstore})
+        scope = {"ctxstore": ctxstore, "json": _json, "run": rid, "status": status,
+                 "schema_errors": [], "loaded_critics": [], "blocking": []}
+        with mock.patch.object(checkpoint, "create", return_value=sha), \
+                contextlib.redirect_stdout(io.StringIO()):
+            exec(compile(src, "<SKILL.md checkpoint carrier>", "exec"), scope)
 
     def test_the_checkpoint_shape_is_silent(self):
         """The ledger the FIXED prose produces — driven through the real ctxstore
@@ -370,9 +402,9 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
             ctxstore.init_run(base, rid, dict(self.PACKET))
             for stage in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED"):
                 ctxstore.advance(base, rid, stage)
-            # pass 1's VERIFIED is RED, so it carries no checkpoint (the prose
-            # rides the VERIFIED advance "only when that status is OK").
-            ctxstore.advance(base, rid, "VERIFIED", verdict="UNVERIFIED")
+            # pass 1's VERIFIED is RED: the SKILL's own carrier records it with no
+            # checkpoint (it rides the VERIFIED advance only when the gate says OK).
+            self._exec_checkpoint(calls, "VERIFIED", base, rid, "badbad1", status="UNVERIFIED")
             self._exec_checkpoint(calls, "REFINE", base, rid, "cafe123")
             ctxstore.advance(base, rid, "CODED")
             self._exec_checkpoint(calls, "VERIFIED", base, rid, "deadbee", status="OK")
@@ -398,10 +430,10 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
             base, rid = str(pathlib.Path(tmp) / ".atlas"), "RUN"
             ctxstore.init_run(base, rid, dict(self.PACKET))
             ctxstore.advance(base, rid, "INIT")
-            self._exec_checkpoint(calls, "VERIFIED", base, rid, "green1", status="OK")
-            self._exec_checkpoint(calls, "REFINE", base, rid, "c1")
+            self._exec_checkpoint(calls, "VERIFIED", base, rid, "6aee111", status="OK")
+            self._exec_checkpoint(calls, "REFINE", base, rid, "c1c1c1c")
             st = ctxstore.get_state(base, rid)
-        self.assertEqual(st.get("checkpoints"), {"VERIFIED": "green1", "CODED": "c1"})
+        self.assertEqual(st.get("checkpoints"), {"VERIFIED": "6aee111", "CODED": "c1c1c1c"})
         self.assertEqual(ctxstore.last_green_stage(st), "VERIFIED")
 
     def test_no_advance_in_the_refine_loop_region_re_records_a_stage(self):
@@ -449,14 +481,19 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         for ln in self._checkpoint_advances():
             self.assertNotIn('"CODED",', ln,
                              "the CODED checkpoint rides CODED's own advance")
-        self.assertTrue(any('"REFINE"' in ln and 'CODED=' in ln
-                            for ln in self._checkpoint_advances()),
-                        "the CODED checkpoint must ride the REFINE advance")
+        refine = self._checkpoint_calls()["REFINE"]
+        self.assertIn('checkpoint.updates(".atlas", run, "CODED")', refine,
+                      "the CODED checkpoint must ride the REFINE advance")
 
     def test_checkpoint_updates_are_a_read_modify_write(self):
-        for ln in self._checkpoint_advances():
-            self.assertIn('ctxstore.get_state(', ln, ln)
-            self.assertIn('.get("checkpoints")', ln, ln)
+        """Both carriers take the map from ``checkpoint.updates``, which rebuilds it from
+        the persisted one (``checkpoint.merged``; executed above, and against real git in
+        ``tests/test_checkpoint.py``); no SKILL line hands ``advance`` a hand-built map."""
+        for blk in self._carrier_blocks():
+            self.assertIn("checkpoint.updates(", blk, blk)
+        self.assertEqual([ln for ln in self._skill().splitlines()
+                          if "ctxstore.advance(" in ln and '"checkpoints"' in ln], [],
+                         "a hand-built checkpoints map is back in the SKILL")
 
     def test_the_v152_checkpoint_ledger_is_still_caught(self):
         """NEGATIVE control — and the reason the original fixture assertion could

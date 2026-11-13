@@ -1,0 +1,689 @@
+{
+  "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+  "baseline": {
+    "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+    "tag": "v4.10.0"
+  },
+  "checks": [
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "antigravity",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "rrent\",\n  \"current\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "exit": 0,
+          "stdout_sha256": "5dcd82e4c1b2e9b04fbb8f858e2fbaef19e09fa97d9b041b79f3dc0c38278d5c",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "install",
+            "$HOME/.local/share/atlas-orchestrator/current/dist/antigravity"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "fig/plugins/atlas-orchestrator\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"agents\": [\n      \"code-quality-critic\",\n      \"context-scout\",\n      \"correctness-critic\",\n      \"elite-coder\",\n      \"integration-critic\",\n      \"planner\",\n      \"security-critic\"\n    ],\n    \"rules\": [\n      \"AGENTS.md\"\n    ],\n    \"hooks\": [\n      \"atlas-orchestrator\"\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "162f7172c7eb1405588c22bbe3dc63507ddca451e8a97bf5ac43ea6dfc8a531f",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "validate",
+            "$HOME/.gemini/config/plugins/atlas-orchestrator",
+            "--strict",
+            "--json"
+          ],
+          "excerpt": " false,\n  \"components\": {\n    \"agents\": 7,\n    \"hooks\": 1,\n    \"mcpServers\": 0,\n    \"rules\": 1,\n    \"sidecars\": 0,\n    \"skills\": 3\n  },\n  \"findings\": [\n    {\n      \"severity\": \"note\",\n      \"file\": \".antigravity-plugin/plugin.json\",\n      \"message\": \"no logo: the plugin shows a generic icon. Add \\\"logo\\\": \\\"assets/logo.svg\\\" (a .png, .svg, .jpg, .jpeg or .webp file inside the plugin)\"\n    }\n  ]\n}\n",
+          "exit": 0,
+          "stdout_sha256": "8381b660dd4c05bca5bfc259029abdd3f4e77b9246e65b6f162cb713d5e36598",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "clean-install",
+      "evidence": {
+        "definitions": [
+          {
+            "atlas": true,
+            "display": "atlas",
+            "name": "atlas",
+            "source": "atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-resume",
+            "name": "atlas-resume",
+            "source": "atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-weave",
+            "name": "atlas-weave",
+            "source": "atlas-orchestrator"
+          }
+        ],
+        "plugins": [
+          {
+            "agents": 7,
+            "name": "atlas-orchestrator",
+            "skills": [
+              "atlas",
+              "atlas-resume",
+              "atlas-weave"
+            ],
+            "version": "4.10.0"
+          }
+        ],
+        "subchecks": [
+          {
+            "name": "atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl apply invoked only agy",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "host inventory",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          },
+          {
+            "name": "agy plugin validate --strict",
+            "reason": "exit 0, 0 errors, 0 warnings",
+            "status": "PASS"
+          }
+        ]
+      },
+      "host": "antigravity",
+      "id": "antigravity/clean-install",
+      "reason": "atlasctl apply: PASS; atlasctl apply invoked only agy: PASS; host inventory: PASS; agy plugin validate --strict: PASS",
+      "status": "PASS"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-failing-check",
+      "evidence": {},
+      "host": "antigravity",
+      "id": "antigravity/fixture-failing-check",
+      "reason": "one failing check needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-interrupted-resume",
+      "evidence": {},
+      "host": "antigravity",
+      "id": "antigravity/fixture-interrupted-resume",
+      "reason": "one interrupted-then-resumed run needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-scoped-task",
+      "evidence": {},
+      "host": "antigravity",
+      "id": "antigravity/fixture-scoped-task",
+      "reason": "one successful scoped task needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-unavailable-capability",
+      "evidence": {},
+      "host": "antigravity",
+      "id": "antigravity/fixture-unavailable-capability",
+      "reason": "one unavailable-capability case needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "antigravity",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "2e14aa23180ac16d4421e76c\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n",
+          "exit": 0,
+          "stdout_sha256": "6fe75ab1b8d671a963034c0f6920705b2603e97a8c25355e14482512250ad0b6",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "rollback",
+            "--home",
+            "$HOME"
+          ],
+          "excerpt": "ands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "473c54c0bdc3f4d3742d9e4c116fcf358257ea5d168192203ad0fba90c9d6fa8",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "uninstall",
+            "atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "\"enabled\": true,\n    \"version\": \"1.3.2\",\n    \"source\": \"antigravity\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "c722625ac9ecf39d25d6c495fad2af96758e79531cbd7e7950d8beb845bc8a85",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "rollback",
+      "evidence": {
+        "subchecks": [
+          {
+            "name": "second apply invoked only agy",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply exit 0",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply changes nothing (HOME sha256 tree)",
+            "reason": "tree caf699b8afbfc3eb217c00a82247074bcdec0de48e5686dcc6ddab41bef93056",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl rollback invoked only agy",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl rollback",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "managed checkout back at v4.10.0",
+            "reason": "HEAD 40ddb59231a1d159fb91fe6d2f07c086296fe807",
+            "status": "PASS"
+          },
+          {
+            "name": "user set byte-identical after rollback",
+            "reason": "unchanged",
+            "status": "PASS"
+          },
+          {
+            "name": "every pre-upgrade HOME entry restored",
+            "reason": "none missing",
+            "status": "PASS"
+          },
+          {
+            "name": "v4.10.0 Atlas inventory restored",
+            "reason": "119 definitions, 119 before the upgrade",
+            "status": "PASS"
+          }
+        ],
+        "volatile_excluded": [
+          ".cache",
+          ".local/state",
+          ".local/share/opencode",
+          ".claude/backups",
+          ".claude.json",
+          ".codex/.tmp",
+          ".codex/log",
+          ".codex/sessions",
+          ".codex/cache",
+          ".codex/models_cache.json",
+          ".codex/state_5.sqlite",
+          ".codex/state_5.sqlite-shm",
+          ".codex/state_5.sqlite-wal",
+          ".codex/*.sqlite",
+          ".codex/*.sqlite-shm",
+          ".codex/*.sqlite-wal",
+          ".codex/installation_id",
+          ".codex/version.json",
+          ".gemini/antigravity-cli",
+          ".gemini/config/.migrated",
+          ".gemini/config/projects",
+          ".local/share/atlas-orchestrator/current/.git",
+          "project"
+        ]
+      },
+      "host": "antigravity",
+      "id": "antigravity/rollback",
+      "reason": "second apply invoked only agy: PASS; second apply exit 0: PASS; second apply changes nothing (HOME sha256 tree): PASS; atlasctl rollback invoked only agy: PASS; atlasctl rollback: PASS; managed checkout back at v4.10.0: PASS; user set byte-identical after rollback: PASS; every pre-upgrade HOME entry restored: PASS; v4.10.0 Atlas inventory restored: PASS",
+      "status": "PASS"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$BASELINE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "antigravity",
+            "--ref",
+            "v4.10.0"
+          ],
+          "excerpt": "igravity-lifecycle/.local/share/atlas-orchestrator/current\",\n  \"current\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"links\": [\n    \"$HOME/.gemini/config/plugins/atlas-orchestrator\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "c88fb1c90bafd65b4f5dd8ba9aa1c631b792ea7f53c5f85549d5416115befd02",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "install",
+            "$WORK/upstream/mattpocock-skills"
+          ],
+          "excerpt": "  [ok]    mattpocock-skills\n          \u2714 skills      : 7 installed (code-review, codebase-design, diagnosing-bugs, domain-modeling, grilling, research, tdd)\n          Installed to $HOME/.gemini/config/plugins/mattpocock-skills\n",
+          "exit": 0,
+          "stdout_sha256": "029608110299a5f183e3d86ff484ae036d615772f258245fdd0abe5726304a8f",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "\"enabled\": true,\n    \"version\": \"1.3.2\",\n    \"source\": \"antigravity\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "c722625ac9ecf39d25d6c495fad2af96758e79531cbd7e7950d8beb845bc8a85",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "plan",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "antigravity",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "421e76c\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "exit": 0,
+          "stdout_sha256": "b1e129d4b78e83bf1562f476487dfdc059d536531fc91ae1f023e6207c928bc4",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "antigravity",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "2e14aa23180ac16d4421e76c\",\n  \"host_commands\": {\n    \"antigravity\": []\n  },\n  \"hosts\": [\n    \"antigravity\"\n  ],\n  \"links\": [],\n  \"previous\": \"40ddb59231a1d159fb91fe6d2f07c086296fe807\",\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "exit": 0,
+          "stdout_sha256": "6bf993410ffcb0bc00641255763cd11a0de8c2ede8f01523795fef44bdffbbc6",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "install",
+            "$HOME/.local/share/atlas-orchestrator/current/dist/antigravity"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "agy",
+            "plugin",
+            "list",
+            "--json"
+          ],
+          "excerpt": "\"enabled\": true,\n    \"version\": \"1.3.2\",\n    \"source\": \"antigravity\",\n    \"path\": \"$HOME/.gemini/config/plugins/mattpocock-skills\",\n    \"skills\": [\n      \"code-review\",\n      \"codebase-design\",\n      \"diagnosing-bugs\",\n      \"domain-modeling\",\n      \"grilling\",\n      \"research\",\n      \"tdd\"\n    ]\n  }\n]\n",
+          "exit": 0,
+          "stdout_sha256": "fa8c3ab0d6a6e8d95b236741b14ffbb1f5d858397dd729b8ad2cbdf89c7549ed",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "upgrade",
+      "evidence": {
+        "antigravity": {
+          "action": "migrate-symlink",
+          "conflicts": [],
+          "owned": [
+            "$HOME/.gemini/config/plugins/atlas-orchestrator"
+          ],
+          "unowned": []
+        },
+        "definitions_after": [
+          {
+            "atlas": true,
+            "display": "atlas",
+            "name": "atlas",
+            "source": "atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-resume",
+            "name": "atlas-resume",
+            "source": "atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-weave",
+            "name": "atlas-weave",
+            "source": "atlas-orchestrator"
+          }
+        ],
+        "plan_prune": {
+          "removals": 0,
+          "status": "ok",
+          "unowned": 0
+        },
+        "protected_diff": {},
+        "protected_trees": {
+          ".gemini/GEMINI.md": "b3a90cc08326e791171881884ff5ba24dc7b6675a4c8530c89fb3762c45e07df",
+          ".gemini/skills/user-custom/SKILL.md": "6723d940179162ebe04133bd8140e6f8aefc4a226256cda2bbc9b2cfcbcb2a4e",
+          "upstream:installed": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc",
+          "upstream:source": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc"
+        },
+        "prune": {
+          "removed": [],
+          "status": "ok",
+          "unowned": []
+        },
+        "subchecks": [
+          {
+            "name": "candidate atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "candidate apply invoked only agy",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "user files, settings and upstream plugin byte-identical",
+            "reason": "4 protected trees, sha256 7b4cffd08b06f3eea4e203719b0bb374740c88417ca6cf5237e05524cf0b09ff",
+            "status": "PASS"
+          },
+          {
+            "name": "prune removed only receipt-listed entries",
+            "reason": "0 removed into backup, 0 unowned",
+            "status": "PASS"
+          },
+          {
+            "name": "nothing else disappeared from HOME",
+            "reason": "only pruned entries and host-managed Atlas trees",
+            "status": "PASS"
+          },
+          {
+            "name": "post-upgrade host inventory",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          },
+          {
+            "name": "v4.10.0 symlink handled under ownership proof",
+            "reason": "action migrate-symlink, unowned []",
+            "status": "PASS"
+          }
+        ],
+        "v4.10.0_atlas_definitions": {
+          "count": 119,
+          "names_sha256": "07934b3c2a33168e6d9ee5797b99db2149f3433508f93fac93aee2829b9e7aca"
+        }
+      },
+      "host": "antigravity",
+      "id": "antigravity/upgrade",
+      "reason": "candidate atlasctl apply: PASS; candidate apply invoked only agy: PASS; user files, settings and upstream plugin byte-identical: PASS; prune removed only receipt-listed entries: PASS; nothing else disappeared from HOME: PASS; post-upgrade host inventory: PASS; v4.10.0 symlink handled under ownership proof: PASS",
+      "status": "PASS"
+    },
+    {
+      "commands": [],
+      "criterion": "upstream-coexistence",
+      "evidence": {
+        "after_upgrade": {
+          "code-review": 1,
+          "codebase-design": 1,
+          "diagnosing-bugs": 1,
+          "domain-modeling": 1,
+          "grilling": 1,
+          "research": 1,
+          "tdd": 1
+        },
+        "before_upgrade": {
+          "code-review": 1,
+          "codebase-design": 1,
+          "diagnosing-bugs": 1,
+          "domain-modeling": 1,
+          "grilling": 2,
+          "research": 1,
+          "tdd": 1
+        },
+        "owner_vm": "that an Atlas RUN loads this pinned copy with matching hashes needs an agent run: OWNER-VM",
+        "pinned": [
+          {
+            "files_checked": 15,
+            "installed_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684",
+            "installed_root": "$HOME/.gemini/config/plugins/atlas-orchestrator",
+            "pinned_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684"
+          }
+        ],
+        "subchecks": [
+          {
+            "name": "one definition per upstream name (host inventory)",
+            "reason": "one definition each for 7 upstream names",
+            "status": "PASS"
+          },
+          {
+            "name": "pinned upstream copy in $HOME/.gemini/config/plugins/atlas-orchestrator (static)",
+            "reason": "15 pinned files match provenance.json",
+            "status": "PASS"
+          }
+        ]
+      },
+      "host": "antigravity",
+      "id": "antigravity/upstream-coexistence",
+      "reason": "one definition per upstream name (host inventory): PASS; pinned upstream copy in $HOME/.gemini/config/plugins/atlas-orchestrator (static): PASS",
+      "status": "PASS"
+    }
+  ],
+  "criteria": {
+    "clean-install": {
+      "checks": [
+        "antigravity/clean-install"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    },
+    "fixture-failing-check": {
+      "checks": [
+        "antigravity/fixture-failing-check"
+      ],
+      "reason": "one failing check needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-interrupted-resume": {
+      "checks": [
+        "antigravity/fixture-interrupted-resume"
+      ],
+      "reason": "one interrupted-then-resumed run needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-scoped-task": {
+      "checks": [
+        "antigravity/fixture-scoped-task"
+      ],
+      "reason": "one successful scoped task needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-unavailable-capability": {
+      "checks": [
+        "antigravity/fixture-unavailable-capability"
+      ],
+      "reason": "one unavailable-capability case needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "rollback": {
+      "checks": [
+        "antigravity/rollback"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    },
+    "upgrade": {
+      "checks": [
+        "antigravity/upgrade"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    },
+    "upstream-coexistence": {
+      "checks": [
+        "antigravity/upstream-coexistence"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    }
+  },
+  "environment": {
+    "env": "env -i with HOME, PATH, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME, CODEX_HOME, CLAUDE_CONFIG_DIR, LANG; PATH = $WORK/bin (guarded wrappers) + /usr/bin:/bin",
+    "model_turns": "none: every host command passes scripts/host_acceptance.refusal"
+  },
+  "harness": "scripts/host_acceptance.py",
+  "host": "antigravity",
+  "kind": "b10-install-lifecycle",
+  "schema": 1,
+  "tools": {
+    "agy": "1.5.6",
+    "agy_sha256": "7e5bbdcbf689354300500ba22d55c2ff1497e185ae18407325d480577a87db5d",
+    "git": "git version 2.53.0",
+    "python3": "Python 3.14.4"
+  }
+}

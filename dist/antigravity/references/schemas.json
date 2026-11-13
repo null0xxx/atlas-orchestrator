@@ -1,0 +1,181 @@
+{
+  "task-packet": {
+    "required": {
+      "intent": "str",
+      "success_criteria": "list",
+      "scope_paths": "list",
+      "verify_cmd": "str",
+      "baseline_sha": "str",
+      "debug_tokens": "list",
+      "test_glob": "str",
+      "invocation_form": "str"
+    },
+    "values": {
+      "invocation_form": ["interactive", "headless"]
+    },
+    "formats": {
+      "baseline_sha": "([0-9a-fA-F]{7,40})?"
+    }
+  },
+  "context": {
+    "required": {
+      "run_id": "str",
+      "intent": "str",
+      "success_criteria": "list",
+      "stages": "dict",
+      "refine_passes": "int",
+      "draft_ref": "str",
+      "verify_cmd": "str",
+      "scope_paths": "list",
+      "baseline_sha": "str"
+    },
+    "optional": {
+      "clarify_resolution": "str",
+      "external_fact_question": "str"
+    },
+    "formats": {
+      "baseline_sha": "([0-9a-fA-F]{7,40})?"
+    }
+  },
+  "context-graph": {
+    "required": {
+      "run_id": "str",
+      "schema": "str",
+      "nodes": "list",
+      "edges": "list",
+      "partial_stages": "list",
+      "used_tools": "str"
+    }
+  },
+  "context-event": {
+    "required": {
+      "kind": "str",
+      "ts": "str",
+      "payload": "dict"
+    }
+  },
+  "critic": {
+    "required": {
+      "dimensions": "dict",
+      "defects": "list",
+      "verdict": "str"
+    },
+    "optional": {
+      "axis": "str"
+    }
+  },
+  "task-dag": {
+    "required": {
+      "meta": "dict",
+      "nodes": "dict",
+      "jobs": "list"
+    }
+  },
+  "dag-node": {
+    "required": {
+      "kind": "str",
+      "depth": "int",
+      "deps": "list",
+      "scope_paths": "list",
+      "success_criteria_subset": "list"
+    },
+    "optional": {
+      "verify_cmd": "str",
+      "risk": "int",
+      "run_id": "str",
+      "parent": "str",
+      "children": "list",
+      "state": "str"
+    }
+  },
+  "job": {
+    "required": {
+      "job_id": "str",
+      "node_id": "str",
+      "kind": "str",
+      "deps": "list"
+    },
+    "optional": {
+      "attempts": "int",
+      "lease": "str",
+      "state": "str"
+    }
+  },
+  "planner-output": {
+    "required": {
+      "nodes": "dict"
+    },
+    "optional": {
+      "risk_features": "dict",
+      "meta": "dict"
+    }
+  },
+  "upstream-provenance": {
+    "required": {
+      "repository": "str",
+      "tag": "str",
+      "commit": "str",
+      "skill_count": "int",
+      "file_count": "int",
+      "skills": "list",
+      "files": "list"
+    }
+  },
+  "upstream-provenance-skill": {
+    "required": {
+      "name": "str",
+      "dir": "str",
+      "files": "list"
+    }
+  },
+  "upstream-provenance-file": {
+    "required": {
+      "path": "str",
+      "sha256": "str",
+      "bytes": "int"
+    }
+  },
+  "activation-ledger": {
+    "required": {
+      "selected": "list",
+      "loaded": "list",
+      "claimed": "list",
+      "observed": "list"
+    }
+  },
+  "activation-entry": {
+    "required": {
+      "skill": "str",
+      "dispatch_id": "str",
+      "status": "str"
+    },
+    "optional": {
+      "stage": "str",
+      "role": "str",
+      "trigger": "str",
+      "path": "str",
+      "files": "list",
+      "reason": "str",
+      "details": "dict",
+      "axis": "str",
+      "expected_axis": "str",
+      "reported_axis": "str",
+      "question": "str",
+      "findings_count": "int",
+      "terms_count": "int"
+    },
+    "values": {
+      "status": [
+        "SELECTED",
+        "LOADED",
+        "MISSING",
+        "CLAIMED",
+        "OBSERVED",
+        "EVIDENCE_MISMATCH",
+        "AXIS_ABSENT",
+        "SKIPPED",
+        "EVIDENCE_MISSING"
+      ]
+    }
+  }
+}

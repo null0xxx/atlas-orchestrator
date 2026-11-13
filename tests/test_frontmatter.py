@@ -1,7 +1,7 @@
 """One shared frontmatter primitive fixes the opposite BOM/CRLF blind spots (F7)."""
 import unittest
 
-from scripts import frontmatter, run_negative_gate as rng, skillregistry
+from scripts import frontmatter, run_negative_gate as rng
 
 _BOM = "﻿"
 
@@ -36,21 +36,25 @@ class TestSharedPrimitive(unittest.TestCase):
 class TestSharedFrontmatter(unittest.TestCase):
     """Each caller now handles its previously-broken case and keeps its own contract."""
 
-    def test_skillregistry_parses_bom_prefixed(self):
+    def test_parse_fields_parses_bom_prefixed(self):
         text = _BOM + "---\nname: demo\ndescription: d\n---\nbody\n"
-        self.assertEqual(skillregistry.parse_frontmatter(text)["name"], "demo")
+        self.assertEqual(frontmatter.parse_fields(text)["name"], "demo")
+
+    def test_parse_fields_reads_top_level_keys_only_and_strips_one_quote_level(self):
+        text = "---\nname: 'demo'\nmetadata:\n  nested: x\nempty:\ndescription: \"d: e\"\n---\n"
+        self.assertEqual(frontmatter.parse_fields(text),
+                         {"name": "demo", "metadata": "", "empty": "", "description": "d: e"})
 
     def test_strip_frontmatter_handles_crlf(self):
         text = "---\r\ntools: Read\r\nmodel: x\r\n---\r\nPROMPT BODY\n"
         self.assertEqual(rng.strip_frontmatter(text), "PROMPT BODY\n")
 
     def test_both_use_shared_pattern(self):
-        self.assertIs(skillregistry._FRONTMATTER_RE, frontmatter.FRONTMATTER_RE)
         self.assertIs(rng._FRONTMATTER_RE, frontmatter.FRONTMATTER_RE)
 
     def test_missing_fence_still_raises_and_passes_through(self):
         with self.assertRaises(ValueError):
-            skillregistry.parse_frontmatter("no fence here\n")
+            frontmatter.parse_fields("no fence here\n")
         self.assertEqual(rng.strip_frontmatter("no fence\n"), "no fence\n")
 
 

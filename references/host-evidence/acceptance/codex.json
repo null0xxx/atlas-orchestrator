@@ -1,0 +1,820 @@
+{
+  "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+  "baseline": {
+    "commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+    "tag": "v4.10.0"
+  },
+  "checks": [
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "codex",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "[\n        \"codex\",\n        \"plugin\",\n        \"add\",\n        \"atlas-orchestrator@atlas-orchestrator\"\n      ]\n    ]\n  },\n  \"hosts\": [\n    \"codex\"\n  ],\n  \"links\": [],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "exit": 0,
+          "stdout_sha256": "3f3583dbe6b51712a2d2d47a4629f3883522244fe92eb6edbf1941952c0a8f7c",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "add",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio",
+            "(initialize, skills/list)"
+          ],
+          "excerpt": "1 cwd row(s)",
+          "exit": 0,
+          "stdout_sha256": "2882ae4dcea5bd3a34230924f1addcf32ca9a2b8a8a353b853c7bbfec5e87c5d",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/runtime_discovery.py",
+            "codex",
+            "--input",
+            "$HOME-inventory.json",
+            "--installed-root",
+            "$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0"
+          ],
+          "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
+          "exit": 0,
+          "stdout_sha256": "1a7ea34331bf2d853d98b658e8d073176bb8bb418c3f765ea272ff160ec26c8f",
+          "timed_out": false,
+          "via": "validator"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        }
+      ],
+      "criterion": "clean-install",
+      "evidence": {
+        "definitions": [
+          {
+            "atlas": true,
+            "display": "atlas-orchestrator:atlas",
+            "name": "atlas",
+            "source": "atlas-orchestrator@atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-orchestrator:atlas-resume",
+            "name": "atlas-resume",
+            "source": "atlas-orchestrator@atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-orchestrator:atlas-weave",
+            "name": "atlas-weave",
+            "source": "atlas-orchestrator@atlas-orchestrator"
+          },
+          {
+            "atlas": false,
+            "display": "imagegen",
+            "name": "imagegen",
+            "source": "system"
+          },
+          {
+            "atlas": false,
+            "display": "openai-docs",
+            "name": "openai-docs",
+            "source": "system"
+          },
+          {
+            "atlas": false,
+            "display": "review-agent",
+            "name": "review-agent",
+            "source": "system"
+          },
+          {
+            "atlas": false,
+            "display": "skill-creator",
+            "name": "skill-creator",
+            "source": "system"
+          },
+          {
+            "atlas": false,
+            "display": "skill-installer",
+            "name": "skill-installer",
+            "source": "system"
+          }
+        ],
+        "subchecks": [
+          {
+            "name": "atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl apply invoked only codex",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "host inventory",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          },
+          {
+            "name": "runtime_discovery",
+            "reason": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}",
+            "status": "PASS"
+          }
+        ]
+      },
+      "host": "codex",
+      "id": "codex/clean-install",
+      "reason": "atlasctl apply: PASS; atlasctl apply invoked only codex: PASS; host inventory: PASS; runtime_discovery: PASS",
+      "status": "PASS"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-failing-check",
+      "evidence": {},
+      "host": "codex",
+      "id": "codex/fixture-failing-check",
+      "reason": "one failing check needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-interrupted-resume",
+      "evidence": {},
+      "host": "codex",
+      "id": "codex/fixture-interrupted-resume",
+      "reason": "one interrupted-then-resumed run needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-scoped-task",
+      "evidence": {},
+      "host": "codex",
+      "id": "codex/fixture-scoped-task",
+      "reason": "one successful scoped task needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [],
+      "criterion": "fixture-unavailable-capability",
+      "evidence": {},
+      "host": "codex",
+      "id": "codex/fixture-unavailable-capability",
+      "reason": "one unavailable-capability case needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "codex",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n",
+          "exit": 0,
+          "stdout_sha256": "c4b1b17df25cadc9815ec9271628a367a19739d845e01c953ec35d7a6b0c8718",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "add",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "rollback",
+            "--home",
+            "$HOME"
+          ],
+          "excerpt": "Projects/atlas-a7-live-kit/accwork-482ab76/b10-accept-_gm2tgf3/homes/codex-lifecycle/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "d8dea8b9f0c2ce80f82798b6a8d05fe26a67f82fc82dd4e6636d671a70b24a9e",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "add",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio",
+            "(initialize, skills/list)"
+          ],
+          "excerpt": "1 cwd row(s)",
+          "exit": 0,
+          "stdout_sha256": "e2f98b8a6d4cfe690102e6e71e5e888b75d0fb9eda329e45936107967b5b1467",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "rollback",
+      "evidence": {
+        "subchecks": [
+          {
+            "name": "second apply invoked only codex",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply exit 0",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "second apply changes nothing (HOME sha256 tree)",
+            "reason": "tree 9f102d4a559d4baadbed17a8932ff56fc133e2a698d83b5f732b2afea68dc3ce",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl rollback invoked only codex",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "atlasctl rollback",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "managed checkout back at v4.10.0",
+            "reason": "HEAD 40ddb59231a1d159fb91fe6d2f07c086296fe807",
+            "status": "PASS"
+          },
+          {
+            "name": "user set byte-identical after rollback",
+            "reason": "unchanged",
+            "status": "PASS"
+          },
+          {
+            "name": "every pre-upgrade HOME entry restored",
+            "reason": "none missing",
+            "status": "PASS"
+          },
+          {
+            "name": "v4.10.0 Atlas inventory restored",
+            "reason": "161 definitions, 161 before the upgrade",
+            "status": "PASS"
+          }
+        ],
+        "volatile_excluded": [
+          ".cache",
+          ".local/state",
+          ".local/share/opencode",
+          ".claude/backups",
+          ".claude.json",
+          ".codex/.tmp",
+          ".codex/log",
+          ".codex/sessions",
+          ".codex/cache",
+          ".codex/models_cache.json",
+          ".codex/state_5.sqlite",
+          ".codex/state_5.sqlite-shm",
+          ".codex/state_5.sqlite-wal",
+          ".codex/*.sqlite",
+          ".codex/*.sqlite-shm",
+          ".codex/*.sqlite-wal",
+          ".codex/installation_id",
+          ".codex/version.json",
+          ".gemini/antigravity-cli",
+          ".gemini/config/.migrated",
+          ".gemini/config/projects",
+          ".local/share/atlas-orchestrator/current/.git",
+          "project"
+        ]
+      },
+      "host": "codex",
+      "id": "codex/rollback",
+      "reason": "second apply invoked only codex: PASS; second apply exit 0: PASS; second apply changes nothing (HOME sha256 tree): PASS; atlasctl rollback invoked only codex: PASS; atlasctl rollback: PASS; managed checkout back at v4.10.0: PASS; user set byte-identical after rollback: PASS; every pre-upgrade HOME entry restored: PASS; v4.10.0 Atlas inventory restored: PASS",
+      "status": "PASS"
+    },
+    {
+      "commands": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$BASELINE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "codex",
+            "--ref",
+            "v4.10.0"
+          ],
+          "excerpt": "82ab76/b10-accept-_gm2tgf3/homes/codex-lifecycle/.codex/skills/atlas-resume\",\n    \"$HOME/.codex/skills/grill-me\",\n    \"$HOME/.codex/skills/grilling\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "exit": 0,
+          "stdout_sha256": "56294d63d87cda253a0eecc2517ecb2fe79b6b774d28058356de52e8cd61f5dc",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "add",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "marketplace",
+            "add",
+            "$WORK/upstream/mattpocock-skills"
+          ],
+          "excerpt": "Added marketplace `mattpocock-skills-local` from $WORK/upstream/mattpocock-skills.\nInstalled marketplace root: $WORK/upstream/mattpocock-skills\n",
+          "exit": 0,
+          "stdout_sha256": "842c2661ff90981b582f353ef671b9867e7e1033d6bea97ab2149c13e92f3fe4",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "add",
+            "mattpocock-skills@mattpocock-skills-local"
+          ],
+          "excerpt": "Added plugin `mattpocock-skills` from marketplace `mattpocock-skills-local`.\nInstalled plugin root: $HOME/.codex/plugins/cache/mattpocock-skills-local/mattpocock-skills/1.3.2\n",
+          "exit": 0,
+          "stdout_sha256": "7d892a13104c4a88301dc22ff766dddf4033ad7d139b992b91974b2f8394c658",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio",
+            "(initialize, skills/list)"
+          ],
+          "excerpt": "1 cwd row(s)",
+          "exit": 0,
+          "stdout_sha256": "e2f98b8a6d4cfe690102e6e71e5e888b75d0fb9eda329e45936107967b5b1467",
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "plan",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "codex",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "421e76c\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "exit": 0,
+          "stdout_sha256": "02d6aee37a7ad97cb247fd5b828285d5478fa15720ffd431250b1d3f34a506da",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-I",
+            "$CANDIDATE_SRC/scripts/atlasctl.py",
+            "apply",
+            "--home",
+            "$HOME",
+            "--repo",
+            "$ATLAS_REPO",
+            "--hosts",
+            "codex",
+            "--ref",
+            "482ab76d3d91b0842e14aa23180ac16d4421e76c"
+          ],
+          "excerpt": "$HOME/.codex/skills/grill-me\",\n      \"$HOME/.codex/skills/grilling\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "exit": 0,
+          "stdout_sha256": "c4b1b17df25cadc9815ec9271628a367a19739d845e01c953ec35d7a6b0c8718",
+          "timed_out": false,
+          "via": "atlasctl"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "marketplace",
+            "add",
+            "$HOME/.local/share/atlas-orchestrator/current"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "plugin",
+            "add",
+            "atlas-orchestrator@atlas-orchestrator"
+          ],
+          "excerpt": "",
+          "exit": 0,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "wrapper"
+        },
+        {
+          "argv": [
+            "codex",
+            "app-server",
+            "--stdio",
+            "(initialize, skills/list)"
+          ],
+          "excerpt": "1 cwd row(s)",
+          "exit": 0,
+          "stdout_sha256": "715fe0b6d2d1fddefb075dda4539b47095e9bfb731771304454d16d7cd905b93",
+          "timed_out": false,
+          "via": "harness"
+        }
+      ],
+      "criterion": "upgrade",
+      "evidence": {
+        "definitions_after": [
+          {
+            "atlas": true,
+            "display": "atlas-orchestrator:atlas",
+            "name": "atlas",
+            "source": "atlas-orchestrator@atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-orchestrator:atlas-resume",
+            "name": "atlas-resume",
+            "source": "atlas-orchestrator@atlas-orchestrator"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-orchestrator:atlas-weave",
+            "name": "atlas-weave",
+            "source": "atlas-orchestrator@atlas-orchestrator"
+          }
+        ],
+        "plan_prune": {
+          "removals": 5,
+          "status": "ok",
+          "unowned": 0
+        },
+        "protected_diff": {},
+        "protected_trees": {
+          ".codex/AGENTS.md": "d76d8b3a8f5b38f1481bf8a467c97561d61593471351fbde8f8accd8f8033100",
+          ".codex/config.toml": "e74d8f83df4e2e4ce04433802912226c0512daa9d7130dd92f526a751e6b36d3",
+          ".codex/skills/user-custom/SKILL.md": "6723d940179162ebe04133bd8140e6f8aefc4a226256cda2bbc9b2cfcbcb2a4e",
+          "upstream:installed": "2187ff0bf1a0b4f138147382c0e98a6e6ed49a8b6975f53c1cfe20409479b7af",
+          "upstream:source": "bb0ae57ab3a882d2722a54ea447f161d44a64f292c3e79da123e7149aca00bfc"
+        },
+        "prune": {
+          "removed": [
+            ".codex/skills/atlas",
+            ".codex/skills/atlas-resume",
+            ".codex/skills/atlas-weave",
+            ".codex/skills/grill-me",
+            ".codex/skills/grilling"
+          ],
+          "status": "ok",
+          "unowned": []
+        },
+        "subchecks": [
+          {
+            "name": "candidate atlasctl apply",
+            "reason": "exit 0",
+            "status": "PASS"
+          },
+          {
+            "name": "candidate apply invoked only codex",
+            "reason": "no other host CLI started",
+            "status": "PASS"
+          },
+          {
+            "name": "user files, settings and upstream plugin byte-identical",
+            "reason": "5 protected trees, sha256 631f822365d8dc053bee6cb41baf2b776ac89bf547f8e3b7a20f4f1b038b1b07",
+            "status": "PASS"
+          },
+          {
+            "name": "prune removed only receipt-listed entries",
+            "reason": "5 removed into backup, 0 unowned",
+            "status": "PASS"
+          },
+          {
+            "name": "every removal recorded in the backup manifest",
+            "reason": "5 recorded",
+            "status": "PASS"
+          },
+          {
+            "name": "nothing else disappeared from HOME",
+            "reason": "only pruned entries and host-managed Atlas trees",
+            "status": "PASS"
+          },
+          {
+            "name": "post-upgrade host inventory",
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
+          },
+          {
+            "name": "runtime_discovery",
+            "reason": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}",
+            "status": "PASS"
+          }
+        ],
+        "v4.10.0_atlas_definitions": {
+          "count": 161,
+          "names_sha256": "e04fb293609fcdb29e598e36780889afe1f78fb7bf08d0c9ad12f1740723dcdd"
+        }
+      },
+      "host": "codex",
+      "id": "codex/upgrade",
+      "reason": "candidate atlasctl apply: PASS; candidate apply invoked only codex: PASS; user files, settings and upstream plugin byte-identical: PASS; prune removed only receipt-listed entries: PASS; every removal recorded in the backup manifest: PASS; nothing else disappeared from HOME: PASS; post-upgrade host inventory: PASS; runtime_discovery: PASS",
+      "status": "PASS"
+    },
+    {
+      "commands": [],
+      "criterion": "upstream-coexistence",
+      "evidence": {
+        "after_upgrade": {
+          "code-review": 1,
+          "codebase-design": 1,
+          "diagnosing-bugs": 1,
+          "domain-modeling": 1,
+          "grilling": 1,
+          "research": 1,
+          "tdd": 1
+        },
+        "before_upgrade": {
+          "code-review": 1,
+          "codebase-design": 1,
+          "diagnosing-bugs": 1,
+          "domain-modeling": 1,
+          "grilling": 3,
+          "research": 1,
+          "tdd": 1
+        },
+        "owner_vm": "that an Atlas RUN loads this pinned copy with matching hashes needs an agent run: OWNER-VM",
+        "pinned": [
+          {
+            "files_checked": 15,
+            "installed_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684",
+            "installed_root": "$HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0",
+            "pinned_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684"
+          }
+        ],
+        "subchecks": [
+          {
+            "name": "one definition per upstream name (host inventory)",
+            "reason": "one definition each for 7 upstream names",
+            "status": "PASS"
+          },
+          {
+            "name": "pinned upstream copy in $HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0 (static)",
+            "reason": "15 pinned files match provenance.json",
+            "status": "PASS"
+          }
+        ]
+      },
+      "host": "codex",
+      "id": "codex/upstream-coexistence",
+      "reason": "one definition per upstream name (host inventory): PASS; pinned upstream copy in $HOME/.codex/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0 (static): PASS",
+      "status": "PASS"
+    }
+  ],
+  "criteria": {
+    "clean-install": {
+      "checks": [
+        "codex/clean-install"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    },
+    "fixture-failing-check": {
+      "checks": [
+        "codex/fixture-failing-check"
+      ],
+      "reason": "one failing check needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-interrupted-resume": {
+      "checks": [
+        "codex/fixture-interrupted-resume"
+      ],
+      "reason": "one interrupted-then-resumed run needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-scoped-task": {
+      "checks": [
+        "codex/fixture-scoped-task"
+      ],
+      "reason": "one successful scoped task needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "fixture-unavailable-capability": {
+      "checks": [
+        "codex/fixture-unavailable-capability"
+      ],
+      "reason": "one unavailable-capability case needs an agent run with the four activation layers recorded; see owner-vm-runs.md",
+      "status": "OWNER-VM"
+    },
+    "rollback": {
+      "checks": [
+        "codex/rollback"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    },
+    "upgrade": {
+      "checks": [
+        "codex/upgrade"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    },
+    "upstream-coexistence": {
+      "checks": [
+        "codex/upstream-coexistence"
+      ],
+      "reason": "all checks PASS",
+      "status": "PASS"
+    }
+  },
+  "environment": {
+    "env": "env -i with HOME, PATH, XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME, XDG_STATE_HOME, CODEX_HOME, CLAUDE_CONFIG_DIR, LANG; PATH = $WORK/bin (guarded wrappers) + /usr/bin:/bin",
+    "model_turns": "none: every host command passes scripts/host_acceptance.refusal"
+  },
+  "harness": "scripts/host_acceptance.py",
+  "host": "codex",
+  "kind": "b10-install-lifecycle",
+  "schema": 1,
+  "tools": {
+    "codex": "codex-cli 0.167.0-alpha.4.1",
+    "codex_sha256": "c3dea068c8794f1764051c1fd182ff0524352bbddf2f2638e72386b9b7b74368",
+    "git": "git version 2.53.0",
+    "python3": "Python 3.14.4"
+  }
+}

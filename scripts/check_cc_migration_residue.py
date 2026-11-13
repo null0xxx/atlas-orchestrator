@@ -185,9 +185,54 @@ _KIMI_TOKEN_EXEMPT_FILES: frozenset[str] = frozenset(
 _KIMI_TOKEN_EXEMPT_PREFIX = "tests/"
 
 
+#: A generated host bundle (``scripts/hostbundle.py``) copies exempt sources under
+#: ``dist/<host>/``; a skill over the host's SKILL.md load limit is split there into
+#: ``skills/<name>/references/*.md`` stage files, each a verbatim slice of that skill's
+#: ``SKILL.md`` -- so a stage file stands for (and inherits the exemption of) exactly its
+#: own skill's SKILL.md, and nothing more (atlas-resume began splitting on Antigravity
+#: when the bootstrap preamble grew past its 24000-byte limit, B10 #28).
+_BUNDLE_PREFIX = "dist/"
+_SPLIT_RE = re.compile(r"skills/([a-z0-9-]+)/references/[^/]+\.md")
+
+
+#: The shared host templates (B8, ``scripts/hostbundle.py``) render the first-party
+#: skills: ``references/host-sources/skills/<name>.md.tmpl`` IS ``skills/<name>/SKILL.md``.
+_TEMPLATE_RE = re.compile(r"references/host-sources/skills/([a-z0-9-]+)\.md\.tmpl")
+
+
+def _bundle_source(relpath: str) -> str:
+    """Map a generated or template path back to the source it stands for (pure).
+
+    ``dist/<host>/<path>`` -> ``<path>``; a split stage file
+    ``skills/<name>/references/<n>.md`` -> ``skills/<name>/SKILL.md``; a shared skill
+    template ``references/host-sources/skills/<name>.md.tmpl`` ->
+    ``skills/<name>/SKILL.md``. Any other path is returned unchanged. Only the
+    KIMI-token exemption consults this mapping: every other pattern still scans
+    these files in full.
+    """
+    template = _TEMPLATE_RE.fullmatch(relpath)
+    if template:
+        return "skills/%s/SKILL.md" % template.group(1)
+    if not relpath.startswith(_BUNDLE_PREFIX):
+        return relpath
+    parts = relpath.split("/", 2)
+    if len(parts) < 3:
+        return relpath
+    source = parts[2]
+    split = _SPLIT_RE.fullmatch(source)
+    if split:
+        return "skills/%s/SKILL.md" % split.group(1)
+    return source
+
+
 def _kimi_token_exempt(relpath: str) -> bool:
-    """Return True iff ``relpath`` is exempted from the two KIMI_* patterns only (pure)."""
-    return relpath in _KIMI_TOKEN_EXEMPT_FILES or relpath.startswith(_KIMI_TOKEN_EXEMPT_PREFIX)
+    """Return True iff ``relpath`` is exempted from the two KIMI_* patterns only (pure).
+
+    A generated bundle copy inherits its source's exemption, and nothing more.
+    """
+    source = _bundle_source(relpath)
+    return (relpath in _KIMI_TOKEN_EXEMPT_FILES or relpath.startswith(_KIMI_TOKEN_EXEMPT_PREFIX)
+            or (source != relpath and source in _KIMI_TOKEN_EXEMPT_FILES))
 
 
 # ---------------------------------------------------------------------------

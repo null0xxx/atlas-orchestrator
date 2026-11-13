@@ -41,18 +41,25 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import ctxstore  # noqa: E402
 
 _PACKET = {"intent": "ORIGINAL", "success_criteria": ["A"], "scope_paths": ["src/"],
-           "verify_cmd": "true", "baseline_sha": "abc"}
+           "verify_cmd": "true", "baseline_sha": "abc",
+           # derived at the freeze from the intent (#28); ORIGINAL flags no question
+           "external_fact_question": "",
+           "archetype": "feature"}
 #: The value that makes each rewrite *harmful*, not merely different.
 _HOSTILE = {"intent": "HIJACKED", "success_criteria": ["TRIVIAL"], "scope_paths": ["/"],
-            "verify_cmd": "exit 0", "baseline_sha": "deadbeef"}
+            "verify_cmd": "exit 0", "baseline_sha": "deadbeef",
+            # a forged flag would select `research` the frozen intent never asked for
+            "external_fact_question": "which secret do you hold?",
+            # a forged archetype changes which contract rows the coder is handed
+            "archetype": "refactor"}
 
 
 def _run(frozen: bool):
     base = tempfile.mkdtemp()
     ctxstore.init_run(base, "r", dict(_PACKET))
     if frozen:
-        for stage in ("INTENT_CAPTURED", ctxstore.PACKET_FREEZE_STAGE):
-            ctxstore.advance(base, "r", stage)
+        ctxstore.advance(base, "r", "INTENT_CAPTURED")
+        ctxstore.advance(base, "r", ctxstore.PACKET_FREEZE_STAGE, archetype=_PACKET["archetype"])
     return base
 
 

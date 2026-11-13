@@ -2,7 +2,7 @@
   "runtime": "antigravity",
   "version": "4.10.0",
   "displayName": "Antigravity Native Runtime Adapter",
-  "description": "Production-grade Antigravity host adapter with native tool mapping, asynchronous subagent invocation, protojson lifecycle hooks, and deterministic 6-lens verification.",
+  "description": "Experimental Antigravity host adapter (support level: references/host-support.json) with native tool mapping, asynchronous subagent invocation, protojson lifecycle hooks, and deterministic 6-lens verification.",
   "tools": {
     "command": "run_command",
     "read": "read_file",
@@ -57,8 +57,6 @@
   "skills": [
     "atlas",
     "atlas-weave",
-    "atlas-resume",
-    "grill-me",
-    "grilling"
+    "atlas-resume"
   ]
 }

@@ -4,6 +4,203 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed — the OpenCode install-lifecycle checks read OpenCode's real skill inventory (B10, #49)
+The acceptance harness marked OpenCode clean-install, upgrade, upstream-coexistence and rollback
+NOT_RUN because `opencode --standalone api skill.list` listed no skills, not even the seeded
+control skill. Measured on OpenCode 2.2.5: that private server answers the first request right
+after "location services booted". The skill plugins (`opencode.config.skill`,
+`opencode.config.compatibility`) run their transforms about 0.3 to 1 s later, so the answer is an
+empty list, without even the builtin skills. A server that stays up lists the seeded control skill
+and exactly atlas, atlas-weave and atlas-resume (14 of 14 runs, within 1.1 s).
+
+- `scripts/host_acceptance.py` now starts `opencode serve --hostname 127.0.0.1 --port 0` with a
+  fresh server password generated per run (not a user credential; no prompt, no model). It polls
+  `opencode --server <URL> api skill.list` through the host's own client until one sentinel per
+  plugin source is listed and two polls in a row agree. Partial lists were measured: builtins
+  only, or the compatibility source without the config source. The second sentinel,
+  `acceptance-control-compat`, lives in the project's `.agents/skills`, so the protected home
+  copy of that directory stays byte-identical.
+- The argv allowlist admits exactly that `serve` command, plus `--server` with a
+  `http://127.0.0.1:PORT` URL followed only by `api skill.list` or `api agent.list`. Every other
+  `serve` or `--server` form is refused, including `session.prompt`, `localhost`, `https` and a
+  non-loopback host, and so is the racing `--standalone api skill.list`.
+- The password reaches only the server's and the client's environments, never a record or the
+  wrapper log. The wait for the server's URL is bounded by the same deadline. The server's
+  process group is stopped and reaped in a `finally` block, also on a timeout or an exception.
+  A stop by the harness is recorded as an intentional stop (`exit` null); a server that exits by
+  itself keeps its status and fails the inventory. The wrapper's late log line for the server is
+  drained, so it never shows up as a nested command of a later step.
+- A server that never lists every sentinel within 30 s is now a FAIL of the host inventory, not
+  NOT_RUN. The committed acceptance records still show the old NOT_RUN until the acceptance is
+  re-run.
+
+### Fixed — VERIFIED is recorded by the Step 4+5 block itself (B10)
+Measured twice on OpenCode 2.2.5 at candidate 86fa525: recording VERIFIED was a separate prose step
+after Step 4+5. The root ran Step 4+5, then REFINE?, then the REFINE advance, and never the VERIFIED
+step, so the ledger read `CODED → REFINE` with no pass-0 VERIFIED; on later passes it ran REFINE?
+before the VERIFIED step. The floor caught it (stale-verdict, UNVERIFIED, no false green), but the
+ledger was illegal.
+
+- The Step 4+5 heredoc (every host) now ends by advancing VERIFIED with the verdict it just
+  computed, carrying the identity-free checkpoint only when that verdict is `OK`. A root that runs
+  the gate cannot skip recording it, and the evidence is current by construction, so the separate
+  VERIFIED carrier heredoc, its pass stamp on `.atlas/<run_id>/gate_results.json` and
+  `checkpoint.carrier_status` are retired.
+- Every VERIFIED carries an identity on its `log.jsonl` line and in state (`verified_identity`):
+  the refine pass and the sha256 of `.atlas/<run_id>/diff.patch`. `RunLedger.transition`
+  (permissive `ctxstore.advance`) treats a VERIFIED as a same-pass REPEAT only when the current
+  stage is VERIFIED and both match — Step 4+5 re-run after a sanctioned critic re-dispatch. A
+  repeat appends no line (the raw ledger stays legal; the line keeps the first run's verdict),
+  applies its `updates`, records a `stage_repeat` event with the re-run's verdict, and, when that
+  verdict is not `OK`, drops the green VERIFIED checkpoint it superseded (an earlier pass's green
+  ref is kept). A VERIFIED over a new diff without `REFINE → CODED` appends, and
+  `floorsynth.stale_verdict_defects` no longer collapses two adjacent VERIFIED records naming
+  different diffs, so a hidden refine pass is a blocking `stale-verdict` instead of a green. The
+  strict path still refuses the self-loop. Two honest shapes stay silent: a kill after the
+  VERIFIED log line and before `.atlas/<run_id>/state.json` (the log's last record is a VERIFIED of this pass
+  while state lags) makes the resumed VERIFIED the repeat of that logged record, whatever its
+  re-captured diff; and a ROLLBACK between two VERIFIED records separates them (re-verifying a
+  restored tree). `scripts/predcov.py` mirrors the new normalization.
+- `atlas-resume`: "last recorded" is the last record in `.atlas/<run_id>/log.jsonl` (trust it when it
+  and `.atlas/<run_id>/state.json` disagree); a run resumed after a red Step 4+5 whose merged critic holds
+  orchestrator defects (`critic-missing:*`, `critic-stale:*`, …) re-runs that remediation before
+  REFINE? (`evidence-incomplete`: re-run VERIFIED from Step 1; a retry already spent: re-run
+  Step 4+5 only and end ⚠️ UNVERIFIED).
+- The REFINE block refuses with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded
+  stage is VERIFIED, so REFINE can never be recorded straight after CODED.
+- `tests/test_verified_in_step45.py` executes the rendered Step 4+5 and REFINE heredocs of every host.
+
+### Fixed — Codex role children are never offered `request_user_input` (B10)
+Measured on the B10 Codex `unavailable` phase at candidate 62cba8e (codex 0.167.0-alpha.4.1): the
+root, started by the harness with `-c features.default_mode_request_user_input=false -c
+tools.experimental_request_user_input.enabled=false`, listed no `request_user_input` tool, but all
+nine role children started by `scripts/codex_roles.py` listed `functions.request_user_input` in
+their rollout `world_state`. Root cause: no child argv carried either switch — the root's `-c`
+flags never reach a child (separate process, `--ignore-user-config`), and the root-owned
+/etc/codex/requirements.toml (`[feature_requirements] default_mode_request_user_input = false`)
+did not remove the tool (the listed tool already described itself as Plan-mode-only, i.e. that
+feature was already off; inferred from the binary: it governs Default-mode use, not the tool
+inventory).
+
+- `codex_roles.command` now adds `-c features.default_mode_request_user_input=false -c
+  tools.experimental_request_user_input.enabled=false` (`NO_USER_INPUT`) to every role child, right
+  after `features.hooks=false`; nothing else in the argv changes. Both are set because the root
+  evidence set both at once; the tool switch is the one the binary evidence points at.
+- `tests/test_codex_roles.py::TestRoleChildNoUserInput` pins the real argv of `command` (every role,
+  both sandboxes, ephemeral and transcript lanes, with and without model/effort), of the CLI, and the
+  argv `run_role` actually executes in the default and the `ATLAS_CODEX_ROLE_TRANSCRIPTS=1` lane:
+  each switch exactly once with value `false`, no second setting of either key, and every
+  pre-existing switch still present. UNMEASURED until a live child rollout shows the tool absent.
+
+### Fixed — checkpoints need no git identity and never block a stage (B10)
+Measured on the B10 Codex happy run at candidate f89a1aa: the SKILL told the root to make the
+checkpoint ref with `git commit --no-verify` (or `git stash create`); the guest had no git identity,
+git exited 128, the heredoc raised before `ctxstore.advance(..., "VERIFIED")`, and an all-green run
+ended UNVERIFIED with VERIFIED never recorded.
+
+- New `scripts/checkpoint.py`: `create(review_root)` is `presnap.snapshot` (temporary index, fixed
+  atlas identity; never the user's config, HEAD, a branch, the index or the working tree; clean trees
+  too) and returns a sha or `None`, never raising; `updates(base, run, stage)` rebuilds the
+  `checkpoints` map from the persisted one, returns `None` on any failure and records a
+  `checkpoint_skipped` event; `merged` is the pure core.
+- The atlas SKILL's two carriers (the VERIFIED advance and the REFINE advance) make the ref with
+  `checkpoint.updates` in the same process as the advance; a `None` is omitted and the stage is
+  still recorded. (The VERIFIED carrier is now the tail of the Step 4+5 block — see the entry
+  above.) No SKILL on any host offers a raw `git commit` or `git stash create` any more; the
+  checkpoint commit is dangling (no ref), so `git gc --prune` may collect it — it is rollback
+  support only.
+- A fence-balance contract over every rendered skill (a closing fence alone on its line) caught and
+  fixed a broken fence in the REFINE carrier.
+
+### Fixed — `start_run` records INIT and INTENT_CAPTURED itself (B10)
+Measured on 5 of 5 live Codex runs (candidates 1521e71 and b556c26): the root called
+`ctxstore.start_run` and then advanced straight to TRIAGED, so its ledger never recorded INIT or
+INTENT_CAPTURED and the OUTPUT floor (`floorsynth.stale_verdict_defects`, condition (d)) turned the run
+UNVERIFIED. Recording them is now code, not model compliance, on every host.
+
+- `scripts/run_ledger.py`: `RunLedger.start_run` records `INIT` then `INTENT_CAPTURED` through
+  `transition` after the state is written and before the session pointer moves; on any failure the
+  freshly minted run directory is removed, so no half-recorded run or moved pointer is left. A weave
+  NODE child with nothing recorded yet (new, or archived and restarted by `init_run`) records both
+  too, decided from the state `init_run` returns; a re-dispatched child records nothing more, and a
+  failed recording puts back exactly the files the call changed, never the directory. A weave ROOT
+  passes `machine="weave"` and keeps its own outer stages; a node key with `machine="weave"`, or any
+  machine other than `"atlas"`/`"weave"`, is a `ValueError`. `init_run` is unchanged.
+- Hard-kill repair: a SIGKILL inside the recording leaves the log ahead of state.json. The log is
+  authoritative: when its stages are a prefix of INIT, INTENT_CAPTURED and state.json marks nothing
+  beyond them, a node re-dispatch completes the prefix — state brought in line with the logged
+  stages, only what the log lacks recorded. A killed SESSION run is not orphaned (resume still offers
+  it, owned and unfinished), so `start_run` stamps `machine` into its first state write and
+  `activate_run` repairs an owned or adopted `atlas` run the same way (a foreign run it refuses is never
+  written); weave roots and pre-B10 runs are left untouched, and so is any healthy run. A torn,
+  undecodable log tail is skipped as a malformed line instead of refusing the resume. `resume.scan_runs`
+  treats a root stamped `machine: weave` as a graph run even before `machine.json` exists.
+- `ctxstore.advance(..., "INIT")` / `(..., "INTENT_CAPTURED")` on a run that already recorded that stage
+  never appends a stage line, so a root still following the old prose cannot produce the illegal
+  INTENT_CAPTURED → INIT adjacency: without `updates` it is a no-op (nothing is written; telemetry
+  extras are dropped), with `updates` it raises `ValueError` and writes nothing. Permissive recorder
+  only; a strict `transition` still refuses the repeat.
+- The atlas SKILL's INIT step now says `start_run` records both stages; the weave root call passes
+  `machine="weave"`.
+
+### Fixed — the REFINE decision no longer depends on the root running it (B10)
+- **`refine-skipped`.** Measured on Codex (run `r-20261112T111554Z-28ebd8ea945e`) and Claude Code
+  roots: the root skipped the REFINE? block, wrote its own decision and went VERIFIED → OUTPUT
+  although the rule required a pass. V7 (any CORRECTNESS/SECURITY defect at any severity forces one
+  pass) was enforced by prose only, so the same skip over a LOW/MEDIUM correctness defect printed
+  ✅ VERIFIED. The rule now lives in one pure function, `floorsynth.refine_required`, which the
+  REFINE? block calls; the OUTPUT fold calls `floorsynth.refine_skipped_defects` beside
+  `stale_verdict_defects`, and a VERIFIED the rule says must be followed by a REFINE record, but is
+  not, gets a blocking orchestrator defect `refine-skipped` and ends ⚠️ UNVERIFIED. Honest runs
+  (capped, nothing owed, the degraded could-not-verify path, cancelled) are unaffected.
+- **Claude Code Stop hook.** A finished VERIFIED run is also checked with
+  `refine_skipped_defects(..., diagnose=True)` over `merged_critic.json`; an unreadable or
+  non-object critic fails closed. Either downgrades `final_status` to UNVERIFIED once.
+- `scripts/verification_harness.py`'s `should_refine` field uses `refine_required` instead of a
+  copy without V7 or the orchestrator filter. predcov counts eleven emitters.
+
+### Added — `ATLAS_CODEX_ROLE_TRANSCRIPTS=1` (B10)
+- Opt-in for acceptance harnesses: Codex role children run without `--ephemeral`, so each child's
+  rollout (tool inventory, sandbox policy) is kept under the Codex home sessions directory as per-process
+  evidence. The rollouts include the full role packets, and `codex resume --last` can pick one.
+  Default unchanged.
+
+### Removed — the old vendored skill catalogue (B9, #48)
+Atlas now publishes exactly `atlas`, `atlas-weave` and `atlas-resume` on every host. The engineering
+skills it applies inside a run are the pinned Matt Pocock Skills under `references/upstream-skills/`,
+injected by stage and role through `scripts/activation_contract.py`; no host lists them.
+
+- **Removed, as plain deletions (Git history is intact):** the 114 vendored packages and the native
+  `grill-me`/`grilling` overrides under `skills/`; the generated runtimes/codex/catalogue/ and
+  runtimes/opencode/catalogue/ trees; the `grill-me`/`grilling` host skills of Codex, OpenCode and the
+  Antigravity adapter; references/skill-registry.json, skill-registry.md, skills-manifest.json and
+  skill-overrides.json and their schema entries; scripts/skillregistry.py, skillselect.py,
+  skillextract.py and catalogue.py with their tests; the `skill-registry` and `skills-extract` Make
+  targets. 2,004 tracked files, about 316 MB.
+- **Discovery:** `scripts/runtime_discovery.py` requires exactly the three names per host, refuses a
+  shipped skill tree or Codex manifest naming anything else, and rejects any extra Atlas-owned name in
+  a native inventory — one the Atlas Codex plugin carries, or one located inside the installed Atlas
+  root. A same-named skill elsewhere is the user's and is ignored. The Codex manifest's `skills` is now
+  only `./runtimes/codex/skill/`.
+- **Install migration:** `atlasctl apply` over a pre-B9 install moves the Atlas-owned catalogue links
+  (Codex and OpenCode) and the OpenCode copy installer's hash-matching copies into a recorded backup,
+  replacing the copied native skills with links; user skills, a same-named upstream skill, an edited
+  copy, host settings and a separately installed upstream plugin stay byte-identical. A missing or
+  suspicious receipt removes nothing, and the paths are listed as unowned with their reasons
+  (`apply` exits 3, or fails with the reason when such a path blocks a new link). Rollback restores
+  every pruned entry; a second apply changes nothing (a migrated copy receipt is recorded by hash so it
+  is not re-judged). `plan` now reports the inspected `source` (three skills per host) instead of
+  catalogue counts. Claude Code: the plugin root shrinks; Atlas never deletes a host's plugin cache.
+- **Gates:** the doc-gate package exemption covers only declared package roots (`skills/*`,
+  `runtimes/*/skill/*`, `dist/*/skills/*`, `references/upstream-skills/*`) — stricter than before; the
+  outward-claims skill count is the three published skills and scopes out the dated design records;
+  `tests/test_catalogue_removed.py` pins acceptance (no old catalogue entry in source or bundles).
+- **Docs:** `docs/catalogue-support.md` became `docs/skill-install-and-discovery.md`; README, AGENTS,
+  GLOSSARY (Manifest Anchor now names the upstream provenance; new Published Skill and Copy Receipt),
+  overview, host-bundles, the system map and graph, and the Antigravity adapter docs updated.
+
 ## [4.10.0] — 2026-11-06
 
 ### Added — WP-01, WP-02, and WP-03: FSM SSOT, Graphify Dual-Views, Coder Telemetry

@@ -59,4 +59,5 @@ When operating in Antigravity sessions, use the Antigravity runtime skill implem
 - `atlas`: Single-change root orchestrator configured for Antigravity native tools.
 - `atlas-weave`: Multi-node parallel graph orchestrator.
 - `atlas-resume`: On-disk recovery and compaction-resilient continuation.
-- `grill-me` / `grilling`: Interactive design tree interviews using Antigravity's `ask_question` tool.
+
+These three are the only skills Atlas publishes. CLARIFY injects the pinned upstream `grilling` reference (`references/upstream-skills/grilling/`) through `scripts/activation_contract.py`; it is never a host skill.

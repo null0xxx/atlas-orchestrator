@@ -30,7 +30,7 @@ SEVERITIES: frozenset[str] = frozenset({"CRITICAL", "HIGH", "MEDIUM", "LOW"})
 BLOCKING: frozenset[str] = frozenset({"CRITICAL", "HIGH"})
 
 # Canonical critic-JSON shape enforced by ``quality.enforce_critic_schema``.
-CRITIC_TOP_KEYS: frozenset[str] = frozenset({"dimensions", "defects", "verdict"})
+CRITIC_TOP_KEYS: frozenset[str] = frozenset({"dimensions", "defects", "verdict", "axis"})
 DEFECT_KEYS: frozenset[str] = frozenset({"id", "category", "severity", "location", "fix"})
 
 # The per-lens heading form in ``references/rubric.md``: "## Lens <n> — <DIMENSION>",

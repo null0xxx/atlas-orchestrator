@@ -1,0 +1,9 @@
+{
+  "display_name": "Codex",
+  "host": "codex",
+  "layout": "in-tree",
+  "outputs": {
+    "agents": "runtimes/codex/roles/{name}.md",
+    "skills": "runtimes/codex/skill/{name}/SKILL.md"
+  }
+}

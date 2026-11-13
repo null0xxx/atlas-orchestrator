@@ -13,18 +13,13 @@ class TestGraphifyViewsConfiguration(unittest.TestCase):
     """Verify configuration and CLI argument construction."""
 
     def test_core_excludes_defined(self):
-        """Agreed 5 vendor patterns are strictly defined in CORE_EXCLUDES."""
-        expected = (
-            "runtimes/codex/catalogue/",
-            "runtimes/opencode/catalogue/",
-            "skills/*/src/",
-            "skills/*/assets/",
-            "skills/*/tests/",
-        )
+        """The one third-party tree left after B9 (#48) is excluded from Core."""
+        expected = ("references/upstream-skills/",)
         self.assertEqual(graphify_views.CORE_EXCLUDES, expected)
 
     def test_build_cmd_core(self):
-        """Core command includes all 5 --exclude arguments and sets correct output dir."""
+        """Core command includes every --exclude argument and sets correct output dir."""
+        self.assertTrue(graphify_views.CORE_EXCLUDES, "no exclude to check: vacuous")
         cmd, env = graphify_views.build_graphify_cmd("core", repo_root=_REPO_ROOT)
         self.assertEqual(env.get("GRAPHIFY_OUT"), "graphify-out/core")
         self.assertEqual(env.get("GRAPHIFY_BACKEND"), "none")
@@ -87,13 +82,8 @@ class TestGraphifyInvariantsWhenPresent(unittest.TestCase):
         rust_nodes = [n for n in nodes if n.get("source_file", "").endswith(".rs")]
         self.assertEqual(len(rust_nodes), 0, f"Found {len(rust_nodes)} Rust nodes in Core view")
 
-        # Invariant 3: Zero nodes from excluded vendor catalogues
-        excluded_prefixes = (
-            "runtimes/codex/catalogue/",
-            "runtimes/opencode/catalogue/",
-            "skills/fast-browser-use/src/",
-            "skills/fast-browser-use/tests/",
-        )
+        # Invariant 3: Zero nodes from the excluded third-party tree
+        excluded_prefixes = graphify_views.CORE_EXCLUDES
         for node in nodes:
             sf = node.get("source_file", "")
             for ep in excluded_prefixes:
@@ -110,16 +100,15 @@ class TestGraphifyInvariantsWhenPresent(unittest.TestCase):
         for cf in core_files:
             self.assertIn(cf, found_files, f"Core module missing from graph: {cf}")
 
-        # Invariant 5: Skill package manifests and filesystem entrypoints retained
-        self.assertIn("skills/fast-browser-use/package.json", found_files)
-        self.assertTrue((_REPO_ROOT / "skills/fast-browser-use/SKILL.md").exists())
+        # Invariant 5: the first-party skill entrypoints stay on disk
+        for name in ("atlas", "atlas-weave", "atlas-resume"):
+            self.assertTrue((_REPO_ROOT / "skills" / name / "SKILL.md").exists())
 
-        # Invariant 6: Architecture registry manifests tracked in manifest.json
+        # Invariant 6: the activation contract's data is tracked in manifest.json
         manifest_file = _REPO_ROOT / "graphify-out" / "core" / "manifest.json"
         if manifest_file.exists():
             manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-            self.assertIn("references/skill-registry.json", manifest)
-            self.assertIn("references/skills-manifest.json", manifest)
+            self.assertIn("references/schemas.json", manifest)
 
     def test_full_invariants_when_present(self):
         if not self.full_graph_file.exists():

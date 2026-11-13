@@ -8,11 +8,17 @@ OC=ROOT/'runtimes'/'opencode'
 CX=ROOT/'runtimes'/'codex'
 
 class TestCodexRuntimeContract(unittest.TestCase):
- def test_grilling_payload_is_exact_and_wrapper_uses_real_host_capability(self):
-  self.assertEqual((ROOT/'skills/grilling/SKILL.md').read_bytes(),(CX/'skill/grilling/SKILL.md').read_bytes())
-  wrapper=(CX/'skill/grill-me/SKILL.md').read_text()
-  self.assertNotIn('Call the Skill tool',wrapper)
-  self.assertIn('../grilling/SKILL.md',wrapper)
+ def test_grilling_comes_only_from_the_bundled_upstream_reference(self):
+  # B9 (#48): the native grill-me/grilling overrides are gone from every host;
+  # CLARIFY injects the pinned upstream grilling bytes through the contract.
+  for host in ('codex','opencode','antigravity'):
+   for name in ('grill-me','grilling'):
+    self.assertFalse((ROOT/'runtimes'/host/'skill'/name).exists(),(host,name))
+  for name in ('grill-me','grilling'):
+   self.assertFalse((ROOT/'skills'/name).exists(),name)
+  from scripts import activation_contract
+  load=activation_contract.resolve_skill_load('grilling',dispatch_id='clarify-test')
+  self.assertEqual((load['status'],load['path']),('LOADED','references/upstream-skills/grilling'))
  def test_all_canonical_roles_are_present_with_full_contracts(self):
   for source in sorted((OC/'agent').glob('*.md')):
    target=CX/'roles'/source.name

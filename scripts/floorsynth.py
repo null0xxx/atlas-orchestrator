@@ -136,7 +136,7 @@ CRITIC_ARTIFACTS: tuple[tuple[str, str], ...] = (
 # (SKILL.md:328) — so a fix telling the coder to "persist the critic JSON" would
 # invite the LLM under review to author gate input. These ids are never coder tasks.
 ORCHESTRATOR_DEFECT_IDS: frozenset[str] = frozenset(
-    {"evidence-incomplete", "critic-schema", "stale-verdict"}
+    {"evidence-incomplete", "critic-schema", "stale-verdict", "refine-skipped"}
     | {"critic-missing:%s" % d.lower() for _n, d in CRITIC_ARTIFACTS}
     | {"dimension-dissent:%s" % d.lower() for _n, d in CRITIC_ARTIFACTS}
     | {"critic-stale:%s" % d.lower() for _n, d in CRITIC_ARTIFACTS}
@@ -485,7 +485,7 @@ def critics_stale_defects(loaded_map, current_pass: int) -> list[dict]:
 
 # One reason string per INDEPENDENT ledger-shape failure ``stale_verdict_defects``
 # detects. They are separate constants, and the emitted ``fix`` names ONLY the
-# reasons that actually fired, because the three shapes have genuinely different
+# reasons that actually fired, because the four shapes have genuinely different
 # diagnoses and genuinely different remedies (fold M-1). Handing an honest
 # ROLLBACK-after-REFINE or a coder-timeout run "the tree may have mutated after
 # verification" would be a fabricated accusation about work nobody did: neither
@@ -498,7 +498,7 @@ _STALE_REASON_ORDERING = (
 _STALE_REASON_ADJACENCY = (
     "the ledger contains a stage pair that is not a legal transition of this "
     "machine, so the recorded trajectory is not a path the run can have taken — "
-    "reconstruct the transition that was skipped or mis-recorded"
+    "identify the transition that was skipped or mis-recorded and report it"
 )
 _STALE_REASON_REFINE_UNRESOLVED = (
     "a REFINE record post-dates the last CODED, so the refine pass the gate "
@@ -507,18 +507,71 @@ _STALE_REASON_REFINE_UNRESOLVED = (
     "re-run at all (timeout, budget spent), this is the degraded could-not-verify "
     "path and the run must end ⚠️ UNVERIFIED with budget_exhausted = True"
 )
+_STALE_REASON_MISSING = (
+    "the ledger has no record of the mandatory stage(s) %s, so the run never "
+    "recorded passing through them and its verdict does not cover the machine it "
+    "claims — report the skipped stage(s); the run ends ⚠️ UNVERIFIED"
+)
+#: Every reason above is ``<diagnosis> — <remedy>``; ``diagnose=True`` returns the diagnosis
+#: half only, for a reader (the Claude Stop hook) that judges a FINISHED run, where an in-loop
+#: remedy ("re-run CODED → VERIFIED") would be an instruction to rewind it.
+_REASON_SPLIT = " — "
+#: The shared tail of the emitted ``fix``. The tail itself names no repair (a record written to
+#: fill a gap is exactly what condition (b) exists to catch); the ordering and refine reasons
+#: keep their in-loop remedies for the in-loop reader (``scripts/verification_harness.py``).
+_STALE_FIX_TAIL = (". Recompute the verdict with this defect folded in before printing any "
+                   "status, and never back-fill a stage record with advance().")
 
 
-def stale_verdict_defects(log_records) -> list[dict]:
+def _distinct_verified(a: dict, b: dict) -> bool:
+    """True iff ``a`` and ``b`` are VERIFIED records of two different reviewed diffs."""
+    da, db = a.get("diff_sha256"), b.get("diff_sha256")
+    return (a.get("stage") == b.get("stage") == "VERIFIED"
+            and isinstance(da, str) and isinstance(db, str) and da != db)
+
+
+def _normalized_stages(records: list[dict]) -> list[str]:
+    """The stage sequence :func:`stale_verdict_defects` judges (PURE).
+
+    ``ROLLBACK`` records are dropped and an adjacent repeat collapses, EXCEPT two VERIFIED
+    records that are adjacent in the RAW log and name different reviewed diffs
+    (``diff_sha256``): that is a pass whose REFINE and CODED were skipped (B10), kept as a
+    ``VERIFIED -> VERIFIED`` pair. A ROLLBACK between them separates them -- the
+    re-verification of a restored tree is honest -- and a missing or ``None`` identity
+    (legacy records) never counts as distinct.
+    """
+    out: list[str] = []
+    prev = None
+    rolled_back = False
+    for r in records:
+        stage = r.get("stage")
+        if not isinstance(stage, str):
+            continue
+        if stage == "ROLLBACK":
+            rolled_back = True
+            continue
+        keep = (prev is None or stage != prev.get("stage")
+                or (not rolled_back and _distinct_verified(prev, r)))
+        if keep:
+            out.append(stage)
+        prev, rolled_back = r, False
+    return out
+
+
+def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
     """One blocking DOES-IT-RUN/CRITICAL when the ledger's stage SHAPE is broken.
 
     S10: ``ctxstore.advance`` is a permissive recorder and
     ``verdict.missing_stages`` is set-membership — order-blind — so a ledger
     reading ``[..., VERIFIED, REFINE, CODED, OUTPUT]`` (the tree mutated AFTER
-    verification) printed a stale ✅. THREE conditions, any one sufficient:
+    verification) printed a stale ✅. FOUR conditions, any one sufficient:
     (a) the last CODED record's APPEND-ORDER index exceeds the last
     VERIFIED record's; (b) any adjacent pair fails ``fsm.legal_transition``;
-    (c) the last REFINE record's index exceeds the last CODED record's.
+    (c) the last REFINE record's index exceeds the last CODED record's;
+    (d) a mandatory stage other than OUTPUT has no record at all. (d) closes the
+    B10 Codex false green on candidate 1521e71: a root that skipped INIT and
+    INTENT_CAPTURED left a ledger whose every remaining pair is legal, and
+    ``verdict.missing_stages`` at OUTPUT is a reporting rung, never a gate.
     Append-order index, NEVER a timestamp — the ledger clock is
     second-granular, so a fast honest run shares one ``ts`` across entries
     (fold T4-F2).
@@ -541,7 +594,13 @@ def stale_verdict_defects(log_records) -> list[dict]:
     contain shapes that are not machine transitions: ``stage == "ROLLBACK"``
     records are dropped (they are ledger markers, not transitions), adjacent
     duplicates are collapsed (``advance`` appends the log line before writing
-    state.json, so a crash-resume re-records one stage — idempotent, benign),
+    state.json, so a crash-resume re-records one stage — idempotent, benign) —
+    with ONE exception (B10, :func:`_normalized_stages`): two VERIFIED records
+    adjacent in the RAW log that name different reviewed diffs (``diff_sha256``)
+    are a pass whose REFINE and CODED were skipped and are kept as a
+    ``VERIFIED -> VERIFIED`` pair for the adjacency condition; a ROLLBACK record
+    between them separates them (re-verifying a restored tree is honest), and a
+    missing or ``None`` identity never counts as distinct —
     and a ledger whose final OUTPUT record carries ``cancelled=True`` is
     skipped outright. **That marker now has TWO producers, not one.** It began
     as the sanctioned pre-CODE cancel; the E-1 unresolvable-baseline abort
@@ -555,11 +614,15 @@ def stale_verdict_defects(log_records) -> list[dict]:
     the UNVERIFIED terminal. The S10 attack shape has no duplicates and still
     trips (a) and (b) after normalization.
 
-    At most ONE defect is ever returned: the three conditions share one id, one
+    At most ONE defect is ever returned: the four conditions share one id, one
     location and one remedy sentence, and differ only in the reason text, which
     names exactly the conditions that fired. A ledger tripping two of them is one
     broken ledger, not two defects — and keeping the arity at one is what lets
     every ``len(...) == 1`` pin in the matrix stay a pin.
+
+    ``diagnose=True`` returns ``[(condition, diagnosis)]`` instead — condition one of
+    ``ordering`` / ``adjacency`` / ``refine`` / ``missing``, diagnosis the reason's text before
+    its remedy — from the SAME branches, so a reader cannot drift from what fires.
 
     NON-RAISING, deliberately: it records a defect; it does not turn
     ``advance`` into a hard error — resume-after-compaction legitimately
@@ -574,24 +637,30 @@ def stale_verdict_defects(log_records) -> list[dict]:
         last = records[-1]
         if last.get("stage") == "OUTPUT" and last.get("cancelled"):
             return []
-    stages = [r.get("stage") for r in records]
-    stages = [s for s in stages if isinstance(s, str) and s != "ROLLBACK"]
-    deduped = [s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1]]
+    deduped = _normalized_stages(records)
 
     last_coded = max((i for i, s in enumerate(deduped) if s == "CODED"), default=-1)
     last_verified = max((i for i, s in enumerate(deduped) if s == "VERIFIED"), default=-1)
     last_refine = max((i for i, s in enumerate(deduped) if s == "REFINE"), default=-1)
-    reasons: list[str] = []
+    reasons: list[tuple[str, str]] = []
     if last_coded >= 0 and last_verified >= 0 and last_coded > last_verified:
-        reasons.append(_STALE_REASON_ORDERING)
+        reasons.append(("ordering", _STALE_REASON_ORDERING))
     if any(not fsm.legal_transition(a, b) for a, b in zip(deduped, deduped[1:])):
-        reasons.append(_STALE_REASON_ADJACENCY)
+        reasons.append(("adjacency", _STALE_REASON_ADJACENCY))
     # No ``last_refine >= 0`` guard is needed or wanted: the absent-REFINE
     # sentinel is -1 and ``last_coded`` is never below -1, so an empty or
     # pre-CODED ledger cannot satisfy this. A redundant conjunct here would be a
     # branch no mutation could kill.
     if last_refine > last_coded:
-        reasons.append(_STALE_REASON_REFINE_UNRESOLVED)
+        reasons.append(("refine", _STALE_REASON_REFINE_UNRESOLVED))
+    # (d) B10 Codex, candidate 1521e71: a root that skipped INIT/INTENT_CAPTURED left
+    # a ledger whose every adjacent pair is legal, so (a)-(c) were silent and the run
+    # printed a green. OUTPUT is excluded: the SKILL folds BEFORE advance(OUTPUT).
+    missing = [s for s in verdict.MANDATORY_STAGES if s != "OUTPUT" and s not in deduped]
+    if missing:
+        reasons.append(("missing", _STALE_REASON_MISSING % ", ".join(missing)))
+    if diagnose:
+        return [(k, r.split(_REASON_SPLIT, 1)[0]) for k, r in reasons]
     if not reasons:
         return []
     return [{
@@ -599,9 +668,123 @@ def stale_verdict_defects(log_records) -> list[dict]:
         "category": "DOES-IT-RUN",
         "severity": "CRITICAL",
         "location": ".atlas/<run_id>/log.jsonl",
-        "fix": "ORCHESTRATOR ACTION — not a coder task: " + "; also ".join(reasons)
-               + ". Recompute the verdict from the repaired ledger before printing "
-                 "any status.",
+        "fix": "ORCHESTRATOR ACTION — not a coder task: " + "; also ".join(r for _, r in reasons)
+               + _STALE_FIX_TAIL,
+    }]
+
+
+# V7 rule (rubric.md, "Severity-trust caveat (V7)"): these categories force a pass at ANY severity.
+_V7_CATEGORIES: tuple[str, ...] = ("CORRECTNESS", "SECURITY")
+_REFINE_REASON_BASE = (
+    "a coder-actionable CRITICAL/HIGH defect remained with %d refine pass(es) recorded, "
+    "under the MAX_PASSES=%d cap"
+)
+_REFINE_REASON_V7 = (
+    "a coder-actionable CORRECTNESS/SECURITY defect remained with %d refine pass(es) "
+    "recorded, and V7 forces one pass at any severity"
+)
+
+
+#: The Stop hook's diagnosis per fired clause (``diagnose=True``): what happened, no remedy.
+_REFINE_SKIPPED_DIAGNOSIS = ("the REFINE? rule required a refine pass after the last VERIFIED "
+                             "and the ledger records none (%s)")
+
+
+def _refine_reasons(merged, passes: int) -> list[str]:
+    """Which REFINE? clauses fire for ``merged`` at ``passes`` (``"base"``, ``"v7"``)."""
+    actionable = {"defects": [d for d in (merged or {}).get("defects", []) or []
+                              if isinstance(d, dict)
+                              and d.get("id") not in ORCHESTRATOR_DEFECT_IDS]}
+    reasons: list[str] = []
+    if verdict.should_refine(actionable, passes):
+        reasons.append("base")
+    if passes < 1 and any(d.get("category") in _V7_CATEGORIES for d in actionable["defects"]):
+        reasons.append("v7")
+    return reasons
+
+
+def refine_required(merged, passes: int) -> bool:
+    """THE REFINE? decision (SKILL ``### REFINE?``) — the one place the rule is written.
+
+    The base rule is ``verdict.should_refine`` (a CRITICAL/HIGH defect and
+    ``passes < MAX_PASSES``); layered on top is V7 — any CORRECTNESS/SECURITY
+    defect at ANY severity forces one pass, guarded by ``passes < 1`` so the loop
+    still halts at ``MAX_PASSES``. Both read only coder-actionable defects: ids in
+    ``ORCHESTRATOR_DEFECT_IDS`` have their own remediation paths and never burn a
+    coder pass. ``passes`` MUST be the ledger count (``ctxstore.get_refine_passes``).
+
+    It lived inline in the REFINE? heredoc until B10 measured roots that never ran
+    that heredoc and typed their own ``{"refine": false}``. The heredoc now calls
+    this function, and :func:`refine_skipped_defects` calls it again at OUTPUT, so
+    the decision the run was owed and the decision checked afterwards cannot drift.
+    Pure; emits nothing.
+    """
+    return bool(_refine_reasons(merged, passes))
+
+
+def refine_skipped_defects(merged, log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
+    """One blocking CRITICAL when the ledger shows a refine pass the rule required was skipped.
+
+    B10 (Codex run r-20261112T111554Z-28ebd8ea945e, and Claude Code roots on the
+    failing fixture): the root skipped the REFINE? block and went VERIFIED →
+    OUTPUT with ``should_refine`` True. With a CRITICAL left, ``final_status``
+    still said UNVERIFIED; but V7 fires on a LOW/MEDIUM CORRECTNESS/SECURITY
+    defect, which ``final_status`` does not block on, so the same skip over such a
+    defect printed ✅ with the rule enforced by prose alone.
+
+    The SKILL's OUTPUT block calls this BEFORE ``final_status``, on the merged
+    critic of the last VERIFIED and the append-only ledger. The decision that was
+    due after that VERIFIED is re-taken exactly: ``passes`` is the number of
+    ``REFINE`` records (the ``ctxstore.get_refine_passes`` count), and the rule is
+    :func:`refine_required`. Silent, by construction, on every honest shape:
+
+    - a REFINE record after the last VERIFIED means the pass WAS taken (and the
+      re-verification is missing — the degraded ``budget_exhausted`` path and
+      ``stale_verdict_defects`` (a)/(c) own that, so it is not accused of a skip);
+    - no VERIFIED record means no decision was ever due;
+    - a final ``OUTPUT{cancelled}`` record is a sanctioned exit, as in
+      ``stale_verdict_defects``;
+    - at ``MAX_PASSES`` passes, or with only orchestrator defects left, the rule
+      itself says no.
+
+    At most ONE defect; its ``fix`` names only the clause(s) that fired and
+    interpolates no critic-authored text. Orchestrator-facing (the id is in
+    ``ORCHESTRATOR_DEFECT_IDS``): the coder cannot take a pass the root skipped.
+
+    ``diagnose=True`` returns ``[(clause, diagnosis)]`` instead — clause ``base`` or
+    ``v7`` — from the SAME branches, with no remedy text, for the Claude Stop hook,
+    which judges a FINISHED run (as ``stale_verdict_defects(..., diagnose=True)``). A
+    trailing OUTPUT record does not hide a skip: only a REFINE after the last VERIFIED
+    counts as the pass taken.
+    """
+    records = [r for r in (log_records or []) if isinstance(r, dict)]
+    if records and records[-1].get("stage") == "OUTPUT" and records[-1].get("cancelled"):
+        return []
+    stages = [r.get("stage") for r in records]
+    last_verified = max((i for i, s in enumerate(stages) if s == "VERIFIED"), default=-1)
+    if last_verified < 0 or "REFINE" in stages[last_verified + 1:]:
+        return []
+    passes = stages.count("REFINE")
+    reasons = _refine_reasons(merged, passes)
+    if not reasons:
+        return []
+    text = []
+    if "base" in reasons:
+        text.append(("base", _REFINE_REASON_BASE % (passes, verdict.MAX_PASSES)))
+    if "v7" in reasons:
+        text.append(("v7", _REFINE_REASON_V7 % passes))
+    if diagnose:
+        return [(k, _REFINE_SKIPPED_DIAGNOSIS % why) for k, why in text]
+    return [{
+        "id": "refine-skipped",
+        "category": "DOES-IT-RUN",
+        "severity": "CRITICAL",
+        "location": ".atlas/<run_id>/log.jsonl",
+        "fix": "ORCHESTRATOR ACTION — not a coder task: the REFINE? decision "
+               "(floorsynth.refine_required) required a refine pass after the last "
+               "VERIFIED, and the ledger records none — " + "; also ".join(w for _, w in text)
+               + ". The fixes that pass owed were never attempted, so the run ends "
+               "⚠️ UNVERIFIED; never decide REFINE? by hand.",
     }]
 
 

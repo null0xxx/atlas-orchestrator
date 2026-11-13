@@ -397,11 +397,17 @@ class TestCoverageIsNotVacuous(unittest.TestCase):
                 self.assertGreaterEqual(len(call_sites(path)), floors[key])
 
     def test_the_prose_only_skills_are_covered_by_prose_extraction(self):
-        """Guards the mechanism, not just the total: these two have no heredoc."""
+        """Guards the mechanism, not just the total. atlas-weave has no heredoc; since A1
+        (#29) atlas-resume carries one (the run-activation block), which must itself be
+        seen by the heredoc scanner while its prose call sites are still extracted."""
         for path in SKILL_FILES[1:]:
             with self.subTest(skill=str(path.relative_to(REPO))):
                 text = path.read_text(encoding="utf-8")
-                self.assertEqual(heredoc_call_sites(path, text), [])
+                heredoc = heredoc_call_sites(path, text)
+                if path.parent.name == "atlas-resume":
+                    self.assertNotEqual(heredoc, [])
+                else:
+                    self.assertEqual(heredoc, [])
                 self.assertNotEqual(prose_call_sites(path, text), [])
 
 

@@ -1,0 +1,9 @@
+{
+  "display_name": "OpenCode",
+  "host": "opencode",
+  "layout": "in-tree",
+  "outputs": {
+    "agents": "runtimes/opencode/agent/{name}.md",
+    "skills": "runtimes/opencode/skill/{name}/SKILL.md"
+  }
+}

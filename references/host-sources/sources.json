@@ -1,0 +1,21 @@
+{
+  "agents": [
+    "code-quality-critic",
+    "context-scout",
+    "correctness-critic",
+    "elite-coder",
+    "integration-critic",
+    "planner",
+    "security-critic"
+  ],
+  "hosts": [
+    "claude",
+    "codex",
+    "opencode"
+  ],
+  "skills": [
+    "atlas",
+    "atlas-resume",
+    "atlas-weave"
+  ]
+}

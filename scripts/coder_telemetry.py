@@ -208,14 +208,15 @@ def parse_self_check(text, status: str | None = None) -> dict:
 
 
 def _confined_run_dir(base: str, run_id) -> pathlib.Path | None:
-    """Return ``base/run_id`` when ``run_id`` is a safe RELATIVE path, else None.
+    """Return the run directory for ``run_id`` when it is a safe RELATIVE key, else None.
 
     A root run id is a single component, but an atlas-weave task sub-run is the
     hierarchical ``<session>/tasks/<node_id>`` (see ``resume.is_task_subrun``), so a
     flat-name check would silently drop every weave sub-run's telemetry. What is
     rejected is traversing OUT of the run base: absolute paths and any ``.``/``..``
-    component. The check is lexical (no filesystem resolution), matching how the
-    ledger itself builds run directories.
+    component. The safety check is lexical; the accepted key is then resolved by
+    the ledger (``ctxstore.run_dir``), which maps a session handle to its active
+    run through the validated session pointer (A1).
     """
     text = str(run_id)
     if not text:
@@ -225,7 +226,7 @@ def _confined_run_dir(base: str, run_id) -> pathlib.Path | None:
         return None
     if any(part in ("", ".", "..") for part in rel.parts):
         return None
-    return pathlib.Path(base) / text
+    return pathlib.Path(ctxstore.run_dir(base, text))
 
 
 def record_coder_self_verify(

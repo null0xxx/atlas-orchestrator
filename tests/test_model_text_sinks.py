@@ -143,25 +143,6 @@ WAIVED = {
     '- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","CODED", agent="elite-coder", '
     'status="<coder STATUS>")`.':
         "The coder's enumerated status token.",
-    '- `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","VERIFIED", '
-    'verdict="<provisional_status>")`.':
-        "One of the enumerated verdict words computed by the FROZEN pure gate.",
-    '`ctxstore.advance(".atlas","$ATLAS_SESSION_ID","VERIFIED", '
-    'verdict="<provisional_status>", updates={"checkpoints": '
-    'dict(ctxstore.get_state(".atlas","$ATLAS_SESSION_ID").get("checkpoints") '
-    'or {}, VERIFIED="<sha>")})`':
-        "The passing-VERIFIED checkpoint riding the VERIFIED transition's own advance "
-        "(H3/H-1). <provisional_status> is an enumerated verdict word from the FROZEN "
-        "pure gate and <sha> is a hex git ref the orchestrator just created — both "
-        "machine-generated, neither foreign text.",
-    '`ctxstore.advance(".atlas","$ATLAS_SESSION_ID","REFINE", '
-    'updates={"checkpoints": '
-    'dict(ctxstore.get_state(".atlas","$ATLAS_SESSION_ID").get("checkpoints") '
-    'or {}, CODED="<sha>")})`':
-        "The pre-re-dispatch CODED checkpoint riding the REFINE transition's own "
-        "advance (H3/H-1: it may not ride CODED's, which fires before any lens runs). "
-        "<sha> is a hex git ref the orchestrator just created — machine-generated, "
-        "never foreign text.",
     '(`ctxstore.advance(..., timeout_agent="<id>")` or `write_artifact`), then '
     "**degrade by":
         "An agent id from the fixed role set under `agents/`.",
@@ -203,7 +184,7 @@ class TestNoForeignTextReachesPythonSource(unittest.TestCase):
         Pins that the four rewritten blocks really are inside the scanned region.
         """
         found = "\n".join(ln for _, ln in python_regions(self.text))
-        self.assertIn("ctxstore.init_run", found)
+        self.assertIn("ctxstore.start_run", found)
         self.assertIn("quality.enforce_critic_schema", found)
         self.assertIn('"context.json"', found)
         self.assertIn('"plan.md"', found)
@@ -294,7 +275,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         self._assert_reads_from_argv('write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json"')
 
     def test_the_init_packet_block_reads_its_text_from_argv(self):
-        self._assert_reads_from_argv("ctxstore.init_run")
+        self._assert_reads_from_argv("ctxstore.start_run")
 
     def test_the_plan_preview_block_reads_its_text_from_argv(self):
         self._assert_reads_from_argv('"plan.md"')
@@ -308,7 +289,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         """
         for needle in ("quality.enforce_critic_schema",
                        'write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json"',
-                       "ctxstore.init_run", '"plan.md"'):
+                       "ctxstore.start_run", '"plan.md"'):
             with self.subTest(block=needle):
                 tree, _src = self._tree(needle)
 
@@ -322,7 +303,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
                 #      call-arguments-only scan cannot see -- measured: it did not).
                 bad = [ast.dump(n) for n in ast.walk(tree)
                        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                           and n.func.attr in ("loads", "write_artifact", "init_run")
+                           and n.func.attr in ("loads", "write_artifact", "init_run", "start_run")
                            and any(_is_placeholder(a) for a in n.args))
                        or (isinstance(n, ast.Assign) and _is_placeholder(n.value))
                        or (isinstance(n, ast.Dict)
@@ -392,7 +373,7 @@ class TestFailOpenProbes(unittest.TestCase):
         d = pathlib.Path(tmp.name)
         run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
         run_dir.mkdir(parents=True)
-        src = d / "critic.raw.json"
+        src = d / "atlas-RUN-correctness.raw.json"   # P1: the path names the lens
         if write_payload:
             src.write_bytes(payload_bytes)
         # This child must resolve THIS checkout's `scripts`, not the tempdir cwd it
@@ -405,7 +386,9 @@ class TestFailOpenProbes(unittest.TestCase):
 
     @staticmethod
     def _critic(message):
+        # the correctness critic's body (the driver's path), with its role-mandated axis
         return json.dumps({
+            "axis": "spec",
             "dimensions": {dim: "yes" for dim in rubric.DIMENSIONS},
             "defects": [{"id": "C1", "severity": "LOW", "category": "CORRECTNESS",
                          "location": "m.py:3", "message": message, "fix": "close it"}],
@@ -485,7 +468,7 @@ class TestFailOpenProbes(unittest.TestCase):
         """A stale scratch file must never be re-read as a fresh lens."""
         proc, d, _run_dir = self._run(self._critic("fine"))
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertFalse((d / "critic.raw.json").exists(),
+        self.assertFalse((d / "atlas-RUN-correctness.raw.json").exists(),
                          "the scratch file survived and can be re-read next pass")
 
     def test_the_pass_stamp_survives(self):

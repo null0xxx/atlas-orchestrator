@@ -23,7 +23,12 @@ import json
 import os
 import pathlib
 import re
+import sys
 import time
+
+_PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_PLUGIN_ROOT) not in sys.path:  # CLI shim: `python3 scripts/ctxstore.py ...`
+    sys.path.insert(0, str(_PLUGIN_ROOT))
 
 from scripts.run_ledger import (
     CONDITIONAL_STAGES,
@@ -34,6 +39,7 @@ from scripts.run_ledger import (
     TERMINAL_RUN_STATES,
     FrozenPacketError,
     RunLedger,
+    SessionPointerError,
     StaleRunCollisionError,
     _ROLLBACK_COMPLETE,
     _ROLLBACK_INTENT,
@@ -51,8 +57,13 @@ def archived_runs() -> list[tuple[str, str]]:
 
 
 def _run_dir(base: str, run_id: str) -> pathlib.Path:
-    """Return the directory ``<base>/<run_id>/`` that holds one run's files."""
-    return RunLedger._run_dir(base, run_id)
+    """Return the directory holding one run's files.
+
+    ``run_id`` is a run id or a session handle (A1): a handle resolves through the
+    session's active-run pointer, otherwise the key is taken literally as
+    ``<base>/<run_id>/``. See ``RunLedger.resolve_run_dir``.
+    """
+    return RunLedger.resolve_run_dir(base, run_id)
 
 
 def _now() -> str:
@@ -107,7 +118,7 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     """Record one canonical stage transition: mark the stage, log it, persist.
 
     Marks ``stages[stage]`` done and sets ``current_state``; appends exactly one
-    ``log.jsonl`` telemetry line (``{run_id, stage, ts}`` plus any ``**telemetry``
+    ``log.jsonl`` telemetry line, save the B10 no-op below (``{run_id, stage, ts}`` plus any ``**telemetry``
     extras such as ``agent`` / ``est_tokens`` / ``verdict``); and — when
     ``stage == "REFINE"`` — refreshes the persisted ``refine_passes`` to the count
     of ``REFINE`` entries now in the ledger (monotonic across re-drafts, PLAN V2).
@@ -115,6 +126,15 @@ def advance(base: str, run_id: str, stage: str, updates: dict | None = None, **t
     ``draft_ref``) atomically with the transition.
 
     The transition is not "done" until this returns; returns the updated state dict.
+
+    Exception (B10): ``start_run`` records ``INIT`` and ``INTENT_CAPTURED`` itself, so
+    a repeat of either on a run that already recorded it is a no-op — no log line, no
+    event, no state write, ``**telemetry`` dropped — and a repeat carrying ``updates``
+    raises ``ValueError`` and writes nothing. Either way no second stage line can make
+    the illegal ``INTENT_CAPTURED → INIT`` adjacency (``RunLedger.transition``).
+    Likewise ``VERIFIED`` while the current stage is ``VERIFIED`` (Step 4+5 re-run in
+    the same pass) appends no line: its ``updates`` are applied and the repeat is a
+    ``stage_repeat`` event carrying the telemetry.
     """
     return RunLedger.transition(base, run_id, stage, updates=updates, enforce_fsm=False, **telemetry)
 
@@ -184,3 +204,65 @@ def valid_run_id(run_id) -> bool:
 def write_artifact_confined(base: str, run_id: str, name: str, data) -> pathlib.Path:
     """Write ``data`` under the run dir, refusing traversal and symlinked components."""
     return RunLedger.write_artifact_confined(base, run_id, name, data)
+
+
+def downgrade_final_status(base: str, run_id: str, reason: str, by: str) -> dict:
+    """Mark a FINISHED run's ``final_status`` UNVERIFIED (never upgrades; B10)."""
+    return RunLedger.downgrade_final_status(base, run_id, reason, by)
+
+
+def start_run(base: str, session_id: str, task_packet: dict, machine: str = "atlas") -> str:
+    """Start a NEW run for one request in ``session_id``; return its fresh ``run_id``.
+
+    A1 (#29): one request, one run. Earlier runs of the session — interrupted or
+    finished — are never touched; the session's handle now resolves to this run.
+    B10: an ``atlas`` run (the default, and every weave node) comes back with ``INIT``
+    and ``INTENT_CAPTURED`` already recorded; ``machine="weave"`` (a weave root)
+    records no atlas stage.
+    """
+    return RunLedger.start_run(base, session_id, task_packet, machine=machine)
+
+
+def activate_run(base: str, session_id: str, run_id: str, adopt: bool = False) -> str:
+    """Point the session handle at an existing non-terminal run (resume; A1, #29)."""
+    return RunLedger.activate_run(base, session_id, run_id, adopt=adopt)
+
+
+def active_run_id(base: str, session_id: str) -> str | None:
+    """The run the session's current request started, or ``None`` (legacy / none)."""
+    return RunLedger.active_run_id(base, session_id)
+
+
+def run_owner(state: dict, run_id: str) -> str:
+    """The session owning a run; a legacy run (no ``owner_session_id``) owns itself."""
+    return RunLedger.run_owner(state, run_id)
+
+
+def run_dir(base: str, key: str) -> str:
+    """The directory a run id or session handle resolves to, as a string."""
+    return str(RunLedger.resolve_run_dir(base, key))
+
+
+def main(argv=None) -> int:
+    """CLI: ``run-dir <base> <key>`` prints the directory the key resolves to.
+
+    Shell call sites (``git worktree add``, ``test -f``) need the REAL run
+    directory, because a session handle is not itself a directory. Every
+    component of ``key`` must be a valid run-id component; exit 2 otherwise.
+    """
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 3 or args[0] != "run-dir":
+        sys.stderr.write("usage: python3 -m scripts.ctxstore run-dir <base> <key>\n")
+        return 2
+    _, base, key = args
+    head, rest = RunLedger.split_handle(key)
+    parts = [head] + (rest.split("/") if rest else [])
+    if not all(valid_run_id(p) for p in parts):
+        sys.stderr.write("ctxstore: unsafe run key: %r\n" % (key,))
+        return 2
+    sys.stdout.write(run_dir(base, key) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

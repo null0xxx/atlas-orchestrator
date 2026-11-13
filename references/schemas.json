@@ -30,7 +30,8 @@
       "baseline_sha": "str"
     },
     "optional": {
-      "clarify_resolution": "str"
+      "clarify_resolution": "str",
+      "external_fact_question": "str"
     },
     "formats": {
       "baseline_sha": "([0-9a-fA-F]{7,40})?"
@@ -58,6 +59,9 @@
       "dimensions": "dict",
       "defects": "list",
       "verdict": "str"
+    },
+    "optional": {
+      "axis": "str"
     }
   },
   "task-dag": {
@@ -106,44 +110,72 @@
       "meta": "dict"
     }
   },
-  "skill-registry": {
+  "upstream-provenance": {
     "required": {
-      "version": "int",
-      "skill_count": "int",
-      "skills": "list"
-    }
-  },
-  "skill-entry": {
-    "required": {
-      "name": "str",
-      "category": "str",
-      "description": "str",
-      "triggers": "list",
-      "path": "str"
-    }
-  },
-  "skill-overrides": {
-    "required": {
-      "pin": "list",
-      "exclude": "list",
-      "boost": "dict",
-      "categories": "list"
-    }
-  },
-  "skills-manifest": {
-    "required": {
-      "version": "int",
+      "repository": "str",
+      "tag": "str",
+      "commit": "str",
       "skill_count": "int",
       "file_count": "int",
-      "skills": "list"
+      "skills": "list",
+      "files": "list"
     }
   },
-  "skills-manifest-entry": {
+  "upstream-provenance-skill": {
     "required": {
       "name": "str",
-      "category": "str",
       "dir": "str",
       "files": "list"
+    }
+  },
+  "upstream-provenance-file": {
+    "required": {
+      "path": "str",
+      "sha256": "str",
+      "bytes": "int"
+    }
+  },
+  "activation-ledger": {
+    "required": {
+      "selected": "list",
+      "loaded": "list",
+      "claimed": "list",
+      "observed": "list"
+    }
+  },
+  "activation-entry": {
+    "required": {
+      "skill": "str",
+      "dispatch_id": "str",
+      "status": "str"
+    },
+    "optional": {
+      "stage": "str",
+      "role": "str",
+      "trigger": "str",
+      "path": "str",
+      "files": "list",
+      "reason": "str",
+      "details": "dict",
+      "axis": "str",
+      "expected_axis": "str",
+      "reported_axis": "str",
+      "question": "str",
+      "findings_count": "int",
+      "terms_count": "int"
+    },
+    "values": {
+      "status": [
+        "SELECTED",
+        "LOADED",
+        "MISSING",
+        "CLAIMED",
+        "OBSERVED",
+        "EVIDENCE_MISMATCH",
+        "AXIS_ABSENT",
+        "SKIPPED",
+        "EVIDENCE_MISSING"
+      ]
     }
   }
 }

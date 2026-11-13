@@ -58,11 +58,13 @@ it for the whole run:
    node runs the **inner atlas** via `context-scout → context-scout`,
    `elite-coder → elite-coder`, the 3 critics `→ <lens>-critic`.
 3. **A node IS an inner atlas sub-run.** You dispatch each ready node as a normal atlas run whose
-   `run_id` is the **hierarchical** `$ATLAS_SESSION_ID/tasks/<node_id>` (free per-node isolation via
+   `run_id` is the **hierarchical** `$ATLAS_SESSION_ID/tasks/<node_id>` — the inner INIT calls
+   `ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID/tasks/<node_id>", packet)`, which creates the child
+   under the active root run and **never** moves the session pointer (A1) (free per-node isolation via
    `ctxstore._run_dir`). The node runs its own `INIT→OUTPUT` 6-lens machine in an **isolated
    worktree** over its `scope_paths`, and **reports its completion** — the orchestrator (which holds the
    stamped lease) forms the fenced receipt from that outcome (SCHEDULE step 5). The node writes its own
-   `.atlas/${SESSION}/tasks/<id>/` ledger; you never inherit its context.
+   `.atlas/<root run_id>/tasks/<id>/` ledger (addressed as `${SESSION}/tasks/<id>`); you never inherit its context.
 4. **Star topology, ≤3 concurrent, builds-in-pool.** Subagents cannot spawn subagents. You launch at
    most **3 node runs at once** (memory-bound; a build counts against the pool and is never overlapped
    with a coder wave — the `free -m` guard below). Total nodes across the run are unbounded; only the
@@ -92,15 +94,29 @@ are the coverage contract for the whole run.
 
 Canonical outer stages: `DECOMPOSED → BUDGETED → SCHEDULE* → INTEGRATE → AGGREGATE → OUTPUT`
 (`SCHEDULE` repeats per wave until the pool drains). Persist every transition and the `plan.dag.json`
-via `ctxstore` under `.atlas/$ATLAS_SESSION_ID/`; write the DAG with the **atomic**
+via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_id>/`); write the DAG with the **atomic**
 `ctxstore.write_artifact_atomic` so a crash mid-write never leaves a torn DAG.
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
 
-- **Initialize the run + freeze the packet.** `ctxstore.init_run(".atlas","${SESSION}", packet)` —
-  this creates `.atlas/${SESSION}/` and writes `state.json` with the frozen `intent` +
+- **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet, machine="weave")` —
+  this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
+  points the session handle at it, and writes `state.json` with the frozen `intent` +
   `success_criteria` (exactly as the inner atlas's INIT does; `write_artifact_atomic`/`advance` below
-  assume the run dir + `state.json` already exist).
+  assume the run dir + `state.json` already exist). `machine="weave"` keeps the root's ledger on
+  its own outer stages: without it `start_run` records the atlas machine's `INIT` and
+  `INTENT_CAPTURED`, as it does for every node's inner run.
+- **Mark the root as a weave** (A4, #32) right after it starts, so a resume before the DAG exists
+  still returns here: `ctxstore.write_artifact(".atlas","${SESSION}","machine.json",{"machine": "weave"})`.
+- **Headless stop rule (A4, #32), before the planner or any child run.** A headless weave (no
+  human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
+  as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
+  CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
+  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
+  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "/tmp/atlas-${SESSION}-ambiguities.json"`.
+  Exit 3: print the questions and the root run id and END here — no planner, no child run, no
+  worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
+  continue. Any other exit: stop and report the line.
 - Dispatch the **planner** via `task(subagent_type="planner",
   description="decompose the change into a file-disjoint plan-DAG", prompt=<packet ONLY>)`
   (read-only role; opencode already auto-loaded its body) with the packet — the prompt carries
@@ -143,9 +159,10 @@ Loop until `scheduler.is_terminated(dag)` is true:
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
    (On a high-risk funded node, `bestofn.fanout_n` may fund N draft coders; rerank with `bestofn.select`
    and collapse N→1 **before** that node's VERIFIED — the merge machinery is never touched intra-node.)
-   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill selection
-   needs no weave-level machinery: each inner atlas run already ranks the registry at its own GROUNDED
-   stage (`.atlas/<run_id>/skills.json`); a node-level call may reuse `scripts/skillselect.py` with the node's intent.
+   A build wave never overlaps a coder wave (the `free -m` guard blocks it). Per-node skill activation
+   needs no weave-level machinery: each inner atlas run applies the activation contract
+   (`scripts/activation_contract.py`) by stage and role for its own run state and records the
+   activations in its own `.atlas/<run_id>/` ledger; there is no keyword ranking to call per node.
 5. **Collect thin receipts.** The node's inner atlas run ends by presenting its OUTPUT — it emits no
    `job_id`/`lease`/`status`. **YOU (the orchestrator) synthesize the receipt** for `apply_receipt`:
    attach the RUNNING job's stamped `lease` (the fence token you wrote in step 3, `f"{job_id}#{attempts}"`)
@@ -207,7 +224,8 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 - Present the aggregate verdict, the per-node summaries, the combined diff, and the conflict/regression
   /seam findings. **Never auto-apply** the union to the real tree — the merge is human-gated exactly as
-  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT")`.
+  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
+  `status` from `scheduler.run_status` above, so the root's persisted `final_status` matches what you print.
 
 ---
 

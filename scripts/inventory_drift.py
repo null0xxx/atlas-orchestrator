@@ -16,11 +16,11 @@ references (``missing_from_index``). The source docs (``references/*.md`` +
 *outside* that source set (a new top-level doc or a new directory), not on a new
 sibling dropped into ``references/``.
 
-Skill-package exemption: a directory containing a ``SKILL.md`` is a vendored
-skill package (``skills/<name>/``) whose payload markdown is third-party data,
-not tracked documentation — :func:`scan_tree` does not descend into it. The
-exemption lives in the shared walk (``scripts/skillpkgs.py``) ONLY;
-:func:`is_tracked_doc` stays pure per-path.
+Skill-package exemption: a directory containing a ``SKILL.md`` at a declared
+package root (``skillpkgs.PACKAGE_ROOTS``) is a skill package whose payload
+markdown is third-party data or generated output, not tracked documentation —
+:func:`scan_tree` does not descend into it. The exemption lives in the shared
+walk (``scripts/skillpkgs.py``) ONLY; :func:`is_tracked_doc` stays pure per-path.
 
 :func:`diff_inventory` is pure; only :func:`main` touches the filesystem.
 """
@@ -165,7 +165,7 @@ def scan_tree(root: pathlib.Path) -> set[str]:
 
     The walk is the shared skill-package-aware one
     (:func:`skillpkgs.walk_markdown`): a directory that contains a ``SKILL.md``
-    is a vendored skill package, so its payload markdown is never mistaken for
+    at a declared package root is a skill package, so its payload markdown is never mistaken for
     an undocumented doc (the ``SKILL.md`` basename itself was already excluded
     via :data:`EXCLUDED_BASENAMES` — the net effect of the exemption is
     payload ``.md`` only). This gate layers the :func:`is_tracked_doc` filter

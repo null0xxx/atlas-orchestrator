@@ -24,6 +24,7 @@
         "empty-diff",
         "evidence-incomplete",
         "out-of-scope",
+        "refine-skipped",
         "runcheck"
       ],
       "item_ids": [
@@ -155,13 +156,14 @@
       "empty-diff",
       "evidence-incomplete",
       "out-of-scope",
+      "refine-skipped",
       "runcheck",
       "stale-verdict"
     ],
-    "n": 10,
+    "n": 11,
     "rule": "one top-level def emitting a dict with \"id\" + a CONSTANT \"severity\" in rubric.BLOCKING",
     "source": "scripts/floorsynth.py",
-    "source_sha256": "edb34a4c0a664c400aaca41a201c4a268f42abe408c3f7f8ceb206ce7f2b906a"
+    "source_sha256": "ffc84d17396ef6f4f1079d73cc6e167f6d84d3545ef7c1ee02ed334fade6737c"
   },
   "errors": [],
   "fire_provenance": {
@@ -250,6 +252,13 @@
           "fired": true,
           "reason": "",
           "state": "measured"
+        },
+        "refine-skipped": {
+          "dimension": null,
+          "error": "",
+          "fired": null,
+          "reason": "this arm supplies no input for it",
+          "state": "unmeasured"
         },
         "runcheck": {
           "dimension": null,
@@ -437,6 +446,13 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": null,
+          "error": "",
+          "fired": null,
+          "reason": "this arm supplies no input for it",
+          "state": "unmeasured"
+        },
         "runcheck": {
           "dimension": null,
           "error": "",
@@ -544,6 +560,13 @@
           "fired": false,
           "reason": "",
           "state": "measured"
+        },
+        "refine-skipped": {
+          "dimension": null,
+          "error": "",
+          "fired": null,
+          "reason": "this arm supplies no input for it",
+          "state": "unmeasured"
         },
         "runcheck": {
           "dimension": null,
@@ -656,6 +679,13 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": null,
+          "error": "",
+          "fired": null,
+          "reason": "this arm supplies no input for it",
+          "state": "unmeasured"
+        },
         "runcheck": {
           "dimension": null,
           "error": "",
@@ -767,6 +797,13 @@
           "fired": false,
           "reason": "",
           "state": "measured"
+        },
+        "refine-skipped": {
+          "dimension": null,
+          "error": "",
+          "fired": null,
+          "reason": "this arm supplies no input for it",
+          "state": "unmeasured"
         },
         "runcheck": {
           "dimension": null,
@@ -919,6 +956,22 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            [
+              [
+                "CODE-QUALITY",
+                "LOW"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -984,6 +1037,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -1094,6 +1148,17 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            []
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -1159,6 +1224,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -1269,6 +1335,26 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            1,
+            [
+              [
+                "CODE-QUALITY",
+                "LOW"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -1345,6 +1431,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -1455,6 +1542,22 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            [
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -1528,6 +1631,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -1638,6 +1742,26 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            [
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -1718,6 +1842,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -1826,6 +1951,17 @@
           "reason": "no full_paths in this arm",
           "state": "unmeasured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            []
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -1891,6 +2027,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -2001,6 +2138,17 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            []
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -2066,6 +2214,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -2176,6 +2325,22 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            [
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -2249,6 +2414,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -2359,6 +2525,22 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            0,
+            [
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -2432,6 +2614,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -2542,6 +2725,42 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            1,
+            [
+              [
+                "CODE-QUALITY",
+                "LOW"
+              ],
+              [
+                "CODE-QUALITY",
+                "LOW"
+              ],
+              [
+                "CORRECTNESS",
+                "LOW"
+              ],
+              [
+                "CORRECTNESS",
+                "MEDIUM"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -2629,6 +2848,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -2739,6 +2959,30 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            true,
+            1,
+            [
+              [
+                "CODE-QUALITY",
+                "LOW"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -2822,6 +3066,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -2932,6 +3177,30 @@
           "reason": "",
           "state": "measured"
         },
+        "refine-skipped": {
+          "dimension": [
+            false,
+            1,
+            [
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ],
+              [
+                "REQUIREMENTS-COVERAGE",
+                "MEDIUM"
+              ],
+              [
+                "SECURITY",
+                "MEDIUM"
+              ]
+            ]
+          ],
+          "error": "",
+          "fired": false,
+          "reason": "",
+          "state": "measured"
+        },
         "runcheck": {
           "dimension": [
             true,
@@ -3023,6 +3292,7 @@
         "dimension-dissent",
         "critic-stale",
         "stale-verdict",
+        "refine-skipped",
         "critic-missing",
         "critic-schema"
       ]
@@ -3051,6 +3321,7 @@
         "mechanism": "over-wide-match"
       }
     ],
+    "refine-skipped": [],
     "runcheck": [],
     "stale-verdict": []
   },
@@ -3073,7 +3344,7 @@
       "historical",
       "dirty"
     ],
-    "denominator": 10,
+    "denominator": 11,
     "fired": [
       "critic-stale",
       "out-of-scope"
@@ -3088,10 +3359,11 @@
     "source": "roadmap Phase 1, carried verbatim and evaluated verbatim",
     "statement": "at least 3 of the 10 predicates fire on the honest corpus",
     "threshold": 3,
-    "varying_denominator": 3,
+    "varying_denominator": 4,
     "varying_emitters": [
       "critic-stale",
       "out-of-scope",
+      "refine-skipped",
       "stale-verdict"
     ],
     "verdict": "FALSIFIED",
@@ -3305,6 +3577,34 @@
       "roadmap_id": "R2",
       "source": "each item's recorded merged_critic.json vs the replayed fold",
       "title": "recompute-at-print delta"
+    },
+    "refine-skipped": {
+      "counting_arm_items": 11,
+      "distinct_dimension_values": [
+        "[true, 0, [[\"CODE-QUALITY\", \"LOW\"]]]",
+        "[true, 0, [[\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"], [\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"]]]",
+        "[true, 0, [[\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"]]]",
+        "[true, 0, []]",
+        "[true, 1, [[\"CODE-QUALITY\", \"LOW\"], [\"CODE-QUALITY\", \"LOW\"], [\"CORRECTNESS\", \"LOW\"], [\"CORRECTNESS\", \"MEDIUM\"], [\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"], [\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"]]]",
+        "[true, 1, [[\"CODE-QUALITY\", \"LOW\"], [\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"], [\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"]]]",
+        "[true, 1, [[\"CODE-QUALITY\", \"LOW\"], [\"REQUIREMENTS-COVERAGE\", \"MEDIUM\"]]]"
+      ],
+      "errors": [],
+      "fire_count": 0,
+      "fires": [],
+      "function": "refine_skipped_defects",
+      "in_denominator": true,
+      "kind": "floorsynth-emitter",
+      "prior": false,
+      "state": "SILENT",
+      "supply": 7,
+      "unmeasured_items": [
+        "dirty/changelog-50-57",
+        "historical/v1.4.0..v1.5.0",
+        "historical/v1.5.0..v1.5.1",
+        "historical/v1.5.1..v1.5.2",
+        "historical/v1.5.2..v1.5.2.1"
+      ]
     },
     "runcheck": {
       "counting_arm_items": 11,
