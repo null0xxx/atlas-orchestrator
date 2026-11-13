@@ -22,22 +22,38 @@
             "--ref",
             "482ab76d3d91b0842e14aa23180ac16d4421e76c"
           ],
-          "excerpt": "skills/atlas-weave\",\n    \"$HOME/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "excerpt": "ills/atlas-weave\",\n    \"$HOME/.config/opencode/skills/atlas-resume\"\n  ],\n  \"previous\": null,\n  \"prune\": {\n    \"backup\": null,\n    \"reasons\": {},\n    \"removed\": [],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
           "exit": 0,
-          "stdout_sha256": "9ddcd773d5d6ccb256488bc410ac947cf945bf0077d4471a0cc975827764d3c8",
+          "stdout_sha256": "a3dd1b7e3fb083a14c306663b2794b886143e7ca0a02226386901fe206341280",
           "timed_out": false,
           "via": "atlasctl"
         },
         {
           "argv": [
             "opencode",
-            "--standalone",
+            "serve",
+            "--hostname",
+            "127.0.0.1",
+            "--port",
+            "0"
+          ],
+          "excerpt": "listening on http://127.0.0.1:$PORT; stopped by the harness (SIGTERM) when the inventory ended -- an intentional stop (process status 1)",
+          "exit": null,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--server",
+            "http://127.0.0.1:$PORT",
             "api",
             "skill.list"
           ],
-          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "excerpt": "listed: Browser, OpenCode, Report, acceptance-control, acceptance-control-compat, algorithmic-art, ask-matt, atlas, atlas-resume, atlas-weave, built-in-browser, chief-of-staff, chrome-browser, claude-handoff, code-review, codebase-design, computer-use, deep-research, diagnosing-bugs, docs, docx, domain-modeling, google-workspace, graphify, grill-me, grill-with-docs, grilling, handoff, impeccable, implement, implement-spec, import-memory, improve-codebase-architecture, loop-me, manim-composer, manimce-best-practices, manimgl-best-practices, morning, motion-design, pdf, pptx, pr, prototype, research, retro, setup-matt-pocock-skills, setup-ts-deep-modules, skill-creator, software-factory, tdd, teach, to-questionnaire, to-spec, to-tickets, triage, wait-what, wayfinder, wizard, writing-beats, writing-for-agents, writing-fragments, writing-shape, xlsx",
           "exit": 0,
-          "stdout_sha256": "90560aac6de49ecf1cb2830d4d65a60836ef0be2b4c5bbc108efb26df838798e",
+          "stdout_sha256": "2b23ec6512a55d5efcd08bfbe687a6f5fbc2f90b30ed23fa04ee64444d6cc524",
           "timed_out": false,
           "via": "harness"
         },
@@ -50,7 +66,7 @@
           ],
           "excerpt": "   {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"*\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "773dac006e4c4473d76645d3061affc442dfa85a1064e0e2763876c7749cd0c7",
+          "stdout_sha256": "5af8e15d6ada1da1416ad07daee54790f87d3c484a41b32b42484be46058eb5b",
           "timed_out": false,
           "via": "harness"
         },
@@ -67,7 +83,7 @@
           ],
           "excerpt": "{\"cwd_count\": 1, \"entries\": 3, \"installed_root\": \"$HOME/.local/share/atlas-orchestrator/current\", \"native\": [\"atlas\", \"atlas-resume\", \"atlas-weave\"]}\n",
           "exit": 0,
-          "stdout_sha256": "79a8dc60a811d50b396f2176196766e5f4d87c1cb2e9029082b9f90bc64fac96",
+          "stdout_sha256": "c17d78117da1315260795dbaa74b5015a220860105543597efd748f6d8cba4d1",
           "timed_out": false,
           "via": "validator"
         }
@@ -90,8 +106,451 @@
           "summary",
           "title"
         ],
-        "definitions": [],
-        "skill_list_names": [],
+        "definitions": [
+          {
+            "atlas": false,
+            "display": "Browser",
+            "name": "Browser",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "OpenCode",
+            "name": "OpenCode",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "Report",
+            "name": "Report",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "acceptance-control",
+            "name": "acceptance-control",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "acceptance-control-compat",
+            "name": "acceptance-control-compat",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "algorithmic-art",
+            "name": "algorithmic-art",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "ask-matt",
+            "name": "ask-matt",
+            "source": "opencode"
+          },
+          {
+            "atlas": true,
+            "display": "atlas",
+            "name": "atlas",
+            "source": "opencode"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-resume",
+            "name": "atlas-resume",
+            "source": "opencode"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-weave",
+            "name": "atlas-weave",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "built-in-browser",
+            "name": "built-in-browser",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "chief-of-staff",
+            "name": "chief-of-staff",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "chrome-browser",
+            "name": "chrome-browser",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "claude-handoff",
+            "name": "claude-handoff",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "code-review",
+            "name": "code-review",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "codebase-design",
+            "name": "codebase-design",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "computer-use",
+            "name": "computer-use",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "deep-research",
+            "name": "deep-research",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "diagnosing-bugs",
+            "name": "diagnosing-bugs",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "docs",
+            "name": "docs",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "docx",
+            "name": "docx",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "domain-modeling",
+            "name": "domain-modeling",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "google-workspace",
+            "name": "google-workspace",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "graphify",
+            "name": "graphify",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "grill-me",
+            "name": "grill-me",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "grill-with-docs",
+            "name": "grill-with-docs",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "grilling",
+            "name": "grilling",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "handoff",
+            "name": "handoff",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "impeccable",
+            "name": "impeccable",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "implement",
+            "name": "implement",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "implement-spec",
+            "name": "implement-spec",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "import-memory",
+            "name": "import-memory",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "improve-codebase-architecture",
+            "name": "improve-codebase-architecture",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "loop-me",
+            "name": "loop-me",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "manim-composer",
+            "name": "manim-composer",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "manimce-best-practices",
+            "name": "manimce-best-practices",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "manimgl-best-practices",
+            "name": "manimgl-best-practices",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "morning",
+            "name": "morning",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "motion-design",
+            "name": "motion-design",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "pdf",
+            "name": "pdf",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "pptx",
+            "name": "pptx",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "pr",
+            "name": "pr",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "prototype",
+            "name": "prototype",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "research",
+            "name": "research",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "retro",
+            "name": "retro",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "setup-matt-pocock-skills",
+            "name": "setup-matt-pocock-skills",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "setup-ts-deep-modules",
+            "name": "setup-ts-deep-modules",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "skill-creator",
+            "name": "skill-creator",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "software-factory",
+            "name": "software-factory",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "tdd",
+            "name": "tdd",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "teach",
+            "name": "teach",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "to-questionnaire",
+            "name": "to-questionnaire",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "to-spec",
+            "name": "to-spec",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "to-tickets",
+            "name": "to-tickets",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "triage",
+            "name": "triage",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "wait-what",
+            "name": "wait-what",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "wayfinder",
+            "name": "wayfinder",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "wizard",
+            "name": "wizard",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "writing-beats",
+            "name": "writing-beats",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "writing-for-agents",
+            "name": "writing-for-agents",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "writing-fragments",
+            "name": "writing-fragments",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "writing-shape",
+            "name": "writing-shape",
+            "source": "opencode"
+          },
+          {
+            "atlas": false,
+            "display": "xlsx",
+            "name": "xlsx",
+            "source": "opencode"
+          }
+        ],
+        "skill_list_names": [
+          "Browser",
+          "OpenCode",
+          "Report",
+          "acceptance-control",
+          "acceptance-control-compat",
+          "algorithmic-art",
+          "ask-matt",
+          "atlas",
+          "atlas-resume",
+          "atlas-weave",
+          "built-in-browser",
+          "chief-of-staff",
+          "chrome-browser",
+          "claude-handoff",
+          "code-review",
+          "codebase-design",
+          "computer-use",
+          "deep-research",
+          "diagnosing-bugs",
+          "docs",
+          "docx",
+          "domain-modeling",
+          "google-workspace",
+          "graphify",
+          "grill-me",
+          "grill-with-docs",
+          "grilling",
+          "handoff",
+          "impeccable",
+          "implement",
+          "implement-spec",
+          "import-memory",
+          "improve-codebase-architecture",
+          "loop-me",
+          "manim-composer",
+          "manimce-best-practices",
+          "manimgl-best-practices",
+          "morning",
+          "motion-design",
+          "pdf",
+          "pptx",
+          "pr",
+          "prototype",
+          "research",
+          "retro",
+          "setup-matt-pocock-skills",
+          "setup-ts-deep-modules",
+          "skill-creator",
+          "software-factory",
+          "tdd",
+          "teach",
+          "to-questionnaire",
+          "to-spec",
+          "to-tickets",
+          "triage",
+          "wait-what",
+          "wayfinder",
+          "wizard",
+          "writing-beats",
+          "writing-for-agents",
+          "writing-fragments",
+          "writing-shape",
+          "xlsx"
+        ],
         "subchecks": [
           {
             "name": "atlasctl apply",
@@ -105,8 +564,8 @@
           },
           {
             "name": "host inventory",
-            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-            "status": "NOT_RUN"
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
           },
           {
             "name": "emulated OpenCode scan (evidence, not host inventory)",
@@ -127,8 +586,8 @@
       },
       "host": "opencode",
       "id": "opencode/clean-install",
-      "reason": "host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "atlasctl apply: PASS; atlasctl apply invoked only opencode: PASS; host inventory: PASS; emulated OpenCode scan (evidence, not host inventory): PASS; runtime_discovery (emulated inventory): PASS; opencode debug agents: PASS",
+      "status": "PASS"
     },
     {
       "commands": [],
@@ -183,9 +642,9 @@
             "--ref",
             "482ab76d3d91b0842e14aa23180ac16d4421e76c"
           ],
-          "excerpt": "ive-kit/accwork-482ab76/b10-accept-_gm2tgf3/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "kit/accept-oc-482ab76/b10-accept-uy6h56tg/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "e3bc6f3a0fd4292d198960667aa9ac3833c701844d8bf20d887e14e5b7fcc3c2",
+          "stdout_sha256": "80552507734e52e178baf37fbc1c61a7bd555f1a28f1d0f032e75ca78d2489a4",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -198,22 +657,38 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "work-482ab76/b10-accept-_gm2tgf3/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "oc-482ab76/b10-accept-uy6h56tg/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "133d603fcaa5c13cf2c3d77c0de4e3b8f95dda5257a2fa1f64f783e06134cf4f",
+          "stdout_sha256": "30cdc38527d272d16df363635399e0a9786044e3bb3f79ef46219aa1c9cb0ca1",
           "timed_out": false,
           "via": "atlasctl"
         },
         {
           "argv": [
             "opencode",
-            "--standalone",
+            "serve",
+            "--hostname",
+            "127.0.0.1",
+            "--port",
+            "0"
+          ],
+          "excerpt": "listening on http://127.0.0.1:$PORT; stopped by the harness (SIGTERM) when the inventory ended -- an intentional stop (process status 1)",
+          "exit": null,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--server",
+            "http://127.0.0.1:$PORT",
             "api",
             "skill.list"
           ],
-          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "excerpt": "listed: Browser, OpenCode, Report, academic-paper-reviewer, acceptance-control, acceptance-control-compat, ad-creative, adhd-assistant, algorithmic-art, anki-card-maker, api-shape-explorer, ask-matt, astro-observation-report, atlas, atlas-resume, atlas-weave, audience-adaptive-comms, auto-hypothesis-test, brand-name-forge, browse, built-in-browser, campaign-plan, chart-image, chief-of-staff, chrome-browser, churn-prevention, cite-style-converter, claude-handoff, code-mentor, code-review, code-to-diagram, code-vuln-audit, codebase-design, commodities-outlook, competitor-analysis, computer-use, content-research-writer, conventional-commit-gen, copy-editing, copywriting, correlation-auditor, cross-examine, cross-platform-adapter, cv-tailor, data-viz-renderer, database-scout, dataset-quality-audit, deep-module-refactor, deep-research, design-system-builder, dev-guide-generator, diagnosing-bugs, discounted-cashflow-model, docs, docx, domain-glossary, domain-modeling, earnings-review-note, ecom-listing-copywriter, edge-tts, email-newsletter-builder, equity-research, equity-research-report, fast-browser-use, financial-ratio-toolkit, financial-statement-analyzer, find-skills, fund-risk-compare, gantt-planner, geo-magazine-slides, gitlab-cli-skills, google-workspace, graphify, grill-me, grill-with-docs, grilling, handoff, html-mailer-builder, http-load-profiler, humanizer, imap-smtp-email, impeccable, implement, implement-spec, import-memory, improve-codebase-architecture, incident-review-guide, investor-letter-writer, investor-pitch-planner, iso-27001-evidence-collection, journalistic-portrait, keynote-composer, kubectl, landing-page-scaffold, legal-risk-assessment, localization-toolkit, log-error-digest, loop-me, manim-composer, manimce-best-practices, manimgl-best-practices, market-research-brief, mock-interview-drill, morning, motion-design, okr-strategist, pdf, photo-magazine, pipeline-blueprint, pitch-deck-creator, playwright-scraper-skill, podcast-episode-writer, pptx, pr, pricing-strategy, process-doc, product-spec-writer, professional-email-composer, project-sizing-guide, prototype, r2-upload, regression-modeler, regulatory-audit-generator, repo-audit, research, retro, retro-tech-illustration, route-to-openapi, saas-metrics-coach, scholarly-writing-refiner, sci-paper, scientific-problem-selection, secure-code-review, seo-audit, seo-content-writer, setup-matt-pocock-skills, setup-ts-deep-modules, skill-creator, software-factory, sprint-plan-builder, sql-insight, stock-research-report, stock-signal-analyzer, story-map-builder, structured-minutes, sun-path, support-response-writer, tdd, teach, terraform-deploy-pitfalls, test-driven-dev, test-suite-architect, theme-factory, timeline-builder, to-questionnaire, to-spec, to-tickets, tos-clause-scanner, translation-craft, triage, user-custom, value-investing-scorecard, vc-industry-research, video-quality-diff, wait-what, wayfinder, weighted-scorer, whatsapp-integration, wizard, work-recap-writer, writing-beats, writing-for-agents, writing-fragments, writing-shape, x-thread-crafter, xlsx",
           "exit": 0,
-          "stdout_sha256": "64f5f7ee7073acf9ef5a4f53b67fbf51900d0ff79164f0b68a434e9a05330898",
+          "stdout_sha256": "5ce48508537088db0dab59a96e2e11f806dc7be36131d02bae128f3f6a3a977a",
           "timed_out": false,
           "via": "harness"
         },
@@ -226,7 +701,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "a7b78513a09950b890475ffb340b58eb24abb5441215e6b525b075e91b24e073",
+          "stdout_sha256": "602ddf8f2ef17fc57da95a99284615c7930486db9d75e7beb6631c102124800c",
           "timed_out": false,
           "via": "harness"
         }
@@ -246,7 +721,7 @@
           },
           {
             "name": "second apply changes nothing (HOME sha256 tree)",
-            "reason": "tree 40496ccd309251fa236e84337c5eb23de7e60864936f79393979a3f1af7802a9",
+            "reason": "tree f93ca230190b25b040248cdff545fae4b6829ea5b9be7cab85d65b136bf59be1",
             "status": "PASS"
           },
           {
@@ -276,8 +751,8 @@
           },
           {
             "name": "v4.10.0 Atlas inventory restored",
-            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-            "status": "NOT_RUN"
+            "reason": "119 definitions, 119 before the upgrade",
+            "status": "PASS"
           }
         ],
         "volatile_excluded": [
@@ -308,8 +783,8 @@
       },
       "host": "opencode",
       "id": "opencode/rollback",
-      "reason": "v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "second apply invoked only opencode: PASS; second apply exit 0: PASS; second apply changes nothing (HOME sha256 tree): PASS; atlasctl rollback invoked only opencode: PASS; atlasctl rollback: PASS; managed checkout back at v4.10.0: PASS; user set byte-identical after rollback: PASS; every pre-upgrade HOME entry restored: PASS; v4.10.0 Atlas inventory restored: PASS",
+      "status": "PASS"
     },
     {
       "commands": [
@@ -328,22 +803,38 @@
             "--ref",
             "v4.10.0"
           ],
-          "excerpt": "cle/.config/opencode/skills/work-recap-writer\",\n    \"$HOME/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": ".config/opencode/skills/work-recap-writer\",\n    \"$HOME/.config/opencode/skills/x-thread-crafter\",\n    \"$HOME/.config/opencode/skills/xlsx\"\n  ],\n  \"previous\": null,\n  \"ref\": \"v4.10.0\",\n  \"status\": \"installed\"\n}\n\n[stderr] Cloning into '$HOME/.local/share/atlas-orchestrator/current'...\ndone.\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "6495834159b84f2c51adee078c67f837494a0a60b637a5b6936ac49564862950",
+          "stdout_sha256": "57c482ce2a0a4bdbd6d65d4c2f3f124b708d099bcca8e60060e0a31d7394b9ba",
           "timed_out": false,
           "via": "atlasctl"
         },
         {
           "argv": [
             "opencode",
-            "--standalone",
+            "serve",
+            "--hostname",
+            "127.0.0.1",
+            "--port",
+            "0"
+          ],
+          "excerpt": "listening on http://127.0.0.1:$PORT; stopped by the harness (SIGTERM) when the inventory ended -- an intentional stop (process status 1)",
+          "exit": null,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--server",
+            "http://127.0.0.1:$PORT",
             "api",
             "skill.list"
           ],
-          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "excerpt": "listed: Browser, OpenCode, Report, academic-paper-reviewer, acceptance-control, acceptance-control-compat, ad-creative, adhd-assistant, algorithmic-art, anki-card-maker, api-shape-explorer, ask-matt, astro-observation-report, atlas, atlas-resume, atlas-weave, audience-adaptive-comms, auto-hypothesis-test, brand-name-forge, browse, built-in-browser, campaign-plan, chart-image, chief-of-staff, chrome-browser, churn-prevention, cite-style-converter, claude-handoff, code-mentor, code-review, code-to-diagram, code-vuln-audit, codebase-design, commodities-outlook, competitor-analysis, computer-use, content-research-writer, conventional-commit-gen, copy-editing, copywriting, correlation-auditor, cross-examine, cross-platform-adapter, cv-tailor, data-viz-renderer, database-scout, dataset-quality-audit, deep-module-refactor, deep-research, design-system-builder, dev-guide-generator, diagnosing-bugs, discounted-cashflow-model, docs, docx, domain-glossary, domain-modeling, earnings-review-note, ecom-listing-copywriter, edge-tts, email-newsletter-builder, equity-research, equity-research-report, fast-browser-use, financial-ratio-toolkit, financial-statement-analyzer, find-skills, fund-risk-compare, gantt-planner, geo-magazine-slides, gitlab-cli-skills, google-workspace, graphify, grill-me, grill-with-docs, grilling, handoff, html-mailer-builder, http-load-profiler, humanizer, imap-smtp-email, impeccable, implement, implement-spec, import-memory, improve-codebase-architecture, incident-review-guide, investor-letter-writer, investor-pitch-planner, iso-27001-evidence-collection, journalistic-portrait, keynote-composer, kubectl, landing-page-scaffold, legal-risk-assessment, localization-toolkit, log-error-digest, loop-me, manim-composer, manimce-best-practices, manimgl-best-practices, market-research-brief, mock-interview-drill, morning, motion-design, okr-strategist, pdf, photo-magazine, pipeline-blueprint, pitch-deck-creator, playwright-scraper-skill, podcast-episode-writer, pptx, pr, pricing-strategy, process-doc, product-spec-writer, professional-email-composer, project-sizing-guide, prototype, r2-upload, regression-modeler, regulatory-audit-generator, repo-audit, research, retro, retro-tech-illustration, route-to-openapi, saas-metrics-coach, scholarly-writing-refiner, sci-paper, scientific-problem-selection, secure-code-review, seo-audit, seo-content-writer, setup-matt-pocock-skills, setup-ts-deep-modules, skill-creator, software-factory, sprint-plan-builder, sql-insight, stock-research-report, stock-signal-analyzer, story-map-builder, structured-minutes, sun-path, support-response-writer, tdd, teach, terraform-deploy-pitfalls, test-driven-dev, test-suite-architect, theme-factory, timeline-builder, to-questionnaire, to-spec, to-tickets, tos-clause-scanner, translation-craft, triage, user-custom, value-investing-scorecard, vc-industry-research, video-quality-diff, wait-what, wayfinder, weighted-scorer, whatsapp-integration, wizard, work-recap-writer, writing-beats, writing-for-agents, writing-fragments, writing-shape, x-thread-crafter, xlsx",
           "exit": 0,
-          "stdout_sha256": "64f5f7ee7073acf9ef5a4f53b67fbf51900d0ff79164f0b68a434e9a05330898",
+          "stdout_sha256": "5ce48508537088db0dab59a96e2e11f806dc7be36131d02bae128f3f6a3a977a",
           "timed_out": false,
           "via": "harness"
         },
@@ -356,7 +847,7 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "a7b78513a09950b890475ffb340b58eb24abb5441215e6b525b075e91b24e073",
+          "stdout_sha256": "602ddf8f2ef17fc57da95a99284615c7930486db9d75e7beb6631c102124800c",
           "timed_out": false,
           "via": "harness"
         },
@@ -375,9 +866,9 @@
             "--ref",
             "482ab76d3d91b0842e14aa23180ac16d4421e76c"
           ],
-          "excerpt": "421e76c\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
+          "excerpt": "3180ac16d4421e76c\",\n  \"repository\": \"$ATLAS_REPO\",\n  \"rollback\": \"restore the previous managed Git revision from install.json\",\n  \"source\": {\n    \"codex_plugin_skills\": 3,\n    \"opencode_skill_links\": 3,\n    \"revision\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n    \"skills\": [\n      \"atlas\",\n      \"atlas-resume\",\n      \"atlas-weave\"\n    ],\n    \"state\": \"verified\"\n  }\n}\n",
           "exit": 0,
-          "stdout_sha256": "4aba3c25ad5633f5da04b95c2f0c7a4917aa5a31d14610472c60a2d5a7ba56ef",
+          "stdout_sha256": "26dff899b51b2f27f10fd0fa24a01542a2e9b4003b3167ec1666976b66d95d7d",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -396,22 +887,38 @@
             "--ref",
             "482ab76d3d91b0842e14aa23180ac16d4421e76c"
           ],
-          "excerpt": "ive-kit/accwork-482ab76/b10-accept-_gm2tgf3/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "excerpt": "kit/accept-oc-482ab76/b10-accept-uy6h56tg/homes/opencode-lifecycle/.config/opencode/skills/x-thread-crafter\",\n      \"$HOME/.config/opencode/skills/xlsx\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
           "exit": 0,
-          "stdout_sha256": "e3bc6f3a0fd4292d198960667aa9ac3833c701844d8bf20d887e14e5b7fcc3c2",
+          "stdout_sha256": "80552507734e52e178baf37fbc1c61a7bd555f1a28f1d0f032e75ca78d2489a4",
           "timed_out": false,
           "via": "atlasctl"
         },
         {
           "argv": [
             "opencode",
-            "--standalone",
+            "serve",
+            "--hostname",
+            "127.0.0.1",
+            "--port",
+            "0"
+          ],
+          "excerpt": "listening on http://127.0.0.1:$PORT; stopped by the harness (SIGTERM) when the inventory ended -- an intentional stop (process status 1)",
+          "exit": null,
+          "stdout_sha256": null,
+          "timed_out": false,
+          "via": "harness"
+        },
+        {
+          "argv": [
+            "opencode",
+            "--server",
+            "http://127.0.0.1:$PORT",
             "api",
             "skill.list"
           ],
-          "excerpt": "{\"location\":{\"directory\":\"$HOME/project\"},\"data\":[]}\n",
+          "excerpt": "listed: Browser, OpenCode, Report, acceptance-control, acceptance-control-compat, algorithmic-art, ask-matt, atlas, atlas-resume, atlas-weave, built-in-browser, chief-of-staff, chrome-browser, claude-handoff, code-review, codebase-design, computer-use, deep-research, diagnosing-bugs, docs, docx, domain-modeling, google-workspace, graphify, grill-me, grill-with-docs, grilling, handoff, impeccable, implement, implement-spec, import-memory, improve-codebase-architecture, loop-me, manim-composer, manimce-best-practices, manimgl-best-practices, morning, motion-design, pdf, pptx, pr, prototype, research, retro, setup-matt-pocock-skills, setup-ts-deep-modules, skill-creator, software-factory, tdd, teach, to-questionnaire, to-spec, to-tickets, triage, user-custom, wait-what, wayfinder, wizard, writing-beats, writing-for-agents, writing-fragments, writing-shape, xlsx",
           "exit": 0,
-          "stdout_sha256": "64f5f7ee7073acf9ef5a4f53b67fbf51900d0ff79164f0b68a434e9a05330898",
+          "stdout_sha256": "b17d302a2b063f93b9060a9c2f96fe5f0eeb3319b6e3b6bac9bb4ea2b55bf410",
           "timed_out": false,
           "via": "harness"
         },
@@ -424,14 +931,33 @@
           ],
           "excerpt": "     \"action\": \"read\",\n        \"resource\": \"*.env.*\",\n        \"effect\": \"ask\"\n      },\n      {\n        \"action\": \"read\",\n        \"resource\": \"*.env.example\",\n        \"effect\": \"allow\"\n      },\n      {\n        \"action\": \"browser\",\n        \"resource\": \"*\",\n        \"effect\": \"deny\"\n      },\n      {\n        \"action\": \"skill\",\n        \"resource\": \"browser\",\n        \"effect\": \"deny\"\n      }\n    ]\n  }\n]\n",
           "exit": 0,
-          "stdout_sha256": "f00dce68b9064ee74a572d9c8af85fd31d5e17f26b14c040d7564696f5d567da",
+          "stdout_sha256": "7bd4ba984ec5803a89edfdeb7ac2f8ef95ae3b92310d8f8eeb1f01bd100edd81",
           "timed_out": false,
           "via": "harness"
         }
       ],
       "criterion": "upgrade",
       "evidence": {
-        "definitions_after": [],
+        "definitions_after": [
+          {
+            "atlas": true,
+            "display": "atlas",
+            "name": "atlas",
+            "source": "opencode"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-resume",
+            "name": "atlas-resume",
+            "source": "opencode"
+          },
+          {
+            "atlas": true,
+            "display": "atlas-weave",
+            "name": "atlas-weave",
+            "source": "opencode"
+          }
+        ],
         "plan_prune": {
           "removals": 116,
           "status": "ok",
@@ -600,8 +1126,8 @@
           },
           {
             "name": "post-upgrade host inventory",
-            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-            "status": "NOT_RUN"
+            "reason": "Atlas definitions are exactly atlas, atlas-resume, atlas-weave",
+            "status": "PASS"
           },
           {
             "name": "emulated OpenCode scan (evidence, not host inventory)",
@@ -610,14 +1136,14 @@
           }
         ],
         "v4.10.0_atlas_definitions": {
-          "count": 0,
-          "names_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          "count": 119,
+          "names_sha256": "07934b3c2a33168e6d9ee5797b99db2149f3433508f93fac93aee2829b9e7aca"
         }
       },
       "host": "opencode",
       "id": "opencode/upgrade",
-      "reason": "post-upgrade host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "candidate atlasctl apply: PASS; candidate apply invoked only opencode: PASS; user files, settings and upstream plugin byte-identical: PASS; prune removed only receipt-listed entries: PASS; every removal recorded in the backup manifest: PASS; nothing else disappeared from HOME: PASS; post-upgrade host inventory: PASS; emulated OpenCode scan (evidence, not host inventory): PASS",
+      "status": "PASS"
     },
     {
       "commands": [
@@ -636,9 +1162,9 @@
             "--ref",
             "482ab76d3d91b0842e14aa23180ac16d4421e76c"
           ],
-          "excerpt": "-live-kit/accwork-482ab76/b10-accept-_gm2tgf3/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
+          "excerpt": "e-kit/accept-oc-482ab76/b10-accept-uy6h56tg/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\nHEAD is now at 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\n",
           "exit": 0,
-          "stdout_sha256": "66e25e859e951476e82338b5b55e9c1d74165f143670fb657b57861e515ce966",
+          "stdout_sha256": "d1712f2620856721861a4e8e897575e01e7e5be46c4b2b7f88f96184d235d7eb",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -657,9 +1183,9 @@
             "--ref",
             "482ab76d3d91b0842e14aa23180ac16d4421e76c"
           ],
-          "excerpt": "-live-kit/accwork-482ab76/b10-accept-_gm2tgf3/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n",
+          "excerpt": "e-kit/accept-oc-482ab76/b10-accept-uy6h56tg/homes/opencode-copy/.config/opencode/agents/planner.md\",\n      \"$HOME/.config/opencode/agents/security-critic.md\"\n    ],\n    \"status\": \"ok\",\n    \"unowned\": []\n  },\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n",
           "exit": 0,
-          "stdout_sha256": "66e25e859e951476e82338b5b55e9c1d74165f143670fb657b57861e515ce966",
+          "stdout_sha256": "d1712f2620856721861a4e8e897575e01e7e5be46c4b2b7f88f96184d235d7eb",
           "timed_out": false,
           "via": "atlasctl"
         },
@@ -672,9 +1198,9 @@
             "--home",
             "$HOME"
           ],
-          "excerpt": "kit/accwork-482ab76/b10-accept-_gm2tgf3/homes/opencode-copy/.config/opencode/skills/atlas-resume\",\n    \"$HOME/.config/opencode/skills/atlas-weave\"\n  ],\n  \"previous\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
+          "excerpt": "accept-oc-482ab76/b10-accept-uy6h56tg/homes/opencode-copy/.config/opencode/skills/atlas-resume\",\n    \"$HOME/.config/opencode/skills/atlas-weave\"\n  ],\n  \"previous\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"receipt_format\": 2,\n  \"ref\": \"482ab76d3d91b0842e14aa23180ac16d4421e76c\",\n  \"status\": \"installed\"\n}\n\n[stderr] Previous HEAD position was 482ab76 merge: feat/acceptance-matrix-fixtures (B10/B11)\nHEAD is now at 40ddb59 chore(release): v4.10.0 \u2014 FSM SSOT, Graphify dual-views, and coder telemetry (WP-01, WP-02, WP-03)\n",
           "exit": 0,
-          "stdout_sha256": "640696b4aff294da9c842faeb10fb09eea6e11dd3353a18fd5c3585f1d96b49a",
+          "stdout_sha256": "44531ad1d02f11e0c650142d2d2e908e268e84cd23ee05da3cdaf1fc95fd7580",
           "timed_out": false,
           "via": "atlasctl"
         }
@@ -750,16 +1276,16 @@
       "commands": [],
       "criterion": "upstream-coexistence",
       "evidence": {
-        "before_upgrade": {
-          "code-review": 0,
-          "codebase-design": 0,
-          "diagnosing-bugs": 0,
-          "domain-modeling": 0,
-          "grilling": 0,
-          "research": 0,
-          "tdd": 0
+        "after_upgrade": {
+          "code-review": 1,
+          "codebase-design": 1,
+          "diagnosing-bugs": 1,
+          "domain-modeling": 1,
+          "grilling": 1,
+          "research": 1,
+          "tdd": 1
         },
-        "emulated_counts": {
+        "before_upgrade": {
           "code-review": 1,
           "codebase-design": 1,
           "diagnosing-bugs": 1,
@@ -780,11 +1306,6 @@
         "subchecks": [
           {
             "name": "one definition per upstream name (host inventory)",
-            "reason": "host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-            "status": "NOT_RUN"
-          },
-          {
-            "name": "one definition per upstream name (emulated OpenCode scan, evidence)",
             "reason": "one definition each for 7 upstream names",
             "status": "PASS"
           },
@@ -797,8 +1318,8 @@
       },
       "host": "opencode",
       "id": "opencode/upstream-coexistence",
-      "reason": "one definition per upstream name (host inventory): NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "one definition per upstream name (host inventory): PASS; pinned upstream copy in $HOME/.local/share/atlas-orchestrator/current (static): PASS",
+      "status": "PASS"
     }
   ],
   "criteria": {
@@ -806,8 +1327,8 @@
       "checks": [
         "opencode/clean-install"
       ],
-      "reason": "host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "all checks PASS",
+      "status": "PASS"
     },
     "fixture-failing-check": {
       "checks": [
@@ -841,15 +1362,15 @@
       "checks": [
         "opencode/rollback"
       ],
-      "reason": "v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "all checks PASS",
+      "status": "PASS"
     },
     "upgrade": {
       "checks": [
         "opencode/upgrade"
       ],
-      "reason": "post-upgrade host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "all checks PASS",
+      "status": "PASS"
     },
     "upgrade-copy-receipt": {
       "checks": [
@@ -862,8 +1383,8 @@
       "checks": [
         "opencode/upstream-coexistence"
       ],
-      "reason": "one definition per upstream name (host inventory): NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password",
-      "status": "NOT_RUN"
+      "reason": "all checks PASS",
+      "status": "PASS"
     }
   },
   "environment": {

@@ -6,11 +6,11 @@ All four host rows use one Atlas SHA (#49): **no**. Install-lifecycle rows are a
 
 | Criterion | Claude Code | Codex | OpenCode | Antigravity CLI |
 | --- | --- | --- | --- | --- |
-| Clean install discovers exactly atlas, atlas-weave, atlas-resume from Atlas | [PASS](claude-code.json) | [PASS](codex.json) | [NOT_RUN](opencode.json) | [PASS](antigravity.json) |
-| Upgrade from v4.10.0 removes only proven-owned entries; user set byte-identical | [PASS](claude-code.json) | [PASS](codex.json) | [NOT_RUN](opencode.json) | [PASS](antigravity.json) |
+| Clean install discovers exactly atlas, atlas-weave, atlas-resume from Atlas | [PASS](claude-code.json) | [PASS](codex.json) | [PASS](opencode.json) | [PASS](antigravity.json) |
+| Upgrade from v4.10.0 removes only proven-owned entries; user set byte-identical | [PASS](claude-code.json) | [PASS](codex.json) | [PASS](opencode.json) | [PASS](antigravity.json) |
 | OpenCode: upgrade from the copy-installer receipt | n/a | n/a | [PASS](opencode.json) | n/a |
-| Upstream plugin installed separately: one definition per name; pinned copy | [PASS](claude-code.json) | [PASS](codex.json) | [NOT_RUN](opencode.json) | [PASS](antigravity.json) |
-| Rollback to v4.10.0 succeeds; a second apply changes nothing | [PASS](claude-code.json) | [PASS](codex.json) | [NOT_RUN](opencode.json) | [PASS](antigravity.json) |
+| Upstream plugin installed separately: one definition per name; pinned copy | [PASS](claude-code.json) | [PASS](codex.json) | [PASS](opencode.json) | [PASS](antigravity.json) |
+| Rollback to v4.10.0 succeeds; a second apply changes nothing | [PASS](claude-code.json) | [PASS](codex.json) | [PASS](opencode.json) | [PASS](antigravity.json) |
 | one successful scoped task | [PASS](owner-vm/482ab76/claude-code.json) | [PASS](owner-vm/482ab76/codex.json) | [PASS](owner-vm/482ab76/opencode.json) | [OWNER-VM](antigravity.json) |
 | one failing check | [PASS](owner-vm/482ab76/claude-code.json) | [PASS](owner-vm/482ab76/codex.json) | [PASS](owner-vm/482ab76/opencode.json) | [OWNER-VM](antigravity.json) |
 | one unavailable-capability case | [PASS](owner-vm/482ab76/claude-code.json) | [PASS](owner-vm/482ab76/codex.json) | [PASS](owner-vm/482ab76/opencode.json) | [OWNER-VM](antigravity.json) |
@@ -25,10 +25,6 @@ All four host rows use one Atlas SHA (#49): **no**. Install-lifecycle rows are a
 
 ## Reasons for cells that are not PASS
 
-- **OpenCode / clean-install** (NOT_RUN): host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password
-- **OpenCode / rollback** (NOT_RUN): v4.10.0 Atlas inventory restored: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password
-- **OpenCode / upgrade** (NOT_RUN): post-upgrade host inventory: NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password
-- **OpenCode / upstream-coexistence** (NOT_RUN): one definition per upstream name (host inventory): NOT_RUN host skill inventory unusable: `opencode --standalone api skill.list` did not report the seeded control skill acceptance-control (returned 0 skills); OpenCode v2.2.5 has no `debug skill` and its server routes need a password
 
 ## Tool versions
 
