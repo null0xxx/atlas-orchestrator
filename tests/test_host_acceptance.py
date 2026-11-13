@@ -13,17 +13,23 @@ own guards are pinned through the same wrapper the live run uses:
 from __future__ import annotations
 
 import contextlib
+import gc
 import hashlib
 import io
 import json
 import os
 import pathlib
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
+import time
 import unittest
+import warnings
+from unittest import mock
 
 from scripts import host_acceptance as ha
 
@@ -44,8 +50,10 @@ class TestRefusal(unittest.TestCase):
                      ["claude", "plugin", "list", "--json"], ["claude", "plugin", "update", "a@b"],
                      ["codex", "plugin", "marketplace", "add", "/x"], ["codex", "plugin", "add", "a@b"],
                      ["codex", "app-server", "--stdio"], ["codex", "--version"],
-                     ["opencode", "--standalone", "api", "skill.list"],
                      ["opencode", "--standalone", "debug", "agents"],
+                     ["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"],
+                     ["opencode", "--server", "http://127.0.0.1:4096", "api", "skill.list"],
+                     ["opencode", "--server", "http://127.0.0.1:65535", "api", "skill.list"],
                      ["agy", "plugin", "install", "/x"], ["agy", "plugin", "list", "--json"],
                      ["agy", "plugin", "validate", "/x", "--strict", "--json"], ["agy", "agents"],
                      ["/abs/bin/agy", "--version"]):
@@ -60,6 +68,32 @@ class TestRefusal(unittest.TestCase):
                      ["opencode", "--standalone", "api", "session.prompt"],
                      ["agy", "-p", "hi"], ["agy", "--print", "hi"], ["agy", "plugin", "install", "x", "--prompt", "y"],
                      ["agy", "acp"], ["bash", "-c", "agy -p hi"], []):
+            self.assertIsNotNone(ha.refusal(argv), argv)
+
+    def test_opencode_server_commands_are_loopback_inventory_only(self):
+        # killed by: a prefix-matched serve (any host/port or a trailing prompt passes), a
+        # --server URL check that is a substring/prefix test or admits localhost/https/0.0.0.0,
+        # or a --server tail allowlist that admits any api operation -- agent.list included:
+        # the harness never sends it, so it is not allowed.
+        serve = ["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"]
+        for argv in (serve + ["--prompt", "x"], serve + ["x"], serve[:-1] + ["4096"],
+                     ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "0"],
+                     ["opencode", "serve"], ["opencode", "serve", "--stdio"],
+                     ["opencode", "--server", "http://127.0.0.1:4096", "api", "session.prompt"],
+                     ["opencode", "--server", "http://127.0.0.1:4096", "api", "skill.list", "-d", "x"],
+                     ["opencode", "--server", "http://127.0.0.1:4096", "run", "hi"],
+                     ["opencode", "--server", "http://127.0.0.1:4096", "api", "agent.list"],
+                     ["opencode", "--server", "http://127.0.0.1:4096"],
+                     ["opencode", "--server", "http://10.0.0.1:80", "api", "skill.list"],
+                     ["opencode", "--server", "http://localhost:4096", "api", "skill.list"],
+                     ["opencode", "--server", "https://127.0.0.1:4096", "api", "skill.list"],
+                     ["opencode", "--server", "http://127.0.0.1:4096/x", "api", "skill.list"],
+                     ["opencode", "--server", "http://127.0.0.1:4096.evil", "api", "skill.list"],
+                     ["opencode", "--server", "http://127.0.0.1:0", "api", "skill.list"],
+                     ["opencode", "--server", "http://127.0.0.1.evil:1", "api", "skill.list"],
+                     ["codex", "--server", "http://127.0.0.1:4096", "api", "skill.list"],
+                     # the racing standalone listing is no longer an inventory command
+                     ["opencode", "--standalone", "api", "skill.list"]):
             self.assertIsNotNone(ha.refusal(argv), argv)
 
 
@@ -293,6 +327,423 @@ AGY_FAKE = """
 """
 
 
+#: A fake ``opencode`` replaying the race measured on 2.2.5: ``serve`` prints its loopback
+#: URL and keeps running (with a child, as the real server keeps its stdio worker); each
+#: ``--server URL api skill.list`` returns the next snapshot of the scenario file beside it and
+#: answers 401 unless ``OPENCODE_PASSWORD`` matches the server's password. A ``"SCAN"``
+#: snapshot lists the builtins plus every skill directory OpenCode's plugins would read
+#: (config ``skills``, the home and project ``.agents/skills``) as they are on disk now.
+#: ``serve`` modes: "ok", "silent" (never prints a URL), "exit" (prints, then exits 3) and
+#: "eof" (closes stdout and exits 0 without a URL).
+OPENCODE_FAKE = """
+    import hashlib, json, os, pathlib, subprocess, sys, time
+    here = pathlib.Path(__file__).resolve().parent
+    home = pathlib.Path(os.environ["HOME"])
+    scenario = json.loads((here / "oc_scenario.json").read_text())
+    state = here / "oc_state"
+    state.mkdir(exist_ok=True)
+    args = sys.argv[1:]
+    digest = lambda v: hashlib.sha256(v.encode()).hexdigest()
+    if args[:1] == ["serve"]:
+        (state / "pw.sha").write_text(digest(os.environ.get("OPENCODE_SERVER_PASSWORD", "")))
+        (state / "env.keys").write_text(" ".join(sorted(os.environ)))
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        (state / "pids").write_text("%d %d" % (os.getpid(), child.pid))
+        if scenario.get("serve") == "eof":
+            child.kill(); child.wait(); sys.exit(0)
+        if scenario.get("serve") != "silent":
+            print("server listening on http://127.0.0.1:4096", flush=True)
+        if scenario.get("serve") == "exit":
+            sys.exit(3)
+        time.sleep(120)
+    elif args[:1] == ["--server"] and args[2:] == ["api", "skill.list"]:
+        if digest(os.environ.get("OPENCODE_PASSWORD", "")) != (state / "pw.sha").read_text():
+            print(json.dumps({"_tag": "UnauthorizedError"})); sys.exit(1)
+        polls = state / "polls"
+        n = int(polls.read_text()) + 1 if polls.is_file() else 1
+        polls.write_text(str(n))
+        snaps = scenario["snapshots"]
+        data = []
+        snap = snaps[min(n, len(snaps)) - 1]
+        if snap == "SCAN":
+            snap = ["browser", "opencode", "report"]
+            for root in (home / ".config" / "opencode" / "skills", home / ".agents" / "skills",
+                         pathlib.Path.cwd() / ".agents" / "skills"):
+                snap += [p.name for p in sorted(root.glob("*")) if (p / "SKILL.md").is_file()]
+        for name in snap:
+            if isinstance(name, dict):  # a raw row, passed through as the server would
+                data.append(name)
+                continue
+            path = "/builtin/%s.md" % name
+            for root in (home / ".config" / "opencode" / "skills", home / ".agents" / "skills",
+                         home / "project" / ".agents" / "skills"):
+                if (root / name).is_dir():
+                    path = str(root / name / "SKILL.md")
+            data.append({"id": name, "name": name, "path": path})
+        print(json.dumps({"location": {"directory": os.getcwd()}, "data": data}))
+    elif args[-1:] == ["agents"]:
+        print("[]")
+    else:
+        print("2.2.5")
+"""
+
+BUILTINS = ["browser", "opencode", "report"]
+READY = sorted(BUILTINS + THREE + ["acceptance-control", "acceptance-control-compat"])
+#: the config source loaded, the compatibility source not yet (no compat sentinel)
+CONFIG_ONLY = sorted(BUILTINS + THREE + ["acceptance-control"])
+
+
+def _opencode_scenario(real: pathlib.Path, snapshots, serve="ok"):
+    real.mkdir(parents=True, exist_ok=True)
+    (real / "oc_scenario.json").write_text(json.dumps({"snapshots": snapshots, "serve": serve}))
+
+
+def _alive(pid: int) -> bool:
+    """A pid that exists and is not a zombie (an orphan awaiting init counts as gone)."""
+    try:
+        fields = pathlib.Path("/proc/%d/stat" % pid).read_text().rsplit(")", 1)[1].split()
+    except OSError:
+        return False
+    return fields[0] != "Z"
+
+
+class TestOpenCodeServedSkillList(_FakeHosts):
+    """OpenCode 2.2.5 answers a standalone skill.list before its skill plugins load (measured:
+    ``data: []``, not even the builtins), so the harness serves on loopback and polls."""
+
+    def runner(self, snapshots, serve="ok"):
+        _opencode_scenario(self.real, snapshots, serve)
+        oc = self.tool("opencode", OPENCODE_FAKE)
+        runner = ha.Runner(self.ctx({"opencode": str(oc)}), "oc")
+        ha.seed_control(runner.home, "opencode")
+        return runner
+
+    def pids(self):
+        return [int(p) for p in (self.real / "oc_state" / "pids").read_text().split()]
+
+    def assertReaped(self):
+        deadline = time.monotonic() + 5
+        while any(_alive(p) for p in self.pids()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual([p for p in self.pids() if _alive(p)], [])
+
+    def polls(self):
+        return int((self.real / "oc_state" / "polls").read_text())
+
+    def test_measured_partial_snapshots_wait_for_every_sentinel_and_two_agreeing_polls(self):
+        # killed by: accepting the first non-empty list (poll 2), or accepting once the
+        # sentinels appear without a second agreeing snapshot (poll 4). (Which sentinels
+        # inventory() asks for is pinned at its call site by
+        # test_clean_install_host_inventory_passes_on_exactly_three_atlas_skills.)
+        runner = self.runner([[], BUILTINS, sorted(BUILTINS + ["acceptance-control-compat"]),
+                              READY, READY])
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=20, interval=0.01)
+        self.assertEqual(why, "")
+        self.assertEqual(sorted(d["id"] for d in data), READY)
+        self.assertEqual(self.polls(), 5)
+        self.assertEqual(records[-1]["excerpt"], "listed: " + ", ".join(READY))
+        self.assertReaped()
+
+    def test_records_are_deterministic_no_port_and_no_poll_count(self):
+        # killed by: recording the random port in an argv or excerpt (the server's URL or the
+        # client's --server), or a poll count in the accepted excerpt or the failure reason.
+        runner = self.runner([[], BUILTINS, READY, READY])
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=20, interval=0.01)
+        self.assertEqual(why, "")
+        self.assertNotIn("4096", json.dumps(records))
+        self.assertEqual(records[-1]["argv"], ["opencode", "--server", "http://127.0.0.1:$PORT",
+                                               "api", "skill.list"])
+        self.assertIn("listening on http://127.0.0.1:$PORT", records[0]["excerpt"])
+        self.assertNotIn("poll", records[-1]["excerpt"])
+        self.assertReaped()
+        runner = self.runner([BUILTINS])
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL,), deadline=0.6, interval=0.05)
+        self.assertIsNone(data)
+        self.assertNotRegex(why, r"[0-9]+ polls?")
+        self.assertNotIn("4096", json.dumps(records) + why)
+        self.assertReaped()
+
+    def test_a_config_source_without_the_compat_source_is_not_ready(self):
+        # killed by: a readiness check (skill_list_ready) that tests only the first sentinel
+        # it is given. It does NOT pin which sentinels inventory() passes -- see
+        # test_clean_install_host_inventory_passes_on_exactly_three_atlas_skills.
+        runner = self.runner([CONFIG_ONLY])
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=1.0, interval=0.05)
+        self.assertIsNone(data)
+        self.assertIn("not stably listed", why)
+        self.assertIn(ha.CONTROL_SKILL_COMPAT, why)
+        self.assertReaped()
+
+    def test_the_server_password_reaches_only_the_two_children(self):
+        # killed by: a fixed/empty password (the fake answers 401), putting the environment
+        # (and so the password) on any child's argv -- e.g. as `/usr/bin/env -i K=V ...`
+        # arguments, readable in /proc/PID/cmdline -- or writing it into a record or the log.
+        runner = self.runner([READY, READY])
+        argvs = []
+        real_popen = subprocess.Popen
+
+        def spy(args, *a, **kw):
+            argvs.append([str(x) for x in args])
+            return real_popen(args, *a, **kw)
+        with mock.patch.object(ha.secrets, "token_urlsafe", return_value="pw-SENTINEL-4f1c"), \
+                mock.patch.object(ha.subprocess, "Popen", side_effect=spy):
+            records, data, why = runner.opencode_skill_list(
+                "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=20, interval=0.01)
+        self.assertEqual(why, "")
+        self.assertGreaterEqual(len(argvs), 3)  # the server and at least two polls
+        self.assertNotIn("pw-SENTINEL-4f1c", json.dumps(argvs))
+        self.assertEqual((self.real / "oc_state" / "pw.sha").read_text(),
+                         hashlib.sha256(b"pw-SENTINEL-4f1c").hexdigest())
+        self.assertNotIn("pw-SENTINEL-4f1c", json.dumps(records))
+        self.assertNotIn("pw-SENTINEL-4f1c", runner.log.read_text())
+        self.assertNotIn("OPENCODE_PASSWORD", (self.real / "oc_state" / "env.keys").read_text().split())
+        self.assertReaped()
+
+    def test_the_harness_stop_is_recorded_as_intentional_and_nested_is_drained(self):
+        # killed by: recording the SIGTERM status as the server's exit, or leaving the
+        # serve wrapper's late log line for a later nested() to report.
+        runner = self.runner([READY, READY])
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=20, interval=0.01)
+        serve = records[0]
+        self.assertEqual(serve["argv"], ["opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"])
+        self.assertIsNone(serve["exit"])
+        self.assertIn("intentional stop", serve["excerpt"])
+        self.assertIn("http://127.0.0.1:$PORT", serve["excerpt"])
+        self.assertEqual(sorted(serve), sorted(ha.COMMAND_KEYS))
+        self.assertEqual(runner.nested(), [])
+        self.assertReaped()
+
+    def test_a_server_that_never_reports_its_url_times_out_and_is_reaped(self):
+        # killed by: an unbounded blocking readline on the server's stdout.
+        runner = self.runner([READY], serve="silent")
+        start = time.monotonic()
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=1.0, interval=0.05)
+        self.assertLess(time.monotonic() - start, 15)
+        self.assertIsNone(data)
+        self.assertIn("no loopback URL", why)
+        self.assertFalse((self.real / "oc_state" / "polls").exists())
+        self.assertReaped()
+
+    def test_a_server_that_exits_on_its_own_is_a_failure_with_its_status(self):
+        # killed by: calling an early exit an intentional stop.
+        runner = self.runner([[]], serve="exit")
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=5.0, interval=0.05)
+        self.assertIsNone(data)
+        self.assertEqual(records[0]["exit"], 3)
+        self.assertNotIn("intentional stop", records[0]["excerpt"])
+        self.assertIn("exited", why)
+        self.assertReaped()
+
+    def test_a_server_that_closes_stdout_without_a_url_is_not_waited_out(self):
+        # killed by: treating the reader's EOF marker as "no line yet" (the wait would run
+        # to the deadline instead of ending at EOF).
+        runner = self.runner([READY], serve="eof")
+        start = time.monotonic()
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL,), deadline=8.0, interval=0.05)
+        self.assertLess(time.monotonic() - start, 6.0)
+        self.assertIsNone(data)
+        self.assertNotIn("not stably listed", why)
+        self.assertFalse((self.real / "oc_state" / "polls").exists())
+        self.assertReaped()
+
+    def test_a_server_that_cannot_start_is_a_reason_not_a_crash(self):
+        # killed by: letting the OSError from Popen escape opencode_skill_list.
+        runner = self.runner([READY])
+        with mock.patch.object(ha.subprocess, "Popen", side_effect=OSError("exec format error")):
+            records, data, why = runner.opencode_skill_list(
+                "opencode", (ha.CONTROL_SKILL,), deadline=1.0, interval=0.05)
+        self.assertIsNone(data)
+        self.assertEqual(len(records), 1)
+        self.assertIsNone(records[0]["exit"])
+        self.assertIn("cannot start", records[0]["excerpt"])
+        self.assertIn("cannot start", why)
+
+    def test_the_server_stdout_pipe_is_closed(self):
+        # killed by: leaving proc.stdout open after the reader thread is joined (an unclosed
+        # file -- a ResourceWarning under `python3 -X dev`).
+        runner = self.runner([READY, READY])
+        opened = []
+        real_popen = subprocess.Popen
+
+        def spy(args, *a, **kw):
+            proc = real_popen(args, *a, **kw)
+            opened.append(proc)
+            return proc
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            with mock.patch.object(ha.subprocess, "Popen", side_effect=spy):
+                records, data, why = runner.opencode_skill_list(
+                    "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=20, interval=0.01)
+            del opened[1:]  # the polls ran through communicate(), which closes its pipes
+            serve = opened.pop()
+            self.assertTrue(serve.stdout.closed)
+            del serve
+            gc.collect()
+        self.assertEqual(why, "")
+        self.assertEqual([str(w.message) for w in caught if issubclass(w.category, ResourceWarning)], [])
+        self.assertReaped()
+
+    def test_the_process_group_is_reaped_when_polling_raises(self):
+        # killed by: stopping the server outside a finally block.
+        runner = self.runner([READY])
+        with mock.patch.object(runner, "run", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                runner.opencode_skill_list("opencode", (ha.CONTROL_SKILL,), deadline=5.0, interval=0.01)
+        self.assertReaped()
+
+    def test_rows_are_keyed_by_name_or_id_exactly_as_the_definitions_are(self):
+        # killed by: keying readiness on id before name (the compat sentinel below is
+        # listed by name with a different id, so it would never be seen), or emitting
+        # "None" for a row with neither.
+        rows = [{"name": n, "id": n} for n in CONFIG_ONLY]
+        rows += [{"name": ha.CONTROL_SKILL_COMPAT, "id": "skill-7f3a"}, {"id": None, "name": None}]
+        runner = self.runner([rows, rows])
+        records, data, why = runner.opencode_skill_list(
+            "opencode", (ha.CONTROL_SKILL, ha.CONTROL_SKILL_COMPAT), deadline=5.0, interval=0.01)
+        self.assertEqual(why, "")
+        self.assertEqual(records[-1]["excerpt"], "listed: " + ", ".join(READY))
+        self.assertReaped()
+
+    def test_seed_control_never_writes_the_protected_upstream_dir(self):
+        # killed by: seeding the compat sentinel under HOME/.agents/skills (the protected
+        # upstream snapshot) instead of the project's .agents/skills.
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            ha.seed_control(home, "opencode")
+            self.assertTrue((home / "project" / ".agents" / "skills" / ha.CONTROL_SKILL_COMPAT / "SKILL.md").is_file())
+            self.assertTrue((home / ".config" / "opencode" / "skills" / ha.CONTROL_SKILL / "SKILL.md").is_file())
+            self.assertFalse((home / ".agents").exists())
+
+    def test_clean_install_host_inventory_passes_on_exactly_three_atlas_skills(self):
+        # killed by: inventory() passing only (CONTROL_SKILL,) -- the config-only snapshot
+        # is listed twice before READY, so it would be accepted and skill_list_names would
+        # lack the compat sentinel; reading it before the sentinels are listed (the
+        # builtins-only poll lacks the three); keying names on id before name or emitting
+        # "None"; or leaving the serve record out of the check's commands.
+        _script(self.src / "scripts" / "atlasctl.py", """
+            import json, pathlib, sys
+            args = sys.argv[1:]
+            home = pathlib.Path(args[args.index("--home") + 1])
+            managed = home / ".local" / "share" / "atlas-orchestrator" / "current"
+            for s in ("atlas", "atlas-resume", "atlas-weave"):
+                src = managed / "runtimes" / "opencode" / "skill" / s
+                src.mkdir(parents=True, exist_ok=True)
+                (src / "SKILL.md").write_text("---\\nname: %s\\ndescription: x\\n---\\nx\\n" % s)
+                link = home / ".config" / "opencode" / "skills" / s
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(src)
+            print(json.dumps({"status": "installed", "prune": {"status": "ok", "removed": [], "unowned": []}}, indent=2))
+            """)
+        odd = READY + [{"id": None, "name": None}]
+        _opencode_scenario(self.real, [[], BUILTINS, CONFIG_ONLY, CONFIG_ONLY, odd, odd])
+        oc = self.tool("opencode", OPENCODE_FAKE)
+        check = ha.check_clean_install(self.ctx({"opencode": str(oc)}), "opencode")
+        host = [s for s in check["evidence"]["subchecks"] if s["name"] == "host inventory"]
+        self.assertEqual(host[0]["status"], "PASS", host[0]["reason"])
+        atlas = [d["name"] for d in check["evidence"]["definitions"] if d["atlas"]]
+        self.assertEqual(sorted(atlas), THREE)
+        self.assertEqual(check["evidence"]["skill_list_names"], READY)
+        self.assertNotIn(None, [d["name"] for d in check["evidence"]["definitions"]])
+        serve = [c for c in check["commands"] if c["argv"][1:2] == ["serve"]]
+        self.assertEqual(len(serve), 1)
+        self.assertNotIn(str(self.work), json.dumps(check["commands"]))
+
+
+class TestOpenCodeReadiness(unittest.TestCase):
+    """The pure readiness rule and the key both readiness and judging use."""
+
+    def test_ready_needs_every_sentinel_and_an_agreeing_previous_poll(self):
+        # killed by: dropping any one of the three conjuncts.
+        s = ("a", "b")
+        self.assertTrue(ha.skill_list_ready(["a", "b", "x"], ["a", "b", "x"], s))
+        self.assertFalse(ha.skill_list_ready(None, ["a", "b"], s))          # first poll
+        self.assertFalse(ha.skill_list_ready(["a", "b"], ["a", "b", "x"], s))  # still loading
+        self.assertFalse(ha.skill_list_ready(["a", "x"], ["a", "x"], s))    # b never listed
+        self.assertFalse(ha.skill_list_ready(["b", "x"], ["b", "x"], s))    # a never listed
+        self.assertFalse(ha.skill_list_ready([], [], s))
+
+    def test_skill_key_is_name_then_id_and_never_none(self):
+        # killed by: id before name, str(None) for a row with neither, or keeping non-dicts.
+        rows = [{"name": "b", "id": "x"}, {"id": "a"}, {"name": None, "id": None}, {}, "junk"]
+        self.assertEqual(ha.skill_ids(rows), ["a", "b"])
+        self.assertEqual(ha.skill_key({"name": "n", "id": "i"}), "n")
+        self.assertIsNone(ha.skill_key({"name": "", "id": None}))
+
+
+class TestStopGroup(unittest.TestCase):
+    def test_a_server_that_ignores_sigterm_is_killed(self):
+        # killed by: stopping with SIGTERM alone (the wait would never end).
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+             "print('ready', flush=True); time.sleep(60)"],
+            stdout=subprocess.PIPE, start_new_session=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        proc.stdout.readline()  # the handler is installed
+        proc.stdout.close()
+        result = []
+        worker = threading.Thread(target=lambda: result.append(ha._stop_group(proc, grace=0.3)),
+                                  daemon=True)
+        worker.start()
+        worker.join(15)
+        self.assertFalse(worker.is_alive(), "_stop_group never returned")
+        self.assertEqual(result, [True])
+        self.assertEqual(proc.returncode, -signal.SIGKILL)
+
+
+#: A fake atlasctl for the lifecycle: ``apply`` links the three skills from the managed
+#: checkout into the OpenCode config (idempotent), ``plan``/``rollback`` change nothing.
+LIFECYCLE_ATLASCTL = """
+    import json, pathlib, sys
+    args = sys.argv[1:]
+    home = pathlib.Path(args[args.index("--home") + 1])
+    managed = home / ".local" / "share" / "atlas-orchestrator" / "current"
+    if args[0] == "apply":
+        for s in ("atlas", "atlas-resume", "atlas-weave"):
+            src = managed / "runtimes" / "opencode" / "skill" / s
+            src.mkdir(parents=True, exist_ok=True)
+            (src / "SKILL.md").write_text("---\\nname: %s\\ndescription: x\\n---\\nx\\n" % s)
+            link = home / ".config" / "opencode" / "skills" / s
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if not link.is_symlink():
+                link.symlink_to(src)
+    print(json.dumps({"status": "ok", "prune": {"status": "ok", "removed": [], "unowned": []}}, indent=2))
+"""
+
+
+class TestOpenCodeLifecycle(_FakeHosts):
+    def test_lifecycle_inventories_see_the_seeded_sentinels(self):
+        # killed by: run_lifecycle not seeding the control skills -- every OpenCode inventory
+        # (v4.10.0, post-upgrade, post-rollback) would wait out the deadline and FAIL.
+        _script(self.src / "scripts" / "atlasctl.py", LIFECYCLE_ATLASCTL)
+        up = self.src / "references" / "upstream-skills"
+        (up / "tdd").mkdir(parents=True)
+        (up / "tdd" / "SKILL.md").write_text("---\nname: tdd\ndescription: x\n---\nx\n")
+        (up / "LICENSE").write_text("MIT\n")
+        (up / "provenance.json").write_text(json.dumps({"skills": [{"name": "tdd"}], "files": []}))
+        _opencode_scenario(self.real, ["SCAN"])
+        oc = self.tool("opencode", OPENCODE_FAKE)
+        with mock.patch.object(ha, "OPENCODE_READY_DEADLINE", 3.0), \
+                mock.patch.object(ha, "OPENCODE_POLL_INTERVAL", 0.01):
+            checks = ha.run_lifecycle(self.ctx({"opencode": str(oc)}), "opencode")
+        subs = {c["criterion"]: {s["name"]: s for s in c["evidence"]["subchecks"]} for c in checks}
+        post = subs["upgrade"]["post-upgrade host inventory"]
+        self.assertEqual(post["status"], "PASS", post["reason"])
+        coexist = subs["upstream-coexistence"]["one definition per upstream name (host inventory)"]
+        self.assertEqual(coexist["status"], "PASS", coexist["reason"])
+        restored = subs["rollback"]["v4.10.0 Atlas inventory restored"]
+        self.assertEqual(restored["status"], "PASS", restored["reason"])
+        served = [c for c in checks[0]["commands"] + checks[2]["commands"] if c["argv"][1:2] == ["serve"]]
+        self.assertEqual(len(served), 3)
+
+
 class TestCleanInstallStatuses(_FakeHosts):
     def test_pass_with_exactly_three_skills(self):
         ctx = self.ctx({"agy": str(self.tool("agy", AGY_FAKE))})
@@ -315,19 +766,16 @@ class TestCleanInstallStatuses(_FakeHosts):
         self.assertEqual(check["status"], "NOT_RUN")
         self.assertIn("not installed", check["reason"])
 
-    def test_opencode_without_a_working_skill_inventory_is_not_run(self):
-        oc = self.tool("opencode", """
-            import json, sys
-            if "skill.list" in sys.argv: print(json.dumps({"data": []}))
-            elif "agents" in sys.argv: print("[]")
-            else: print("2.2.5")
-            """)
-        check = ha.check_clean_install(self.ctx({"opencode": str(oc)}), "opencode")
+    def test_opencode_whose_server_never_lists_the_sentinels_fails_host_inventory(self):
+        # killed by: reporting a silent host as NOT_RUN/PASS, or upgrading the criterion.
+        _opencode_scenario(self.real, [["browser", "opencode", "report"]])
+        oc = self.tool("opencode", OPENCODE_FAKE)
+        with mock.patch.object(ha, "OPENCODE_READY_DEADLINE", 1.5):
+            check = ha.check_clean_install(self.ctx({"opencode": str(oc)}), "opencode")
         host = [s for s in check["evidence"]["subchecks"] if s["name"] == "host inventory"]
-        self.assertEqual(host[0]["status"], "NOT_RUN")
-        self.assertIn("control", host[0]["reason"])
-        # The fake installed nothing for OpenCode, so the emulated scan fails: the
-        # criterion is FAIL, never upgraded to PASS by the missing host half.
+        self.assertEqual(host[0]["status"], "FAIL")
+        self.assertIn("not stably listed", host[0]["reason"])
+        self.assertIn(ha.CONTROL_SKILL, host[0]["reason"])
         self.assertEqual(check["status"], "FAIL")
 
 
