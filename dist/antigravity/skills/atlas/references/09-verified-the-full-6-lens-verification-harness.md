@@ -661,8 +661,10 @@ blocking = [d for d in merged["defects"] if d.get("severity") in ("CRITICAL", "H
 # that verdict -- never by a separate step a root can skip or reorder (measured on OpenCode:
 # CODED -> REFINE with no VERIFIED). Only a passing VERIFIED is a green checkpoint;
 # checkpoint.updates never raises and needs no git identity, and None is simply omitted.
-# Re-running this block in the same pass (a sanctioned critic re-dispatch) adds no second
-# ledger line: the repeat updates the recorded VERIFIED in place (RunLedger.transition).
+# Re-running this block for the same pass AND the same diff.patch (a sanctioned critic
+# re-dispatch) appends no second log line: state takes the new verdict's checkpoint (a
+# non-OK re-run drops the green ref it superseded) and hooks.jsonl a stage_repeat event;
+# the log line keeps the first run's verdict. A new diff appends (RunLedger.transition).
 from scripts import checkpoint
 upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
 ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
@@ -673,10 +675,18 @@ print(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
 PY
 ```
 This block **records VERIFIED itself** (its last lines) with the verdict it just computed, and
-the green checkpoint when that verdict is `OK` — there is no separate VERIFIED step to run. If
-it fails before printing, nothing was recorded: fix the cause and re-run it. Re-running it
-after any re-dispatch below is safe: the same pass keeps ONE VERIFIED ledger line, updated in
-place.
+the green checkpoint when that verdict is `OK` — there is no separate VERIFIED step to run. What
+it writes, in order: `.atlas/<run_id>/merged_critic.json` and `.atlas/<run_id>/gate_results.json`, then the VERIFIED advance
+(`.atlas/<run_id>/log.jsonl` line, then the `.atlas/<run_id>/hooks.jsonl` event, then `.atlas/<run_id>/state.json`). If it fails before the
+advance, the two artifacts may be written but no VERIFIED is recorded; if it is killed inside the
+advance, the log line can exist without its state (the ledger's ordinary log-before-state
+window). Either way, fix the cause and re-run the block. Re-running it after any re-dispatch
+below is safe when the diff is unchanged: that pass keeps ONE VERIFIED `.atlas/<run_id>/log.jsonl` line, which
+keeps the verdict of the FIRST run; `.atlas/<run_id>/state.json` takes the checkpoint of the re-run (a
+non-`OK` re-run drops the green VERIFIED checkpoint it superseded) and `.atlas/<run_id>/hooks.jsonl`
+records a `stage_repeat` event with the verdict of the re-run. OUTPUT re-takes the status from `.atlas/<run_id>/merged_critic.json`, never
+from that log line. A re-run over a NEW diff without `REFINE` and `CODED` in between appends a
+second VERIFIED, which the OUTPUT floor blocks as a skipped refine pass.
 If `critics_loaded` is not `3/3`, re-dispatch the missing critic(s) **once** (Step 3; record it as
 a sanctioned critic re-dispatch, Step 3.4) and re-run this block. This is a decision, not a pause — **do not end your turn**. If a critic is still
 missing after one retry, the synthesized `critic-missing:<lens>` CRITICAL keeps

@@ -192,6 +192,15 @@ Before 5s, inspect the selected run's structured `clarify_resolution`. If TRIAGE
     exception below**. Do not start a new
     run, re-run completed stages, or re-capture intent.
 
+    > **A last recorded `VERIFIED` is resumed at its remediation first.** The Step 4+5 block
+    > records VERIFIED itself, so a run interrupted between a red Step 4+5 and its sanctioned
+    > critic re-dispatch resumes AFTER VERIFIED. Before REFINE?, read `.atlas/<run_id>/merged_critic.json`: if
+    > any defect id is in `floorsynth.ORCHESTRATOR_DEFECT_IDS` (`critic-missing:*`,
+    > `critic-stale:*`, `critic-schema`, `dimension-dissent:*`, `evidence-incomplete`, …),
+    > re-run the Step 4+5 remediation — the one sanctioned re-dispatch of that critic, then the
+    > Step 4+5 block — before REFINE?, which comes only after that. Those defects never burn a coder pass, so
+    > skipping this ends the run ⚠️ UNVERIFIED for bookkeeping.
+    >
     > **`REFINE` is the one entry whose successor is NOT the next `STAGES` member.** A last recorded
     > `REFINE` means the gate already decided `REFINE?=True`, so resume by **re-entering the refine
     > loop at `CODED`, never `OUTPUT`** — re-dispatch the coder, then `VERIFIED`. Resuming at

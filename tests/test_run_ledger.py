@@ -1162,6 +1162,74 @@ class TestVerifiedRepeatInThePass(unittest.TestCase):
         rep = [e for e in self._events() if e["kind"] == "stage_repeat"]
         self.assertEqual(rep[-1]["payload"], {"stage": "VERIFIED", "verdict": "OK"})
 
+    def _diff(self, text: str) -> None:
+        RunLedger.write_artifact(self.base, "s", "diff.patch", text)
+
+    def test_a_new_diff_in_the_same_pass_is_not_a_repeat(self) -> None:
+        """A root that skipped REFINE and CODED, re-ran the coder and the gate: the pass
+        matches but the reviewed diff does not, so the second VERIFIED APPENDS and the
+        hidden pass shows as an illegal VERIFIED -> VERIFIED pair the floor folds.
+        Killed by: deciding a repeat from the current stage alone."""
+        from scripts import floorsynth
+        self._diff("diff a")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False, verdict="UNVERIFIED")
+        self._diff("diff b")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False, verdict="OK")
+        self.assertEqual(self._stages()[-2:], ["VERIFIED", "VERIFIED"])
+        recs = list(RunLedger._iter_log_records(self.base, "s"))
+        self.assertNotEqual(recs[-1]["diff_sha256"], recs[-2]["diff_sha256"])
+        self.assertTrue(floorsynth.stale_verdict_defects(recs))
+
+    def test_the_identity_is_recorded_on_the_line_and_in_state(self) -> None:
+        """Killed by: recording no identity (a repeat could then not be told apart)."""
+        import hashlib
+        self._diff("diff a")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False)
+        rec = list(RunLedger._iter_log_records(self.base, "s"))[-1]
+        want = {"refine_pass": 0, "diff_sha256": hashlib.sha256(b"diff a").hexdigest()}
+        self.assertEqual({k: rec[k] for k in want}, want)
+        self.assertEqual({k: RunLedger.get_state(self.base, "s")["verified_identity"][k]
+                          for k in want}, want)
+
+    def test_a_crash_resume_duplicate_of_the_same_diff_stays_benign(self) -> None:
+        """transition appends the log line before it writes state: a crash between them
+        and a resumed re-run append a second VERIFIED of the SAME diff, which the floor
+        collapses as before. Killed by: refusing to collapse identical identities."""
+        from scripts import floorsynth
+        self._diff("diff a")
+        st = RunLedger.get_state(self.base, "s")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False)
+        RunLedger._write_state_atomic(self.base, "s", st)      # state write "lost"
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False)
+        recs = list(RunLedger._iter_log_records(self.base, "s"))
+        self.assertEqual(self._stages()[-2:], ["VERIFIED", "VERIFIED"])
+        self.assertEqual(floorsynth.stale_verdict_defects(recs), [])
+
+    def test_a_red_repeat_drops_the_checkpoint_it_superseded(self) -> None:
+        """green -> red in the same pass and diff: the green ref was of THIS tree, which
+        is no longer green. Killed by: keeping checkpoints.VERIFIED on a red repeat."""
+        self._diff("diff a")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False, verdict="OK",
+                             updates={"checkpoints": {"CODED": "c" * 40, "VERIFIED": "a" * 40}})
+        st = RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False,
+                                  verdict="UNVERIFIED")
+        self.assertEqual(st["checkpoints"], {"CODED": "c" * 40})
+        self.assertEqual(self._stages().count("VERIFIED"), 1)
+
+    def test_a_red_verified_keeps_an_earlier_pass_green_ref(self) -> None:
+        """Only the ref THIS VERIFIED's identity carried is dropped; an earlier pass's
+        green tree stays a rollback target. Killed by: dropping it on every red VERIFIED."""
+        self._diff("diff a")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False, verdict="OK",
+                             updates={"checkpoints": {"VERIFIED": "a" * 40}})
+        for stage in ("REFINE", "CODED"):
+            RunLedger.transition(self.base, "s", stage, enforce_fsm=False)
+        self._diff("diff b")
+        RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False, verdict="UNVERIFIED")
+        st = RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False,
+                                  verdict="UNVERIFIED")
+        self.assertEqual(st["checkpoints"], {"VERIFIED": "a" * 40})
+
     def test_a_new_pass_still_appends_its_verified(self) -> None:
         """Killed by: treating any recorded VERIFIED as a repeat."""
         for stage in ("VERIFIED", "REFINE", "CODED", "VERIFIED"):
@@ -1169,11 +1237,13 @@ class TestVerifiedRepeatInThePass(unittest.TestCase):
         self.assertEqual(self._stages()[-4:], ["VERIFIED", "REFINE", "CODED", "VERIFIED"])
 
     def test_the_strict_path_still_refuses_the_self_loop(self) -> None:
+        """Killed by: an FSM check that lets the strict VERIFIED self-loop through."""
         RunLedger.transition(self.base, "s", "VERIFIED")
         with self.assertRaises(InvalidTransitionError):
             RunLedger.transition(self.base, "s", "VERIFIED")
 
     def test_frozen_fields_stay_frozen_on_a_repeat(self) -> None:
+        """Killed by: a repeat path that skips the frozen-packet check."""
         RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False)
         with self.assertRaises(FrozenPacketError):
             RunLedger.transition(self.base, "s", "VERIFIED", enforce_fsm=False,

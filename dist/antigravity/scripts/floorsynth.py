@@ -523,6 +523,13 @@ _STALE_FIX_TAIL = (". Recompute the verdict with this defect folded in before pr
                    "status, and never back-fill a stage record with advance().")
 
 
+def _distinct_verified(a: dict, b: dict) -> bool:
+    """True iff ``a`` and ``b`` are VERIFIED records of two different reviewed diffs."""
+    da, db = a.get("diff_sha256"), b.get("diff_sha256")
+    return (a.get("stage") == b.get("stage") == "VERIFIED"
+            and isinstance(da, str) and isinstance(db, str) and da != db)
+
+
 def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
     """One blocking DOES-IT-RUN/CRITICAL when the ledger's stage SHAPE is broken.
 
@@ -596,9 +603,14 @@ def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | l
         last = records[-1]
         if last.get("stage") == "OUTPUT" and last.get("cancelled"):
             return []
-    stages = [r.get("stage") for r in records]
-    stages = [s for s in stages if isinstance(s, str) and s != "ROLLBACK"]
-    deduped = [s for i, s in enumerate(stages) if i == 0 or s != stages[i - 1]]
+    staged = [r for r in records if isinstance(r.get("stage"), str) and r.get("stage") != "ROLLBACK"]
+    # B10: an adjacent repeat collapses (a crash-resume re-records one stage) -- EXCEPT two
+    # VERIFIED records that name different reviewed diffs (``diff_sha256``, written by
+    # ``RunLedger.transition``): that is a pass whose REFINE and CODED were skipped, and it
+    # must stay a VERIFIED -> VERIFIED pair the adjacency condition sees.
+    deduped = [r["stage"] for i, r in enumerate(staged)
+               if i == 0 or r["stage"] != staged[i - 1]["stage"]
+               or _distinct_verified(staged[i - 1], r)]
 
     last_coded = max((i for i, s in enumerate(deduped) if s == "CODED"), default=-1)
     last_verified = max((i for i, s in enumerate(deduped) if s == "VERIFIED"), default=-1)

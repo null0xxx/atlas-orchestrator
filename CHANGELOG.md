@@ -18,11 +18,19 @@ ledger was illegal.
   the gate cannot skip recording it, and the evidence is current by construction, so the separate
   VERIFIED carrier heredoc, its pass stamp on `.atlas/<run_id>/gate_results.json` and
   `checkpoint.carrier_status` are retired.
-- `RunLedger.transition` (permissive `ctxstore.advance`): VERIFIED while the current stage is
-  VERIFIED — Step 4+5 re-run in the same pass after a sanctioned critic re-dispatch — appends no
-  ledger line (the raw ledger stays legal), applies its `updates`, and records a `stage_repeat`
-  event with the verdict. A VERIFIED after `REFINE → CODED` is a new pass and appends as always;
-  the strict path still refuses the self-loop.
+- Every VERIFIED carries an identity on its `log.jsonl` line and in state (`verified_identity`):
+  the refine pass and the sha256 of `.atlas/<run_id>/diff.patch`. `RunLedger.transition`
+  (permissive `ctxstore.advance`) treats a VERIFIED as a same-pass REPEAT only when the current
+  stage is VERIFIED and both match — Step 4+5 re-run after a sanctioned critic re-dispatch. A
+  repeat appends no line (the raw ledger stays legal; the line keeps the first run's verdict),
+  applies its `updates`, records a `stage_repeat` event with the re-run's verdict, and, when that
+  verdict is not `OK`, drops the green VERIFIED checkpoint it superseded (an earlier pass's green
+  ref is kept). A VERIFIED over a new diff without `REFINE → CODED` appends, and
+  `floorsynth.stale_verdict_defects` no longer collapses two adjacent VERIFIED records naming
+  different diffs, so a hidden refine pass is a blocking `stale-verdict` instead of a green. The
+  strict path still refuses the self-loop.
+- `atlas-resume`: a run resumed after a red Step 4+5 whose merged critic holds orchestrator
+  defects (`critic-missing:*`, `critic-stale:*`, …) re-runs that remediation before REFINE?.
 - The REFINE block refuses with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded
   stage is VERIFIED, so REFINE can never be recorded straight after CODED.
 - `tests/test_verified_in_step45.py` executes the rendered Step 4+5 and REFINE heredocs of every host.

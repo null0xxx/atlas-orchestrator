@@ -195,6 +195,46 @@ class _PerHost:
         self.assert_legal()
         self.assertIn("VERIFIED", self.state().get("checkpoints") or {})
 
+    def test_a_hidden_pass_is_visible_and_never_green(self) -> None:
+        """The reviewer's shape: red pass 0, the root skips REFINE and CODED, re-runs the
+        coder and the gate. Killed by: absorbing a new diff as a same-pass repeat (the
+        ledger would stay legal and the run would print green with no pass counted)."""
+        from scripts import verdict
+        self.critics(green=False)
+        self.step45()
+        self.code("v2\n")                  # a new tree, fresh evidence, green critics
+        self.step45()
+        self.assertEqual(self.stages().count("VERIFIED"), 2)
+        recs = self.records()
+        self.assertTrue(floorsynth.stale_verdict_defects(recs))
+        self.assertEqual(ctxstore.get_refine_passes(self.base, "sess"), 0)
+
+    def test_a_green_then_red_rerun_drops_the_checkpoint_and_ends_unverified(self) -> None:
+        """Killed by: a red same-pass repeat that keeps the green checkpoint."""
+        from scripts import verdict
+        self.step45()
+        self.assertIn("VERIFIED", self.state()["checkpoints"])
+        self.critics(green=False)          # a re-dispatched critic found a defect
+        self.step45()
+        self.assertEqual(self.stages().count("VERIFIED"), 1)
+        self.assertNotIn("VERIFIED", self.state().get("checkpoints") or {})
+        merged = ctxstore.read_artifact(self.base, "sess", "merged_critic.json")
+        self.assertEqual(verdict.final_status(merged, False), "UNVERIFIED")
+        rep = [json.loads(x) for x in pathlib.Path(ctxstore.run_dir(self.base, "sess"),
+                                                   "hooks.jsonl").read_text().splitlines()]
+        self.assertEqual([e["payload"].get("verdict") for e in rep if e["kind"] == "stage_repeat"],
+                         ["UNVERIFIED"])
+
+    def test_no_ref_possible_still_records_a_green_verified(self) -> None:
+        """A review_root git cannot snapshot: VERIFIED is recorded OK, with no checkpoint.
+        Killed by: making the advance depend on the checkpoint (the f89a1aa shape)."""
+        ctxstore.write_artifact(self.base, "sess", "review_root",
+                                str(pathlib.Path(self._tmp.name) / "gone"))
+        self.step45()
+        self.assertEqual(self.records()[-1]["stage"], "VERIFIED")
+        self.assertEqual(self.records()[-1]["verdict"], "OK")
+        self.assertNotIn("checkpoints", self.state())
+
     def test_refine_right_after_coded_is_refused_and_writes_nothing(self) -> None:
         """Killed by: a REFINE block that records REFINE without a VERIFIED before it."""
         before = self.bytes_of_run()
@@ -276,6 +316,29 @@ class TestStep45WithoutAGitIdentity(_Run):
                                                   verdict="OK"))
         sha = self.state()["checkpoints"]["VERIFIED"]
         self.assertEqual(_git(self.repo, "cat-file", "-t", sha).strip(), "commit")
+
+
+class TestCommittedResumeText(unittest.TestCase):
+    """Since Step 4+5 records VERIFIED, a crash between a red Step 4+5 and its sanctioned
+    re-dispatch resumes AFTER VERIFIED. The resume skill must send the root back to that
+    remediation before REFINE?. Killed by: dropping the instruction from any render."""
+
+    RESUMES = [_ROOT / "references" / "host-sources" / "skills" / "atlas-resume.md.tmpl",
+               _ROOT / "skills" / "atlas-resume" / "SKILL.md",
+               _ROOT / "runtimes" / "codex" / "skill" / "atlas-resume" / "SKILL.md",
+               _ROOT / "runtimes" / "opencode" / "skill" / "atlas-resume" / "SKILL.md"]
+
+    def test_every_resume_render_sends_orchestrator_defects_back_to_step45(self) -> None:
+        dist = sorted((_ROOT / "dist" / "antigravity" / "skills" / "atlas-resume").rglob("*.md"))
+        texts = {str(p.relative_to(_ROOT)): p.read_text(encoding="utf-8") for p in self.RESUMES}
+        texts["dist/antigravity/skills/atlas-resume"] = "\n".join(
+            p.read_text(encoding="utf-8") for p in dist)
+        for name, text in texts.items():
+            with self.subTest(render=name):
+                flat = " ".join(re.sub(r"\n\s*>", "\n", text).split())   # blockquote-aware
+                self.assertIn("floorsynth.ORCHESTRATOR_DEFECT_IDS", flat)
+                self.assertIn("re-run the Step 4+5 remediation", flat)
+                self.assertIn("before REFINE?", flat)
 
 
 class TestCommittedSkillShape(unittest.TestCase):
