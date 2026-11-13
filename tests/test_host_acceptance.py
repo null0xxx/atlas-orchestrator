@@ -362,5 +362,183 @@ class TestOwnerVmAndRecords(unittest.TestCase):
             self.assertIn("OWNER-VM", (out / "matrix.md").read_text())
 
 
+FULL = "8" * 40
+OTHER = "6" * 40
+
+
+def _install(host: str, commit: str = FULL) -> dict:
+    return ha.build_record(host, commit, "b" * 40, {}, ha.owner_vm_checks(host))
+
+
+def _owner_vm(host: str, commit: str = FULL, statuses: dict | None = None) -> dict:
+    statuses = statuses or {}
+    criteria = {crit: {"status": statuses.get(crit, "PASS"), "reason": "r-%s" % crit,
+                       "checks": ["%s/%s" % (host, crit)]} for crit, _ in ha.FIXTURES}
+    return {"schema": 1, "kind": "b10-owner-vm-fixtures", "host": host, "atlas_commit": commit,
+            "criteria": criteria, "checks": []}
+
+
+class TestOwnerVmFixtureRows(unittest.TestCase):
+    """#49: fixture rows come from owner-VM records of the SAME Atlas commit, or stay OWNER-VM."""
+
+    def _tree(self, d: str, install: dict, owner: dict) -> pathlib.Path:
+        out = pathlib.Path(d)
+        for host, rec in install.items():
+            (out / ("%s.json" % host)).write_text(json.dumps(rec))
+        for (short, host), rec in owner.items():
+            path = out / "owner-vm" / short / ("%s.json" % host)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(rec if isinstance(rec, str) else json.dumps(rec))
+        return out
+
+    def _matrix(self, install: dict, owner: dict) -> str:
+        with tempfile.TemporaryDirectory() as d:
+            out = self._tree(d, install, owner)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ha.main(["matrix", "--out", str(out)]), 0)
+            return (out / "matrix.md").read_text()
+
+    @staticmethod
+    def _row(text: str, title: str) -> str:
+        return next(line for line in text.splitlines() if line.startswith("| %s |" % title))
+
+    def test_matching_sha_fills_and_links_cells(self):
+        # killed by: render ignoring owner_vm (cells stay [OWNER-VM](codex.json)).
+        text = self._matrix({"codex": _install("codex")}, {("8888888", "codex"): _owner_vm("codex")})
+        row = self._row(text, "one successful scoped task")
+        self.assertIn("[PASS](owner-vm/8888888/codex.json)", row)
+        self.assertNotIn("OWNER-VM", row)
+
+    def test_status_values_carried_exactly(self):
+        # killed by: mapping any non-PASS owner-VM status to OWNER-VM / combine()-ing it away.
+        rec = _owner_vm("codex", statuses={"fixture-failing-check": "FAIL",
+                                           "fixture-unavailable-capability": "NOT_RUN"})
+        text = self._matrix({"codex": _install("codex")}, {("8888888", "codex"): rec})
+        self.assertIn("[FAIL](owner-vm/8888888/codex.json)", self._row(text, "one failing check"))
+        self.assertIn("[NOT_RUN](owner-vm/8888888/codex.json)",
+                      self._row(text, "one unavailable-capability case"))
+        self.assertIn("[PASS](owner-vm/8888888/codex.json)",
+                      self._row(text, "one interrupted-then-resumed run"))
+        # the record's own reason for a non-PASS fixture reaches the reasons section
+        self.assertIn("r-fixture-failing-check", text)
+        self.assertIn("r-fixture-unavailable-capability", text)
+
+    def test_missing_record_stays_owner_vm_with_reason(self):
+        # killed by: dropping the "no owner-VM record at <sha>" reason.
+        text = self._matrix({"codex": _install("codex"), "opencode": _install("opencode")},
+                            {("8888888", "codex"): _owner_vm("codex")})
+        self.assertIn("[OWNER-VM](opencode.json)", self._row(text, "one successful scoped task"))
+        self.assertIn("no owner-VM record at 8888888", text)
+
+    def test_record_for_another_sha_is_never_used(self):
+        # A record under another commit's directory is not looked at; a record whose
+        # atlas_commit differs is ignored even under the matching directory (fail-closed).
+        # killed by: picking the newest/any owner-vm dir, or trusting the dir name alone.
+        text = self._matrix({"codex": _install("codex"), "opencode": _install("opencode")},
+                            {("6666666", "codex"): _owner_vm("codex", OTHER),
+                             ("8888888", "opencode"): _owner_vm("opencode", OTHER)})
+        self.assertNotIn("owner-vm/6666666", text)
+        self.assertNotIn("](owner-vm/8888888/opencode.json)", self._row(text, "one failing check"))
+        self.assertIn("[OWNER-VM](codex.json)", self._row(text, "one failing check"))
+        self.assertIn("[OWNER-VM](opencode.json)", self._row(text, "one failing check"))
+        self.assertIn("no owner-VM record at 8888888", text)
+        self.assertIn("names Atlas commit %s, not %s" % (OTHER, FULL), text)
+
+    def test_wrong_host_or_kind_or_bad_json_is_ignored(self):
+        # killed by: dropping the host / kind checks or crashing on a corrupt record.
+        wrong_host = _owner_vm("codex")
+        wrong_host["host"] = "opencode"
+        wrong_kind = dict(_owner_vm("opencode"), kind="b10-install-lifecycle")
+        text = self._matrix({h: _install(h) for h in ("codex", "opencode", "antigravity")},
+                            {("8888888", "codex"): wrong_host, ("8888888", "opencode"): wrong_kind,
+                             ("8888888", "antigravity"): "{not json"})
+        row = self._row(text, "one successful scoped task")
+        self.assertEqual(row.count("[OWNER-VM]"), 3)
+        self.assertNotIn("owner-vm/8888888", row)
+
+    def test_unknown_status_is_not_carried(self):
+        # killed by: copying an arbitrary status string into a cell.
+        rec = _owner_vm("codex", statuses={"fixture-scoped-task": "GREEN"})
+        text = self._matrix({"codex": _install("codex")}, {("8888888", "codex"): rec})
+        self.assertNotIn("GREEN](", text)
+        self.assertIn("[OWNER-VM](codex.json)", self._row(text, "one successful scoped task"))
+
+    def test_same_sha_statement(self):
+        # killed by: a same-SHA verdict that ignores the fixture rows.
+        hosts = list(ha.HOSTS)
+        all_owner = {("8888888", h): _owner_vm(h) for h in hosts}
+        text = self._matrix({h: _install(h) for h in hosts}, all_owner)
+        self.assertIn("All four host rows use one Atlas SHA (#49): **yes**", text)
+        del all_owner[("8888888", "opencode")]
+        text = self._matrix({h: _install(h) for h in hosts}, all_owner)
+        self.assertIn("All four host rows use one Atlas SHA (#49): **no**", text)
+        self.assertIn("OpenCode", text.split("one Atlas SHA (#49)")[1].split("\n\n")[0])
+        # fewer than four hosts can never be "yes"
+        text = self._matrix({"codex": _install("codex")}, {("8888888", "codex"): _owner_vm("codex")})
+        self.assertIn("All four host rows use one Atlas SHA (#49): **no**", text)
+
+    def test_deterministic(self):
+        # killed by: rendering hosts in input-dict order (``hosts = list(records)``) instead of
+        # HOSTS order, or embedding a timestamp. main() loads in HOSTS order, so the reversed
+        # input must go to render_matrix directly.
+        hosts = list(ha.HOSTS)
+        install = {h: _install(h) for h in hosts}
+        owner = {("8888888", "codex"): _owner_vm("codex", statuses={"fixture-failing-check": "FAIL"})}
+        owner_arg = {"codex": ("owner-vm/8888888/codex.json", json.dumps(owner[("8888888", "codex")]))}
+        forward = ha.render_matrix(install, owner_arg)
+        self.assertEqual(ha.render_matrix(dict(reversed(list(install.items()))), owner_arg), forward)
+        self.assertEqual(self._matrix(install, owner), forward)
+
+    def test_reasons_section_order_ignores_record_key_order(self):
+        # killed by: iterating records[h]["criteria"].items() unsorted in the reasons section.
+        rec = ha.build_record("codex", FULL, "b" * 40, {}, [
+            ha.make_check("codex/upgrade", "codex", "upgrade", "FAIL", "u-bad"),
+            ha.make_check("codex/clean-install", "codex", "clean-install", "FAIL", "c-bad")]
+            + ha.owner_vm_checks("codex"))
+        rec["criteria"] = dict(reversed(list(rec["criteria"].items())))
+        text = ha.render_matrix({"codex": rec})
+        self.assertLess(text.index("c-bad"), text.index("u-bad"))
+
+    def test_owner_vm_status_in_owner_vm_record_is_not_usable(self):
+        # An owner-VM record exists to replace OWNER-VM; carrying OWNER-VM itself must not count
+        # as filled (it would let the matrix print "yes").
+        # killed by: accepting any of STATUSES instead of PASS/FAIL/NOT_RUN only.
+        hosts = list(ha.HOSTS)
+        owner = {("8888888", h): _owner_vm(h) for h in hosts}
+        owner[("8888888", "codex")] = _owner_vm("codex", statuses={"fixture-scoped-task": "OWNER-VM"})
+        text = self._matrix({h: _install(h) for h in hosts}, owner)
+        self.assertIn("All four host rows use one Atlas SHA (#49): **no**", text)
+        self.assertNotIn("](owner-vm/8888888/codex.json)", text)
+        self.assertIn("has no valid status for fixture-scoped-task", text)
+
+    def test_mixed_install_commits_exit_2_without_writing(self):
+        # killed by: letting the ValueError escape main(), or writing matrix.md before rendering.
+        with tempfile.TemporaryDirectory() as d:
+            out = self._tree(d, {"codex": _install("codex"), "opencode": _install("opencode", OTHER)}, {})
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(ha.main(["matrix", "--out", str(out)]), 2)
+            self.assertFalse((out / "matrix.md").exists())
+            self.assertFalse((out / "matrix.md.tmp").exists())
+            self.assertIn("different Atlas commits", err.getvalue())
+
+
+class TestCommittedMatrix(unittest.TestCase):
+    """The committed matrix is exactly what the generator writes from the committed records."""
+
+    def test_b11_report_hash_matches_committed_record(self):
+        # killed by: editing summary.json (or the report's hash) without updating the other.
+        root = pathlib.Path(ha.ROOT) / "references"
+        digest = hashlib.sha256((root / "host-evidence" / "b11" / "summary.json").read_bytes()).hexdigest()
+        self.assertIn("sha256 `%s`" % digest, (root / "b11-controlled-evaluation.md").read_text())
+
+    def test_committed_matrix_is_regenerated(self):
+        out = pathlib.Path(ha.ROOT) / "references" / "host-evidence" / "acceptance"
+        records = {h: json.loads((out / ("%s.json" % h)).read_text()) for h in ha.HOSTS}
+        commit = records["codex"]["atlas_commit"]
+        self.assertEqual((out / "matrix.md").read_text(),
+                         ha.render_matrix(records, ha.load_owner_vm(out, commit)))
+
+
 if __name__ == "__main__":
     unittest.main()

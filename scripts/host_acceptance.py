@@ -24,7 +24,10 @@ CLIs but without a single agent or model turn:
    set byte-identical and the v4.10.0 Atlas inventory back.
 
 The four fixture scenarios (scoped task, failing check, unavailable capability,
-interrupted-then-resumed run) need agent runs: they are recorded ``OWNER-VM``, never PASS.
+interrupted-then-resumed run) need agent runs: this harness records them ``OWNER-VM``, never
+PASS. ``matrix`` fills those rows from the owner-VM fixture records of the SAME Atlas commit
+(``owner-vm/<short sha>/<host>.json``, written by the live kit); a record for any other commit
+is never used, and a host without one stays ``OWNER-VM`` with the reason named.
 
 GUARDS (each pinned by ``tests/test_host_acceptance.py`` and killed by a mutation):
 
@@ -51,6 +54,7 @@ CLI::
     host_acceptance.py run --out DIR --tool claude=PATH --tool codex=PATH \\
         --tool opencode=PATH --tool agy=PATH [--hosts ...] [--candidate REV] [--work DIR]
     host_acceptance.py matrix --out DIR      # regenerate matrix.md from DIR/<host>.json
+                                             # + DIR/owner-vm/<short sha>/<host>.json
 
 Stdlib only. Exit codes: 0 records written, 2 usage or setup failure.
 """
@@ -1317,28 +1321,114 @@ def build_record(host: str, atlas_commit: str, baseline_commit: str, tools: dict
             "criteria": criteria, "checks": sorted(checks, key=lambda c: c["id"])}
 
 
-def render_matrix(records: dict[str, dict]) -> str:
+OWNER_VM_DIR = "owner-vm"
+OWNER_VM_KIND = "b10-owner-vm-fixtures"
+#: The only statuses an owner-VM record may carry: it exists to REPLACE the OWNER-VM placeholder.
+OWNER_VM_RECORD_STATUSES = ("PASS", "FAIL", "NOT_RUN")
+SHORT_SHA = 7
+
+
+def owner_vm_path(commit: str, host: str) -> str:
+    """The ONE place an owner-VM fixture record for ``commit`` may live, relative to the matrix."""
+    return "%s/%s/%s.json" % (OWNER_VM_DIR, commit[:SHORT_SHA], host)
+
+
+def load_owner_vm(out: pathlib.Path, commit: str) -> dict[str, tuple[str, str]]:
+    """host -> (relative path, raw text) for each owner-VM record at ``commit``'s own path.
+
+    Only ``owner-vm/<short commit>/<host>.json`` is read: a record under any other commit's
+    directory is never looked at (#49 same-SHA). Contents are judged by :func:`judge_owner_vm`.
+    """
+    found = {}
+    for host in HOSTS:
+        rel = owner_vm_path(commit, host)
+        if (out / rel).is_file():
+            found[host] = (rel, (out / rel).read_text(encoding="utf-8"))
+    return found
+
+
+def judge_owner_vm(host: str, commit: str, rel: str | None, raw: str | None) -> tuple[dict | None, str]:
+    """(usable criteria or None, why). Fail-closed: a record is used only if it is valid JSON of
+    kind :data:`OWNER_VM_KIND`, names this ``host``, names EXACTLY this full ``commit`` and gives
+    every fixture a status from :data:`OWNER_VM_RECORD_STATUSES` (never OWNER-VM itself); anything
+    else leaves the host's rows OWNER-VM."""
+    short = commit[:SHORT_SHA]
+    if raw is None:
+        return None, "no owner-VM record at %s" % short
+    try:
+        rec = json.loads(raw)
+    except ValueError:
+        return None, "owner-VM record %s is not valid JSON" % rel
+    if not isinstance(rec, dict) or rec.get("kind") != OWNER_VM_KIND:
+        return None, "owner-VM record %s is not of kind %s" % (rel, OWNER_VM_KIND)
+    if rec.get("host") != host:
+        return None, "owner-VM record %s names host %r, not %r" % (rel, rec.get("host"), host)
+    if rec.get("atlas_commit") != commit:
+        return None, ("owner-VM record %s names Atlas commit %s, not %s; no owner-VM record at %s"
+                      % (rel, rec.get("atlas_commit"), commit, short))
+    criteria = rec.get("criteria") if isinstance(rec.get("criteria"), dict) else {}
+    used = {}
+    for crit, _ in FIXTURES:
+        entry = criteria.get(crit)
+        if not isinstance(entry, dict) or entry.get("status") not in OWNER_VM_RECORD_STATUSES:
+            return None, "owner-VM record %s has no valid status for %s" % (rel, crit)
+        used[crit] = {"status": entry["status"], "reason": str(entry.get("reason") or "")}
+    return used, "owner-VM record %s at %s" % (rel, commit)
+
+
+def render_matrix(records: dict[str, dict], owner_vm: dict[str, tuple[str, str]] | None = None) -> str:
+    """Render matrix.md. Install-lifecycle rows come from ``records``; the four fixture rows come
+    from ``owner_vm`` (see :func:`load_owner_vm`) when :func:`judge_owner_vm` accepts the host's
+    record for the SAME commit, otherwise they stay the install record's OWNER-VM placeholder."""
     commits = {r["atlas_commit"] for r in records.values()}
     if len(commits) != 1:
         raise ValueError("records name different Atlas commits: %s" % sorted(commits))
     commit = commits.pop()
+    short = commit[:SHORT_SHA]
+    owner_vm = owner_vm or {}
     hosts = [h for h in HOSTS if h in records]
     titles = dict(CRITERIA + FIXTURES)
+    fixtures = {c for c, _ in FIXTURES}
+    judged = {}
+    for h in hosts:
+        rel, raw = owner_vm.get(h, (None, None))
+        used, why = judge_owner_vm(h, commit, rel, raw)
+        judged[h] = (used, rel if used is not None else None, why)
+    pending = [h for h in HOSTS if h not in records or judged[h][0] is None]
+    one_sha = "yes" if not pending else "no"
     lines = ["# B10 install-lifecycle acceptance matrix", "",
              "Atlas commit `%s` (baseline `%s`). Generated by `scripts/host_acceptance.py matrix` from "
-             "the per-host records in this directory; each cell links to its record. OWNER-VM cells "
-             "need agent runs, see [the owner VM run plan](owner-vm-runs.md)." % (commit, BASELINE_TAG), "",
+             "the per-host records in this directory; each cell links to its record. Fixture rows come "
+             "from the owner-VM record of the same commit (`owner-vm/%s/<host>.json`) when one exists; "
+             "a record for any other commit is never used. OWNER-VM cells need agent runs, see "
+             "[the owner VM run plan](owner-vm-runs.md)." % (commit, BASELINE_TAG, short), "",
+             "All four host rows use one Atlas SHA (#49): **%s**. %s" % (
+                 one_sha, "Every row of every host is at `%s`." % short if not pending else
+                 "Install-lifecycle rows are at `%s`; fixture rows not yet at `%s`: %s." % (
+                     short, short, ", ".join(DISPLAY[h] for h in pending))), "",
              "| Criterion | " + " | ".join(DISPLAY[h] for h in hosts) + " |",
              "| --- | " + " | ".join("---" for _ in hosts) + " |"]
     for crit in [c for c, _ in CRITERIA + FIXTURES]:
         cells = []
         for h in hosts:
+            used, rel, _ = judged[h]
+            if crit in fixtures and used is not None:
+                cells.append("[%s](%s)" % (used[crit]["status"], rel))
+                continue
             entry = records[h]["criteria"].get(crit)
             cells.append("n/a" if entry is None else "[%s](%s.json)" % (entry["status"], h))
         lines.append("| %s | %s |" % (titles[crit], " | ".join(cells)))
+    lines += ["", "## Fixture-row sources", ""]
+    for h in hosts:
+        used, _, why = judged[h]
+        lines.append("- **%s**: %s" % (DISPLAY[h], why if used is not None else "OWNER-VM: " + why))
     lines += ["", "## Reasons for cells that are not PASS", ""]
     for h in hosts:
-        for crit, entry in records[h]["criteria"].items():
+        used = judged[h][0]
+        merged = dict(records[h]["criteria"])
+        if used is not None:
+            merged.update(used)
+        for crit, entry in sorted(merged.items()):
             if entry["status"] not in ("PASS", "OWNER-VM"):
                 lines.append("- **%s / %s** (%s): %s" % (DISPLAY[h], crit, entry["status"],
                                                         entry["reason"].replace("|", "/")))
@@ -1424,7 +1514,16 @@ def matrix(out: pathlib.Path) -> int:
     if not records:
         sys.stderr.write("host_acceptance: no records in %s\n" % out)
         return 2
-    (out / "matrix.md").write_text(render_matrix(records), encoding="utf-8")
+    commit = next(iter(records.values()))["atlas_commit"]
+    try:
+        text = render_matrix(records, load_owner_vm(out, commit))
+    except ValueError as exc:
+        sys.stderr.write("host_acceptance: %s\n" % exc)
+        return 2
+    path = out / "matrix.md"
+    tmp = path.with_suffix(".md.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
     sys.stdout.write("host_acceptance: wrote %s\n" % (out / "matrix.md"))
     return 0
 
