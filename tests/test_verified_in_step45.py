@@ -339,6 +339,13 @@ class TestCommittedResumeText(unittest.TestCase):
                 self.assertIn("floorsynth.ORCHESTRATOR_DEFECT_IDS", flat)
                 self.assertIn("re-run the Step 4+5 remediation", flat)
                 self.assertIn("before REFINE?", flat)
+                # "last recorded" means the LOG; a log/state disagreement is named.
+                self.assertIn("last record in `.atlas/<run_id>/log.jsonl`", flat)
+                self.assertIn("log and state disagree", flat)
+                # evidence-incomplete has no critic to re-dispatch, and the one sanctioned
+                # retry may already be spent.
+                self.assertIn("`evidence-incomplete` has no critic to re-dispatch", flat)
+                self.assertIn("retry was already spent", flat)
 
 
 class TestCommittedSkillShape(unittest.TestCase):

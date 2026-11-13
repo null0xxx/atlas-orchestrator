@@ -774,8 +774,11 @@ class RunLedger:
         transition passes (frozen fields included), applies its ``updates`` to state, and
         records a ``stage_repeat`` hooks.jsonl event carrying its ``**telemetry`` (the
         verdict). A repeat whose verdict is not ``OK`` drops ``checkpoints.VERIFIED`` when
-        that ref is the one this identity carried (only a passing VERIFIED is a green
-        checkpoint); an earlier pass's green ref is kept. Anything else -- a new diff in
+        this identity carried one (only a passing VERIFIED is a green checkpoint); an
+        earlier pass's green ref is kept. One more repeat: when state LAGS the log (a
+        kill after the log line, before state.json -- the log's LAST record is a
+        VERIFIED of this pass while state does not read VERIFIED), the VERIFIED is the
+        repeat of that logged record whatever its diff: no new line, state aligned. Anything else -- a new diff in
         the same pass (a pass whose REFINE and CODED were skipped), or a new pass --
         APPENDS, so a hidden pass shows as an illegal pair the floor folds.
         """
@@ -790,6 +793,23 @@ class RunLedger:
         repeat = (not enforce_fsm and identity is not None
                   and current_state == VERIFIED_STAGE
                   and {k: prev_identity.get(k) for k in identity} == identity)
+        # The crash window: ``transition`` appends the log line BEFORE it writes state, so
+        # a kill in between leaves the LOG at VERIFIED while state still reads CODED. The
+        # log is authoritative: when its LAST record is a VERIFIED of this very pass, the
+        # resumed VERIFIED is the repeat of THAT record -- no second line; state is
+        # aligned below -- even though the re-captured diff may differ (build leftovers).
+        lagging = False
+        if not repeat and not enforce_fsm and identity is not None \
+                and current_state != VERIFIED_STAGE:
+            last = None
+            for last in cls._iter_log_records(base, run_id):
+                pass
+            if isinstance(last, dict) and last.get("stage") == VERIFIED_STAGE \
+                    and last.get("refine_pass") == identity["refine_pass"]:
+                repeat = lagging = True
+                # The lost state write never recorded a checkpoint for that record.
+                prev_identity = {"refine_pass": last.get("refine_pass"),
+                                 "diff_sha256": last.get("diff_sha256"), "checkpoint": None}
 
         if (not enforce_fsm and stage in INTENT_CAPTURE_STAGES
                 and ((st.get("stages") or {}).get(stage) or {}).get("status") == "done"):
@@ -933,10 +953,13 @@ class RunLedger:
                 if isinstance((framed_updates or {}).get("checkpoints"), dict) else None
             ref = carried
             if repeat and not carried:
+                # A repeat carrying no ref inherits the one its identity recorded; a
+                # non-OK repeat drops it from the map (only a passing VERIFIED is a green
+                # checkpoint) and forgets it.
                 ref = prev_identity.get("checkpoint")
                 if telemetry.get("verdict") != "OK" and ref:
                     cps = st.get("checkpoints")
-                    if isinstance(cps, dict) and cps.get(VERIFIED_STAGE) == ref:
+                    if isinstance(cps, dict):
                         st["checkpoints"] = {k: v for k, v in cps.items() if k != VERIFIED_STAGE}
                     ref = None
             st["verified_identity"] = dict(identity, checkpoint=ref)

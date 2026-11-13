@@ -530,6 +530,34 @@ def _distinct_verified(a: dict, b: dict) -> bool:
             and isinstance(da, str) and isinstance(db, str) and da != db)
 
 
+def _normalized_stages(records: list[dict]) -> list[str]:
+    """The stage sequence :func:`stale_verdict_defects` judges (PURE).
+
+    ``ROLLBACK`` records are dropped and an adjacent repeat collapses, EXCEPT two VERIFIED
+    records that are adjacent in the RAW log and name different reviewed diffs
+    (``diff_sha256``): that is a pass whose REFINE and CODED were skipped (B10), kept as a
+    ``VERIFIED -> VERIFIED`` pair. A ROLLBACK between them separates them -- the
+    re-verification of a restored tree is honest -- and a missing or ``None`` identity
+    (legacy records) never counts as distinct.
+    """
+    out: list[str] = []
+    prev = None
+    rolled_back = False
+    for r in records:
+        stage = r.get("stage")
+        if not isinstance(stage, str):
+            continue
+        if stage == "ROLLBACK":
+            rolled_back = True
+            continue
+        keep = (prev is None or stage != prev.get("stage")
+                or (not rolled_back and _distinct_verified(prev, r)))
+        if keep:
+            out.append(stage)
+        prev, rolled_back = r, False
+    return out
+
+
 def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | list[tuple[str, str]]:
     """One blocking DOES-IT-RUN/CRITICAL when the ledger's stage SHAPE is broken.
 
@@ -566,7 +594,13 @@ def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | l
     contain shapes that are not machine transitions: ``stage == "ROLLBACK"``
     records are dropped (they are ledger markers, not transitions), adjacent
     duplicates are collapsed (``advance`` appends the log line before writing
-    state.json, so a crash-resume re-records one stage — idempotent, benign),
+    state.json, so a crash-resume re-records one stage — idempotent, benign) —
+    with ONE exception (B10, :func:`_normalized_stages`): two VERIFIED records
+    adjacent in the RAW log that name different reviewed diffs (``diff_sha256``)
+    are a pass whose REFINE and CODED were skipped and are kept as a
+    ``VERIFIED -> VERIFIED`` pair for the adjacency condition; a ROLLBACK record
+    between them separates them (re-verifying a restored tree is honest), and a
+    missing or ``None`` identity never counts as distinct —
     and a ledger whose final OUTPUT record carries ``cancelled=True`` is
     skipped outright. **That marker now has TWO producers, not one.** It began
     as the sanctioned pre-CODE cancel; the E-1 unresolvable-baseline abort
@@ -603,14 +637,7 @@ def stale_verdict_defects(log_records, diagnose: bool = False) -> list[dict] | l
         last = records[-1]
         if last.get("stage") == "OUTPUT" and last.get("cancelled"):
             return []
-    staged = [r for r in records if isinstance(r.get("stage"), str) and r.get("stage") != "ROLLBACK"]
-    # B10: an adjacent repeat collapses (a crash-resume re-records one stage) -- EXCEPT two
-    # VERIFIED records that name different reviewed diffs (``diff_sha256``, written by
-    # ``RunLedger.transition``): that is a pass whose REFINE and CODED were skipped, and it
-    # must stay a VERIFIED -> VERIFIED pair the adjacency condition sees.
-    deduped = [r["stage"] for i, r in enumerate(staged)
-               if i == 0 or r["stage"] != staged[i - 1]["stage"]
-               or _distinct_verified(staged[i - 1], r)]
+    deduped = _normalized_stages(records)
 
     last_coded = max((i for i, s in enumerate(deduped) if s == "CODED"), default=-1)
     last_verified = max((i for i, s in enumerate(deduped) if s == "VERIFIED"), default=-1)

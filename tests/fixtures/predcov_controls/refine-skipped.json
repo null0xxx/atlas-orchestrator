@@ -1,5 +1,5 @@
 {
-  "branch_line": 742,
+  "branch_line": 769,
   "branch_source": "if not reasons:",
   "derivation": "B10, the V7 false green: a LOW coder-actionable CORRECTNESS defect blocks neither gate nor final_status, so only the REFINE? rule (floorsynth.refine_required, V7 clause) owes a pass. Both arms carry the SAME merged critic and a legal, complete ledger truncated where the SKILL evaluates it (no OUTPUT record). The firing arm goes VERIFIED -> OUTPUT at 0 passes, so the rule fires; the silent arm took the pass (REFINE, CODED, VERIFIED), so at 1 pass V7's passes < 1 guard is closed and reasons is empty. Neither arm ends in REFINE and both have a VERIFIED, so the not-due early return decides neither.",
   "emitter": "refine-skipped",

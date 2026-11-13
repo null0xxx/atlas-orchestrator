@@ -1240,3 +1240,32 @@ class TestMergeAndValidate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TestStaleVerdictVerifiedDistinctness(unittest.TestCase):
+    """B10: the normalization keeps two RAW-adjacent VERIFIED records naming different
+    diffs (a hidden pass), collapses everything else, and a ROLLBACK between them
+    separates them. Killed by: changing any of the three."""
+
+    PREFIX = [{"stage": s} for s in ("INIT", "INTENT_CAPTURED", "TRIAGED", "GROUNDED", "CODED")]
+
+    def _fold(self, tail):
+        return floorsynth.stale_verdict_defects(self.PREFIX + tail)
+
+    def test_distinct_adjacent_verified_records_fire(self) -> None:
+        self.assertTrue(self._fold([{"stage": "VERIFIED", "diff_sha256": "a"},
+                                    {"stage": "VERIFIED", "diff_sha256": "b"}]))
+
+    def test_legacy_or_none_identities_collapse(self) -> None:
+        for a, b in (({}, {}), ({"diff_sha256": None}, {"diff_sha256": "b"}),
+                     ({"diff_sha256": "a"}, {}), ({"diff_sha256": "a"}, {"diff_sha256": "a"})):
+            with self.subTest(a=a, b=b):
+                self.assertEqual(self._fold([dict(a, stage="VERIFIED"),
+                                             dict(b, stage="VERIFIED")]), [])
+
+    def test_a_rollback_separates_distinct_verified_records(self) -> None:
+        self.assertEqual(self._fold([{"stage": "VERIFIED", "diff_sha256": "b"},
+                                     {"stage": "ROLLBACK", "event": "rollback_intent"},
+                                     {"stage": "ROLLBACK", "event": "rollback_complete"},
+                                     {"stage": "VERIFIED", "diff_sha256": "a"}]), [])

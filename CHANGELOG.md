@@ -28,9 +28,16 @@ ledger was illegal.
   ref is kept). A VERIFIED over a new diff without `REFINE → CODED` appends, and
   `floorsynth.stale_verdict_defects` no longer collapses two adjacent VERIFIED records naming
   different diffs, so a hidden refine pass is a blocking `stale-verdict` instead of a green. The
-  strict path still refuses the self-loop.
-- `atlas-resume`: a run resumed after a red Step 4+5 whose merged critic holds orchestrator
-  defects (`critic-missing:*`, `critic-stale:*`, …) re-runs that remediation before REFINE?.
+  strict path still refuses the self-loop. Two honest shapes stay silent: a kill after the
+  VERIFIED log line and before `.atlas/<run_id>/state.json` (the log's last record is a VERIFIED of this pass
+  while state lags) makes the resumed VERIFIED the repeat of that logged record, whatever its
+  re-captured diff; and a ROLLBACK between two VERIFIED records separates them (re-verifying a
+  restored tree). `scripts/predcov.py` mirrors the new normalization.
+- `atlas-resume`: "last recorded" is the last record in `.atlas/<run_id>/log.jsonl` (trust it when it
+  and `.atlas/<run_id>/state.json` disagree); a run resumed after a red Step 4+5 whose merged critic holds
+  orchestrator defects (`critic-missing:*`, `critic-stale:*`, …) re-runs that remediation before
+  REFINE? (`evidence-incomplete`: re-run VERIFIED from Step 1; a retry already spent: re-run
+  Step 4+5 only and end ⚠️ UNVERIFIED).
 - The REFINE block refuses with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded
   stage is VERIFIED, so REFINE can never be recorded straight after CODED.
 - `tests/test_verified_in_step45.py` executes the rendered Step 4+5 and REFINE heredocs of every host.
