@@ -974,11 +974,24 @@ class TestOwnerVmFixtureRows(unittest.TestCase):
 class TestCommittedMatrix(unittest.TestCase):
     """The committed matrix is exactly what the generator writes from the committed records."""
 
-    def test_b11_report_hash_matches_committed_record(self):
-        # killed by: editing summary.json (or the report's hash) without updating the other.
+    def test_b11_report_hash_matches_committed_records(self):
+        # Each B11 record lives under the short SHA of the new profile it measured; the report
+        # cites every record's hash (482ab76 = final candidate, 86fa525 = superseded).
+        # killed by: editing a summary.json (or the report's hash) without updating the other, or
+        # filing a record under a directory that is not its new profile's commit.
         root = pathlib.Path(ha.ROOT) / "references"
-        digest = hashlib.sha256((root / "host-evidence" / "b11" / "summary.json").read_bytes()).hexdigest()
-        self.assertIn("sha256 `%s`" % digest, (root / "b11-controlled-evaluation.md").read_text())
+        report = (root / "b11-controlled-evaluation.md").read_text()
+        dirs = sorted(p.name for p in (root / "host-evidence" / "b11").iterdir() if p.is_dir())
+        self.assertEqual(dirs, ["482ab76", "86fa525"])
+        for short in dirs:
+            path = root / "host-evidence" / "b11" / short / "summary.json"
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertIn("sha256 `%s`" % digest, report)
+            rec = json.loads(path.read_text())
+            self.assertTrue(rec["provenance"]["profiles"]["new"]["atlas_commit"].startswith(short))
+            self.assertEqual(rec["provenance"]["profiles"]["old"]["atlas_commit"],
+                             "40ddb59231a1d159fb91fe6d2f07c086296fe807")
+        self.assertFalse((root / "host-evidence" / "b11" / "summary.json").exists())
 
     def test_committed_matrix_is_regenerated(self):
         out = pathlib.Path(ha.ROOT) / "references" / "host-evidence" / "acceptance"

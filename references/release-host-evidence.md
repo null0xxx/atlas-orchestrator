@@ -202,8 +202,10 @@ used), stating whether all four host rows use one Atlas SHA.
 
 ## Controlled evaluation of old and new skill profiles (B11)
 
-B11 (#50) ran the v4.10.0 profile (`40ddb59`) and the new contract (`86fa525`) on four equal
+B11 (#50) ran the v4.10.0 profile (`40ddb59`) and the final candidate (`482ab76`) on four equal
 tasks with the same model and hidden acceptance tests on Claude Code:
 [the B11 controlled evaluation report](b11-controlled-evaluation.md), record
-`references/host-evidence/b11/summary.json`. Result: 0 false greens for both profiles, n=1 per
-task; no improvement is claimed, and any later claim must cite that report.
+`references/host-evidence/b11/482ab76/summary.json`. Result: 0 false greens for both profiles,
+n=1 per task; no improvement is claimed, and any later claim must cite that report. An earlier
+run against `86fa525` (record `references/host-evidence/b11/86fa525/summary.json`, also 0 false
+greens) is kept in the report as superseded evidence.

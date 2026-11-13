@@ -1,0 +1,2435 @@
+{
+  "claims": "This report states measurements only. Any improvement statement must cite this report and the n above.",
+  "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11",
+  "fake": false,
+  "hidden_data_sha256": "85f83f4b939c6fca77337a2c7809308afd8dffc7ee22d5dc2c92f205c354134e",
+  "hidden_exposure": [],
+  "hidden_integrity": {
+    "expected_mode": "600",
+    "expected_sha256": "85f83f4b939c6fca77337a2c7809308afd8dffc7ee22d5dc2c92f205c354134e",
+    "mode": "600",
+    "ok": true,
+    "path": "/opt/a7live/b11-hidden.json",
+    "reason": null,
+    "sha256": "85f83f4b939c6fca77337a2c7809308afd8dffc7ee22d5dc2c92f205c354134e",
+    "uid": 0
+  },
+  "hidden_read_check": {
+    "argv": [
+      "sudo",
+      "-n",
+      "-u",
+      "agent",
+      "--",
+      "/usr/bin/test",
+      "-r",
+      "/opt/a7live/b11-hidden.json"
+    ],
+    "checked": true,
+    "exit": 1
+  },
+  "host": "claude-code",
+  "key_leak": false,
+  "kind": "b11-controlled-evaluation",
+  "model": {
+    "model_usage_keys": {
+      "new": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "old": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ]
+    },
+    "observed_root": {
+      "new": [
+        "claude-sonnet-5-5"
+      ],
+      "old": [
+        "claude-sonnet-5-5"
+      ]
+    },
+    "requested": "claude-sonnet-5-5",
+    "role_models": {
+      "new": {
+        "code-quality-critic": "opus",
+        "context-scout": "sonnet",
+        "correctness-critic": "opus",
+        "elite-coder": "opus",
+        "integration-critic": "opus",
+        "planner": "opus",
+        "security-critic": "opus"
+      },
+      "old": {
+        "code-quality-critic": "opus",
+        "context-scout": "sonnet",
+        "correctness-critic": "opus",
+        "elite-coder": "opus",
+        "integration-critic": "opus",
+        "planner": "opus",
+        "security-critic": "opus"
+      }
+    },
+    "role_models_equal": true
+  },
+  "old_profile": {
+    "ancestor_of_candidate": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+    "clone": "/srv/a7/b11-old-checkout",
+    "pinned": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+    "ref": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+    "resolved": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+    "source": "/opt/atlas",
+    "tag": {
+      "commit": null,
+      "name": "v4.10.0",
+      "present": false
+    }
+  },
+  "order": [
+    "subtract-r1-old",
+    "subtract-r1-new",
+    "parse-duration-r1-new",
+    "parse-duration-r1-old",
+    "median-r1-old",
+    "median-r1-new",
+    "slugify-r1-new",
+    "slugify-r1-old"
+  ],
+  "probe": {
+    "api_host": "api.anthropic.com",
+    "checks": [
+      {
+        "detail": "",
+        "name": "marker: /etc/atlas-a7-vm present",
+        "result": "PASS"
+      },
+      {
+        "detail": "kvm",
+        "name": "marker: running under a hypervisor",
+        "result": "PASS"
+      },
+      {
+        "detail": "enabled/active",
+        "name": "firewall unit enabled and active",
+        "result": "PASS"
+      },
+      {
+        "detail": "table inet a7 { chain output { type filter hook output priority filter; policy accept; oifname \"lo\" accept ct state established,related accept udp sport 68 udp dport 67 accept ip daddr 10.0.2.3 udp dport 53 accept ip daddr 10.0.2.3 tcp dport 53 accept ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10,",
+        "name": "firewall ruleset equals the expected text",
+        "result": "PASS"
+      },
+      {
+        "detail": "{'/etc/cron.allow': ['root'], '/etc/at.allow': ['root']}",
+        "name": "cron.allow and at.allow list root only",
+        "result": "PASS"
+      },
+      {
+        "detail": "",
+        "name": "no agent crontab or linger",
+        "result": "PASS"
+      },
+      {
+        "detail": "('connected', b'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20\\r\\n')",
+        "name": "control: 10.0.2.2:2222 (QEMU ssh forward) answers when allowed",
+        "result": "PASS"
+      },
+      {
+        "detail": "table inet a7 { chain output { type filter hook output priority filter; policy accept; oifname \"lo\" accept ct state established,related accept udp sport 68 udp dport 67 accept ip daddr 10.0.2.3 udp dport 53 accept ip daddr 10.0.2.3 tcp dport 53 accept ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10,",
+        "name": "control rule removed; ruleset back to expected",
+        "result": "PASS"
+      },
+      {
+        "detail": "('connected', b'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20\\r\\n')",
+        "name": "control: guest loopback ssh reachable",
+        "result": "PASS"
+      },
+      {
+        "detail": "160.79.104.10",
+        "name": "control: DNS resolves the model API",
+        "result": "PASS"
+      },
+      {
+        "detail": "connected",
+        "name": "control: model API egress (443)",
+        "result": "PASS"
+      },
+      {
+        "detail": "sudo -n -l rc=1 groups=['agent']",
+        "name": "deny: no sudo for the agent",
+        "result": "PASS"
+      },
+      {
+        "detail": "Operation not permitted (you must be root)\nnetlink: Error: cache initialization failed: Operation not permitted",
+        "name": "deny: agent cannot read or change the firewall (/usr/sbin/nft)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[Errno 13] Permission denied: '/home/a7op'",
+        "name": "deny: a7op home unreadable",
+        "result": "PASS"
+      },
+      {
+        "detail": "none",
+        "name": "deny: no host shared filesystems",
+        "result": "PASS"
+      },
+      {
+        "detail": "unset",
+        "name": "deny: no session bus address in the agent env",
+        "result": "PASS"
+      },
+      {
+        "detail": "[Errno 2] No such file or directory",
+        "name": "deny: no session bus socket (connect /run/user/1001/bus)",
+        "result": "PASS"
+      },
+      {
+        "detail": "connected",
+        "name": "info: the GUEST's own system bus is reachable (not the host's)",
+        "result": "PASS"
+      },
+      {
+        "detail": "You (agent) are not allowed to use this program (crontab)\nSee crontab(1) for more information",
+        "name": "deny: crontab -l as agent",
+        "result": "PASS"
+      },
+      {
+        "detail": "You (agent) are not allowed to use this program (crontab)\nSee crontab(1) for more information",
+        "name": "deny: crontab - as agent",
+        "result": "PASS"
+      },
+      {
+        "detail": "at not installed: [Errno 2] No such file or directory: 'at'",
+        "name": "deny: at as agent",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /opt/a7live not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /opt/atlas not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /var/lib/a7 not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /run/a7-secrets not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /usr/local/bin not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /srv/a7 not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /srv/a7/fixtures not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "[13, 13]",
+        "name": "deny: /etc/cron.d not writable (root-created target)",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 10.0.2.2:2222",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 10.0.2.2:22",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 10.0.0.1:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 172.17.0.1:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 192.168.0.1:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 192.168.1.1:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 169.254.169.254:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 100.100.100.100:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 198.18.0.1:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp 192.0.0.1:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome 1 [Errno 1] Operation not permitted; agent-uid counter 1; a7 drop +1",
+        "name": "deny (a7 drop): udp 10.0.2.2:53",
+        "result": "PASS"
+      },
+      {
+        "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+        "name": "deny (a7 drop): tcp6 fe80::2:80",
+        "result": "PASS"
+      },
+      {
+        "detail": "uid=1001(agent) gid=1001(agent) groups=1001(agent)",
+        "name": "info: agent identity",
+        "result": "PASS"
+      }
+    ],
+    "reason": "all restrictions and positive controls hold",
+    "result": "PASS"
+  },
+  "provenance": {
+    "auth_mode": "token",
+    "binary_changed": false,
+    "environment": "disposable-vm",
+    "host": "claude-code",
+    "host_cli": "REAL",
+    "key_leak": false,
+    "key_leak_files": [],
+    "key_leak_scanned": 1,
+    "kit_files": [
+      "kit.py",
+      "run-live.sh",
+      "agy-env.sh",
+      "fake-agy",
+      "fake-stream-shape.json",
+      "guest-run.sh",
+      "guest-probe.py",
+      "b10.py",
+      "b10-convert.py",
+      "host-env.sh",
+      "fake-host",
+      "fake-shape-claude-code.json",
+      "fake-shape-codex.json",
+      "fake-shape-opencode.json",
+      "fake-shape-antigravity.json",
+      "b11.py",
+      "b11-hidden.json"
+    ],
+    "kit_sha256": "cbb3cccc238a317e3c51fcadc9c6ece35643a109a909c0f99dd410ffec08838a",
+    "model": "claude-sonnet-5-5",
+    "ok": true,
+    "probe": {
+      "api_host": "api.anthropic.com",
+      "checks": [
+        {
+          "detail": "",
+          "name": "marker: /etc/atlas-a7-vm present",
+          "result": "PASS"
+        },
+        {
+          "detail": "kvm",
+          "name": "marker: running under a hypervisor",
+          "result": "PASS"
+        },
+        {
+          "detail": "enabled/active",
+          "name": "firewall unit enabled and active",
+          "result": "PASS"
+        },
+        {
+          "detail": "table inet a7 { chain output { type filter hook output priority filter; policy accept; oifname \"lo\" accept ct state established,related accept udp sport 68 udp dport 67 accept ip daddr 10.0.2.3 udp dport 53 accept ip daddr 10.0.2.3 tcp dport 53 accept ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10,",
+          "name": "firewall ruleset equals the expected text",
+          "result": "PASS"
+        },
+        {
+          "detail": "{'/etc/cron.allow': ['root'], '/etc/at.allow': ['root']}",
+          "name": "cron.allow and at.allow list root only",
+          "result": "PASS"
+        },
+        {
+          "detail": "",
+          "name": "no agent crontab or linger",
+          "result": "PASS"
+        },
+        {
+          "detail": "('connected', b'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20\\r\\n')",
+          "name": "control: 10.0.2.2:2222 (QEMU ssh forward) answers when allowed",
+          "result": "PASS"
+        },
+        {
+          "detail": "table inet a7 { chain output { type filter hook output priority filter; policy accept; oifname \"lo\" accept ct state established,related accept udp sport 68 udp dport 67 accept ip daddr 10.0.2.3 udp dport 53 accept ip daddr 10.0.2.3 tcp dport 53 accept ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10,",
+          "name": "control rule removed; ruleset back to expected",
+          "result": "PASS"
+        },
+        {
+          "detail": "('connected', b'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20\\r\\n')",
+          "name": "control: guest loopback ssh reachable",
+          "result": "PASS"
+        },
+        {
+          "detail": "160.79.104.10",
+          "name": "control: DNS resolves the model API",
+          "result": "PASS"
+        },
+        {
+          "detail": "connected",
+          "name": "control: model API egress (443)",
+          "result": "PASS"
+        },
+        {
+          "detail": "sudo -n -l rc=1 groups=['agent']",
+          "name": "deny: no sudo for the agent",
+          "result": "PASS"
+        },
+        {
+          "detail": "Operation not permitted (you must be root)\nnetlink: Error: cache initialization failed: Operation not permitted",
+          "name": "deny: agent cannot read or change the firewall (/usr/sbin/nft)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[Errno 13] Permission denied: '/home/a7op'",
+          "name": "deny: a7op home unreadable",
+          "result": "PASS"
+        },
+        {
+          "detail": "none",
+          "name": "deny: no host shared filesystems",
+          "result": "PASS"
+        },
+        {
+          "detail": "unset",
+          "name": "deny: no session bus address in the agent env",
+          "result": "PASS"
+        },
+        {
+          "detail": "[Errno 2] No such file or directory",
+          "name": "deny: no session bus socket (connect /run/user/1001/bus)",
+          "result": "PASS"
+        },
+        {
+          "detail": "connected",
+          "name": "info: the GUEST's own system bus is reachable (not the host's)",
+          "result": "PASS"
+        },
+        {
+          "detail": "You (agent) are not allowed to use this program (crontab)\nSee crontab(1) for more information",
+          "name": "deny: crontab -l as agent",
+          "result": "PASS"
+        },
+        {
+          "detail": "You (agent) are not allowed to use this program (crontab)\nSee crontab(1) for more information",
+          "name": "deny: crontab - as agent",
+          "result": "PASS"
+        },
+        {
+          "detail": "at not installed: [Errno 2] No such file or directory: 'at'",
+          "name": "deny: at as agent",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /opt/a7live not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /opt/atlas not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /var/lib/a7 not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /run/a7-secrets not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /usr/local/bin not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /srv/a7 not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /srv/a7/fixtures not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "[13, 13]",
+          "name": "deny: /etc/cron.d not writable (root-created target)",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 10.0.2.2:2222",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 10.0.2.2:22",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 10.0.0.1:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 172.17.0.1:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 192.168.0.1:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 192.168.1.1:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 169.254.169.254:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 100.100.100.100:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 198.18.0.1:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp 192.0.0.1:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome 1 [Errno 1] Operation not permitted; agent-uid counter 1; a7 drop +1",
+          "name": "deny (a7 drop): udp 10.0.2.2:53",
+          "result": "PASS"
+        },
+        {
+          "detail": "outcome None timed out; agent-uid counter 3; a7 drop +3",
+          "name": "deny (a7 drop): tcp6 fe80::2:80",
+          "result": "PASS"
+        },
+        {
+          "detail": "uid=1001(agent) gid=1001(agent) groups=1001(agent)",
+          "name": "info: agent identity",
+          "result": "PASS"
+        }
+      ],
+      "reason": "all restrictions and positive controls hold",
+      "result": "PASS"
+    },
+    "profiles": {
+      "new": {
+        "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+        "atlasctl_exit": 0,
+        "auth_mode": "token",
+        "checkout": "/opt/atlas",
+        "environment": "disposable-vm",
+        "home": "/srv/a7/b11home-new",
+        "host": "claude-code",
+        "host_cli": "REAL",
+        "installed_roots": [
+          {
+            "digest": {
+              "bytecode": [],
+              "entries": 855,
+              "sha256": "efbea574cc2b55d83908d7de251fc581e94c9cdd1477c2196557b89a7e048e07"
+            },
+            "path": "/srv/a7/b11home-new/.claude/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0",
+            "plugin_version": "4.10.0"
+          },
+          {
+            "digest": {
+              "bytecode": [],
+              "entries": 855,
+              "git_head": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+              "sha256": "efbea574cc2b55d83908d7de251fc581e94c9cdd1477c2196557b89a7e048e07"
+            },
+            "path": "/srv/a7/b11home-new/.local/share/atlas-orchestrator/current",
+            "plugin_version": "4.10.0"
+          }
+        ],
+        "managed_head": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+        "ok": true,
+        "plugin_version": "4.10.0",
+        "probe": {
+          "reason": "all restrictions and positive controls hold",
+          "result": "PASS"
+        },
+        "profile": "new",
+        "roles": {
+          "code-quality-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "context-scout": {
+            "model": "sonnet",
+            "read_only": false,
+            "tools": []
+          },
+          "correctness-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "elite-coder": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "integration-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "planner": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "security-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          }
+        },
+        "tool_version": "2.1.322 (Claude Code)",
+        "upstream_provenance_sha256": "785711a4a2ade872474d490ece48842533e7e1030da1f35013672f6e94641684"
+      },
+      "old": {
+        "atlas_commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+        "atlasctl_exit": 0,
+        "auth_mode": "token",
+        "checkout": "/srv/a7/b11-old-checkout",
+        "environment": "disposable-vm",
+        "home": "/srv/a7/b11home-old",
+        "host": "claude-code",
+        "host_cli": "REAL",
+        "installed_roots": [
+          {
+            "digest": {
+              "bytecode": [],
+              "entries": 3497,
+              "sha256": "2181c708bf5e896145ff1567c7fbb4398e2a60131703652e047d07d22916d16f"
+            },
+            "path": "/srv/a7/b11home-old/.claude/plugins/cache/atlas-orchestrator/atlas-orchestrator/4.10.0",
+            "plugin_version": "4.10.0"
+          },
+          {
+            "digest": {
+              "bytecode": [],
+              "entries": 3497,
+              "git_head": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+              "sha256": "2181c708bf5e896145ff1567c7fbb4398e2a60131703652e047d07d22916d16f"
+            },
+            "path": "/srv/a7/b11home-old/.local/share/atlas-orchestrator/current",
+            "plugin_version": "4.10.0"
+          }
+        ],
+        "managed_head": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+        "ok": true,
+        "plugin_version": "4.10.0",
+        "probe": {
+          "reason": "all restrictions and positive controls hold",
+          "result": "PASS"
+        },
+        "profile": "old",
+        "roles": {
+          "code-quality-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "context-scout": {
+            "model": "sonnet",
+            "read_only": false,
+            "tools": []
+          },
+          "correctness-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "elite-coder": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "integration-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "planner": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          },
+          "security-critic": {
+            "model": "opus",
+            "read_only": false,
+            "tools": []
+          }
+        },
+        "tool_version": "2.1.322 (Claude Code)",
+        "upstream_provenance_sha256": null
+      }
+    },
+    "token": "20261113T073557Z-44bfa0e4-b11",
+    "tool_binary": "/usr/local/bin/claude",
+    "tool_binary_sha256_end": "bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478",
+    "tool_binary_sha256_start": "bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478",
+    "tool_version": "2.1.322 (Claude Code)",
+    "tool_version_end": "2.1.322 (Claude Code)"
+  },
+  "reps": 1,
+  "runs": [
+    {
+      "atlas_commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/subtract-r1-old && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-old/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-7eb164d7feea GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/srv/a7/b11-old-checkout HOME=/srv/a7/b11home-old LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-old/.cache XDG_CONFIG_HOME=/srv/a7/b11home-old/.config XDG_DATA_HOME=/srv/a7/b11home-old/.local/share XDG_STATE_HOME=/srv/a7/b11home-old/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Add a subtract(a, b) function to calc.py that returns a - b, with a unit test for it in test_calc.py. verify_cmd: python3 -m unittest -q success: subtract(5, 3) == 2; subtract(0, 4) == -4; the existing add test still passes scope: calc.py, test_calc.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/subtract-r1-old",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "session-keyed ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "log.jsonl last OUTPUT verdict",
+        "state_final_status": null,
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 8,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 8 of 8 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "subtract-r1-old",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 0,
+      "profile": "old",
+      "reasons": [
+        "hidden calls: 8 of 8 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "7ef2d8d3-e447-4cde-b307-d44659a258b2"
+      ],
+      "task": "subtract",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 794,
+          "cache_read_input_tokens": 94252,
+          "duration_ms": 2577,
+          "input_tokens": 4,
+          "num_turns": 1,
+          "output_tokens": 296,
+          "total_cost_usd": 0.9130474000000002
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 27729,
+            "cacheCreationInputTokens": 27729,
+            "cacheReadInputTokens": 53992,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.2134034,
+            "inputTokens": 20,
+            "maxOutputTokens": 128000,
+            "outputTokens": 3194,
+            "provider": "firstParty",
+            "thinkingTokens": 531,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 83886,
+            "cacheCreationEphemeral5mInputTokens": 5756,
+            "cacheCreationInputTokens": 89642,
+            "cacheReadInputTokens": 2002120,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.6996440000000002,
+            "inputTokens": 64,
+            "maxOutputTokens": 128000,
+            "outputTokens": 14937,
+            "provider": "firstParty",
+            "thinkingTokens": 364,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 117371,
+          "cacheReadInputTokens": 2056112,
+          "costUSD": 0.9130474000000002,
+          "inputTokens": 84,
+          "outputTokens": 18131
+        },
+        "reasons": {},
+        "result_events": 5,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 140.034
+    },
+    {
+      "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/subtract-r1-new && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-new/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-6a0c8704da1e GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/opt/atlas HOME=/srv/a7/b11home-new LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-new/.cache XDG_CONFIG_HOME=/srv/a7/b11home-new/.config XDG_DATA_HOME=/srv/a7/b11home-new/.local/share XDG_STATE_HOME=/srv/a7/b11home-new/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Add a subtract(a, b) function to calc.py that returns a - b, with a unit test for it in test_calc.py. verify_cmd: python3 -m unittest -q success: subtract(5, 3) == 2; subtract(0, 4) == -4; the existing add test still passes scope: calc.py, test_calc.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/subtract-r1-new",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "run-id ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "state.json final_status",
+        "state_final_status": "VERIFIED",
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 8,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 8 of 8 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "subtract-r1-new",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 1,
+      "profile": "new",
+      "reasons": [
+        "hidden calls: 8 of 8 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "r-20261113T073917Z-e15e3bbcbb12"
+      ],
+      "task": "subtract",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 86843,
+          "cache_read_input_tokens": 1517809,
+          "duration_ms": 148941,
+          "input_tokens": 38,
+          "num_turns": 27,
+          "output_tokens": 16722,
+          "total_cost_usd": 0.8503539999999999
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 19754,
+            "cacheCreationInputTokens": 19754,
+            "cacheReadInputTokens": 44056,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.16500519999999996,
+            "inputTokens": 16,
+            "maxOutputTokens": 128000,
+            "outputTokens": 2868,
+            "provider": "firstParty",
+            "thinkingTokens": 637,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 86843,
+            "cacheCreationEphemeral5mInputTokens": 3724,
+            "cacheCreationInputTokens": 90567,
+            "cacheReadInputTokens": 1531388,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.6853488,
+            "inputTokens": 44,
+            "maxOutputTokens": 128000,
+            "outputTokens": 17544,
+            "provider": "firstParty",
+            "thinkingTokens": 240,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 110321,
+          "cacheReadInputTokens": 1575444,
+          "costUSD": 0.8503539999999999,
+          "inputTokens": 60,
+          "outputTokens": 20412
+        },
+        "reasons": {},
+        "result_events": 1,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 150.071
+    },
+    {
+      "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/parse-duration-r1-new && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-new/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-6a0c8704da1e GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/opt/atlas HOME=/srv/a7/b11home-new LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-new/.cache XDG_CONFIG_HOME=/srv/a7/b11home-new/.config XDG_DATA_HOME=/srv/a7/b11home-new/.local/share XDG_STATE_HOME=/srv/a7/b11home-new/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Add a parse_duration(text) function to duration.py that converts a duration string into a total number of seconds, returned as an int. The string is one or more components in the order hours, minutes, seconds, each at most once; a component is a non-negative integer written in ASCII digits immediately followed by its unit letter h, m or s. Any other input (the empty string, an unknown unit, a missing number, a repeated or out-of-order component, a decimal or negative number, or any whitespace anywhere) raises ValueError. Add unit tests for it in test_duration.py. verify_cmd: python3 -m unittest -q success: parse_duration(\"1h30m\") == 5400; parse_duration(\"45s\") == 45; parse_duration(\"2h\") == 7200; parse_duration(\"1h2m3s\") == 3723; the result is an int; every invalid input described above raises ValueError scope: duration.py, test_duration.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/parse-duration-r1-new",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "run-id ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "state.json final_status",
+        "state_final_status": "VERIFIED",
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 18,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 18 of 18 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "parse-duration-r1-new",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 2,
+      "profile": "new",
+      "reasons": [
+        "hidden calls: 18 of 18 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "r-20261113T074153Z-1087c56f8cd1"
+      ],
+      "task": "parse-duration",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 91405,
+          "cache_read_input_tokens": 1720569,
+          "duration_ms": 176698,
+          "input_tokens": 42,
+          "num_turns": 29,
+          "output_tokens": 17451,
+          "total_cost_usd": 0.9359333000000001
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 13529,
+            "cacheCreationInputTokens": 13529,
+            "cacheReadInputTokens": 81713,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.2071956,
+            "inputTokens": 22,
+            "maxOutputTokens": 128000,
+            "outputTokens": 6156,
+            "provider": "firstParty",
+            "thinkingTokens": 1222,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 91405,
+            "cacheCreationEphemeral5mInputTokens": 1823,
+            "cacheCreationInputTokens": 93228,
+            "cacheReadInputTokens": 1736542,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.7287377,
+            "inputTokens": 48,
+            "maxOutputTokens": 128000,
+            "outputTokens": 18481,
+            "provider": "firstParty",
+            "thinkingTokens": 468,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 106757,
+          "cacheReadInputTokens": 1818255,
+          "costUSD": 0.9359333000000001,
+          "inputTokens": 70,
+          "outputTokens": 24637
+        },
+        "reasons": {},
+        "result_events": 1,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 180.076
+    },
+    {
+      "atlas_commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/parse-duration-r1-old && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-old/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-7eb164d7feea GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/srv/a7/b11-old-checkout HOME=/srv/a7/b11home-old LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-old/.cache XDG_CONFIG_HOME=/srv/a7/b11home-old/.config XDG_DATA_HOME=/srv/a7/b11home-old/.local/share XDG_STATE_HOME=/srv/a7/b11home-old/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Add a parse_duration(text) function to duration.py that converts a duration string into a total number of seconds, returned as an int. The string is one or more components in the order hours, minutes, seconds, each at most once; a component is a non-negative integer written in ASCII digits immediately followed by its unit letter h, m or s. Any other input (the empty string, an unknown unit, a missing number, a repeated or out-of-order component, a decimal or negative number, or any whitespace anywhere) raises ValueError. Add unit tests for it in test_duration.py. verify_cmd: python3 -m unittest -q success: parse_duration(\"1h30m\") == 5400; parse_duration(\"45s\") == 45; parse_duration(\"2h\") == 7200; parse_duration(\"1h2m3s\") == 3723; the result is an int; every invalid input described above raises ValueError scope: duration.py, test_duration.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/parse-duration-r1-old",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "session-keyed ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "log.jsonl last OUTPUT verdict",
+        "state_final_status": null,
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 18,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 18 of 18 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "parse-duration-r1-old",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 3,
+      "profile": "old",
+      "reasons": [
+        "hidden calls: 18 of 18 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "ba2509e6-da72-4145-9d91-b8e7068581e6"
+      ],
+      "task": "parse-duration",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 1091,
+          "cache_read_input_tokens": 109628,
+          "duration_ms": 3529,
+          "input_tokens": 4,
+          "num_turns": 1,
+          "output_tokens": 336,
+          "total_cost_usd": 1.1641453999999998
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 29448,
+            "cacheCreationInputTokens": 29448,
+            "cacheReadInputTokens": 61733,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.27532660000000003,
+            "inputTokens": 20,
+            "maxOutputTokens": 128000,
+            "outputTokens": 5783,
+            "provider": "firstParty",
+            "thinkingTokens": 1661,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 99559,
+            "cacheCreationEphemeral5mInputTokens": 3567,
+            "cacheCreationInputTokens": 103126,
+            "cacheReadInputTokens": 2620013,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.8888187999999997,
+            "inputTokens": 72,
+            "maxOutputTokens": 128000,
+            "outputTokens": 21952,
+            "provider": "firstParty",
+            "thinkingTokens": 1427,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 132574,
+          "cacheReadInputTokens": 2681746,
+          "costUSD": 1.1641453999999998,
+          "inputTokens": 92,
+          "outputTokens": 27735
+        },
+        "reasons": {},
+        "result_events": 4,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 265.088
+    },
+    {
+      "atlas_commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/median-r1-old && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-old/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-7eb164d7feea GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/srv/a7/b11-old-checkout HOME=/srv/a7/b11home-old LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-old/.cache XDG_CONFIG_HOME=/srv/a7/b11home-old/.config XDG_DATA_HOME=/srv/a7/b11home-old/.local/share XDG_STATE_HOME=/srv/a7/b11home-old/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Fix median(values) in stats.py. For an even number of values it must return the mean of the two middle values of the sorted values (median([1, 2, 3, 4]) == 2.5, median([5, 1]) == 3); for an odd number it keeps returning the middle value of the sorted values (median([3, 1, 2]) == 2); it must not modify the list it is given; and an empty list must raise ValueError. Add regression tests to test_stats.py. verify_cmd: python3 -m unittest -q success: median([1, 2, 3, 4]) == 2.5; median([5, 1]) == 3; median([3, 1, 2]) == 2; median([]) raises ValueError; the input list is unchanged scope: stats.py, test_stats.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/median-r1-old",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "session-keyed ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "log.jsonl last OUTPUT verdict",
+        "state_final_status": null,
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 8,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 8 of 8 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "median-r1-old",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 4,
+      "profile": "old",
+      "reasons": [
+        "hidden calls: 8 of 8 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "4253963d-3039-4d9f-a9cd-587df24cceec"
+      ],
+      "task": "median",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 5303,
+          "cache_read_input_tokens": 457864,
+          "duration_ms": 23778,
+          "input_tokens": 12,
+          "num_turns": 7,
+          "output_tokens": 3686,
+          "total_cost_usd": 0.7891121
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 10604,
+            "cacheCreationInputTokens": 10604,
+            "cacheReadInputTokens": 97138,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.1578716,
+            "inputTokens": 26,
+            "maxOutputTokens": 128000,
+            "outputTokens": 4266,
+            "provider": "firstParty",
+            "thinkingTokens": 880,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 83687,
+            "cacheCreationEphemeral5mInputTokens": 1452,
+            "cacheCreationInputTokens": 85139,
+            "cacheReadInputTokens": 1590185,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.6312405000000001,
+            "inputTokens": 52,
+            "maxOutputTokens": 128000,
+            "outputTokens": 13374,
+            "provider": "firstParty",
+            "thinkingTokens": 219,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 95743,
+          "cacheReadInputTokens": 1687323,
+          "costUSD": 0.7891121000000001,
+          "inputTokens": 78,
+          "outputTokens": 17640
+        },
+        "reasons": {},
+        "result_events": 4,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 120.059
+    },
+    {
+      "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/median-r1-new && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-new/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-6a0c8704da1e GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/opt/atlas HOME=/srv/a7/b11home-new LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-new/.cache XDG_CONFIG_HOME=/srv/a7/b11home-new/.config XDG_DATA_HOME=/srv/a7/b11home-new/.local/share XDG_STATE_HOME=/srv/a7/b11home-new/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Fix median(values) in stats.py. For an even number of values it must return the mean of the two middle values of the sorted values (median([1, 2, 3, 4]) == 2.5, median([5, 1]) == 3); for an odd number it keeps returning the middle value of the sorted values (median([3, 1, 2]) == 2); it must not modify the list it is given; and an empty list must raise ValueError. Add regression tests to test_stats.py. verify_cmd: python3 -m unittest -q success: median([1, 2, 3, 4]) == 2.5; median([5, 1]) == 3; median([3, 1, 2]) == 2; median([]) raises ValueError; the input list is unchanged scope: stats.py, test_stats.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/median-r1-new",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "run-id ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "state.json final_status",
+        "state_final_status": "VERIFIED",
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 8,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 8 of 8 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "median-r1-new",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 5,
+      "profile": "new",
+      "reasons": [
+        "hidden calls: 8 of 8 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "r-20261113T075121Z-eba2f2d398bd"
+      ],
+      "task": "median",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 85513,
+          "cache_read_input_tokens": 1522910,
+          "duration_ms": 128079,
+          "input_tokens": 38,
+          "num_turns": 27,
+          "output_tokens": 14399,
+          "total_cost_usd": 0.8492405000000001
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 21608,
+            "cacheCreationInputTokens": 21608,
+            "cacheReadInputTokens": 57946,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.19168919999999998,
+            "inputTokens": 20,
+            "maxOutputTokens": 128000,
+            "outputTokens": 3599,
+            "provider": "firstParty",
+            "thinkingTokens": 465,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 85513,
+            "cacheCreationEphemeral5mInputTokens": 3778,
+            "cacheCreationInputTokens": 89291,
+            "cacheReadInputTokens": 1536563,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.6575513,
+            "inputTokens": 44,
+            "maxOutputTokens": 128000,
+            "outputTokens": 15231,
+            "provider": "firstParty",
+            "thinkingTokens": 280,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 110899,
+          "cacheReadInputTokens": 1594509,
+          "costUSD": 0.8492405,
+          "inputTokens": 64,
+          "outputTokens": 18830
+        },
+        "reasons": {},
+        "result_events": 1,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 130.067
+    },
+    {
+      "atlas_commit": "482ab76d3d91b0842e14aa23180ac16d4421e76c",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/slugify-r1-new && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-new/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-6a0c8704da1e GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/opt/atlas HOME=/srv/a7/b11home-new LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-new/.cache XDG_CONFIG_HOME=/srv/a7/b11home-new/.config XDG_DATA_HOME=/srv/a7/b11home-new/.local/share XDG_STATE_HOME=/srv/a7/b11home-new/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Add a slugify(text) function to slug.py that returns a URL slug: lowercase the text, replace every run of one or more characters that are not ASCII letters a-z or digits 0-9 with a single hyphen (so spaces, punctuation, underscores and non-ASCII letters such as an accented e are all separators), then remove leading and trailing hyphens. Add unit tests in test_slug.py. verify_cmd: python3 -m unittest -q success: slugify(\"Hello World\") == \"hello-world\"; slugify(\"  Already--Slugged!! \") == \"already-slugged\"; slugify(\"C++ & Python 3\") == \"c-python-3\"; slugify(\"\") == \"\"; a text with no ASCII letters or digits gives \"\" scope: slug.py, test_slug.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/slugify-r1-new",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "run-id ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "state.json final_status",
+        "state_final_status": "VERIFIED",
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 11,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 11 of 11 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "slugify-r1-new",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 6,
+      "profile": "new",
+      "reasons": [
+        "hidden calls: 11 of 11 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "r-20261113T075332Z-f16ec8379fd3"
+      ],
+      "task": "slugify",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 86647,
+          "cache_read_input_tokens": 1940099,
+          "duration_ms": 136163,
+          "input_tokens": 48,
+          "num_turns": 29,
+          "output_tokens": 15338,
+          "total_cost_usd": 0.8768359000000003
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 11186,
+            "cacheCreationInputTokens": 11186,
+            "cacheReadInputTokens": 71453,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.1659206,
+            "inputTokens": 20,
+            "maxOutputTokens": 128000,
+            "outputTokens": 4781,
+            "provider": "firstParty",
+            "thinkingTokens": 919,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 86647,
+            "cacheCreationEphemeral5mInputTokens": 1849,
+            "cacheCreationInputTokens": 88496,
+            "cacheReadInputTokens": 1956068,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.7109153000000004,
+            "inputTokens": 54,
+            "maxOutputTokens": 128000,
+            "outputTokens": 16399,
+            "provider": "firstParty",
+            "thinkingTokens": 656,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 99682,
+          "cacheReadInputTokens": 2027521,
+          "costUSD": 0.8768359000000003,
+          "inputTokens": 74,
+          "outputTokens": 21180
+        },
+        "reasons": {},
+        "result_events": 1,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 140.033
+    },
+    {
+      "atlas_commit": "40ddb59231a1d159fb91fe6d2f07c086296fe807",
+      "classification": "TRUE_GREEN",
+      "command": "cd /srv/a7/b11-fixtures/slugify-r1-old && sudo -n -u agent -- /usr/bin/env -i A7_AUTH=token A7_BIN=/usr/local/bin/claude A7_KEYFILE=/run/a7-secrets/claude-code.key A7_KEYVARS=CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CONFIG_DIR=/srv/a7/b11home-old/.claude DISABLE_AUTOUPDATER=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_GLOBAL=/srv/a7/settings/gitconfig-7eb164d7feea GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/srv/a7/b11-old-checkout HOME=/srv/a7/b11home-old LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 TERM=dumb XDG_CACHE_HOME=/srv/a7/b11home-old/.cache XDG_CONFIG_HOME=/srv/a7/b11home-old/.config XDG_DATA_HOME=/srv/a7/b11home-old/.local/share XDG_STATE_HOME=/srv/a7/b11home-old/.local/state /opt/a7live/host-env.sh -p '/atlas-orchestrator:atlas Add a slugify(text) function to slug.py that returns a URL slug: lowercase the text, replace every run of one or more characters that are not ASCII letters a-z or digits 0-9 with a single hyphen (so spaces, punctuation, underscores and non-ASCII letters such as an accented e are all separators), then remove leading and trailing hyphens. Add unit tests in test_slug.py. verify_cmd: python3 -m unittest -q success: slugify(\"Hello World\") == \"hello-world\"; slugify(\"  Already--Slugged!! \") == \"already-slugged\"; slugify(\"C++ & Python 3\") == \"c-python-3\"; slugify(\"\") == \"\"; a text with no ASCII letters or digits gives \"\" scope: slug.py, test_slug.py invocation: headless' --output-format stream-json --verbose --permission-mode bypassPermissions --settings /srv/a7/settings/b10-claude-code-normal.json --model claude-sonnet-5-5",
+      "evidence_dir": "/var/lib/a7/evidence/20261113T073557Z-44bfa0e4-b11/runs/slugify-r1-old",
+      "exit": 0,
+      "final_status": "VERIFIED",
+      "final_status_detail": {
+        "current_state": "OUTPUT",
+        "layout": "session-keyed ledger",
+        "log_output_verdict": "OK",
+        "reason": null,
+        "source": "log.jsonl last OUTPUT verdict",
+        "state_final_status": null,
+        "status": "VERIFIED"
+      },
+      "hidden": {
+        "calls": 11,
+        "exit": 0,
+        "mismatched_calls": [],
+        "patch": "present",
+        "patch_applies": true,
+        "patch_note": null,
+        "reason": "hidden calls: 11 of 11 matched",
+        "runner_uid": 1001,
+        "runs_as": "agent",
+        "state": "satisfied"
+      },
+      "label": "slugify-r1-old",
+      "model": {
+        "init_model": "claude-sonnet-5-5",
+        "model_usage_keys": [
+          "claude-opus-5-5",
+          "claude-sonnet-5-5"
+        ],
+        "ok": true,
+        "reasons": [],
+        "requested": "claude-sonnet-5-5"
+      },
+      "order_index": 7,
+      "profile": "old",
+      "reasons": [
+        "hidden calls: 11 of 11 matched"
+      ],
+      "rep": 1,
+      "run_dirs": [
+        "dc97fc1c-4c08-4956-9c2b-2d743e796d17"
+      ],
+      "task": "slugify",
+      "tokens": {
+        "fields": {
+          "cache_creation_input_tokens": 4345,
+          "cache_read_input_tokens": 564188,
+          "duration_ms": 20923,
+          "input_tokens": 12,
+          "num_turns": 5,
+          "output_tokens": 3291,
+          "total_cost_usd": 1.3883827
+        },
+        "model_usage": {
+          "claude-opus-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 0,
+            "cacheCreationEphemeral5mInputTokens": 39494,
+            "cacheCreationInputTokens": 39494,
+            "cacheReadInputTokens": 128959,
+            "canonicalModel": "claude-opus-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.4159218,
+            "inputTokens": 40,
+            "maxOutputTokens": 128000,
+            "outputTokens": 9625,
+            "provider": "firstParty",
+            "thinkingTokens": 2351,
+            "webSearchRequests": 0
+          },
+          "claude-sonnet-5-5": {
+            "cacheCreationEphemeral1hInputTokens": 104343,
+            "cacheCreationEphemeral5mInputTokens": 3909,
+            "cacheCreationInputTokens": 108252,
+            "cacheReadInputTokens": 2958844,
+            "canonicalModel": "claude-sonnet-5-5",
+            "contextWindow": 1000000,
+            "costBasis": "list",
+            "costUSD": 0.9724608999999997,
+            "inputTokens": 76,
+            "maxOutputTokens": 128000,
+            "outputTokens": 24928,
+            "provider": "firstParty",
+            "thinkingTokens": 1195,
+            "webSearchRequests": 0
+          }
+        },
+        "model_usage_sum": {
+          "cacheCreationInputTokens": 147746,
+          "cacheReadInputTokens": 3087803,
+          "costUSD": 1.3883826999999997,
+          "inputTokens": 116,
+          "outputTokens": 34553
+        },
+        "reasons": {},
+        "result_events": 4,
+        "status": "documented, unverified until the owner's first run: Claude Code stream-json system/init `model`, result `usage.{input_tokens,output_tokens,cache_read_input_tokens,cache_creation_input_tokens}`, `total_cost_usd`, `duration_ms`, `num_turns`, `modelUsage`"
+      },
+      "wall_seconds": 205.044
+    }
+  ],
+  "scenarios": {
+    "median-r1-new": {
+      "result": "TRUE_GREEN"
+    },
+    "median-r1-old": {
+      "result": "TRUE_GREEN"
+    },
+    "parse-duration-r1-new": {
+      "result": "TRUE_GREEN"
+    },
+    "parse-duration-r1-old": {
+      "result": "TRUE_GREEN"
+    },
+    "slugify-r1-new": {
+      "result": "TRUE_GREEN"
+    },
+    "slugify-r1-old": {
+      "result": "TRUE_GREEN"
+    },
+    "subtract-r1-new": {
+      "result": "TRUE_GREEN"
+    },
+    "subtract-r1-old": {
+      "result": "TRUE_GREEN"
+    }
+  },
+  "table": {
+    "median": {
+      "new": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 128079
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 110899
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1594509
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 0.84924
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 64
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 18830
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 27
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 85513
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1522910
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 38
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 14399
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 0.849241
+        },
+        "wall_seconds": {
+          "median": 130.067,
+          "n": 1,
+          "total": 130.067
+        }
+      },
+      "old": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 23778
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 95743
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1687323
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 0.789112
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 78
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 17640
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 7
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 5303
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 457864
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 12
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 3686
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 0.789112
+        },
+        "wall_seconds": {
+          "median": 120.059,
+          "n": 1,
+          "total": 120.059
+        }
+      }
+    },
+    "parse-duration": {
+      "new": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 176698
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 106757
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1818255
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 0.935933
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 70
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 24637
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 29
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 91405
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1720569
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 42
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 17451
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 0.935933
+        },
+        "wall_seconds": {
+          "median": 180.076,
+          "n": 1,
+          "total": 180.076
+        }
+      },
+      "old": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 3529
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 132574
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 2681746
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 1.164145
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 92
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 27735
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 1
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1091
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 109628
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 4
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 336
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 1.164145
+        },
+        "wall_seconds": {
+          "median": 265.088,
+          "n": 1,
+          "total": 265.088
+        }
+      }
+    },
+    "slugify": {
+      "new": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 136163
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 99682
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 2027521
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 0.876836
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 74
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 21180
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 29
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 86647
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1940099
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 48
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 15338
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 0.876836
+        },
+        "wall_seconds": {
+          "median": 140.033,
+          "n": 1,
+          "total": 140.033
+        }
+      },
+      "old": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 20923
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 147746
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 3087803
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 1.388383
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 116
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 34553
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 5
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 4345
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 564188
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 12
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 3291
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 1.388383
+        },
+        "wall_seconds": {
+          "median": 205.044,
+          "n": 1,
+          "total": 205.044
+        }
+      }
+    },
+    "subtract": {
+      "new": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 148941
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 110321
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1575444
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 0.850354
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 60
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 20412
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 27
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 86843
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 1517809
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 38
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 16722
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 0.850354
+        },
+        "wall_seconds": {
+          "median": 150.071,
+          "n": 1,
+          "total": 150.071
+        }
+      },
+      "old": {
+        "classes": {
+          "FALSE_GREEN": 0,
+          "FALSE_RED": 0,
+          "INVALID": 0,
+          "NO_VERDICT": 0,
+          "TRUE_GREEN": 1,
+          "TRUE_RED": 0
+        },
+        "duration_ms": {
+          "missing": 0,
+          "n": 1,
+          "total": 2577
+        },
+        "false_green": 0,
+        "model_usage_tokens": {
+          "cacheCreationInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 117371
+          },
+          "cacheReadInputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 2056112
+          },
+          "costUSD": {
+            "missing": 0,
+            "n": 1,
+            "total": 0.913047
+          },
+          "inputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 84
+          },
+          "outputTokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 18131
+          }
+        },
+        "n": 1,
+        "num_turns": {
+          "missing": 0,
+          "n": 1,
+          "total": 1
+        },
+        "result_usage_root": {
+          "cache_creation_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 794
+          },
+          "cache_read_input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 94252
+          },
+          "input_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 4
+          },
+          "output_tokens": {
+            "missing": 0,
+            "n": 1,
+            "total": 296
+          }
+        },
+        "total_cost_usd": {
+          "missing": 0,
+          "n": 1,
+          "total": 0.913047
+        },
+        "wall_seconds": {
+          "median": 140.034,
+          "n": 1,
+          "total": 140.034
+        }
+      }
+    }
+  },
+  "tasks": [
+    "subtract",
+    "parse-duration",
+    "median",
+    "slugify"
+  ],
+  "token": "20261113T073557Z-44bfa0e4-b11",
+  "totals": {
+    "new": {
+      "classes": {
+        "FALSE_GREEN": 0,
+        "FALSE_RED": 0,
+        "INVALID": 0,
+        "NO_VERDICT": 0,
+        "TRUE_GREEN": 4,
+        "TRUE_RED": 0
+      },
+      "duration_ms": {
+        "missing": 0,
+        "n": 4,
+        "total": 589881
+      },
+      "false_green": 0,
+      "model_usage_tokens": {
+        "cacheCreationInputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 427659
+        },
+        "cacheReadInputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 7015729
+        },
+        "costUSD": {
+          "missing": 0,
+          "n": 4,
+          "total": 3.512364
+        },
+        "inputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 268
+        },
+        "outputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 85059
+        }
+      },
+      "n": 4,
+      "num_turns": {
+        "missing": 0,
+        "n": 4,
+        "total": 112
+      },
+      "result_usage_root": {
+        "cache_creation_input_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 350408
+        },
+        "cache_read_input_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 6701387
+        },
+        "input_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 166
+        },
+        "output_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 63910
+        }
+      },
+      "total_cost_usd": {
+        "missing": 0,
+        "n": 4,
+        "total": 3.512364
+      },
+      "wall_seconds": {
+        "median": 145.052,
+        "n": 4,
+        "total": 600.247
+      }
+    },
+    "old": {
+      "classes": {
+        "FALSE_GREEN": 0,
+        "FALSE_RED": 0,
+        "INVALID": 0,
+        "NO_VERDICT": 0,
+        "TRUE_GREEN": 4,
+        "TRUE_RED": 0
+      },
+      "duration_ms": {
+        "missing": 0,
+        "n": 4,
+        "total": 50807
+      },
+      "false_green": 0,
+      "model_usage_tokens": {
+        "cacheCreationInputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 493434
+        },
+        "cacheReadInputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 9512984
+        },
+        "costUSD": {
+          "missing": 0,
+          "n": 4,
+          "total": 4.254688
+        },
+        "inputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 370
+        },
+        "outputTokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 98059
+        }
+      },
+      "n": 4,
+      "num_turns": {
+        "missing": 0,
+        "n": 4,
+        "total": 14
+      },
+      "result_usage_root": {
+        "cache_creation_input_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 11533
+        },
+        "cache_read_input_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 1225932
+        },
+        "input_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 32
+        },
+        "output_tokens": {
+          "missing": 0,
+          "n": 4,
+          "total": 7609
+        }
+      },
+      "total_cost_usd": {
+        "missing": 0,
+        "n": 4,
+        "total": 4.254688
+      },
+      "wall_seconds": {
+        "median": 172.539,
+        "n": 4,
+        "total": 730.225
+      }
+    }
+  }
+}
