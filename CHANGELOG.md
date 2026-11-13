@@ -6,6 +6,36 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 
 ## Unreleased
 
+### Fixed — the OpenCode install-lifecycle checks read OpenCode's real skill inventory (B10, #49)
+The acceptance harness marked OpenCode clean-install, upgrade, upstream-coexistence and rollback
+NOT_RUN because `opencode --standalone api skill.list` listed no skills, not even the seeded
+control skill. Measured on OpenCode 2.2.5: that private server answers the first request right
+after "location services booted". The skill plugins (`opencode.config.skill`,
+`opencode.config.compatibility`) run their transforms about 0.3 to 1 s later, so the answer is an
+empty list, without even the builtin skills. A server that stays up lists the seeded control skill
+and exactly atlas, atlas-weave and atlas-resume (14 of 14 runs, within 1.1 s).
+
+- `scripts/host_acceptance.py` now starts `opencode serve --hostname 127.0.0.1 --port 0` with a
+  fresh server password generated per run (not a user credential; no prompt, no model). It polls
+  `opencode --server <URL> api skill.list` through the host's own client until one sentinel per
+  plugin source is listed and two polls in a row agree. Partial lists were measured: builtins
+  only, or the compatibility source without the config source. The second sentinel,
+  `acceptance-control-compat`, lives in the project's `.agents/skills`, so the protected home
+  copy of that directory stays byte-identical.
+- The argv allowlist admits exactly that `serve` command, plus `--server` with a
+  `http://127.0.0.1:PORT` URL followed only by `api skill.list` or `api agent.list`. Every other
+  `serve` or `--server` form is refused, including `session.prompt`, `localhost`, `https` and a
+  non-loopback host, and so is the racing `--standalone api skill.list`.
+- The password reaches only the server's and the client's environments, never a record or the
+  wrapper log. The wait for the server's URL is bounded by the same deadline. The server's
+  process group is stopped and reaped in a `finally` block, also on a timeout or an exception.
+  A stop by the harness is recorded as an intentional stop (`exit` null); a server that exits by
+  itself keeps its status and fails the inventory. The wrapper's late log line for the server is
+  drained, so it never shows up as a nested command of a later step.
+- A server that never lists every sentinel within 30 s is now a FAIL of the host inventory, not
+  NOT_RUN. The committed acceptance records still show the old NOT_RUN until the acceptance is
+  re-run.
+
 ### Fixed — VERIFIED is recorded by the Step 4+5 block itself (B10)
 Measured twice on OpenCode 2.2.5 at candidate 86fa525: recording VERIFIED was a separate prose step
 after Step 4+5. The root ran Step 4+5, then REFINE?, then the REFINE advance, and never the VERIFIED
