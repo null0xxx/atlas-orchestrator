@@ -36,8 +36,9 @@ GUARDS (each pinned by ``tests/test_host_acceptance.py`` and killed by a mutatio
   execs the real binary, so a model turn is refused even when an installer, not the
   harness, asks for it (exit :data:`REFUSED_EXIT`, logged).
 * :func:`safe_home` refuses the operator's real home, a work dir that contains it, and
-  anything outside the work dir. Every command runs as ``env -i`` with exactly
-  :data:`ENV_KEYS` (HOME and XDG dirs inside the temp HOME, ``PATH`` = wrappers +
+  anything outside the work dir. Every command runs with exactly :data:`ENV_KEYS` as its
+  whole environment -- the semantics of ``env -i``, passed as ``Popen(env=...)`` so no value
+  is ever on an argv (HOME and XDG dirs inside the temp HOME, ``PATH`` = wrappers +
   ``/usr/bin:/bin``; ``~/.local/bin`` is never on it).
 
 PROOF BOUNDARY (rule 1.3). The harness proves what the host CLIs REPORT and what the
@@ -75,13 +76,13 @@ import hashlib
 import json
 import os
 import pathlib
+import queue
 import re
+import secrets
 import shutil
 import signal
 import subprocess
 import sys
-import queue
-import secrets
 import tempfile
 import threading
 import time
@@ -150,7 +151,7 @@ _EXACT = {"codex": (("app-server", "--stdio"),),
           "opencode": (("serve", "--hostname", "127.0.0.1", "--port", "0"),)}
 #: ``--server <URL>`` is allowed only for a loopback URL and exactly these argv tails.
 _LOOPBACK_URL = re.compile(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}")
-_SERVER_API = {"opencode": (("api", "skill.list"), ("api", "agent.list"))}
+_SERVER_API = {"opencode": (("api", "skill.list"),)}
 _MODEL_TOKENS = frozenset({"-p", "--print", "--prompt", "--prompt-interactive", "-i", "exec", "e",
                            "run", "review", "resume", "fork", "acp", "serve", "--continue",
                            "--conversation", "--input-format"})
@@ -485,6 +486,35 @@ def write_wrappers(ctx: Context) -> pathlib.Path:
     return bin_dir
 
 
+#: what a recorded loopback URL becomes: the port is random per run, the record is not.
+PORT_PLACEHOLDER = "http://127.0.0.1:$PORT"
+
+
+def skill_key(row: dict) -> str | None:
+    """The one key a ``skill.list`` row is known by: its name, else its id, else None.
+
+    Readiness, ``skill_list_names`` and the definitions judged all use it, so a sentinel is
+    never "listed" under one key and judged under another."""
+    return row.get("name") or row.get("id") or None
+
+
+def skill_ids(data: list) -> list[str]:
+    """The sorted keys of the rows that have one (a keyless row is never "None")."""
+    return sorted(k for k in (skill_key(d) for d in data if isinstance(d, dict)) if k)
+
+
+def skill_list_ready(prev_ids: list[str] | None, ids: list[str], sentinels: tuple[str, ...]) -> bool:
+    """Every sentinel is listed AND the previous poll listed the same set.
+
+    OpenCode's skill sources load one plugin transform at a time and partial snapshots
+    were measured, so one snapshot holding the sentinels is not yet a settled inventory."""
+    return prev_ids is not None and set(sentinels) <= set(ids) and sorted(ids) == sorted(prev_ids)
+
+
+def _unport(text: str, url: str | None) -> str:
+    return text.replace(url, PORT_PLACEHOLDER) if url else text
+
+
 def _pump_lines(stream, lines: queue.Queue) -> None:
     """Reader thread: the server's stdout lines into ``lines``; ``None`` at EOF."""
     try:
@@ -538,7 +568,7 @@ def _stop_group(proc: subprocess.Popen, grace: float = 10.0) -> bool:
 
 
 class Runner:
-    """Commands for ONE check, in ONE temp HOME, under ``env -i``."""
+    """Commands for ONE check, in ONE temp HOME, each with an explicit minimal environment."""
 
     def __init__(self, ctx: Context, label: str):
         self.ctx = ctx
@@ -562,13 +592,14 @@ class Runner:
     def _exec(self, argv: list[str], timeout: float, via: str, cwd: pathlib.Path | None,
               extra_env: dict[str, str] | None = None) -> dict:
         env = dict(self.env(), **(extra_env or {}))
-        full = ["/usr/bin/env", "-i"] + ["%s=%s" % kv for kv in sorted(env.items())] + argv
         record = {"argv": [redact(a, self.ctx.subs(self.home)) for a in argv], "via": via,
                   "timed_out": False, "exit": None}
         try:
-            proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            # ``env=`` is the WHOLE environment (the semantics of ``env -i``), and the values
+            # stay off every argv: an ``env -i K=V`` line is readable in /proc/PID/cmdline.
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     stdin=subprocess.DEVNULL, cwd=str(cwd or self.cwd),
-                                    start_new_session=True)
+                                    start_new_session=True, env=env)
         except OSError as exc:
             record.update(stdout_sha256=None, excerpt="cannot start: %s" % exc, raw_stdout="")
             return record
@@ -622,12 +653,14 @@ class Runner:
         Returns ``(records, data, reason)``: the command records (the server first), the
         listed skills (``None`` when not judgeable) and why not. Ready means every sentinel is
         listed AND the id set equals the previous poll's -- the plugin sources load one
-        transform at a time, and partial snapshots were measured. The whole call, the wait
-        for the server's "listening on" line included, is bounded by ``deadline``.
+        transform at a time, and partial snapshots were measured (:func:`skill_list_ready`).
+        The whole call, the wait for the first ``http://127.0.0.1:PORT`` the server prints
+        included (:func:`_await_loopback_url`; EOF ends that wait), is bounded by ``deadline``.
 
         The server password is generated here and reaches only the server and the client
-        through their environments; records keep argv and stdout excerpts, never the
-        environment. The server's process group is always stopped and reaped (a finally
+        through their environments (``Popen(env=...)``, never an argv); records keep argv and
+        stdout excerpts, never the environment. Records are deterministic: the random port
+        is recorded as ``$PORT`` and no poll count is kept. The server's process group is always stopped and reaped (a finally
         block), and the wrapper's late log line for it is drained, so a later
         :meth:`nested` never reports it. A stop by the harness is recorded as such
         (``exit`` None, "intentional stop"); a server that exited by itself keeps its status."""
@@ -639,13 +672,13 @@ class Runner:
         if why:
             raise ValueError("host_acceptance refuses to run %r: %s" % (argv, why))
         env = dict(self.env(), OPENCODE_SERVER_PASSWORD=password)
-        full = ["/usr/bin/env", "-i"] + ["%s=%s" % kv for kv in sorted(env.items())] + argv
         serve = {"argv": list(argv), "via": "harness", "timed_out": False, "exit": None,
                  "stdout_sha256": None, "excerpt": ""}
         records = [serve]
         try:
-            proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                    stdin=subprocess.DEVNULL, cwd=str(self.cwd), start_new_session=True)
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    stdin=subprocess.DEVNULL, cwd=str(self.cwd), start_new_session=True,
+                                    env=env)
         except OSError as exc:
             serve["excerpt"] = "cannot start: %s" % exc
             return records, None, serve["excerpt"]
@@ -664,9 +697,10 @@ class Runner:
         finally:
             stopped = _stop_group(proc)
             reader.join(5)
+            proc.stdout.close()
             self.nested()  # the serve wrapper logs at exit: attributed to the record above
         status = proc.returncode
-        listening = "listening on %s; " % url if url else ""
+        listening = "listening on %s; " % PORT_PLACEHOLDER if url else ""
         if stopped:
             serve["excerpt"] = ("%sstopped by the harness (SIGTERM) when the inventory ended -- an "
                                 "intentional stop (process status %s)" % (listening, status))
@@ -675,16 +709,18 @@ class Runner:
             serve["excerpt"] = "%sthe server exited by itself with status %s" % (listening, status)
             if data is None:
                 reason = "the server exited (status %s) before the skills were listed" % status
-        return records + polls, data, reason
+        for rec in polls:
+            rec["argv"] = [_unport(a, url) for a in rec["argv"]]
+            rec["excerpt"] = _unport(rec["excerpt"], url)
+        return records + polls, data, _unport(reason, url)
 
     def _poll_skill_list(self, tool: str, url: str, password: str, sentinels: tuple[str, ...],
                          end: float, interval: float, proc: subprocess.Popen
                          ) -> tuple[list[dict], list | None, str]:
         """Poll until ready (see :meth:`opencode_skill_list`); the accepted or last poll record."""
         previous: list[str] | None = None
-        polls, last = 0, None
+        last = None
         while time.monotonic() < end and proc.poll() is None:
-            polls += 1
             rec = self.run([tool, "--server", url, "api", "skill.list"],
                            timeout=max(1.0, min(20.0, end - time.monotonic())),
                            extra_env={"OPENCODE_PASSWORD": password})
@@ -694,14 +730,15 @@ class Runner:
             except (ValueError, AttributeError):
                 data = None
             if isinstance(data, list):
-                ids = sorted(str(d.get("id") or d.get("name")) for d in data if isinstance(d, dict))
-                if set(sentinels) <= set(ids) and ids == previous:
-                    rec["excerpt"] = "poll %d: %s" % (polls, ", ".join(ids))
+                ids = skill_ids(data)
+                if skill_list_ready(previous, ids, sentinels):
+                    rec["excerpt"] = "listed: %s" % ", ".join(ids)
                     return [rec], data, ""
                 previous = ids
             time.sleep(interval)
-        return [last] if last is not None else [], None, ("sentinels %s not stably listed within the deadline (%d polls; last: %s)"
-                      % (", ".join(sentinels), polls, ", ".join(previous or []) or "none"))
+        return [last] if last is not None else [], None, (
+            "sentinels %s not stably listed within the deadline (last listing: %s)"
+            % (", ".join(sentinels), ", ".join(previous or []) or "none"))
 
     def nested(self) -> list[dict]:
         """Host commands the wrappers saw since the last call (incl. those atlasctl ran)."""
@@ -824,11 +861,12 @@ def inventory(runner: Runner, host: str) -> Inventory:
         if not isinstance(data, list):
             inv.problem = ("FAIL", "opencode serve + api skill.list: %s" % redact(why, runner.ctx.subs(home)))
             return inv
-        inv.evidence["skill_list_names"] = sorted(str(d.get("id") or d.get("name")) for d in data
-                                                  if isinstance(d, dict))
+        inv.evidence["skill_list_names"] = skill_ids(data)
         for d in data:
+            if not isinstance(d, dict) or not skill_key(d):
+                continue
             loc = d.get("location") or d.get("path")
-            inv.defs.append({"name": d.get("name") or d.get("id"), "display": d.get("name"),
+            inv.defs.append({"name": skill_key(d), "display": d.get("name"),
                              "source": "opencode", "location": loc, "atlas": _inside(loc, [_managed(home)])})
     elif host == "antigravity":
         rec = runner.run([tool, "plugin", "list", "--json"])
@@ -1199,6 +1237,7 @@ def run_lifecycle(ctx: Context, host: str) -> list[dict]:
         return [make_check(ids[c], host, c, "NOT_RUN", missing["reason"]) for c in ids]
     runner = Runner(ctx, "%s-lifecycle" % host)
     home = runner.home
+    seed_control(home, host)  # OpenCode: its inventory is ready only once these are listed
     pre, post = _user_seed(home, host)
     for path, text in pre.items():
         _write(path, text)
