@@ -6,7 +6,7 @@ CLIs but without a single agent or model turn:
 1. ``clean-install``: a fresh install in an isolated HOME, made by the candidate's own
    ``scripts/atlasctl.py``, shows exactly ``atlas``, ``atlas-resume`` and ``atlas-weave``
    from Atlas in the HOST's own inventory (``claude plugin details``, Codex ``skills/list``
-   over ``codex app-server``, ``opencode --standalone api skill.list``, ``agy plugin list
+   over ``codex app-server``, ``opencode --server <loopback> api skill.list``, ``agy plugin list
    --json``), each exactly once; the inventory is also fed to
    ``scripts/runtime_discovery.py`` where that validator applies (Codex, OpenCode).
 2. ``upgrade``: a REAL v4.10.0 install -- made by v4.10.0's own installer from a ``git
@@ -44,9 +44,18 @@ PROOF BOUNDARY (rule 1.3). The harness proves what the host CLIs REPORT and what
 filesystem HOLDS in a temporary HOME on this machine. It does not prove that an agent run
 loads the pinned upstream copy (OWNER-VM), that a host's runtime agrees with its own
 listing, or anything about IDE/desktop variants. Where a host offers no non-model,
-non-authenticated inventory (OpenCode 2.2.5's ``skill.list`` returned no skill for a seeded
-control in every measurement), the host half is NOT_RUN with that reason and only an
+non-authenticated inventory, the host half is NOT_RUN with that reason and only an
 emulation of the host's documented scan is offered as evidence -- labelled as such.
+OpenCode 2.2.5's ``--standalone api skill.list`` is NOT such an inventory: its private server
+answers the first request right after "location services booted", before the skill plugins
+(``opencode.config.skill``, ``opencode.config.compatibility``) have run their transforms, so
+it returns an empty list -- without even the builtin skills (measured; they load ~0.3-1 s
+later). The harness therefore starts ``opencode serve --hostname 127.0.0.1 --port 0`` with a
+fresh per-run server password (generated here, never a user credential; no prompt, no model)
+and polls ``skill.list`` through the host's own client, ``opencode --server URL api
+skill.list``, until one seeded sentinel per plugin source is listed and two consecutive
+snapshots agree (:meth:`Runner.opencode_skill_list`). The OpenCode emulated scan stays, as
+evidence beside the host inventory.
 Records redact the temp paths (``$WORK``, ``$HOME``) and secret-shaped values.
 
 CLI::
@@ -71,7 +80,11 @@ import shutil
 import signal
 import subprocess
 import sys
+import queue
+import secrets
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -93,6 +106,13 @@ UPSTREAM_PLUGIN = "mattpocock-skills"
 UPSTREAM_MARKETPLACE = "mattpocock-skills-local"
 REFUSED_EXIT = 97
 CONTROL_SKILL = "acceptance-control"
+#: OpenCode only: a second sentinel in the PROJECT ``.agents/skills``, read by the
+#: compatibility plugin in one atomic pass with the home ``.agents/skills`` (which is the
+#: protected upstream snapshot and is never written). Listed => that source has loaded.
+CONTROL_SKILL_COMPAT = "acceptance-control-compat"
+#: Seconds the served OpenCode inventory may take to list every sentinel (measured: <= 1.1 s).
+OPENCODE_READY_DEADLINE = 30.0
+OPENCODE_POLL_INTERVAL = 0.25
 ENV_KEYS = ("HOME", "PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
             "XDG_STATE_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "LANG")
 COMMAND_KEYS = ("argv", "excerpt", "exit", "stdout_sha256", "timed_out", "via")
@@ -119,14 +139,18 @@ _ALLOWED = {
                ("plugin", "uninstall"), ("plugin", "update"), ("plugin", "validate")),
     "codex": (("--version",), ("plugin", "marketplace", "add"), ("plugin", "marketplace", "list"),
               ("plugin", "add"), ("plugin", "list"), ("plugin", "remove")),
-    "opencode": (("--version",), ("--standalone", "api", "skill.list"),
-                 ("--standalone", "api", "agent.list"), ("--standalone", "debug", "agents"),
+    "opencode": (("--version",), ("--standalone", "api", "agent.list"), ("--standalone", "debug", "agents"),
                  ("--standalone", "debug", "config"), ("debug", "paths")),
     "agy": (("--version",), ("plugin", "install"), ("plugin", "list"), ("plugin", "uninstall"),
             ("plugin", "validate"), ("agents",)),
 }
 #: Exact argv (after the tool) allowed with nothing appended: the read-only inventory RPC.
-_EXACT = {"codex": (("app-server", "--stdio"),)}
+_EXACT = {"codex": (("app-server", "--stdio"),),
+          # the loopback v2 API server, no prompt; the harness sends it only skill.list
+          "opencode": (("serve", "--hostname", "127.0.0.1", "--port", "0"),)}
+#: ``--server <URL>`` is allowed only for a loopback URL and exactly these argv tails.
+_LOOPBACK_URL = re.compile(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}")
+_SERVER_API = {"opencode": (("api", "skill.list"), ("api", "agent.list"))}
 _MODEL_TOKENS = frozenset({"-p", "--print", "--prompt", "--prompt-interactive", "-i", "exec", "e",
                            "run", "review", "resume", "fork", "acp", "serve", "--continue",
                            "--conversation", "--input-format"})
@@ -141,6 +165,9 @@ def refusal(argv: list[str]) -> str | None:
     if tool not in _ALLOWED:
         return "not an allowed host CLI: %s" % tool
     if rest in _EXACT.get(tool, ()):
+        return None
+    if (len(rest) >= 2 and rest[0] == "--server" and _LOOPBACK_URL.fullmatch(rest[1])
+            and rest[2:] in _SERVER_API.get(tool, ())):
         return None
     bad = sorted(set(rest) & _MODEL_TOKENS)
     if bad:
@@ -458,6 +485,58 @@ def write_wrappers(ctx: Context) -> pathlib.Path:
     return bin_dir
 
 
+def _pump_lines(stream, lines: queue.Queue) -> None:
+    """Reader thread: the server's stdout lines into ``lines``; ``None`` at EOF."""
+    try:
+        for raw in stream:
+            lines.put(raw.decode("utf-8", "replace"))
+    finally:
+        lines.put(None)
+
+
+def _await_loopback_url(lines: queue.Queue, end: float) -> str | None:
+    """The first ``http://127.0.0.1:PORT`` the server prints before ``end``; None on EOF/timeout."""
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return None
+        try:
+            line = lines.get(timeout=remaining)
+        except queue.Empty:
+            return None
+        if line is None:
+            return None
+        m = re.search(_LOOPBACK_URL.pattern + r"(?![0-9])", line)
+        if m:
+            return m.group(0)
+
+
+def _stop_group(proc: subprocess.Popen, grace: float = 10.0) -> bool:
+    """SIGTERM, then SIGKILL, the server's whole process group until it is gone; reap ``proc``.
+
+    True when the harness stopped a server that was still running (an intentional stop)."""
+    running = proc.poll() is None
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5.0)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            break
+        until = time.monotonic() + wait
+        gone = False
+        while time.monotonic() < until:
+            proc.poll()  # reap our own child, or it stays a group member as a zombie
+            try:
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                gone = True
+                break
+            time.sleep(0.02)
+        if gone:
+            break
+    proc.wait()
+    return running
+
+
 class Runner:
     """Commands for ONE check, in ONE temp HOME, under ``env -i``."""
 
@@ -480,8 +559,9 @@ class Runner:
                 "CODEX_HOME": str(h / ".codex"), "CLAUDE_CONFIG_DIR": str(h / ".claude"),
                 "LANG": "C.UTF-8", "ATLAS_ACCEPT_LOG": str(self.log)}
 
-    def _exec(self, argv: list[str], timeout: float, via: str, cwd: pathlib.Path | None) -> dict:
-        env = self.env()
+    def _exec(self, argv: list[str], timeout: float, via: str, cwd: pathlib.Path | None,
+              extra_env: dict[str, str] | None = None) -> dict:
+        env = dict(self.env(), **(extra_env or {}))
         full = ["/usr/bin/env", "-i"] + ["%s=%s" % kv for kv in sorted(env.items())] + argv
         record = {"argv": [redact(a, self.ctx.subs(self.home)) for a in argv], "via": via,
                   "timed_out": False, "exit": None}
@@ -509,11 +589,12 @@ class Runner:
     def available(self, tool: str) -> bool:
         return tool in self.ctx.tools
 
-    def run(self, argv: list[str], timeout: float = 300, cwd: pathlib.Path | None = None) -> dict:
+    def run(self, argv: list[str], timeout: float = 300, cwd: pathlib.Path | None = None,
+            extra_env: dict[str, str] | None = None) -> dict:
         why = refusal(argv)
         if why:
             raise ValueError("host_acceptance refuses to run %r: %s" % (argv, why))
-        record = self._exec(argv, timeout, "harness", cwd)
+        record = self._exec(argv, timeout, "harness", cwd, extra_env)
         self.nested()  # the wrapper logged this same command: attribute it once, to the harness
         return record
 
@@ -533,6 +614,94 @@ class Runner:
         except ValueError:
             parsed = None
         return record, parsed
+
+    def opencode_skill_list(self, tool: str, sentinels: tuple[str, ...], deadline: float | None = None,
+                            interval: float | None = None) -> tuple[list[dict], list | None, str]:
+        """OpenCode's own ``skill.list`` from a loopback server, once its skill plugins loaded.
+
+        Returns ``(records, data, reason)``: the command records (the server first), the
+        listed skills (``None`` when not judgeable) and why not. Ready means every sentinel is
+        listed AND the id set equals the previous poll's -- the plugin sources load one
+        transform at a time, and partial snapshots were measured. The whole call, the wait
+        for the server's "listening on" line included, is bounded by ``deadline``.
+
+        The server password is generated here and reaches only the server and the client
+        through their environments; records keep argv and stdout excerpts, never the
+        environment. The server's process group is always stopped and reaped (a finally
+        block), and the wrapper's late log line for it is drained, so a later
+        :meth:`nested` never reports it. A stop by the harness is recorded as such
+        (``exit`` None, "intentional stop"); a server that exited by itself keeps its status."""
+        deadline = OPENCODE_READY_DEADLINE if deadline is None else deadline
+        interval = OPENCODE_POLL_INTERVAL if interval is None else interval
+        password = secrets.token_urlsafe(24)
+        argv = [tool, "serve", "--hostname", "127.0.0.1", "--port", "0"]
+        why = refusal(argv)
+        if why:
+            raise ValueError("host_acceptance refuses to run %r: %s" % (argv, why))
+        env = dict(self.env(), OPENCODE_SERVER_PASSWORD=password)
+        full = ["/usr/bin/env", "-i"] + ["%s=%s" % kv for kv in sorted(env.items())] + argv
+        serve = {"argv": list(argv), "via": "harness", "timed_out": False, "exit": None,
+                 "stdout_sha256": None, "excerpt": ""}
+        records = [serve]
+        try:
+            proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    stdin=subprocess.DEVNULL, cwd=str(self.cwd), start_new_session=True)
+        except OSError as exc:
+            serve["excerpt"] = "cannot start: %s" % exc
+            return records, None, serve["excerpt"]
+        lines: queue.Queue = queue.Queue()
+        reader = threading.Thread(target=_pump_lines, args=(proc.stdout, lines), daemon=True)
+        reader.start()
+        end = time.monotonic() + deadline
+        url, data, reason, stopped, polls = None, None, "", False, []
+        try:
+            url = _await_loopback_url(lines, end)
+            if url is None:
+                reason = "the server reported no loopback URL within %.1fs" % deadline
+            else:
+                polls, data, reason = self._poll_skill_list(tool, url, password, sentinels, end,
+                                                            interval, proc)
+        finally:
+            stopped = _stop_group(proc)
+            reader.join(5)
+            self.nested()  # the serve wrapper logs at exit: attributed to the record above
+        status = proc.returncode
+        listening = "listening on %s; " % url if url else ""
+        if stopped:
+            serve["excerpt"] = ("%sstopped by the harness (SIGTERM) when the inventory ended -- an "
+                                "intentional stop (process status %s)" % (listening, status))
+        else:
+            serve["exit"] = status
+            serve["excerpt"] = "%sthe server exited by itself with status %s" % (listening, status)
+            if data is None:
+                reason = "the server exited (status %s) before the skills were listed" % status
+        return records + polls, data, reason
+
+    def _poll_skill_list(self, tool: str, url: str, password: str, sentinels: tuple[str, ...],
+                         end: float, interval: float, proc: subprocess.Popen
+                         ) -> tuple[list[dict], list | None, str]:
+        """Poll until ready (see :meth:`opencode_skill_list`); the accepted or last poll record."""
+        previous: list[str] | None = None
+        polls, last = 0, None
+        while time.monotonic() < end and proc.poll() is None:
+            polls += 1
+            rec = self.run([tool, "--server", url, "api", "skill.list"],
+                           timeout=max(1.0, min(20.0, end - time.monotonic())),
+                           extra_env={"OPENCODE_PASSWORD": password})
+            last = rec
+            try:
+                data = json.loads(rec["raw_stdout"]).get("data") if rec["exit"] == 0 else None
+            except (ValueError, AttributeError):
+                data = None
+            if isinstance(data, list):
+                ids = sorted(str(d.get("id") or d.get("name")) for d in data if isinstance(d, dict))
+                if set(sentinels) <= set(ids) and ids == previous:
+                    rec["excerpt"] = "poll %d: %s" % (polls, ", ".join(ids))
+                    return [rec], data, ""
+                previous = ids
+            time.sleep(interval)
+        return [last] if last is not None else [], None, ("sentinels %s not stably listed within the deadline (%d polls; last: %s)"
+                      % (", ".join(sentinels), polls, ", ".join(previous or []) or "none"))
 
     def nested(self) -> list[dict]:
         """Host commands the wrappers saw since the last call (incl. those atlasctl ran)."""
@@ -643,12 +812,8 @@ def inventory(runner: Runner, host: str) -> Inventory:
                                  "enabled": skill.get("enabled")})
         inv.atlas_roots = sorted(set(inv.atlas_roots))
     elif host == "opencode":
-        rec = runner.run([tool, "--standalone", "api", "skill.list"])
-        inv.commands.append(rec)
-        try:
-            data = json.loads(rec["raw_stdout"]).get("data") if rec["exit"] == 0 else None
-        except (ValueError, AttributeError):
-            data = None
+        records, data, why = runner.opencode_skill_list(tool, (CONTROL_SKILL, CONTROL_SKILL_COMPAT))
+        inv.commands.extend(records)
         agents = runner.run([tool, "--standalone", "debug", "agents"])
         inv.commands.append(agents)
         try:
@@ -657,16 +822,10 @@ def inventory(runner: Runner, host: str) -> Inventory:
             inv.evidence["agents"] = None
         inv.atlas_roots = [str(_managed(home))]
         if not isinstance(data, list):
-            inv.problem = ("FAIL", "opencode api skill.list failed or returned no data list")
+            inv.problem = ("FAIL", "opencode serve + api skill.list: %s" % redact(why, runner.ctx.subs(home)))
             return inv
-        names = [d.get("name") or d.get("id") for d in data if isinstance(d, dict)]
-        inv.evidence["skill_list_names"] = sorted(n for n in names if n)
-        if CONTROL_SKILL not in names:
-            inv.problem = ("NOT_RUN", "host skill inventory unusable: `opencode --standalone api skill.list` "
-                           "did not report the seeded control skill %s (returned %d skills); OpenCode %s "
-                           "has no `debug skill` and its server routes need a password"
-                           % (CONTROL_SKILL, len(names), runner.ctx.versions.get("opencode", "?").replace("opencode ", "")))
-            return inv
+        inv.evidence["skill_list_names"] = sorted(str(d.get("id") or d.get("name")) for d in data
+                                                  if isinstance(d, dict))
         for d in data:
             loc = d.get("location") or d.get("path")
             inv.defs.append({"name": d.get("name") or d.get("id"), "display": d.get("name"),
@@ -712,6 +871,8 @@ def seed_control(home: pathlib.Path, host: str) -> None:
     if host == "opencode":
         _write(home / ".config" / "opencode" / "skills" / CONTROL_SKILL / "SKILL.md",
                "---\nname: %s\ndescription: acceptance control skill\n---\nControl.\n" % CONTROL_SKILL)
+        _write(home / "project" / ".agents" / "skills" / CONTROL_SKILL_COMPAT / "SKILL.md",
+               "---\nname: %s\ndescription: acceptance control skill\n---\nControl.\n" % CONTROL_SKILL_COMPAT)
 
 
 #: host -> (files seeded BEFORE the v4.10.0 install, files seeded after it)
