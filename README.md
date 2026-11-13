@@ -8,7 +8,7 @@
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)** — what it does and why, without the source.
 
-**Current release: v5.0.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an update moves what Atlas installed into a recorded backup — see [Upgrading from v4.10.0](#upgrading-from-v4100).
+**Current release: v5.0.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup (a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
 
 atlas-orchestrator turns a rough coding request into human-gated, *verified* implemented code. It publishes exactly three skills on every host (`atlas`, `atlas-weave`, `atlas-resume`) and applies a small, pinned set of engineering skills inside its own runs, by stage and role. It is five composable capabilities:
 
@@ -62,7 +62,7 @@ What this release claims for each host. The table is generated from [`references
 
 All four hosts were accepted on one commit, `482ab76`, before this release was cut; see [What v5.0.0 verified](#what-v500-verified).
 
-**Requirements: Git, the CLI of each host you install into (`claude`, `codex`, `opencode`, `agy`), and CPython 3.11 or newer as `python3`.** The 3.11 floor is hard, and it is
+**Requirements: Git and CPython 3.11 or newer as `python3`; a default `atlasctl apply` also needs the `claude` and `codex` CLIs, and `--hosts antigravity` needs `agy`. OpenCode needs no CLI to install.** The 3.11 floor is hard, and it is
 new in v1.5.1. Every script atlas runs is launched with `PYTHONSAFEPATH=1`, which is what keeps an
 untrusted target repository from replacing atlas's own modules — including `scripts/verdict.py`, the frozen
 gate that decides pass/fail. That variable, and the `sys.flags.safe_path` the run checks it by, were added
@@ -75,11 +75,13 @@ point `python3` at it) before installing or upgrading. Development and CI run on
 
 ### Install per host
 
+The `atlasctl` commands run from a clone of this repository (`git clone https://github.com/null0xxx/atlas-orchestrator.git && cd atlas-orchestrator`). A host CLI that is not on `PATH` makes `apply` exit 2, so name the hosts you have with `--hosts`.
+
 | Host | How to install | What it installs |
 | --- | --- | --- |
-| Claude Code | `claude plugin marketplace add null0xxx/atlas-orchestrator`, then `claude plugin install atlas-orchestrator@atlas-orchestrator` — or `atlasctl apply` | the plugin root: `skills/`, `agents/`, `hooks/` |
-| Codex | `python3 scripts/atlasctl.py apply` | the native plugin (`codex plugin marketplace add` + `codex plugin add`), skills from `runtimes/codex/skill/` |
-| OpenCode | `python3 scripts/atlasctl.py apply` | links in `~/.config/opencode/skills/` and `~/.config/opencode/agent/` into `runtimes/opencode/` |
+| Claude Code | `claude plugin marketplace add null0xxx/atlas-orchestrator`, then `claude plugin install atlas-orchestrator@atlas-orchestrator` — or `python3 scripts/atlasctl.py apply --hosts claude` | the plugin root: `skills/`, `agents/`, `hooks/` |
+| Codex | `python3 scripts/atlasctl.py apply --hosts codex` | the native plugin (`codex plugin marketplace add` + `codex plugin add`), skills from `runtimes/codex/skill/` |
+| OpenCode | `python3 scripts/atlasctl.py apply --hosts opencode` | links in `~/.config/opencode/skills/` and `~/.config/opencode/agent/` into `runtimes/opencode/` |
 | Antigravity CLI | `python3 scripts/atlasctl.py apply --hosts antigravity` | the native plugin `dist/antigravity` (`agy plugin install`) |
 
 Every route exposes exactly `atlas`, `atlas-weave` and `atlas-resume`. Restart Claude Code / OpenCode / Antigravity, or open a new Codex thread, after installing or updating.
@@ -120,11 +122,11 @@ repository is its own single-plugin marketplace (`.claude-plugin/marketplace.jso
 ```bash
 claude plugin marketplace add null0xxx/atlas-orchestrator
 claude plugin install atlas-orchestrator@atlas-orchestrator
-claude plugin update atlas-orchestrator@atlas-orchestrator    # later: fetches a newer released version
+claude plugin update atlas-orchestrator@atlas-orchestrator    # later: fetches a higher plugin.json version from the marketplace
 ```
 
 The install makes a copy under `~/.claude/plugins/cache/`, keyed by the plugin version; `plugin update`
-compares versions, so it picks up a new release and never a repository edit at an unchanged version.
+compares the `plugin.json` version, so it picks up a higher version and never a repository edit at an unchanged version.
 Both steps were first measured end to end on Claude Code 2.1.246 from a clean, isolated config, under the plugin's former name (`Source: GitHub (null0xxx/kimi-atlas)`), and
 re-measured under the current name on 2026-09-12 on Claude Code 2.1.269, where `plugin update` carried
 the install 2.0.0 → 2.3.1 in place ([`references/plugin-install-live-validation.md`](references/plugin-install-live-validation.md)).
@@ -185,20 +187,20 @@ The three fields are the contract: `verify_cmd:` the command that must pass, `su
 
 ## Upgrading from v4.10.0
 
-v5.0.0 removes the vendored catalogue (114 third-party packages plus the `grill-me`/`grilling` overrides) from the shipped source and every generated bundle. If you relied on one of those packages, install it separately before upgrading. The upgrade itself:
+v5.0.0 removes the vendored catalogue (114 vendored packages plus the `grill-me`/`grilling` overrides) from the shipped source and every generated bundle. If you relied on one of those packages, install it separately before upgrading. The upgrade itself:
 
 1. `python3 scripts/atlasctl.py plan` (add `--hosts antigravity` for Antigravity). Its `prune` section lists what `apply` would move into a backup and every path it cannot prove Atlas made, with the reason.
 2. `python3 scripts/atlasctl.py apply` (again with `--hosts antigravity` if you use it). Claude Code marketplace installs instead run `claude plugin update atlas-orchestrator@atlas-orchestrator`.
 
 What the update does to an older install:
 
-- **Only proven-owned entries move, and nothing is deleted.** A catalogue or grilling link is moved when the install receipt `~/.local/share/atlas-orchestrator/install.json` lists it, it is a symlink with no symlinked parent, and it resolves inside the managed checkout. A copy from the OpenCode copy installer moves only when every file matches its recorded sha256 and no file was added. Moved entries go to a backup under `~/.local/share/atlas-orchestrator/backups/`, whose `manifest.json` lists every original.
+- **Only proven-owned entries move, and nothing is deleted.** A catalogue or grilling link is moved when the install receipt `~/.local/share/atlas-orchestrator/install.json` lists it, it is a symlink with no symlinked parent, and it resolves inside the managed checkout. A copy from the OpenCode copy installer moves only when every file matches its recorded sha256 and no file was added. Moved entries go to a backup under `~/.local/share/atlas-orchestrator/backups/`, whose manifest.json lists every original.
 - **Kept, always:** your own skills, a same-named skill you installed yourself, a copy you edited, host settings, and a separately installed upstream plugin.
 - **Codex:** the `~/.codex/skills/{atlas,atlas-weave,atlas-resume}` links v4.10.0 made beside the plugin (which made Codex list every Atlas skill twice) are moved to the backup; Codex keeps only its plugin registration.
 - **Claude Code:** the plugin root shrinks to three skills. Atlas never deletes a host's plugin cache; older cached versions stay until Claude Code removes them.
 - **A missing or suspicious receipt removes nothing.** `apply` installs what does not conflict, names each unowned path, and exits 3; a path that blocks a new link fails the apply with the reason.
 
-**Rollback:** `python3 scripts/atlasctl.py rollback` restores the previous managed revision and every pruned entry, for the hosts the last apply covered; a second `apply` at the same revision changes nothing. Both were measured on all four hosts in the B10 acceptance (rollback to v4.10.0, then an idempotent apply). Details: [migrating an install made before B9](docs/skill-install-and-discovery.md#migrating-an-install-made-before-b9).
+**Rollback:** `python3 scripts/atlasctl.py rollback` restores the previous managed revision and every pruned entry, for the hosts the last apply covered; a second `apply` at the same revision changes nothing. Both were measured on all four hosts in the B10 acceptance (an idempotent second apply, then rollback to v4.10.0). Details: [migrating an install made before B9](docs/skill-install-and-discovery.md#migrating-an-install-made-before-b9).
 
 ---
 
@@ -220,7 +222,7 @@ Inside a run, Atlas applies a pinned subset of [Matt Pocock Skills](https://gith
 
 The upstream bytes live under `references/upstream-skills/`, which no host scans, with the upstream licence and a provenance record of every file's sha256; `make check-upstream-skills` re-proves them. They are injected unmodified as untrusted data with a short Atlas role note. Activations are recorded in the run's ledger in four separate layers — selected, loaded, claimed, observed — so a role's claim is never presented as proof. Skill telemetry is advisory: the deterministic gate and your approval stay the only authorities. Workflows you start yourself (`/to-spec`, `/grill-with-docs`, ...) come from your own, separately installed upstream plugin.
 
-Up to v4.10.0 Atlas instead shipped a vendored catalogue of 114 third-party packages plus two grilling overrides, picked by keyword score. It was removed from the shipped source and every generated bundle, without rewriting Git history; an update moves only what Atlas can prove it installed. See [skill install, migration and discovery](docs/skill-install-and-discovery.md).
+Up to v4.10.0 Atlas instead shipped a vendored catalogue of 114 vendored packages plus two grilling overrides, picked by keyword score. It was removed from the shipped source and every generated bundle, without rewriting Git history; an update moves only what Atlas can prove it installed. See [skill install, migration and discovery](docs/skill-install-and-discovery.md).
 
 ---
 
@@ -273,8 +275,8 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 
 ### What v5.0.0 verified
 
-- **Four-host acceptance on one commit (B10).** Every cell of the [B10 acceptance matrix](references/host-evidence/acceptance/matrix.md) is PASS at `482ab76d3d91b0842e14aa23180ac16d4421e76c`, on Claude Code 2.1.322, Codex 0.167.0-alpha.4.1, OpenCode 2.2.5 and Antigravity CLI 1.5.6. Install lifecycle, per host: clean install (exactly the three skills, read from the host's own inventory), upgrade from v4.10.0, coexistence with a separately installed upstream plugin, and rollback followed by an idempotent apply; OpenCode also passes the copy-installer upgrade. Agent fixtures, run on the real host CLIs in a disposable VM ([owner VM run plan](references/host-evidence/acceptance/owner-vm-runs.md)): a scoped task, a failing check, an unavailable capability, and an interrupted-then-resumed run.
-- **Controlled evaluation against v4.10.0 (B11).** On Claude Code with `claude-sonnet-5-5`, the same four tasks and the same hidden tests, both profiles scored 4/4 true greens and **0 false greens, at n=1 per task** ([B11 report](references/b11-controlled-evaluation.md)). That supports *no correctness regression observed*. It supports no improvement claim; time, tokens and cost support no claim either way at n=1.
+- **Four-host acceptance on one commit (B10).** Every cell of the [B10 acceptance matrix](references/host-evidence/acceptance/matrix.md) is PASS at `482ab76d3d91b0842e14aa23180ac16d4421e76c`, on Claude Code 2.1.322, Codex 0.167.0-alpha.4.1, OpenCode 2.2.5 and Antigravity CLI 1.5.6. Install lifecycle, per host: clean install (exactly the three skills, read from the host's own inventory), upgrade from v4.10.0, coexistence with a separately installed upstream plugin, and an idempotent second apply, then rollback to v4.10.0; OpenCode also passes the copy-installer upgrade. Agent fixtures, run on the real host CLIs in a disposable VM ([owner VM run plan](references/host-evidence/acceptance/owner-vm-runs.md)): a scoped task, a failing check, an unavailable capability, and an interrupted-then-resumed run.
+- **Controlled evaluation against v4.10.0 (B11).** On Claude Code (root model `claude-sonnet-5-5`; elite-coder and the critics on `claude-opus-5-5`), the same four tasks and the same hidden tests, both profiles scored 4/4 true greens and **0 false greens, at n=1 per task** ([B11 report](references/b11-controlled-evaluation.md)). That supports *no correctness regression observed*. It supports no improvement claim; time, tokens and cost support no claim either way at n=1.
 
 ### Earlier live runs
 
@@ -324,7 +326,7 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
   ([`references/stage5-negative-gate-live-validation.md`](references/stage5-negative-gate-live-validation.md)).
 
 - **The former skill system was built *by atlas*** (both removed in B9, #48). The registry/selector
-  (commit `0fb699e`) and the vendoring of the 115 packages (commit `115fee7`) each went through the full
+  (commit `0fb699e`) and the vendoring of the catalogue (commit `115fee7`; 114 vendored packages by the time B9 removed it) each went through the full
   `INIT → OUTPUT` machine with the 6-lens harness — which caught **39 real defects across the two
   runs**, including a **critical zip-slip**: a hostile skill's frontmatter `name` could traverse the
   extractor's output path (`name: ..` → arbitrary file write). Fixed with strict name validation,

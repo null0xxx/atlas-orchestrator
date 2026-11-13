@@ -29,8 +29,8 @@ Every cell of the [B10 acceptance matrix](references/host-evidence/acceptance/ma
 `482ab76d3d91b0842e14aa23180ac16d4421e76c`, on Claude Code 2.1.322, Codex 0.167.0-alpha.4.1,
 OpenCode 2.2.5 and Antigravity CLI 1.5.6:
 - **Install lifecycle:** clean install (exactly the three skills, read from each host's own
-  inventory), upgrade from v4.10.0, upstream coexistence, and rollback followed by an idempotent
-  apply. OpenCode also passes the copy-receipt upgrade.
+  inventory), upgrade from v4.10.0, upstream coexistence, and an idempotent second apply, then
+  rollback to v4.10.0. OpenCode also passes the copy-receipt upgrade.
 - **Agent fixtures:** a scoped task, a failing check, an unavailable capability and an
   interrupted-then-resumed run. These ran on real host CLIs in a disposable VM. An independent
   audit re-derived every host from the primary evidence.
@@ -38,7 +38,8 @@ OpenCode 2.2.5 and Antigravity CLI 1.5.6:
   uid-scoped egress lock.
 
 ### Verified — controlled evaluation against v4.10.0 (B11, #50)
-On Claude Code, with `claude-sonnet-5-5`, the same four tasks and the same hidden tests, both
+On Claude Code, with root model `claude-sonnet-5-5` (elite-coder and the critics on
+`claude-opus-5-5`), the same four tasks and the same hidden tests, both
 profiles scored 4/4 true greens and 0 false greens (n=1 per task; see
 [the B11 report](references/b11-controlled-evaluation.md)). What this supports is: no correctness
 regression observed. Time, tokens and cost support no claim at n=1.
