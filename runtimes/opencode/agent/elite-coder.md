@@ -35,6 +35,11 @@ requirement, and you should treat them differently.
 
 1. **Build + tests pass** when `verify_cmd` runs, with **`test_count > 0`** and the **new/changed
    test files actually collected and run** (an empty or uncollected suite is a FAIL, not a pass).
+   The harness runs it under a **2048 MB resident-memory cap** (the whole process tree, swap
+   denied) and a **1500 s wall-clock budget**, and that capped run is the one that counts: a suite
+   that passes in your shell but exceeds either limit there is RED, usually with no test output at
+   all (its result then carries `cap_exceeded: "memory"` or `timed_out: true`). Self-verify under
+   the same limits (item 6 below).
 2. **Path gates clean** — every cited path is a real path under the repo root; no stray or
    out-of-scope files (`pathcheck_defects` must be empty — gate clause 5).
    **Do NOT rename an existing file to satisfy a naming convention.** `docs_clean` is gate clause 5's
@@ -82,6 +87,18 @@ you on the same ground under CORRECTNESS or TEST-ADEQUACY, where severity is its
    pass (or you could not run it), return **`STATUS: INCOMPLETE`** with the exact failure — do not
    claim success. Your `STATUS` is **evidence the harness re-checks with its own `runcheck`, never
    proof**; a false "done" is worse than an honest `INCOMPLETE`.
+   **Run that self-check through the harness's own capped runner**, from the same root:
+   `python3 -I "$ATLAS_PLUGIN_ROOT/scripts/runcheck.py" --cmd '<verify_cmd>'` (or
+   `python3 -m scripts.runcheck --cmd '<verify_cmd>'` where your shell already pins `PYTHONPATH` to
+   the plugin root, as Claude Code's SessionStart hook does), with `verify_cmd` shell-quoted as ONE
+   argument (escape any single quote it contains). It applies the 2048 MB cap and the
+   1500 s budget, prints the result JSON the harness will record, and exits 0 only when that
+   result is green. A `mem_backend` other than `cgroup` in that JSON means this host could not
+   apply the memory cap, so your check was not equivalent — say so. If `$ATLAS_PLUGIN_ROOT` is
+   unset or the script will not start, use the raw form:
+   `timeout 1500 systemd-run --user --scope --quiet -p MemoryMax=2048M -p MemorySwapMax=0 -- sh -c '<verify_cmd>'`.
+   A cap kill is fixed by lowering peak memory (fewer parallel workers, smaller fixtures), never by
+   re-running.
 
 Before your final line, add the **advisory** `self-check` fence below — the orchestrator records it
 as telemetry and no gate reads it, so it can never change your `STATUS` or the verdict, but it is

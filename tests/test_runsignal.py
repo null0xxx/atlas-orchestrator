@@ -889,10 +889,19 @@ class TestReDoSHardening(unittest.TestCase):
         # The tail has no nested repetition and opens on a literal `" ("`, so
         # each must still resolve in linear time.
         cap = runsignal._MAX_LINE
-        body = ("1 a, " * (cap // 5 + 1))[: cap - 40]
+        # Whole `1 a, ` units only: a body cut mid-unit (`... 1 a, 1`) breaks the
+        # tally a few characters in, so the matcher never reaches the suffix the
+        # probe exists to exercise. The positive control below proves it does.
+        unit = "1 a, "
+        body = unit * ((cap - 40) // len(unit))
+        closed = body + "1 a in 61.00s (0:01:01)"
+        self.assertLessEqual(len(closed), cap)
+        self.assertTrue(runsignal._is_pytest_q_summary_line(closed),
+                        "positive control: probe 2's body + a CLOSED suffix must match, "
+                        "or the probe never reaches the suffix")
         hostiles = (
             ("1 passed in 60.00s (" + "9" * cap)[:cap],
-            body + "1 a in 61.00s (0:01:01",
+            closed[:-1],                              # the same line, suffix unclosed
             ("1 passed in " + "9" * cap)[: cap - 20] + "s (0:01:0",
         )
         for hostile in hostiles:

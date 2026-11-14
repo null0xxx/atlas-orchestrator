@@ -794,5 +794,626 @@ class TestMemorySwapCapEnforcement(unittest.TestCase):
             self.assertNotIn("ALLOCATED_OK", res["stdout"])
 
 
+# A real scope's memory.events.local, captured on systemd 259 right after the #67
+# recipe (four fork-pool workers, 128 MB cap) was killed by the scope's own limit.
+_EVENTS_KILLED = ("low 0\nhigh 0\nmax 310\noom 13\noom_kill 4\noom_group_kill 0\n"
+                  "sock_throttled 0\n")
+# The same file of a scope whose process was killed by its PARENT slice's 64 MB limit
+# (measured): an OOM kill the scope's own limit did not cause.
+_EVENTS_KILLED_NOT_OURS = ("low 0\nhigh 0\nmax 0\noom 0\noom_kill 1\noom_group_kill 0\n"
+                           "sock_throttled 0\n")
+_EVENTS_CLEAN = ("low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n"
+                 "sock_throttled 0\n")
+
+
+class TestMemoryEventCount(unittest.TestCase):
+    """#67: the pure ``memory.events`` parser. ``None`` means UNKNOWN, never zero."""
+
+    def test_positive_counters_are_read(self):
+        self.assertEqual(proccap._memory_event_count(_EVENTS_KILLED, "oom_kill"), 4)
+        self.assertEqual(proccap._memory_event_count(_EVENTS_KILLED, "oom"), 13)
+        self.assertEqual(proccap._memory_event_count("oom_kill 1", "oom_kill"), 1)
+        self.assertEqual(proccap._memory_event_count("oom_kill 1\n", "oom_kill"), 1)
+
+    def test_zero_counter_is_zero_not_unknown(self):
+        self.assertEqual(proccap._memory_event_count(_EVENTS_CLEAN, "oom_kill"), 0)
+        self.assertEqual(proccap._memory_event_count(_EVENTS_CLEAN, "oom"), 0)
+        self.assertEqual(proccap._memory_event_count("oom_kill 0", "oom_kill"), 0)
+
+    def test_keys_match_exactly(self):
+        # ``oom`` must not read the ``oom_kill``/``oom_group_kill`` lines, nor they it.
+        self.assertIsNone(proccap._memory_event_count("oom_kill 4\noom_group_kill 2", "oom"))
+        self.assertIsNone(proccap._memory_event_count("oom 3\noom_group_kill 2", "oom_kill"))
+        self.assertEqual(proccap._memory_event_count(_EVENTS_KILLED_NOT_OURS, "oom"), 0)
+
+    def test_empty_and_malformed_texts_are_unknown(self):
+        for text in ("", "\n", "oom_kill", "oom_kill ", "oom_kill x", "oom_kill -1",
+                     "oom_kill 1 2", "oom_kill  1", "oom_kill\t1", "oom_kill 1.0",
+                     "oom_kill ١",                      # a non-ASCII digit
+                     "oom_kill 1\noom_kill 2",                # duplicated key
+                     "oom_group_kill 3", "low 0\nhigh 0\n",   # no oom_kill line
+                     None, b"oom_kill 1", 1):
+            with self.subTest(text=text):
+                self.assertIsNone(proccap._memory_event_count(text, "oom_kill"))
+
+
+class TestScopeCgroupPath(unittest.TestCase):
+    """S1: the scope is bound through OUR child's ``/proc/<pid>/cgroup`` (pure)."""
+
+    UNIT = "atlas-proccap-1-2"
+    PATH = "/user.slice/user-1000.slice/user@1000.service/app.slice/atlas-proccap-1-2.scope"
+
+    def test_our_scope_is_accepted(self):
+        self.assertEqual(proccap._scope_cgroup_path("0::%s\n" % self.PATH, self.UNIT), self.PATH)
+        self.assertEqual(proccap._scope_cgroup_path("0::/atlas-proccap-1-2.scope", self.UNIT),
+                         "/atlas-proccap-1-2.scope")
+
+    def test_everything_else_is_refused(self):
+        for text in (
+            # Before systemd-run moved itself: the CALLER's cgroup (measured).
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-x-7472.scope\n",
+            # The scope already removed: the kernel marks it so (measured).
+            "0::%s (deleted)\n" % self.PATH,
+            "0::/x/atlas-proccap-1-3.scope\n",           # another launch's unit
+            "0::/x/atlas-proccap-1-2.scope/child\n",     # below the scope
+            "0::/x/../atlas-proccap-1-2.scope\n",        # traversal
+            "0::/x/./atlas-proccap-1-2.scope\n",
+            "0::/x//atlas-proccap-1-2.scope\n",
+            "0::x/atlas-proccap-1-2.scope\n",            # not absolute
+            "0::/\n", "0::\n", "",
+            "1:name=systemd:%s\n" % self.PATH,           # a v1 line is not the unified one
+            "0::%s\n0::%s\n" % (self.PATH, self.PATH),   # more than one unified entry
+            None, b"0::/atlas-proccap-1-2.scope",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(proccap._scope_cgroup_path(text, self.UNIT))
+
+    def test_a_unit_we_did_not_mint_is_refused(self):
+        for unit in (None, "", "../x", "atlas-proccap-1-2/../x", "user@1000.service"):
+            with self.subTest(unit=unit):
+                self.assertIsNone(proccap._scope_cgroup_path("0::/%s.scope" % unit, unit))
+
+
+class TestKilledBySignal(unittest.TestCase):
+    def test_signal_deaths(self):
+        for rc in (-9, -15, 137, 143, 129, 192):
+            with self.subTest(rc=rc):
+                self.assertTrue(proccap._killed_by_signal(rc))
+
+    def test_ordinary_exits_are_not_signals(self):
+        for rc in (0, 1, 2, 124, 127, 128, 193, 255, None, "137", True):
+            with self.subTest(rc=rc):
+                self.assertFalse(proccap._killed_by_signal(rc))
+
+
+class TestCapKillVerdict(unittest.TestCase):
+    """#67: ``(cap_exceeded, cap_evidence)`` from one finished run (pure)."""
+
+    def _verdict(self, *, capped=True, events=None, unit_oom_killed=False, rc=-15,
+                 timed_out=False, stdout="", stderr=""):
+        def count(key):
+            return None if events is None else proccap._memory_event_count(events, key)
+        return proccap._cap_kill_verdict(capped, count("oom"), count("oom_kill"),
+                                         unit_oom_killed, rc, timed_out, stdout, stderr)
+
+    def test_own_limit_and_a_kill_is_a_confirmed_memory_kill(self):
+        for rc, err in ((-15, ""), (137, "Killed\n"), (1, "MemoryError\n")):
+            with self.subTest(rc=rc):
+                self.assertEqual(self._verdict(events=_EVENTS_KILLED, rc=rc, stderr=err),
+                                 ("memory", "oom_kill"))
+        self.assertEqual(self._verdict(events="oom 1\noom_kill 1"), ("memory", "oom_kill"))
+
+    def test_an_oom_kill_without_the_own_limit_is_never_confirmed(self):
+        # C1: a host-wide or ancestor-slice OOM kill raises oom_kill but not oom.
+        for text in (_EVENTS_KILLED_NOT_OURS, "oom 0\noom_kill 1",
+                     "oom_kill 1",                # oom line missing: own limit unknown
+                     "oom x\noom_kill 1"):        # oom line malformed: unknown too
+            with self.subTest(text=text):
+                verdict = self._verdict(events=text, rc=1, stderr="worker died\n")
+                self.assertNotEqual(verdict[1], "oom_kill")
+                self.assertEqual(verdict, ("memory", "heuristic"))
+
+    def test_zero_kill_counter_is_never_a_cap_kill(self):
+        # Even the exact fallback signature (signal, both pipes empty), and even a
+        # systemd Result=oom-kill, is overruled by a counter read at exit as 0.
+        for text in (_EVENTS_CLEAN, "oom_kill 0", "oom 2\noom_kill 0"):
+            with self.subTest(text=text):
+                self.assertEqual(self._verdict(events=text, rc=-15), (None, None))
+                self.assertEqual(self._verdict(events=text, rc=-15, unit_oom_killed=True),
+                                 (None, None))
+                self.assertEqual(self._verdict(events=text, rc=124, timed_out=True),
+                                 (None, None))
+
+    def test_unknown_counter_falls_back_to_probable(self):
+        for text in (None, "", "oom_kill x"):
+            with self.subTest(text=text):
+                self.assertEqual(self._verdict(events=text, rc=-15), ("memory", "heuristic"))
+                self.assertEqual(self._verdict(events=text, rc=137), ("memory", "heuristic"))
+                # systemd's Result=oom-kill is probable too — oomd and ancestor kills set it.
+                self.assertEqual(self._verdict(events=text, rc=1, stderr="x",
+                                               unit_oom_killed=True),
+                                 ("memory", "heuristic"))
+
+    def test_signature_fallback_needs_signal_and_two_empty_pipes_and_no_timeout(self):
+        for kwargs in ({"rc": 1}, {"rc": 2}, {"rc": -15, "stdout": "."},
+                       {"rc": 137, "stderr": "Killed\n"},
+                       {"rc": 124, "timed_out": True},
+                       {"rc": 124, "timed_out": True, "unit_oom_killed": True}):
+            with self.subTest(**kwargs):
+                self.assertEqual(self._verdict(**kwargs), (None, None))
+
+    def test_no_claim_without_a_memory_cap_or_with_exit_zero(self):
+        self.assertEqual(self._verdict(capped=False, events=_EVENTS_KILLED), (None, None))
+        self.assertEqual(self._verdict(capped=False, rc=-15, unit_oom_killed=True),
+                         (None, None))
+        self.assertEqual(self._verdict(events=_EVENTS_KILLED, rc=0), (None, None))
+
+    def test_timed_out_run_is_a_cap_kill_only_when_confirmed(self):
+        self.assertEqual(self._verdict(events=_EVENTS_KILLED, rc=124, timed_out=True),
+                         ("memory", "oom_kill"))
+        self.assertEqual(self._verdict(events=_EVENTS_KILLED_NOT_OURS, rc=124,
+                                       timed_out=True), (None, None))
+
+
+class _ProcAndScope:
+    """A fake ``/proc/<pid>/cgroup`` plus scope directories under a temp cgroup root."""
+
+    PID = 4242
+    UNIT = "atlas-proccap-1-2"
+
+    def __init__(self, test, tmp):
+        from unittest import mock
+        self.tmp = tmp
+        self.root = os.path.join(tmp, "cgroup")
+        self.proc_cgroup = os.path.join(tmp, "proc-cgroup")
+        self.write_proc("0::/user.slice/app.slice/caller.scope\n")
+        real_open = os.open
+        proc_path = "/proc/%d/cgroup" % self.PID
+
+        def fake_open(path, flags, *args, **kwargs):
+            return real_open(self.proc_cgroup if path == proc_path else path, flags,
+                             *args, **kwargs)
+
+        for patcher in (mock.patch.object(proccap, "_CGROUP_ROOT", self.root),
+                        mock.patch.object(proccap.os, "open", side_effect=fake_open)):
+            patcher.start()
+            test.addCleanup(patcher.stop)
+
+    def write_proc(self, text):
+        with open(self.proc_cgroup, "w", encoding="ascii") as fh:
+            fh.write(text)
+
+    def make_scope(self, rel, events):
+        """Create ``<root>/<rel>`` with a ``memory.events.local`` holding ``events``."""
+        scope = os.path.join(self.root, rel)
+        os.makedirs(scope, exist_ok=True)
+        self.rewrite(scope, events)
+        return scope
+
+    @staticmethod
+    def rewrite(scope, events):
+        with open(os.path.join(scope, "memory.events.local"), "w", encoding="ascii") as fh:
+            fh.write(events)
+
+    def watch(self):
+        return proccap._ScopeOomWatch(self.UNIT, self.PID)
+
+
+class TestScopeOomWatch(unittest.TestCase):
+    """The watcher binds to OUR child, keeps the largest counters, and never raises."""
+
+    REAL = "user.slice/app.slice/atlas-proccap-1-2.scope"
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.fx = _ProcAndScope(self, tmp.name)
+
+    def _bound(self, events):
+        scope = self.fx.make_scope(self.REAL, events)
+        self.fx.write_proc("0::/%s\n" % self.REAL)
+        return self.fx.watch(), scope
+
+    def test_binds_only_once_the_child_is_in_its_scope(self):
+        scope = self.fx.make_scope(self.REAL, "oom 0\noom_kill 0\n")
+        watch = self.fx.watch()
+        watch.sample()                      # still in the caller's cgroup
+        self.assertFalse(watch.located())
+        self.assertTrue(watch.locating())
+        self.fx.write_proc("0::/%s\n" % self.REAL)
+        watch.sample()
+        self.assertTrue(watch.located())
+        self.assertEqual(watch.scope_dir(), scope)
+        watch.sample(final=True)
+        self.assertEqual(watch.close(), (0, 0))
+
+    def test_a_decoy_the_workload_planted_is_never_read(self):
+        # S1: a same-named directory elsewhere in the delegated subtree, which a
+        # depth-first search would reach FIRST, holding a forged counter.
+        decoy = self.fx.make_scope("a.slice/atlas-proccap-1-2.scope", "oom 9\noom_kill 9\n")
+        watch, scope = self._bound("oom 0\noom_kill 0\n")
+        watch.sample()
+        watch.sample(final=True)
+        self.assertEqual(watch.scope_dir(), scope)
+        self.assertNotEqual(watch.scope_dir(), decoy)
+        self.assertEqual(watch.close(), (0, 0))      # the decoy's 9s never counted
+
+    def test_a_decoy_alone_is_never_bound(self):
+        # Our child never reached a scope of its own name: nothing is bound, even
+        # though a same-named decoy exists. The counter stays UNKNOWN.
+        self.fx.make_scope("a.slice/atlas-proccap-1-2.scope", "oom 0\noom_kill 0\n")
+        watch = self.fx.watch()
+        watch.sample()
+        watch.sample(final=True)
+        self.assertFalse(watch.located())
+        self.assertEqual(watch.close(), (None, None))
+
+    def test_a_positive_count_read_at_any_time_wins(self):
+        watch, scope = self._bound("oom 0\noom_kill 0\n")
+        watch.sample()
+        self.assertTrue(watch.located())
+        self.fx.rewrite(scope, "oom 2\noom_kill 3\n")
+        watch.sample()
+        self.fx.rewrite(scope, "garbage\n")          # the final read fails: 2/3 still stand
+        watch.sample(final=True)
+        self.assertEqual(watch.close(), (2, 3))
+        self.assertFalse(watch.located())
+
+    def test_a_zero_counts_only_when_it_is_the_final_read(self):
+        from unittest import mock
+        watch, _scope = self._bound("oom 0\noom_kill 0\n")
+        watch.sample()
+        watch.sample(final=True)
+        self.assertEqual(watch.close(), (0, 0))      # read at exit and said 0: no kill
+        # MEASURED: mid-run samples read 0, the scope was gone before the read at
+        # exit. That is UNKNOWN, never "0", or the fallback could not say "probably".
+        watch, _scope = self._bound("oom 0\noom_kill 0\n")
+        watch.sample()
+        with mock.patch.object(proccap.os, "pread", side_effect=OSError(19, "No such device")):
+            watch.sample(final=True)
+        self.assertEqual(watch.close(), (None, None))
+        watch, _scope = self._bound("oom 0\noom_kill 0\n")
+        watch.sample()                               # no final read taken at all
+        self.assertEqual(watch.close(), (None, None))
+
+    def test_an_oom_kill_read_without_the_own_limit_stays_unconfirmed(self):
+        watch, scope = self._bound(_EVENTS_KILLED_NOT_OURS)
+        watch.sample()
+        watch.sample(final=True)
+        self.assertEqual(watch.close(), (0, 1))
+
+    def test_read_errors_are_swallowed(self):
+        from unittest import mock
+        watch, _scope = self._bound("oom 1\noom_kill 2\n")
+        watch.sample()
+        # The scope removed under an open fd reads ENODEV (measured).
+        with mock.patch.object(proccap.os, "pread", side_effect=OSError(19, "No such device")):
+            watch.sample()
+            watch.sample(final=True)
+        self.assertEqual(watch.close(), (1, 2))
+
+    def test_locate_failure_of_any_kind_never_raises(self):
+        from unittest import mock
+        # The child's /proc entry is gone (already reaped) or unreadable.
+        os.unlink(self.fx.proc_cgroup)
+        watch = self.fx.watch()
+        watch.sample()
+        watch.sample(final=True)
+        self.assertEqual(watch.close(), (None, None))
+        # The scope directory has no memory.events.local (e.g. a pre-5.2 kernel).
+        self.fx.write_proc("0::/%s\n" % self.REAL)
+        os.makedirs(os.path.join(self.fx.root, self.REAL))
+        watch = self.fx.watch()
+        watch.sample()
+        self.assertFalse(watch.located())
+        self.assertEqual(watch.close(), (None, None))
+        with mock.patch.object(proccap, "_scope_cgroup_path", side_effect=RuntimeError("boom")):
+            watch = self.fx.watch()
+            watch.sample(final=True)
+            self.assertEqual(watch.close(), (None, None))
+
+    def test_a_unit_or_pid_we_did_not_get_is_never_looked_up(self):
+        from unittest import mock
+        with mock.patch.object(proccap, "_scope_cgroup_path") as parse:
+            for unit, pid in (("../x", 4242), ("atlas-proccap-1-2/../x", 4242),
+                              ("user-0.slice", 4242), ("", 4242),
+                              ("atlas-proccap-1-2", 0), ("atlas-proccap-1-2", -1),
+                              ("atlas-proccap-1-2", True), ("atlas-proccap-1-2", None)):
+                watch = proccap._ScopeOomWatch(unit, pid)
+                self.assertFalse(watch.locating())
+                watch.sample()
+                self.assertEqual(watch.close(), (None, None))
+        parse.assert_not_called()
+
+    def test_locating_stops_after_the_window(self):
+        from unittest import mock
+        with mock.patch.object(proccap, "_scope_cgroup_path") as parse:
+            watch = self.fx.watch()
+            watch._locate_until = 0.0     # the window has passed
+            self.assertFalse(watch.locating())
+            watch.sample()
+        parse.assert_not_called()
+
+
+class TestFindScopeWalkIsBounded(unittest.TestCase):
+    """S1: the teardown's fallback search visits at most ``_SCOPE_WALK_MAX_DIRS``."""
+
+    def test_a_scope_past_the_bound_is_not_reached(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as root:
+            # One chain, so the visit count to the scope does not depend on the
+            # order the filesystem lists siblings in: root, a, b, c, then the scope.
+            os.makedirs(os.path.join(root, "a", "b", "c", "atlas-proccap-1-2.scope"))
+            with mock.patch.object(proccap, "_CGROUP_ROOT", root):
+                self.assertTrue(proccap._find_scope_cgroup_procs("atlas-proccap-1-2")
+                                .endswith("a/b/c/atlas-proccap-1-2.scope/cgroup.procs"))
+                with mock.patch.object(proccap, "_SCOPE_WALK_MAX_DIRS", 3):
+                    self.assertIsNone(proccap._find_scope_cgroup_procs("atlas-proccap-1-2"))
+
+
+class TestTeardownUsesTheBoundScope(unittest.TestCase):
+    def test_a_bound_scope_dir_is_used_instead_of_the_search(self):
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            scope = os.path.join(tmp, "atlas-proccap-1-2.scope")
+            os.makedirs(scope)
+            with open(os.path.join(scope, "cgroup.procs"), "w", encoding="ascii") as fh:
+                fh.write("777\n")
+            with mock.patch.object(proccap, "_find_scope_cgroup_procs") as find, \
+                    mock.patch.object(proccap.os, "kill") as kill:
+                proccap._teardown_transient_scope("atlas-proccap-1-2", scope)
+            find.assert_not_called()
+            kill.assert_called_once_with(777, proccap.signal.SIGKILL)
+
+    def test_a_bound_dir_of_another_name_falls_back_to_the_search(self):
+        from unittest import mock
+        with mock.patch.object(proccap, "_find_scope_cgroup_procs", return_value=None) as find, \
+                mock.patch.object(proccap.os, "kill") as kill:
+            proccap._teardown_transient_scope("atlas-proccap-1-2", "/x/atlas-proccap-1-3.scope")
+        find.assert_called_once_with("atlas-proccap-1-2")
+        kill.assert_not_called()
+
+
+class _SystemctlCase(unittest.TestCase):
+    def _with_run(self, **kwargs):
+        import subprocess
+        from unittest import mock
+        if "side_effect" in kwargs:
+            return mock.patch.object(proccap.subprocess, "run", side_effect=kwargs["side_effect"])
+        done = subprocess.CompletedProcess([], kwargs.get("rc", 0), stdout=kwargs.get("out", ""))
+        return mock.patch.object(proccap.subprocess, "run", return_value=done)
+
+
+class TestUnitResultIsOomKill(_SystemctlCase):
+    """The race fallback: systemd's ``Result=oom-kill`` on our failed scope."""
+
+    def test_oom_kill_result_is_true(self):
+        with self._with_run(out="oom-kill\n") as run:
+            self.assertIs(proccap._unit_result_is_oom_kill("atlas-proccap-1-2"), True)
+        argv = run.call_args[0][0]
+        self.assertEqual(argv[:4], ["systemctl", "--user", "show", "--property=Result"])
+        self.assertEqual(argv[-1], "atlas-proccap-1-2.scope")
+        self.assertEqual(run.call_args[1]["timeout"], proccap._SYSTEMCTL_TIMEOUT_S)
+
+    def test_any_other_result_is_false(self):
+        for out, rc in (("success\n", 0), ("exit-code\n", 0), ("signal\n", 0), ("", 0),
+                        ("oom-kill\n", 1), ("oom-kill-ish\n", 0)):
+            with self.subTest(out=out, rc=rc), self._with_run(out=out, rc=rc):
+                self.assertIs(proccap._unit_result_is_oom_kill("atlas-proccap-1-2"), False)
+
+    def test_failures_to_ask_are_swallowed(self):
+        import subprocess
+        for exc in (FileNotFoundError("systemctl"), subprocess.TimeoutExpired("systemctl", 5)):
+            with self.subTest(exc=type(exc).__name__), self._with_run(side_effect=exc):
+                self.assertIs(proccap._unit_result_is_oom_kill("atlas-proccap-1-2"), False)
+
+    def test_a_unit_we_did_not_name_is_never_queried(self):
+        with self._with_run(out="oom-kill\n") as run:
+            for unit in (None, "", "../x", "user@1000.service", "atlas-proccap-1-2 --all"):
+                self.assertIs(proccap._unit_result_is_oom_kill(unit), False)
+        run.assert_not_called()
+
+
+class TestResetFailedScope(_SystemctlCase):
+    """Item A: only the unit THIS launch named is reset, bounded, never raising."""
+
+    def test_resets_exactly_the_named_unit(self):
+        with self._with_run(rc=0) as run:
+            proccap._reset_failed_scope("atlas-proccap-1-2")
+        run.assert_called_once()
+        self.assertEqual(run.call_args[0][0],
+                         ["systemctl", "--user", "reset-failed", "atlas-proccap-1-2.scope"])
+        self.assertEqual(run.call_args[1]["timeout"], proccap._SYSTEMCTL_TIMEOUT_S)
+        self.assertNotIn("shell", run.call_args[1])
+
+    def test_a_unit_we_did_not_name_or_a_pattern_is_never_reset(self):
+        with self._with_run(rc=0) as run:
+            for unit in (None, "", "atlas-proccap-*", "atlas-proccap-1-*", "../x",
+                         "user@1000.service", "atlas-proccap-1-2 --all"):
+                proccap._reset_failed_scope(unit)
+        run.assert_not_called()
+
+    def test_failures_are_swallowed(self):
+        import subprocess
+        for exc in (FileNotFoundError("systemctl"), subprocess.TimeoutExpired("systemctl", 5),
+                    PermissionError("denied")):
+            with self.subTest(exc=type(exc).__name__), self._with_run(side_effect=exc):
+                self.assertIsNone(proccap._reset_failed_scope("atlas-proccap-1-2"))
+        with self._with_run(rc=1):      # "not loaded": a unit that did not fail
+            self.assertIsNone(proccap._reset_failed_scope("atlas-proccap-1-2"))
+
+
+class _FakeProc:
+    """A Popen stand-in whose ``communicate`` finishes after ``slices`` timeouts."""
+
+    args = ["systemd-run"]
+
+    def __init__(self, slices):
+        self.slices = slices
+        self.timeouts = []
+
+    def communicate(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.slices > 0:
+            self.slices -= 1
+            import subprocess
+            raise subprocess.TimeoutExpired(self.args, timeout)
+        return "out", "err"
+
+
+class _ExitedProc:
+    """A Popen stand-in for a child that has already exited with ``returncode``."""
+
+    args = ["systemd-run"]
+    pid = 0
+
+    def __init__(self, returncode):
+        self.returncode = returncode
+
+    def communicate(self, timeout=None):
+        return "", ""
+
+
+class _FakeWatch:
+    """Locating until the first sample, located after it."""
+
+    def __init__(self, locating=True, located=False):
+        self._locating, self._located = locating, located
+        self.samples = 0
+        self.finals = 0
+
+    def locating(self):
+        return self._locating
+
+    def located(self):
+        return self._located
+
+    def sample(self, final=False):
+        self.samples += 1
+        self.finals += bool(final)
+        self._locating, self._located = False, True
+
+
+class TestCommunicateWatched(unittest.TestCase):
+    def test_without_a_watch_it_is_one_plain_call(self):
+        proc = _FakeProc(0)
+        self.assertEqual(proccap._communicate_watched(proc, 30, None), ("out", "err"))
+        self.assertEqual(proc.timeouts, [30])
+
+    def test_samples_between_slices_and_right_after_exit(self):
+        proc, watch = _FakeProc(3), _FakeWatch()
+        self.assertEqual(proccap._communicate_watched(proc, 30, watch), ("out", "err"))
+        self.assertEqual(watch.samples, 4)          # three slices + the exit read
+        self.assertEqual(watch.finals, 1)           # only the exit read is final
+        # The short locate slice until the scope is bound, the sampling slice after.
+        self.assertEqual(proc.timeouts, [proccap._SCOPE_LOCATE_POLL_S]
+                         + [proccap._SCOPE_POLL_S] * 3)
+
+    def test_a_scope_never_found_falls_back_to_one_bounded_call(self):
+        proc, watch = _FakeProc(0), _FakeWatch(locating=False, located=False)
+        proccap._communicate_watched(proc, 30, watch)
+        self.assertEqual(len(proc.timeouts), 1)
+        self.assertLessEqual(proc.timeouts[0], 30)
+        self.assertEqual(watch.samples, 0)
+
+    def test_the_wall_clock_bound_is_kept(self):
+        import subprocess
+        import time as _time
+
+        class _Hang(_FakeProc):
+            def communicate(self, timeout=None):
+                _time.sleep(timeout)
+                raise subprocess.TimeoutExpired(self.args, timeout)
+
+        start = _time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            proccap._communicate_watched(_Hang(0), 0.6, _FakeWatch(locating=False, located=True))
+        self.assertLess(_time.monotonic() - start, 3)
+
+
+class TestLaunchAndWaitCapFields(unittest.TestCase):
+    def test_uncapped_run_reports_no_cap_kill(self):
+        res = proccap._launch_and_wait(["sh", "-c", "kill -TERM $$"], ".", 30)
+        self.assertEqual(res["returncode"], -15)
+        self.assertIsNone(res["cap_exceeded"])      # signal + empty pipes, but no cap
+        self.assertIsNone(res["cap_evidence"])
+
+    def test_a_workload_cannot_claim_a_cap_the_wrapper_did_not_set(self):
+        # systemd-run argv WITHOUT MemoryMax, whose workload text starts with it:
+        # no cap is active, so a signal death with empty pipes is no cap kill.
+        from unittest import mock
+        argv = ["systemd-run", "--user", "--scope", "--quiet", "--",
+                "MemoryMax=1M", "sh", "-c", "kill -TERM $$"]
+        with mock.patch.object(proccap, "_ScopeOomWatch") as watch, \
+                mock.patch.object(proccap, "_unit_result_is_oom_kill") as unit_result, \
+                mock.patch.object(proccap, "_reset_failed_scope"), \
+                mock.patch.object(proccap.subprocess, "Popen",
+                                  side_effect=lambda *a, **k: _ExitedProc(-15)):
+            res = proccap._launch_and_wait(argv, ".", 30)
+        self.assertEqual(res["returncode"], -15)
+        self.assertIsNone(res["cap_exceeded"])
+        watch.assert_not_called()
+        unit_result.assert_not_called()
+
+    def _capped(self, unit_result, returncode=-15):
+        from unittest import mock
+        argv = proccap._build_wrapper("true", 64, proccap._BACKEND_CGROUP)
+        calls = []
+        with mock.patch.object(proccap, "_unit_result_is_oom_kill",
+                               side_effect=lambda u: calls.append(("result", u)) or unit_result), \
+                mock.patch.object(proccap, "_reset_failed_scope",
+                                  side_effect=lambda u: calls.append(("reset", u))), \
+                mock.patch.object(proccap.subprocess, "Popen",
+                                  side_effect=lambda *a, **k: _ExitedProc(returncode)):
+            res = proccap._launch_and_wait(argv, ".", 30)
+        return res, calls
+
+    def test_a_capped_launch_is_watched_and_reported(self):
+        # The wiring: an unknown counter on a signal death with empty pipes, or
+        # systemd's Result=oom-kill, is a PROBABLE kill — never a confirmed one.
+        res, _calls = self._capped(unit_result=False)
+        self.assertEqual((res["cap_exceeded"], res["cap_evidence"]), ("memory", "heuristic"))
+        res, _calls = self._capped(unit_result=True, returncode=1)
+        self.assertEqual((res["cap_exceeded"], res["cap_evidence"]), ("memory", "heuristic"))
+
+    def test_the_launch_resets_only_its_own_unit_after_the_evidence(self):
+        # Item A: the unit THIS launch named, once, after systemd's record was read.
+        res, calls = self._capped(unit_result=True, returncode=1)
+        self.assertEqual([kind for kind, _u in calls], ["result", "reset"])
+        units = {u for _kind, u in calls}
+        self.assertEqual(len(units), 1)
+        self.assertTrue(proccap._is_our_unit(units.pop()))
+        # A clean exit asks systemd nothing about the result but still resets.
+        res, calls = self._capped(unit_result=True, returncode=0)
+        self.assertEqual([kind for kind, _u in calls], ["reset"])
+        self.assertIsNone(res["cap_exceeded"])
+
+    def test_an_uncapped_launch_resets_nothing(self):
+        from unittest import mock
+        with mock.patch.object(proccap, "_reset_failed_scope") as reset:
+            proccap._launch_and_wait(["sh", "-c", "exit 3"], ".", 30)
+        reset.assert_called_once_with(None)     # no unit named: a no-op by contract
+        with mock.patch.object(proccap.subprocess, "run") as run:
+            proccap._reset_failed_scope(None)
+        run.assert_not_called()
+
+    def test_launch_failure_carries_the_cap_fields(self):
+        res = proccap._launch_and_wait(["/nonexistent/atlas-no-such-binary"], ".", 30)
+        self.assertFalse(res["launched"])
+        self.assertIsNone(res["cap_exceeded"])
+        self.assertIsNone(res["cap_evidence"])
+
+    def test_capped_clean_failure_is_not_a_cap_kill(self):
+        if proccap._detect_mem_backend() != proccap._BACKEND_CGROUP:
+            self.skipTest("cgroup backend unavailable on this host")
+        argv = proccap._build_wrapper("echo out; exit 3", 256, proccap._BACKEND_CGROUP)
+        res = proccap._launch_and_wait(argv, ".", 30)
+        self.assertEqual((res["returncode"], res["stdout"]), (3, "out\n"))
+        self.assertIsNone(res["cap_exceeded"])
+
+
 if __name__ == "__main__":
     unittest.main()

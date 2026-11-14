@@ -70,6 +70,46 @@ UNVERIFIED with the node's questions listed at OUTPUT. The node's file is
 `scripts.ctxstore run-dir` once the node run has started, never a predictable path in world-writable
 /tmp, where another local user could plant an empty list and bypass the node's stop.
 
+### Fixed — a memory-cap kill is reported as one, and the coder knows both limits (#67 a, b, d)
+A `verify_cmd` that outgrew the 2048 MB resident-memory cap came back as `returncode: -15` with
+empty `stdout_tail`/`stderr_tail` and nothing naming the cap, and the `runcheck` defect told the
+coder to "make build+tests green". The reason for the -15: the kernel OOM-kills a process, systemd
+then stops the scope and SIGTERMs the rest, and the scope's cgroup is removed about 0.2 s after its
+last process exits. `proccap._launch_and_wait` now binds the scope it named at launch through its
+own child's `/proc/<pid>/cgroup`, never by searching the cgroup tree, where the workload owns its
+delegated subtree and could plant a same-named decoy. It reads that scope's `memory.events.local`
+while the run lasts and again at the moment it exits. Only `oom` (the scope's own limit was reached)
+and `oom_kill` (a process was killed) together confirm a cap kill, because `oom_kill` also counts
+kills by the host-wide OOM killer or an ancestor slice's limit. Measured: a kill by a parent slice's
+limit reads `oom 0` / `oom_kill 1` in the scope. If the last read loses the race with the scope's
+removal, systemd's `Result=oom-kill` for the scope is consulted, but systemd also sets that for
+other OOM kills, so it only makes the kill probable. Measured on this host in batches of 40 runs:
+the issue's four-worker fork pool at a 128 MB cap was confirmed 37 to 39 times per batch (three
+batches) and probable the rest, and a single 128 MB allocation at a 48 MB cap was confirmed 40 of
+40. No run was missed. The result carries
+`cap_exceeded: "memory"` and `cap_evidence`. That is `"oom_kill"` when the kernel confirms the
+scope's own limit. It is `"heuristic"` when the kill is only probable: an OOM kill without the own
+limit, systemd's record alone, or a signal death with nothing on either pipe and the counters
+unreadable. A timed-out run counts as a cap kill only when confirmed. An `oom_kill` read as 0 at
+exit is never reported as a cap kill. Each launch then runs `systemctl --user reset-failed` on the
+one unit it named, so OOM-killed scopes no longer pile up as failed units. The search used by the
+timeout teardown is also capped at 4096 directories. The `ulimit` and `none` backends never report
+one. `runcheck.run` now also returns `timed_out`, `timeout_s`, `mem_limit_mb` and `mem_backend`.
+`mem_backend` is `none` after a fail-open re-run. A result with `cap_exceeded` set is never `ok`. `floorsynth.synth_runcheck`
+now gives a fix text that names the cap in MB, says "probably" for the heuristic case, or names the
+wall-clock budget in seconds for a timed-out run. Each text is still a constant chosen from result
+fields only, and a limit is formatted in only when it is a plain positive integer. The defect's id,
+category, severity and location are unchanged, and so is which runs are green. A new CLI,
+`python3 -m scripts.runcheck --cmd <verify_cmd>`, runs the command through the same capped
+runner with the lens-5 defaults, prints the result JSON, and exits 0 only when that result is
+green. The coder role on every host now states both limits and gives this command, plus a raw
+`systemd-run` fallback, so its self-verification runs under the cap. The atlas SKILL's Timeout
+handling section documents both limits and what a cap kill looks like. Tests derive the numbers from
+`doesitrun.MEM_LIMIT_MB` and `TIMEOUT_S`. Item (c) of #67, per-run configurable limits, is not
+included. Also from the #66 review: the exit-0 fix text's constant is now
+`_RUNCHECK_FIX_EXIT0_NO_PASS_COUNTED`, and the second ReDoS probe of the `-q` suffix test is built
+from whole tally units, with a positive control proving it reaches the suffix.
+
 ## [5.0.0] — 2026-11-13
 
 **Breaking:** Atlas now publishes exactly three skills on every host: `atlas`, `atlas-weave` and

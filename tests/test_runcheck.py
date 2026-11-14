@@ -1,14 +1,19 @@
 """Unit tests for scripts/runcheck.py (lens 5 — DOES-IT-RUN)."""
+import contextlib
+import io
+import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from scripts import langfloor, runcheck, runsignal
+from scripts import doesitrun, floorsynth, langfloor, runcheck, runsignal
 
 
 def _cgroup_backend_works() -> bool:
@@ -520,6 +525,9 @@ class TestRunFailOpen(unittest.TestCase):
         self.assertEqual(result["returncode"], 0)
         self.assertEqual(result["test_count"], 3)
         self.assertTrue(runcheck.green(result))
+        # #67: the reported run was the uncapped re-run, and the result says so.
+        self.assertEqual(result["mem_backend"], "none")
+        self.assertIsNone(result["cap_exceeded"])
 
 
 class TestGreen(unittest.TestCase):
@@ -786,6 +794,222 @@ class TestRunProcessGroupCleanup(unittest.TestCase):
             _wait_pid_dead(grandchild_pid, deadline_s=5.0),
             f"grandchild {grandchild_pid} survived the timeout (process-group leak)",
         )
+
+
+def _forged_launch(**fields):
+    """A ``_launch_and_wait`` stand-in returning one fixed result."""
+    res = {"stdout": "", "stderr": "", "returncode": -15, "timed_out": False,
+           "launched": True, "cap_exceeded": None, "cap_evidence": None}
+    res.update(fields)
+    return lambda *a, **k: dict(res)
+
+
+class TestRunCapFields(unittest.TestCase):
+    """#67: ``run`` passes the cap verdict through and reports a timeout distinctly."""
+
+    def _run_with(self, launch, mem_limit_mb=2048, backend="cgroup"):
+        with mock.patch.object(runcheck, "_launch_and_wait", side_effect=launch), \
+                mock.patch.object(runcheck, "_detect_mem_backend", return_value=backend):
+            return runcheck.run("python3 -m unittest", ".", timeout_s=1500,
+                                mem_limit_mb=mem_limit_mb)
+
+    def test_cap_kill_is_passed_through_with_the_limits(self):
+        result = self._run_with(_forged_launch(cap_exceeded="memory", cap_evidence="oom_kill"))
+        self.assertFalse(result["ok"])
+        self.assertEqual((result["cap_exceeded"], result["cap_evidence"]),
+                         ("memory", "oom_kill"))
+        self.assertEqual((result["mem_limit_mb"], result["timeout_s"], result["mem_backend"]),
+                         (2048, 1500, "cgroup"))
+        self.assertFalse(result["timed_out"])
+        self.assertFalse(runcheck.green(result))
+
+    def test_probable_cap_kill_keeps_its_evidence_class(self):
+        result = self._run_with(_forged_launch(cap_exceeded="memory", cap_evidence="heuristic"))
+        self.assertEqual(result["cap_evidence"], "heuristic")
+
+    def test_a_cap_kill_is_never_ok_even_at_exit_zero(self):
+        # proccap never reports that shape today; run() must still not call it ok.
+        launch = _forged_launch(returncode=0, cap_exceeded="memory", cap_evidence="oom_kill",
+                                stdout="Ran 3 tests in 0.01s\n\nOK\n")
+        result = self._run_with(launch)
+        self.assertFalse(result["ok"])
+        self.assertFalse(runcheck.green(result))
+
+    def test_no_cap_kill_means_no_evidence(self):
+        result = self._run_with(_forged_launch(returncode=1, cap_evidence="oom_kill"))
+        self.assertIsNone(result["cap_exceeded"])
+        self.assertIsNone(result["cap_evidence"])
+
+    def test_timeout_is_reported_distinctly(self):
+        result = runcheck.run("sleep 5", ".", timeout_s=1, mem_limit_mb=0)
+        self.assertTrue(result["timed_out"])
+        self.assertEqual((result["returncode"], result["timeout_s"]), (124, 1))
+        self.assertIsNone(result["cap_exceeded"])
+        self.assertEqual(result["mem_backend"], "none")
+
+    def test_a_command_exiting_124_is_not_a_timeout(self):
+        result = runcheck.run("exit 124", ".", timeout_s=30, mem_limit_mb=0)
+        self.assertEqual(result["returncode"], 124)
+        self.assertFalse(result["timed_out"])
+
+
+# One test that allocates ``{mb}`` MB and touches every page (an untouched buffer
+# can stay lazily zero and never charge the cgroup).
+_ALLOC_TEST = '''import unittest
+
+
+class TestAlloc(unittest.TestCase):
+    def test_alloc(self):
+        self.assertEqual(len(b"x" * ({mb} << 20)), {mb} << 20)
+'''
+
+
+@unittest.skipUnless(_CGROUP_OK, "cgroup memory backend unavailable on this host")
+class TestRunMemoryCapKill(unittest.TestCase):
+    """#67 end to end: a suite over the cap, through the real cgroup cap.
+
+    Measured on systemd 259 before the fix: a cap kill came back as a bare signal
+    returncode with nothing naming the cap. NOT opt-in, unlike the kill tests in
+    ``tests/test_proccap.py`` ``TestMemorySwapCapEnforcement``. Those check a
+    platform behaviour whose code-level regression host-independent argv tests
+    already pin, so they can wait for a deliberate run. This one is the only proof
+    that the detection works against a real kernel and systemd at all, and the
+    frozen #67 criterion requires it wherever the cgroup backend probes OK. It is
+    kept cheap and quiet instead: exactly ONE kill per suite run (the other test
+    is the green control), from one 128 MB allocation against a 48 MB cap, over
+    in about 0.1 s and far below any real memory pressure. That one memcg OOM can
+    still raise the desktop's false low-memory popup described there; that is the
+    cost of keeping the end-to-end proof in the default suite. The evidence class
+    is not pinned, because whether the kernel's own-limit counter is read before
+    systemd removes the scope is a race (measured 40 of 40 confirmed for this
+    shape, 37-39 of 40 for a fork pool), and either class must name the cap.
+    """
+
+    _CAP_MB = 48
+
+    def setUp(self):
+        # Real detection, never a cached or patched backend from another test.
+        runcheck._reset_mem_backend_cache()
+        self.addCleanup(runcheck._reset_mem_backend_cache)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+
+    def _run(self, alloc_mb, cap_mb):
+        Path(self.tmp, "test_alloc.py").write_text(_ALLOC_TEST.format(mb=alloc_mb),
+                                                   encoding="utf-8")
+        return runcheck.run("python3 -m unittest test_alloc", self.tmp,
+                            timeout_s=30, mem_limit_mb=cap_mb)
+
+    def test_over_cap_suite_is_reported_as_a_memory_cap_kill(self):
+        result = self._run(alloc_mb=128, cap_mb=self._CAP_MB)
+        self.assertEqual(result["mem_backend"], "cgroup", result)
+        self.assertFalse(result["ok"], result)
+        self.assertFalse(result["timed_out"], result)
+        self.assertEqual(result["cap_exceeded"], "memory", result)
+        self.assertIn(result["cap_evidence"], ("oom_kill", "heuristic"), result)
+        self.assertEqual(result["mem_limit_mb"], self._CAP_MB)
+        self.assertFalse(runcheck.green(result))
+        fix = floorsynth.synth_runcheck(result, "python3 -m unittest test_alloc")[0]["fix"]
+        self.assertIn("the %d MB resident-memory cap" % self._CAP_MB, fix)
+
+    def test_control_under_a_sufficient_cap_is_green(self):
+        result = self._run(alloc_mb=8, cap_mb=256)
+        self.assertEqual(result["mem_backend"], "cgroup", result)
+        self.assertFalse(result["cap_exceeded"], result)
+        self.assertIsNone(result["cap_evidence"])
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(runcheck.green(result), result)
+
+
+class TestMain(unittest.TestCase):
+    """#67: ``python3 -m scripts.runcheck`` — the coder's capped self-verify."""
+
+    def _main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = runcheck.main(argv)
+            except SystemExit as exc:      # argparse usage errors
+                code = exc.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_green_run_exits_zero_and_prints_the_result_json(self):
+        code, out, _err = self._main(
+            ["--cmd", 'echo "Ran 3 tests in 0.01s"; echo OK  # unittest',
+             "--mem-limit-mb", "0", "--timeout-s", "30"])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith("\n"))
+        result = json.loads(out)
+        for key in ("ok", "returncode", "test_count", "new_tests_collected", "stdout_tail",
+                    "stderr_tail", "timed_out", "timeout_s", "mem_limit_mb", "mem_backend",
+                    "cap_exceeded", "cap_evidence"):
+            self.assertIn(key, result)
+        self.assertEqual((result["test_count"], result["timeout_s"], result["mem_limit_mb"]),
+                         (3, 30, 0))
+        self.assertTrue(runcheck.green(result))
+
+    def test_red_run_exits_one_and_still_prints_json(self):
+        code, out, _err = self._main(["--cmd", "exit 3", "--mem-limit-mb", "0"])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["returncode"], 3)
+
+    def test_exit_zero_without_tests_is_not_green(self):
+        code, _out, _err = self._main(["--cmd", "true", "--mem-limit-mb", "0"])
+        self.assertEqual(code, 1)
+
+    def test_limits_default_to_the_harness_constants(self):
+        seen = {}
+
+        def fake_run(cmd, cwd, timeout_s, mem_limit_mb):
+            seen.update(cmd=cmd, cwd=cwd, timeout_s=timeout_s, mem_limit_mb=mem_limit_mb)
+            return {"ok": False, "test_count": 0, "new_tests_collected": False}
+
+        with mock.patch.object(runcheck, "run", side_effect=fake_run):
+            code, _out, _err = self._main(["--cmd", "make test"])
+        self.assertEqual(code, 1)
+        self.assertEqual(seen, {"cmd": "make test", "cwd": ".",
+                                "timeout_s": doesitrun.TIMEOUT_S,
+                                "mem_limit_mb": doesitrun.MEM_LIMIT_MB})
+
+    def test_runs_in_the_given_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, _err = self._main(["--cmd", "pwd", "--cwd", tmp, "--mem-limit-mb", "0"])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out)["stdout_tail"], os.path.realpath(tmp))
+
+    def test_usage_errors_exit_two_and_run_nothing(self):
+        bad = (
+            [],                                              # --cmd is required
+            ["--cmd", "   "],
+            ["--cmd", "make test", "--timeout-s", "0"],
+            ["--cmd", "make test", "--timeout-s", "-5"],
+            ["--cmd", "make test", "--timeout-s", "1.5"],
+            ["--cmd", "make test", "--mem-limit-mb", "-1"],
+            ["--cmd", "make test", "--mem-limit-mb", "lots"],
+            ["--cmd", "make test", "--cwd", "/nonexistent/atlas-no-such-dir"],
+        )
+        with mock.patch.object(runcheck, "run") as run:
+            for argv in bad:
+                with self.subTest(argv=argv):
+                    code, out, err = self._main(argv)
+                    self.assertEqual(code, 2)
+                    self.assertEqual(out, "")
+                    self.assertIn("usage:", err)
+        run.assert_not_called()
+
+    def test_runs_as_a_plain_script_path_under_isolated_mode(self):
+        # The role file's form: python3 -I <plugin-root>/scripts/runcheck.py,
+        # where no PYTHONPATH applies; the module's own sys.path shim must suffice.
+        script = Path(runcheck.__file__).resolve()
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run(
+                [sys.executable, "-I", str(script), "--cmd",
+                 'echo "Ran 2 tests in 0.01s"; echo OK  # unittest', "--mem-limit-mb", "0"],
+                cwd=tmp, capture_output=True, text=True, timeout=60,
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["test_count"], 2)
 
 
 if __name__ == "__main__":

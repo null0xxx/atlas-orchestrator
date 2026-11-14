@@ -31,6 +31,38 @@ the OPS-3 memory cap: verify commands routinely fork long-lived grandchildren
 (``pytest-xdist`` workers, ``make``→compiler, ``npm``→node) that would otherwise
 survive as orphans and keep consuming the exact RSS the cap exists to bound.
 
+MEMORY-CAP KILL DETECTION (#67). A workload that outgrows the cgroup cap is
+OOM-killed by the kernel, and systemd (``OOMPolicy=stop``, the default) then stops
+the scope, SIGTERMing whatever is left — measured on systemd 259 with the issue's
+fork-pool recipe under a 128 MB cap: the ``sh`` leader exits ``-15`` with BOTH pipes
+empty, indistinguishable by output from an external SIGTERM. A lone allocator
+instead exits ``137`` with the shell's ``Killed`` on stderr. The evidence that
+names the cap is the scope's own ``memory.events.local``: ``oom`` counts the
+scope's OWN limit being reached, ``oom_kill`` counts its processes killed by ANY
+OOM killer (kernel cgroup-v2 documentation; measured: a kill by an ancestor
+slice's limit reads ``oom 0`` / ``oom_kill 1`` in the scope, a kill by the scope's
+own limit ``oom 1`` / ``oom_kill 1``). Only both together CONFIRM a cap kill; a
+host-wide OOM kill or a systemd-oomd kill must not be blamed on the cap. The
+scope's cgroup directory is removed within roughly 0.2 s of its last process
+exiting (measured: a read immediately after the pipes closed succeeded on every
+trial, one ~0.2 s later failed; an fd held open across the removal then reads
+``ENODEV``, so holding it does not help). :func:`_launch_and_wait` therefore binds
+the scope it NAMED through its own child's ``/proc/<pid>/cgroup`` right after
+launch (never by searching the tree, where the workload could plant a decoy),
+samples the counters while the run lasts, and reads them once more the moment the
+child exits. When even that read loses the race, systemd's record is asked for —
+an OOM-killed scope stays loaded as a failed unit with ``Result=oom-kill`` — but
+systemd sets that for any OOM kill, so it only makes the kill PROBABLE. The result
+carries ``cap_exceeded`` (``"memory"`` or ``None``) and ``cap_evidence``, which
+keeps the two evidence classes apart: ``"oom_kill"`` when the kernel confirmed the
+scope's own limit, ``"heuristic"`` when the kill is only probable (see
+:func:`_cap_kill_verdict`). An ``oom_kill`` read as ``0`` at exit is never a cap
+kill. The evidence taken, the launch's own failed unit is reset so cap kills do not
+pile up as failed units. The ``ulimit`` and ``none`` backends make no claim:
+``ulimit -v`` fails an allocation (the runner sees ``MemoryError``/``ENOMEM`` and
+exits however it chooses) rather than killing anything, and ``none`` has no cap to
+exceed.
+
 Every parsing/argv helper is a pure function so the logic is unit-testable
 without launching a build; :func:`_launch_and_wait` is the only side effect.
 :func:`target_env` is the one env seam — the single definition of the environment
@@ -43,6 +75,7 @@ import os
 import re
 import signal
 import subprocess
+import time
 
 # Backend identifiers for the memory cap (see module docstring, OPS-3).
 _BACKEND_CGROUP = "cgroup"   # systemd-run --scope MemoryMax (RSS-based, Node-safe)
@@ -319,17 +352,27 @@ def _find_scope_cgroup_procs(unit: str) -> str | None:
     ``system.slice`` for a system-manager scope, or something shaped like
     ``user.slice/user-<uid>.slice/user@<uid>.service/app.slice`` for a
     ``--user`` scope (the exact nesting varies by systemd version/config) —
-    so the path is located by a depth-bounded search rather than hardcoded to
-    either. Read-only; only ever called with a unit WE named at launch (the
-    caller validates the name first), so this never walks looking for an
-    attacker-chosen or unvalidated target.
+    so the path is located by a depth- and breadth-bounded search rather than
+    hardcoded to either (at most ``_SCOPE_WALK_MAX_DIRS`` directories, so a
+    workload that left thousands of cgroup directories in its delegated subtree
+    cannot make one walk slow). Read-only; only ever called with a unit WE named
+    at launch (the caller validates the name first), so this never walks looking
+    for an attacker-chosen or unvalidated target. A same-named DECOY directory
+    the workload created elsewhere in that subtree could still be found first;
+    the cap-kill watch therefore never uses this walk (it binds to its own
+    child's ``/proc/<pid>/cgroup``, :func:`_scope_cgroup_path`), and only the
+    timeout teardown falls back to it when that binding never happened.
     """
     target = f"{unit}.scope"
-    root = "/sys/fs/cgroup"
+    root = _CGROUP_ROOT
+    visited = 0
     try:
         for dirpath, dirnames, _filenames in os.walk(root):
             if os.path.basename(dirpath) == target:
                 return os.path.join(dirpath, "cgroup.procs")
+            visited += 1
+            if visited >= _SCOPE_WALK_MAX_DIRS:
+                return None  # bound the walk breadth (S1, #67)
             if dirpath[len(root):].count(os.sep) >= 8:
                 dirnames[:] = []  # bound the walk depth
     except OSError:
@@ -337,7 +380,327 @@ def _find_scope_cgroup_procs(unit: str) -> str | None:
     return None
 
 
-def _teardown_transient_scope(unit: str | None) -> None:
+def _is_our_unit(unit: str | None) -> bool:
+    """True iff ``unit`` has the exact shape :func:`_inject_scope_unit` mints."""
+    return bool(unit) and re.fullmatch(r"atlas-proccap-\d+-\d+", unit) is not None
+
+
+# --- memory-cap kill detection (#67; see the module docstring) -------------------
+
+#: ``cap_exceeded`` value for a resident-memory cap kill.
+CAP_MEMORY = "memory"
+#: ``cap_evidence`` values: the kernel confirmed the scope's OWN limit killed a
+#: process, or the kill is only probable (see :func:`_cap_kill_verdict`).
+CAP_EVIDENCE_OOM_KILL = "oom_kill"
+CAP_EVIDENCE_HEURISTIC = "heuristic"
+
+# The cgroup-v2 mount point every scope lives under.
+_CGROUP_ROOT = "/sys/fs/cgroup"
+# Most directories one :func:`_find_scope_cgroup_procs` walk may visit. A whole
+# desktop host held ~200 cgroup directories (measured); the bound is far above that.
+_SCOPE_WALK_MAX_DIRS = 4096
+# How long after launch the scope is looked for. The child moved into it ~0.025 s
+# after launch on every measured run; past this window a run is not watched at all.
+_SCOPE_LOCATE_WINDOW_S = 2.0
+# communicate() slice while the scope is being located. The child moves into it
+# ~0.025 s after launch, and a fast allocator can be killed and gone soon after:
+# with 0.05 s here a 48 MB-capped one-line allocator was bound too late to be
+# confirmed in 20 runs of 40 (measured); a slice costs one small /proc read.
+_SCOPE_LOCATE_POLL_S = 0.005
+# communicate() slice once the scope is located. Short, because a kill and the
+# scope's removal can fall between two samples AND beat the read at exit
+# (measured once in 20 runs with 0.25 s slices); a slice costs one pread.
+_SCOPE_POLL_S = 0.05
+# ``memory.events.local`` and ``/proc/<pid>/cgroup`` are a few short lines; never
+# read more than this from either.
+_MEMORY_EVENTS_MAX_BYTES = 4096
+# The two ``memory.events.local`` counters the verdict uses (kernel cgroup-v2 docs):
+# ``oom`` counts THIS cgroup's own limit being reached with an OOM kill in prospect;
+# ``oom_kill`` counts its processes killed by ANY OOM killer — the host-wide one and
+# an ancestor slice's limit included (measured: a kill by a parent slice's 64 MB
+# limit read ``oom 0`` / ``oom_kill 1`` in the scope). The ``.local`` file leaves out
+# descendant cgroups, so a sub-cgroup's own tighter limit is not read as ours.
+_OOM_EVENT_KEYS = ("oom", "oom_kill")
+# Bound on each ``systemctl --user`` call below: one local D-Bus round trip, measured
+# at 2-5 ms; the bound only matters against a wedged user manager.
+_SYSTEMCTL_TIMEOUT_S = 5
+
+
+def _memory_event_count(events_text: str, key: str) -> int | None:
+    """Return counter ``key`` of a cgroup-v2 ``memory.events`` text (pure).
+
+    ``None`` means the text does not carry exactly one well-formed ``<key> N``
+    line (empty, truncated, duplicated, non-numeric or not a ``str``), i.e. the
+    counter is UNKNOWN — never that it is zero. Keys match exactly, so ``oom``
+    never reads the ``oom_kill`` or ``oom_group_kill`` line.
+    """
+    if not isinstance(events_text, str):
+        return None
+    found: int | None = None
+    for line in events_text.splitlines():
+        name, _sep, value = line.partition(" ")
+        if name != key:
+            continue
+        if found is not None or not (value.isascii() and value.isdigit()):
+            return None
+        found = int(value)
+    return found
+
+
+def _scope_cgroup_path(proc_cgroup_text: str, unit: str | None) -> str | None:
+    """Return the cgroup-v2 path of OUR scope from a ``/proc/<pid>/cgroup`` text (pure).
+
+    The text is our own child's, so the kernel — not the workload — wrote it. The
+    path is returned only when the text holds exactly one ``0::<path>`` entry, the
+    path is absolute with no empty, ``.`` or ``..`` component, and its last
+    component is exactly ``<unit>.scope`` for a unit WE minted. Anything else is
+    ``None``: the child has not moved into its scope yet (it starts in the
+    CALLER's cgroup — the T5-F2 trap), the scope was removed (the kernel then
+    appends `` (deleted)``), or the name is not ours.
+    """
+    if not isinstance(proc_cgroup_text, str) or not _is_our_unit(unit):
+        return None
+    entries = [line[len("0::"):] for line in proc_cgroup_text.splitlines()
+               if line.startswith("0::")]
+    if len(entries) != 1 or not entries[0].startswith("/"):
+        return None
+    parts = entries[0].split("/")[1:]
+    if any(part in ("", ".", "..") for part in parts) or parts[-1] != f"{unit}.scope":
+        return None
+    return entries[0]
+
+
+def _killed_by_signal(returncode: object) -> bool:
+    """True iff ``returncode`` reports a death by signal (pure).
+
+    ``Popen`` reports the direct child's signal death as ``-N``; a POSIX shell
+    reports the death of ITS child as ``128 + N``.
+    """
+    if not isinstance(returncode, int) or isinstance(returncode, bool):
+        return False
+    return returncode < 0 or 128 < returncode <= 128 + 64
+
+
+def _cap_kill_verdict(memory_capped: bool, oom: int | None, oom_kill: int | None,
+                      unit_oom_killed: bool, returncode: object, timed_out: bool,
+                      stdout: str, stderr: str) -> tuple[str | None, str | None]:
+    """Decide ``(cap_exceeded, cap_evidence)`` for one finished run (pure).
+
+    Nothing is claimed unless a cgroup memory cap was active and the run did not
+    exit 0. ``oom``/``oom_kill`` are what :meth:`_ScopeOomWatch.close` returns.
+
+    * CONFIRMED (``"oom_kill"``): both counters positive — the scope's OWN limit was
+      reached and the OOM killer took one of its processes.
+    * ``oom_kill`` read as ``0`` at exit: never a cap kill, whatever the output.
+    * PROBABLE (``"heuristic"``), only for a run that did not time out: a process
+      was OOM-killed but the scope's own limit was not confirmed (``oom`` 0 or
+      unknown — a host-wide OOM kill or an ancestor slice's limit looks exactly
+      so); or the counter is unknown and systemd recorded the scope's end as
+      ``Result=oom-kill`` (``unit_oom_killed``, which systemd-oomd and ancestor
+      kills also set); or the counter is unknown and the run died by a signal
+      with nothing on either pipe (an external SIGTERM looks the same).
+
+    A timed-out run is therefore a cap kill only when confirmed; otherwise the
+    wall-clock kill is the better-supported explanation.
+    """
+    if not memory_capped or returncode == 0:
+        return None, None
+    if oom_kill is not None and oom_kill > 0:
+        if oom is not None and oom > 0:
+            return CAP_MEMORY, CAP_EVIDENCE_OOM_KILL
+        return (None, None) if timed_out else (CAP_MEMORY, CAP_EVIDENCE_HEURISTIC)
+    if oom_kill is not None or timed_out:
+        return None, None
+    if unit_oom_killed or (_killed_by_signal(returncode) and not stdout and not stderr):
+        return CAP_MEMORY, CAP_EVIDENCE_HEURISTIC
+    return None, None
+
+
+class _ScopeOomWatch:
+    """Samples the OOM counters of ONE scope we named (best-effort, bounded).
+
+    The scope is bound to OUR OWN child (S1): its directory is taken from
+    ``/proc/<pid>/cgroup`` of the ``systemd-run`` process we launched, accepted only
+    with the ``<unit>.scope`` basename (:func:`_scope_cgroup_path`), and never found
+    by searching the cgroup tree, where the workload — which owns its delegated
+    ``--user`` subtree — could plant a same-named decoy. A workload that MOVES
+    itself out of its scope before the first look has escaped the cap itself,
+    which this cap was never a boundary against; the verdict it could then steer
+    can still never make a run green, and every fix text is a constant.
+
+    Every method swallows its own failures: detection is observability, and an
+    error here must never turn into an exception inside :func:`_launch_and_wait`
+    or change the run's own result. The scope is looked for only during
+    ``_SCOPE_LOCATE_WINDOW_S`` after launch. The counters are monotonic, so any
+    positive value read at any time stands; a ``0`` is only meaningful when it is
+    the FINAL read, taken once the child has exited (or just before a timeout
+    kill) — a ``0`` sampled mid-run says nothing about the end.
+    """
+
+    def __init__(self, unit: str, pid: int) -> None:
+        valid_pid = isinstance(pid, int) and not isinstance(pid, bool) and pid > 0
+        self._unit = unit if _is_our_unit(unit) and valid_pid else None
+        self._pid = pid
+        self._fd: int | None = None
+        self._scope_dir: str | None = None
+        self._peak: dict[str, int] = {}                 # largest value read per key
+        self._final: dict[str, int | None] | None = None  # None = failed or not taken
+        self._locate_until = time.monotonic() + _SCOPE_LOCATE_WINDOW_S
+
+    def locating(self) -> bool:
+        """True while the scope is still being looked for."""
+        return (self._unit is not None and self._fd is None
+                and time.monotonic() < self._locate_until)
+
+    def located(self) -> bool:
+        """True once the scope's ``memory.events.local`` is open."""
+        return self._fd is not None
+
+    def scope_dir(self) -> str | None:
+        """The bound scope directory, once located (for the timeout teardown)."""
+        return self._scope_dir
+
+    def _locate(self) -> None:
+        """Bind to our child's scope if it has moved there (may raise; see ``_read``)."""
+        fd = os.open(f"/proc/{self._pid}/cgroup", os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            text = os.read(fd, _MEMORY_EVENTS_MAX_BYTES).decode("utf-8", errors="replace")
+        finally:
+            os.close(fd)
+        path = _scope_cgroup_path(text, self._unit)
+        if path is None:
+            return
+        scope_dir = os.path.join(_CGROUP_ROOT, path.lstrip("/"))
+        self._fd = os.open(os.path.join(scope_dir, "memory.events.local"),
+                           os.O_RDONLY | os.O_CLOEXEC)
+        self._scope_dir = scope_dir
+
+    def _read(self) -> dict[str, int | None] | None:
+        """Locate the scope if still allowed, then read its counters (never raises)."""
+        try:
+            if self._fd is None:
+                if not self.locating():
+                    return None
+                self._locate()
+                if self._fd is None:
+                    return None
+            text = os.pread(self._fd, _MEMORY_EVENTS_MAX_BYTES, 0).decode(
+                "ascii", errors="replace")
+            return {key: _memory_event_count(text, key) for key in _OOM_EVENT_KEYS}
+        except Exception:  # noqa: BLE001 -- observability must never fail the run
+            return None
+
+    def sample(self, final: bool = False) -> None:
+        """Read the counters once; ``final`` marks the read taken at the end of the run."""
+        counts = self._read()
+        for key, value in (counts or {}).items():
+            if value is not None and value > self._peak.get(key, 0):
+                self._peak[key] = value
+        if final:
+            self._final = counts
+
+    def close(self) -> tuple[int | None, int | None]:
+        """Release the fd and return ``(oom, oom_kill)`` as they stood at the end.
+
+        Per counter: a positive value read at any time wins (it only grows);
+        otherwise the final read's value — ``0`` when it succeeded and said so,
+        ``None`` when it failed or was never taken, whatever earlier samples read.
+        """
+        if self._fd is not None:
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+        out = []
+        for key in _OOM_EVENT_KEYS:
+            if self._peak.get(key, 0) > 0:
+                out.append(self._peak[key])
+            else:
+                out.append(None if self._final is None else self._final.get(key))
+        return out[0], out[1]
+
+
+def _unit_result_is_oom_kill(unit: str | None) -> bool:
+    """True iff systemd recorded our scope's end as ``Result=oom-kill``.
+
+    The fallback for a run whose final counter read lost the race with the
+    cgroup's removal: a scope that ended so stays loaded as a FAILED unit, so the
+    record survives the directory (measured on systemd 259: ``Result=oom-kill``
+    on every OOM-killed ``atlas-proccap-*`` scope). systemd also sets it for a
+    systemd-oomd kill and from an ``oom_kill`` counter any OOM killer raises, so
+    it never proves the scope's OWN limit — :func:`_cap_kill_verdict` reads it as
+    PROBABLE only. Any other result is NOT read as "no kill" (under
+    ``OOMPolicy=continue`` a kill need not end the unit). Bounded, argv-only,
+    called only with a unit name WE minted, and never raises.
+    """
+    if not _is_our_unit(unit):
+        return False
+    try:
+        proc = subprocess.run(
+            ["systemctl", "--user", "show", "--property=Result", "--value", f"{unit}.scope"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=_SYSTEMCTL_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0 and (proc.stdout or "").strip() == "oom-kill"
+
+
+def _reset_failed_scope(unit: str | None) -> None:
+    """Unload our scope if it ended FAILED, so cap kills do not pile up (best-effort).
+
+    Every OOM-killed scope otherwise stays loaded as a failed user unit for good
+    (measured: 129 ``atlas-proccap-*`` units on one development host). Called once
+    per launch, AFTER its evidence is taken, with the one unit THAT launch named —
+    never a glob, a pattern or another unit. ``reset-failed`` on a unit that did not
+    fail, or is already gone, is a harmless non-zero exit. Bounded, argv-only, and
+    never raises.
+    """
+    if not _is_our_unit(unit):
+        return
+    try:
+        subprocess.run(
+            ["systemctl", "--user", "reset-failed", f"{unit}.scope"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=_SYSTEMCTL_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _communicate_watched(proc: subprocess.Popen, timeout_s: int | None,
+                         watch: _ScopeOomWatch | None) -> tuple[str, str]:
+    """``proc.communicate(timeout=timeout_s)``, sampling ``watch`` along the way.
+
+    Without a watch this IS that single call. With one, the same wall-clock bound
+    is kept by slicing it (a retried ``communicate`` loses no output) and the
+    counters are read between slices and once more the instant the child exits —
+    the read that catches a kill, because the scope is removed shortly after its
+    last process. Raises :class:`subprocess.TimeoutExpired` exactly as the plain
+    call would.
+    """
+    if watch is None:
+        return proc.communicate(timeout=timeout_s)
+    deadline = None if timeout_s is None else time.monotonic() + timeout_s
+    while True:
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            raise subprocess.TimeoutExpired(proc.args, timeout_s)
+        if not (watch.locating() or watch.located()):
+            return proc.communicate(timeout=remaining)  # never found: nothing to sample
+        poll = _SCOPE_POLL_S if watch.located() else _SCOPE_LOCATE_POLL_S
+        step = poll if remaining is None else min(poll, remaining)
+        try:
+            out, err = proc.communicate(timeout=step)
+        except subprocess.TimeoutExpired:
+            watch.sample()
+            continue
+        watch.sample(final=True)
+        return out, err
+
+
+def _teardown_transient_scope(unit: str | None, scope_dir: str | None = None) -> None:
     """SIGKILL every pid still in the named transient scope (best-effort).
 
     A descendant that called ``setsid`` leaves the process GROUP but stays in
@@ -346,14 +709,17 @@ def _teardown_transient_scope(unit: str | None) -> None:
     run, transient scope included. Reading the scope's own ``cgroup.procs``
     and killing what remains EOFs the pipe and GCs the scope. Only ever called
     with a unit WE named at launch (see :func:`_inject_scope_unit`) — never an
-    unvalidated cgroup. Hosts without systemd simply lack the path and degrade
-    to the bounded drain alone.
+    unvalidated cgroup. ``scope_dir`` is the directory the cap-kill watch bound
+    through our own child's ``/proc/<pid>/cgroup``; it is used when given (and
+    only if its basename is ``<unit>.scope``), else the bounded search. Hosts
+    without systemd simply lack the path and degrade to the bounded drain alone.
     """
-    if not unit:
-        return
-    if not re.fullmatch(r"atlas-proccap-\d+-\d+", unit):
+    if not _is_our_unit(unit):
         return  # never tear down anything but a unit WE named (defense in depth)
-    procs_path = _find_scope_cgroup_procs(unit)
+    if scope_dir is not None and os.path.basename(scope_dir) == f"{unit}.scope":
+        procs_path = os.path.join(scope_dir, "cgroup.procs")
+    else:
+        procs_path = _find_scope_cgroup_procs(unit)
     if procs_path is None:
         return
     try:
@@ -523,9 +889,19 @@ def _launch_and_wait(
 ) -> dict:
     """Run ``argv`` to completion under a wall-clock timeout (the one side effect).
 
-    Returns ``{stdout, stderr, returncode, timed_out, launched}``. ``launched`` is
-    ``False`` iff the process could not even start (``Popen`` raised) — the signal
-    the caller uses to fall the memory cap open. The child leads its own session
+    Returns ``{stdout, stderr, returncode, timed_out, launched, cap_exceeded,
+    cap_evidence}``. ``launched`` is ``False`` iff the process could not even start
+    (``Popen`` raised) — the signal the caller uses to fall the memory cap open.
+    ``cap_exceeded``/``cap_evidence`` come from :func:`_cap_kill_verdict` and are
+    only ever set for a ``systemd-run`` argv carrying ``MemoryMax=`` that did not
+    exit 0; a timed-out run is reported as a cap kill only when the kernel
+    confirms the scope's own limit (the counters are sampled before the group
+    kill). Detection is bounded — at most 2 s of 5 ms slices to bind the scope
+    through the child's ``/proc/<pid>/cgroup``, then a 4 KB read per 50 ms slice,
+    and at most one 5 s ``systemctl`` query on a failed capped run — and never
+    raises. Every launch that named a scope then asks systemd, once and bounded, to
+    ``reset-failed`` THAT unit, so an OOM-killed scope does not stay loaded as a
+    failed unit. The child leads its own session
     (``start_new_session=True``) so a timeout SIGKILLs the whole group, reaping
     grandchildren (test workers, compilers) that a single-child kill would orphan.
     ``timeout_s`` is a REAL bound: a ``setsid`` descendant escapes the process
@@ -546,6 +922,11 @@ def _launch_and_wait(
     ``nativefloor`` and ``lintlens`` use.
     """
     argv, unit = _inject_scope_unit(list(argv))
+    # Only systemd-run's own options (before ``--``) say whether a cap is set; the
+    # workload after ``--`` is the target's and must not be able to claim one.
+    options = argv[:argv.index("--")] if "--" in argv else argv
+    memory_capped = unit is not None and any(
+        str(arg).startswith("MemoryMax=") for arg in options)
     try:
         proc = subprocess.Popen(
             argv,
@@ -564,22 +945,38 @@ def _launch_and_wait(
             "returncode": 127,
             "timed_out": False,
             "launched": False,
+            "cap_exceeded": None,
+            "cap_evidence": None,
         }
+    watch = _ScopeOomWatch(unit, proc.pid) if memory_capped else None
     timed_out = False
     try:
-        out, err = proc.communicate(timeout=timeout_s)
+        out, err = _communicate_watched(proc, timeout_s, watch)
         returncode = proc.returncode
     except subprocess.TimeoutExpired:
+        if watch is not None:
+            watch.sample(final=True)  # before the kill below empties and removes the scope
         _kill_process_group(proc)
-        _teardown_transient_scope(unit)
+        _teardown_transient_scope(unit, watch.scope_dir() if watch is not None else None)
         out, err = _drain_bounded(proc, _POST_KILL_DRAIN_GRACE_S)
         returncode, timed_out = 124, True
+    finally:
+        oom, oom_kill = watch.close() if watch is not None else (None, None)
+    # systemd's record is asked for only when the kernel counter itself is unknown.
+    unit_oom_killed = (memory_capped and oom_kill is None and returncode != 0
+                       and _unit_result_is_oom_kill(unit))
+    _reset_failed_scope(unit)  # evidence taken: unload THIS launch's unit if it failed
+    stdout, stderr = _coerce(out), _coerce(err)
+    cap_exceeded, cap_evidence = _cap_kill_verdict(
+        memory_capped, oom, oom_kill, unit_oom_killed, returncode, timed_out, stdout, stderr)
     return {
-        "stdout": _coerce(out),
-        "stderr": _coerce(err),
+        "stdout": stdout,
+        "stderr": stderr,
         "returncode": returncode,
         "timed_out": timed_out,
         "launched": True,
+        "cap_exceeded": cap_exceeded,
+        "cap_evidence": cap_evidence,
     }
 
 
