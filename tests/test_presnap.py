@@ -158,6 +158,53 @@ class TestItNeverTouchesTheTreeItIsMeasuring(_Repo):
         self.assertNotIn(".atlas/", listing)
 
 
+class TestTheSharedTemporaryIndex(unittest.TestCase):
+    """`temp_index_env` is the one temporary-index setup `snapshot` and
+    `uniontree.node_base` share (#69 b). Killed by: a temp index created by NAME in
+    the shared temp dir (another local user could pre-create it or its `.lock`), a
+    directory left behind on an exception, or a changed presnap identity — the
+    checkpoints' snapshot shas depend on those exact strings."""
+
+    def test_presnap_keeps_its_exact_identity(self):
+        self.assertEqual(presnap._SNAPSHOT_IDENTITY, {
+            "GIT_AUTHOR_NAME": "atlas-presnap",
+            "GIT_AUTHOR_EMAIL": "atlas-presnap@localhost",
+            "GIT_COMMITTER_NAME": "atlas-presnap",
+            "GIT_COMMITTER_EMAIL": "atlas-presnap@localhost",
+        })
+        self.assertEqual(presnap.git_identity("weave")["GIT_COMMITTER_EMAIL"],
+                         "atlas-weave@localhost")
+
+    def test_the_index_lives_in_a_private_directory_removed_on_exit(self):
+        ident = presnap.git_identity("t")
+        with presnap.temp_index_env(ident, "atlas-t-", date="@0 +0000") as env:
+            tmpdir = os.path.dirname(env["GIT_INDEX_FILE"])
+            self.assertEqual(os.path.basename(env["GIT_INDEX_FILE"]), "index")
+            self.assertTrue(os.path.basename(tmpdir).startswith("atlas-t-"))
+            self.assertEqual(os.stat(tmpdir).st_mode & 0o777, 0o700)
+            self.assertFalse(os.path.exists(env["GIT_INDEX_FILE"]))  # git creates it
+            self.assertEqual(env["GIT_AUTHOR_NAME"], "atlas-t")
+            self.assertEqual((env["GIT_AUTHOR_DATE"], env["GIT_COMMITTER_DATE"]),
+                             ("@0 +0000", "@0 +0000"))
+            with open(env["GIT_INDEX_FILE"] + ".lock", "w", encoding="utf-8"):
+                pass  # whatever git leaves behind goes with the directory
+        self.assertFalse(os.path.exists(tmpdir))
+
+    def test_the_directory_is_removed_when_the_body_raises(self):
+        with self.assertRaises(RuntimeError):
+            with presnap.temp_index_env(presnap.git_identity("t"), "atlas-t-") as env:
+                tmpdir = os.path.dirname(env["GIT_INDEX_FILE"])
+                raise RuntimeError("boom")
+        self.assertFalse(os.path.exists(tmpdir))
+
+    def test_without_a_date_the_dates_are_inherited_not_fixed(self):
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": "@5 +0000"}):
+            with presnap.temp_index_env(presnap.git_identity("t"), "atlas-t-") as env:
+                self.assertEqual(env["GIT_AUTHOR_DATE"], "@5 +0000")
+                self.assertEqual(env.get("GIT_COMMITTER_DATE"),
+                                 os.environ.get("GIT_COMMITTER_DATE"))
+
+
 class TestEveryFailureDegradesToTodaysBehaviour(_Repo):
     """`None` means "this module produced no evidence; use the existing difftool
     path". It must never be confused with `[]`, which means "the coder changed

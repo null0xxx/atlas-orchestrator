@@ -1,4 +1,12 @@
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
+- **Record the weave baseline, once (#69 b).** Before `start_run`, run `git rev-parse --verify HEAD`
+  in the target and put the printed sha in the packet as `baseline_sha` (`""` when the target is
+  not a git repository, as atlas's INIT records it). `start_run` stores it in the root run's state,
+  and every later step reads that record back — each node base (SCHEDULE step 4) and INTEGRATE's
+  union, through `uniontree.weave_baseline(".atlas", "${SESSION}")` — and never re-derives it: a
+  HEAD that moves during the weave (a commit between sessions, then a resume) moves no node's base.
+  A resumed root that records no `baseline_sha` (started before this step existed) cannot build a
+  node base and says so; start a new weave rather than supply a sha.
 
 - **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet, machine="weave")` —
   this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),

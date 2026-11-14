@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 
-from scripts import plandag, verdict
+from scripts import ctxstore, plandag, verdict
 
 
 def _seed_meta(caps: dict) -> dict:
@@ -103,8 +103,9 @@ def coerce_dag(planner_output, packet: dict, caps: dict) -> dict:
     """Return a validated multi-node DAG, or degrade to the 1-node atlas DAG.
 
     Degrades to ``single_node_dag(packet, caps)`` whenever the planner output is
-    not a dict, has no ``nodes``, exceeds ``node_max``, has a non-dict node
-    value, or ``validate_planner_dag`` fails or raises on a malformed node
+    not a dict, has no ``nodes``, exceeds ``node_max``, has a node key that is not
+    a safe run id (``ctxstore.valid_run_id``), has a non-dict node value, or
+    ``validate_planner_dag`` fails or raises on a malformed node
     field. This is the degrade-to-atlas guarantee: any planner failure reduces
     to today's exact single-change behavior instead of shipping a broken
     decomposition.
@@ -126,6 +127,11 @@ def coerce_dag(planner_output, packet: dict, caps: dict) -> dict:
     if not isinstance(nodes, dict) or not nodes:
         return single_node_dag(packet, caps)
     if len(nodes) > node_max:
+        return single_node_dag(packet, caps)
+    # A node id becomes a run key (`<session>/tasks/<node_id>`), a directory under
+    # `.atlas/`, an argv token and a word in the SKILL's shell commands, so every key
+    # must be a safe run id (`ctxstore.valid_run_id`): `$(id)` or `../x` degrades.
+    if not all(ctxstore.valid_run_id(k) for k in nodes):
         return single_node_dag(packet, caps)
     # Deterministic shape gate: every node must be a dict whose field shapes are
     # lists of strings. This catches a malformed field even on a LONE node (where

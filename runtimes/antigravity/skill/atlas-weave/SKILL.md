@@ -21,7 +21,10 @@ You are the **atlas-weave meta-orchestrator**. You decompose complex, multi-file
 ## 2. Weave Execution Pipeline
 
 ### Phase 1: Planning & DAG Generation
-1. Formulate the frozen task packet (`intent`, `success_criteria`, `verify_cmd`, `scope_paths`).
+1. Formulate the frozen task packet (`intent`, `success_criteria`, `verify_cmd`, `scope_paths`,
+   `baseline_sha`). `baseline_sha` is the weave baseline: run `git rev-parse --verify HEAD` once,
+   here, and record it in the root run; every node base and the integration read it back and never
+   re-derive it.
 2. Dispatch the planner:
    ```json
    invoke_subagent({
@@ -38,7 +41,12 @@ You are the **atlas-weave meta-orchestrator**. You decompose complex, multi-file
 4. Persist the plan to `.atlas/<run_id>/plan.dag.json`.
 
 ### Phase 2: Parallel Node Implementation
-1. Determine the unblocked frontier nodes in the DAG.
+1. Determine the unblocked frontier nodes in the DAG. A node with `deps` first gets its node
+   base — the recorded weave baseline plus its DONE dependencies' diffs, as an unreferenced commit:
+   `python3 -m scripts.uniontree node-base .atlas <run_id> <node_id>`. Its worktree and its
+   packet's `baseline_sha` use the printed `sha`; on a non-zero exit the node is not dispatched,
+   its receipt status is `base_failed` (FAILED, dependents never dispatched), and the printed
+   defect is reported. A node without `deps` uses the recorded weave baseline.
 2. For each unblocked node (up to 3 concurrent workers), create an isolated worktree branch and dispatch:
    ```json
    invoke_subagent({
@@ -51,7 +59,9 @@ You are the **atlas-weave meta-orchestrator**. You decompose complex, multi-file
 3. Receive subagent notifications reactively. Collect diff patches and self-verification test results upon completion.
 
 ### Phase 3: Differential Integration & Seam Verification
-1. Sequentially integrate verified node patches onto the unified staging worktree via `scripts/integrate.py`.
+1. Sequentially integrate verified node patches onto the unified staging worktree with
+   `uniontree.apply_union(..., nodes=dag["nodes"])`, which applies them onto the recorded weave
+   baseline in dependency order.
 2. Check for actual file conflicts or cross-node regressions with `scripts/differential.py`.
 3. Dispatch the seam critic:
    ```json

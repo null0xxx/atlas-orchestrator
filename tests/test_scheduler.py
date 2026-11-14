@@ -316,6 +316,13 @@ class SeedJobsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, r"meta\.gas_remaining"):
                     scheduler.seed_jobs(dag)
 
+    def test_the_error_names_the_offending_value(self) -> None:
+        with self.assertRaises(ValueError) as cm:
+            scheduler.seed_jobs({"meta": {"gas_remaining": "30"}, "nodes": {}, "jobs": []})
+        self.assertEqual(str(cm.exception),
+                         "seed_jobs: meta.gas_remaining must be an integer, got '30'; seed the "
+                         "DAG's meta from the caps (planstage.coerce_dag does)")
+
 
 class ReapTests(unittest.TestCase):
     def test_reap_requeues_running_then_caps(self) -> None:

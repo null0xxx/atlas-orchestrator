@@ -1,8 +1,13 @@
 ### INTEGRATE — the combined-tree sink (the headline gate)
 
-- **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}")` where
-  `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated worktree with every node diff
-  `git apply`-ed in order. A failed apply is a hidden overlap the declared scopes missed → a blocking
+- **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}",
+  nodes=dag["nodes"])` where `baseline_sha = uniontree.weave_baseline(".atlas", "${SESSION}")` (the
+  weave baseline recorded at DECOMPOSED; it raises when the root records none — stop and report)
+  and `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated
+  worktree with every node diff `git apply`-ed onto the ROOT baseline (the weave baseline, never a
+  node base). The `nodes` argument puts the changes in dependency order (`plandag.order_changes`):
+  a dependent node's diff was captured against its node base, so it applies only after its
+  dependencies' diffs. A failed apply is a hidden overlap the declared scopes missed → a blocking
   conflict (the third disjointness net).
 - **Re-validate disjointness against ACTUAL touched files:** `conflicts =
   integrate.actual_conflicts(changes)` (a clean `git apply` is NOT credited as proof —

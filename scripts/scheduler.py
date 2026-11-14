@@ -204,8 +204,8 @@ def seed_jobs(dag: dict) -> dict:
     meta = dag.get("meta")
     gas = meta.get("gas_remaining") if isinstance(meta, dict) else None
     if not isinstance(gas, int) or isinstance(gas, bool):
-        raise ValueError("seed_jobs: meta.gas_remaining must be an integer, got %r; seed the "
-                         "DAG's meta from the caps (planstage.coerce_dag does)" % (gas,))
+        raise ValueError(f"seed_jobs: meta.gas_remaining must be an integer, got {gas!r}; "
+                         "seed the DAG's meta from the caps (planstage.coerce_dag does)")
     out = copy.deepcopy(dag)
     jobs = out.setdefault("jobs", [])
     have = {j.get("node_id") for j in jobs}

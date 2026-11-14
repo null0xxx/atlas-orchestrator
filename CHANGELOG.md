@@ -70,6 +70,43 @@ UNVERIFIED with the node's questions listed at OUTPUT. The node's file is
 `scripts.ctxstore run-dir` once the node run has started, never a predictable path in world-writable
 /tmp, where another local user could plant an empty list and bypass the node's stop.
 
+### Fixed — a dependent atlas-weave node now starts from its dependencies' output (#69 b)
+Every node's worktree was created from the root `baseline_sha`, so in a greenfield package a node
+whose dependency created the module it imports started from a tree where that import did not exist.
+`uniontree.node_base` now builds a node base: the root baseline plus the diff of every transitive
+dependency, applied in topological order (`plandag.transitive_deps`, ties broken by sorted id), as a
+commit no ref names. It builds the commit on a private temporary index with a fixed `atlas-weave`
+identity passed only to its own git calls (`presnap.temp_index_env`, which `presnap.snapshot` now
+shares: the index lives in a fresh 0700 directory removed afterwards, so no other local user can
+name it or its lock; presnap's own identity and snapshots are unchanged), so HEAD, every branch, the
+user's index and the working tree are untouched and no git identity has to be configured; fixed
+dates make the same inputs give the same commit sha. A dependency diff that does not apply returns a
+structured failure naming that dependency, and no commit is written. The weave baseline is now
+recorded once: DECOMPOSED puts `git rev-parse --verify HEAD` in the root packet as `baseline_sha`,
+and every node base and INTEGRATE's union read it back (`uniontree.weave_baseline`) instead of
+re-deriving it, so a HEAD that moves between sessions moves no base; a root without one fails with
+a message and never guesses. `python3 -m scripts.uniontree node-base` takes no sha: it reads the
+recorded baseline, the weave DAG and the DONE dependencies' diffs itself, refuses by name a
+dependency that ran from any other tree (the weave baseline for one without deps, its own recorded
+node base for one with deps), records the base with the dependency ids and a digest of each diff in
+the node's run directory (`.atlas/<run_id>/tasks/<node_id>/node_base.json`), and exits 1 with a
+`node-base-failed:<node_id>` defect when the base cannot be built. On resume the record is re-used
+only when a rebuild gives the same sha, a symlinked record is refused, and once the node's run has
+started, inputs that no longer give the base it started from fail the node instead of rewriting the
+record. The atlas-weave SKILL's SCHEDULE step 4 runs it before dispatching a node with deps and
+passes the printed sha as the node packet's `baseline_sha`, so the inner atlas machine is unchanged
+and the node's own diff holds only its own changes; a node without deps keeps the recorded weave
+baseline. A node whose base cannot be built is never dispatched, its receipt is `"base_failed"`
+(FAILED, dependents never dispatched), and OUTPUT lists the defect. INTEGRATE still applies every
+node diff onto the root baseline, now in dependency order: `apply_union` takes an optional `nodes`
+argument (`plandag.order_changes`), and keeps the given order when no change depends on another.
+The step-5 receipt mapping now names every outcome exactly once, including `"awaiting_input"` for a
+node stopped at the headless gate. `dogfood_weave` builds node bases the same way and gains a
+dependent-node scenario and an unbuildable-base scenario. Two leftovers from #69 (a):
+`planstage.coerce_dag` now degrades to the one-node DAG when a planner node key is not a safe run id
+(a key such as `$(id)` or `../x` would reach run keys, paths and shell words), and
+`scheduler.seed_jobs` builds its error message with an f-string like the rest of the module.
+
 ### Fixed — a memory-cap kill is reported as one, and the coder knows both limits (#67 a, b, d)
 A `verify_cmd` that outgrew the 2048 MB resident-memory cap came back as `returncode: -15` with
 empty `stdout_tail`/`stderr_tail` and nothing naming the cap, and the `runcheck` defect told the

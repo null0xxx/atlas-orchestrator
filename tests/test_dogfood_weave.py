@@ -135,6 +135,39 @@ DIFF_B_MOD_AND_TEST = DIFF_MOD_TO_2 + _new_test_file("test_bb.py", "TestBB", "te
 # scenario 4 — the lone degrade node, one green test against the baseline
 DIFF_ROOT = _new_test_file("test_root.py", "TestRoot", "test_root", 1)
 
+# scenario 5 — B imports a module that only A creates (#69 b)
+DIFF_DEP_A = (
+    "diff --git a/dep_a.py b/dep_a.py\n"
+    "new file mode 100644\n"
+    "--- /dev/null\n"
+    "+++ b/dep_a.py\n"
+    "@@ -0,0 +1,2 @@\n"
+    "+def val():\n"
+    "+    return 7\n"
+)
+DIFF_DEP_B = (
+    "diff --git a/test_dep_b.py b/test_dep_b.py\n"
+    "new file mode 100644\n"
+    "--- /dev/null\n"
+    "+++ b/test_dep_b.py\n"
+    "@@ -0,0 +1,4 @@\n"
+    "+import unittest, dep_a\n"
+    "+class TestDepB(unittest.TestCase):\n"
+    "+    def test_uses_a(self):\n"
+    "+        self.assertEqual(dep_a.val(), 7)\n"
+)
+
+# scenario 6 — A's diff cannot apply (wrong context), so B's base cannot be built
+DIFF_BROKEN = (
+    "diff --git a/mod.py b/mod.py\n"
+    "--- a/mod.py\n"
+    "+++ b/mod.py\n"
+    "@@ -1,2 +1,2 @@\n"
+    " def bar():\n"
+    "-    return 9\n"
+    "+    return 10\n"
+)
+
 
 VERIFY_CMD = "%s run_tests.py {junit}" % sys.executable
 
@@ -259,6 +292,55 @@ class DogfoodWeaveTest(unittest.TestCase):
         self.assertEqual(out["conflicts"], [], out)
         self.assertEqual(out["regressions"], [], out)
         self.assertGreaterEqual(out["combined_pass"], 1, out)  # the suite genuinely ran
+        self._assert_no_litter(repo)
+
+    # 5 ------------------------------------------------------------------
+    def test_dependent_node_starts_from_its_dependency_output(self):
+        repo = self._make_repo()
+        packet = self._packet(["cA", "cB"])
+        # B is listed FIRST and depends on A: its base must hold A's module, and the
+        # union must apply A before B onto the root baseline.
+        planner = {"nodes": {
+            "nodeB": dict(self._leaf(["test_dep_b.py"], ["cB"]), deps=["nodeA"]),
+            "nodeA": self._leaf(["dep_a.py"], ["cA"]),
+        }}
+        scripted = {
+            "nodeA": {"diff": DIFF_DEP_A, "status": "ok"},
+            "nodeB": {"diff": DIFF_DEP_B, "status": "ok"},
+        }
+        out = dogfood_weave.dogfood(repo, packet, planner, scripted)
+        self.assertEqual((out["verdict"], out["run_status"]), ("OK", "OK"), out)
+        self.assertEqual((out["conflicts"], out["regressions"], out["base_failed"]),
+                         ([], [], []), out)
+        self.assertEqual(out["waves"], 2, out)  # B waited for A
+        self.assertEqual(sorted(out["node_bases"]), ["nodeB"], out)
+        files = subprocess.run(
+            ["git", "-C", repo, "ls-tree", "-r", "--name-only", out["node_bases"]["nodeB"]],
+            capture_output=True, text=True, check=True).stdout.split()
+        self.assertIn("dep_a.py", files)
+        self.assertNotIn("test_dep_b.py", files)
+        self.assertGreaterEqual(out["combined_pass"], 1, out)  # B's test ran green combined
+        self._assert_no_litter(repo)
+
+    # 6 ------------------------------------------------------------------
+    def test_unbuildable_node_base_fails_the_node_and_its_dependents(self):
+        repo = self._make_repo()
+        packet = self._packet(["cA", "cB", "cC"])
+        planner = {"nodes": {
+            "nodeA": self._leaf(["feat_a"], ["cA"]),
+            "nodeB": dict(self._leaf(["feat_b"], ["cB"]), deps=["nodeA"]),
+            "nodeC": dict(self._leaf(["test_root.py"], ["cC"]), deps=["nodeB"]),
+        }}
+        scripted = {
+            "nodeA": {"diff": DIFF_BROKEN, "status": "ok"},
+            "nodeB": {"diff": DIFF_TEST_B, "status": "ok"},
+            "nodeC": {"diff": DIFF_ROOT, "status": "ok"},
+        }
+        out = dogfood_weave.dogfood(repo, packet, planner, scripted)
+        self.assertEqual(out["base_failed"], ["nodeB"], out)
+        self.assertEqual(out["node_bases"], {}, out)
+        self.assertEqual(out["waves"], 2, out)  # nodeC is never dispatched
+        self.assertEqual(out["verdict"], "FAIL", out)
         self._assert_no_litter(repo)
 
 

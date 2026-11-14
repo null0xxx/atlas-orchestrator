@@ -5,7 +5,8 @@ agents), so the composition of the pure cores and the I/O hands can be exercised
 and pinned in CI:
 
     PLAN caps (runcaps) -> coerce DAG / degrade-to-atlas (planstage)
-      -> SCHEDULE trampoline (scheduler + verdict per node)
+      -> SCHEDULE trampoline (scheduler + verdict per node; a node with deps
+         first gets its node base, uniontree.node_base, or fails "base_failed")
         -> INTEGRATE: real git-apply union (uniontree) + real suite runs
            (suiterun) folded through the pure conflict/regression oracles
            (integrate / differential)
@@ -33,6 +34,7 @@ import subprocess
 from scripts import (
     differential,
     integrate,
+    plandag,
     planstage,
     runcaps,
     scheduler,
@@ -91,9 +93,19 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
     """Drive the full ATLAS-WEAVE flow end-to-end and return its aggregate result.
 
     Returns ``{"verdict", "run_status", "nodes", "waves", "gas_spent", "conflicts",
-    "regressions", "combined_pass"}``. ``planner_output=None`` (or any invalid DAG) degrades to the
-    byte-identical 1-node atlas run. See the module docstring for the fail-safe
-    contract.
+    "regressions", "combined_pass", "base_failed", "node_bases"}``.
+    ``planner_output=None`` (or any invalid DAG) degrades to the byte-identical 1-node
+    atlas run. See the module docstring for the fail-safe contract.
+
+    A node with ``deps`` mirrors the SKILL's SCHEDULE sub-step: before it is
+    "dispatched" its node base is built from the root baseline (read once, here, as
+    the weave records it once at DECOMPOSED) plus its DONE transitive deps' scripted
+    diffs (``uniontree.node_base``), and its isolated suite runs on that base. A base
+    that cannot be built makes the node's receipt ``"base_failed"`` (FAILED, its
+    dependents never dispatched); ``base_failed`` lists those node ids and
+    ``node_bases`` maps each node with deps to its base sha. INTEGRATE applies every
+    diff onto the ROOT baseline in dependency order
+    (``apply_union(..., nodes=dag["nodes"])``).
     """
     packet = packet if isinstance(packet, dict) else {}
     scripted_nodes = scripted_nodes if isinstance(scripted_nodes, dict) else {}
@@ -104,6 +116,9 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
     dag = planstage.coerce_dag(planner_output, packet, caps)
     dag = scheduler.seed_jobs(dag)
 
+    baseline_sha = _baseline_sha(repo_cwd)
+    node_bases: dict = {}          # node_id -> node base sha (nodes with deps only)
+    base_failed: list = []
     node_verdicts: dict = {}
     waves = 0
     gas0 = dag["meta"]["gas_remaining"]
@@ -131,13 +146,22 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
             lease = running.get("lease")  # equals stamp_lease(job_id, attempts)
             # A node with no scripted output fails safe (not "ok" -> FAILED -> FAIL).
             status = scripted_nodes.get(node_id, {"status": "missing"}).get("status")
+            deps = plandag.transitive_deps(dag["nodes"], node_id)
+            if deps:
+                nb = uniontree.node_base(repo_cwd, baseline_sha or "", [
+                    {"id": d, "diff": scripted_nodes.get(d, {}).get("diff", "")} for d in deps])
+                if nb["ok"]:
+                    node_bases[node_id] = nb["sha"]
+                else:  # never handed to a coder: FAILED, dependents never dispatched
+                    status = "base_failed"
+                    base_failed.append(node_id)
             receipt = {"job_id": job_id, "lease": lease, "status": status}
             dag = scheduler.apply_receipt(dag, receipt)
             node_verdicts[node_id] = verdict.merge([], _node_defects(node_id, status))
 
     gas_spent = gas0 - dag["meta"]["gas_remaining"]
 
-    # Resolved (DONE) nodes in DAG insertion order — the union apply order.
+    # Resolved (DONE) nodes in DAG insertion order; apply_union reorders them by deps.
     done_nodes = {j.get("node_id") for j in dag.get("jobs", []) if j.get("state") == "DONE"}
     resolved = [nid for nid in dag.get("nodes", {}) if nid in done_nodes]
     changes = [{"id": nid, "diff": scripted_nodes.get(nid, {}).get("diff", "")}
@@ -146,7 +170,6 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
     # Pure cross-change conflict oracle over the ACTUAL touched files (independent of git).
     conflicts = integrate.actual_conflicts(changes)
 
-    baseline_sha = _baseline_sha(repo_cwd)
     worktrees: list = []           # (worktree_path, session) to clean up
     apply_defects: list = []
     try:
@@ -155,7 +178,9 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
         if baseline_sha:
             for ch in changes:
                 session = f"node-{ch['id']}"
-                u = uniontree.apply_union(baseline_sha, [ch], repo_cwd, session)
+                # A node's own suite ran on its node base (the root baseline if no deps).
+                base = node_bases.get(ch["id"], baseline_sha)
+                u = uniontree.apply_union(base, [ch], repo_cwd, session)
                 wt = u.get("worktree")
                 if wt:
                     worktrees.append((wt, session))
@@ -167,7 +192,10 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
         # --- combined: the merged tree's union suite ---
         combined: dict = {}
         if baseline_sha:
-            u = uniontree.apply_union(baseline_sha, changes, repo_cwd, "union")
+            # Root baseline, dependency order: a dependent diff was captured against
+            # its node base, so it lands after its dependencies' diffs.
+            u = uniontree.apply_union(baseline_sha, changes, repo_cwd, "union",
+                                      nodes=dag["nodes"])
             wt = u.get("worktree")
             if wt:
                 worktrees.append((wt, "union"))
@@ -203,6 +231,8 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
             # How many union tests genuinely reported the "pass" token — lets a green
             # assertion prove the combined suite actually RAN, not that it was skipped.
             "combined_pass": sum(1 for s in combined.values() if s == "pass"),
+            "base_failed": sorted(base_failed),
+            "node_bases": dict(sorted(node_bases.items())),
         }
     finally:
         for wt, session in worktrees:

@@ -243,3 +243,82 @@ class FixpointTests(unittest.TestCase):
     def test_gas_exhausted_with_no_inflight_is_fixpoint(self) -> None:
         dag = _dag([{"job_id": "j1", "state": "PENDING", "deps": []}], gas=0)
         self.assertTrue(plandag.is_fixpoint(dag))
+
+
+def _deps(**deps) -> dict:
+    """``nodes`` with only ``deps``: ``_deps(b=["a"], a=[])``."""
+    return {nid: {"deps": list(d)} for nid, d in deps.items()}
+
+
+class TransitiveDepsTests(unittest.TestCase):
+    """#69 (b): the order a node base applies its dependencies' diffs in."""
+
+    def test_no_deps_is_empty(self) -> None:
+        self.assertEqual(plandag.transitive_deps(_deps(a=[]), "a"), [])
+
+    def test_chain_is_transitive_and_dependencies_first(self) -> None:
+        nodes = _deps(c=["b"], b=["a"], a=[])
+        self.assertEqual(plandag.transitive_deps(nodes, "c"), ["a", "b"])
+        self.assertEqual(plandag.transitive_deps(nodes, "b"), ["a"])
+
+    def test_independent_deps_are_ordered_by_sorted_id(self) -> None:
+        # Insertion order z, m, a: the result is the same for every insertion order.
+        nodes = {"n": {"deps": ["z", "m", "a"]}, "z": {"deps": []}, "m": {"deps": []},
+                 "a": {"deps": []}}
+        self.assertEqual(plandag.transitive_deps(nodes, "n"), ["a", "m", "z"])
+
+    def test_topology_beats_sorted_id(self) -> None:
+        # "a" sorts first but depends on "z", so "z" must come before it.
+        nodes = _deps(n=["a", "z"], a=["z"], z=[])
+        self.assertEqual(plandag.transitive_deps(nodes, "n"), ["z", "a"])
+
+    def test_diamond_lists_each_dependency_once(self) -> None:
+        nodes = _deps(d=["b", "c"], b=["a"], c=["a"], a=[])
+        self.assertEqual(plandag.transitive_deps(nodes, "d"), ["a", "b", "c"])
+
+    def test_unknown_dangling_and_cyclic_raise(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unknown node id"):
+            plandag.transitive_deps(_deps(a=[]), "missing")
+        with self.assertRaisesRegex(ValueError, "unknown node id 'ghost'"):
+            plandag.transitive_deps(_deps(a=["ghost"]), "a")
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            plandag.transitive_deps(_deps(a=["b"], b=["a"]), "a")
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            plandag.transitive_deps(_deps(n=["a"], a=["b"], b=["a"]), "n")
+
+
+class OrderChangesTests(unittest.TestCase):
+    """#69 (b): INTEGRATE applies node diffs in dependency order."""
+
+    def test_dependent_change_moves_after_its_dependency(self) -> None:
+        nodes = _deps(b=["a"], a=[])
+        changes = [{"id": "b", "diff": "B"}, {"id": "a", "diff": "A"}]
+        self.assertEqual([c["id"] for c in plandag.order_changes(nodes, changes)], ["a", "b"])
+
+    def test_no_deps_keeps_the_input_order_exactly(self) -> None:
+        nodes = _deps(z=[], a=[], m=[])
+        changes = [{"id": "z"}, {"id": "a"}, {"id": "m"}]
+        self.assertEqual(plandag.order_changes(nodes, changes), changes)
+
+    def test_transitive_dependency_absent_from_changes_still_orders(self) -> None:
+        # c -> b -> a with b not in the list: c still lands after a.
+        nodes = _deps(c=["b"], b=["a"], a=[])
+        changes = [{"id": "c"}, {"id": "x"}, {"id": "a"}]
+        self.assertEqual([c["id"] for c in plandag.order_changes(nodes, changes)],
+                         ["x", "a", "c"])
+
+    def test_unknown_ids_keep_their_position_and_input_is_not_mutated(self) -> None:
+        nodes = _deps(b=["a"], a=[])
+        changes = [{"id": "free"}, {"id": "b"}, {"id": None}, {"id": "a"}]
+        snapshot = [dict(c) for c in changes]
+        self.assertEqual([c["id"] for c in plandag.order_changes(nodes, changes)],
+                         ["free", None, "a", "b"])
+        self.assertEqual(changes, snapshot)
+
+    def test_empty_and_none(self) -> None:
+        self.assertEqual(plandag.order_changes(_deps(a=[]), []), [])
+        self.assertEqual(plandag.order_changes(_deps(a=[]), None), [])
+
+    def test_cycle_raises(self) -> None:
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            plandag.order_changes(_deps(a=["b"], b=["a"]), [{"id": "a"}, {"id": "b"}])

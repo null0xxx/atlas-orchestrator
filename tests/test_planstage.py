@@ -120,6 +120,22 @@ class CoerceDagTests(unittest.TestCase):
         coerced = planstage.coerce_dag(self._valid_output(), _PACKET, caps)
         self.assertEqual(coerced["meta"]["gas_remaining"], plandag.MAX_ATTEMPTS + 1)
 
+    def test_unsafe_node_key_degrades(self) -> None:
+        # A node id becomes a run key, a directory and a shell word: an id that is not a
+        # safe run id must never reach the scheduler.
+        for bad in ("$(id)", "../x", "a/b", "-rf", "..", "", "a b"):
+            with self.subTest(key=bad):
+                out = {"nodes": {bad: _node(["src/a.py"], ["c1"]),
+                                 "b": _node(["src/b.py"], ["c2"])}}
+                self.assertEqual(planstage.coerce_dag(out, _PACKET, _CAPS),
+                                 planstage.single_node_dag(_PACKET, _CAPS))
+
+    def test_safe_node_keys_are_kept(self) -> None:
+        out = {"nodes": {"n1.2": _node(["src/a.py"], ["c1"]),
+                         "feat_b-x": _node(["src/b.py"], ["c2"])}}
+        self.assertEqual(sorted(planstage.coerce_dag(out, _PACKET, _CAPS)["nodes"]),
+                         ["feat_b-x", "n1.2"])
+
     def test_non_dict_degrades(self) -> None:
         degraded = planstage.coerce_dag("not a dag", _PACKET, _CAPS)
         self.assertEqual(degraded, planstage.single_node_dag(_PACKET, _CAPS))

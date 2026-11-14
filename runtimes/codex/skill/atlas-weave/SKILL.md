@@ -147,8 +147,9 @@ concurrent and retain all lease/fenced-receipt bookkeeping below.
 >   receipt from a killed turn (see [`atlas-resume`](../atlas-resume/SKILL.md)).
 
 **Task packet** (immutable intent — frozen once, at DECOMPOSED): `{intent, success_criteria[],
-scope_paths[], verify_cmd, test_glob}` (`references/schemas.json`). The frozen `success_criteria`
-are the coverage contract for the whole run.
+scope_paths[], verify_cmd, test_glob, baseline_sha}` (`references/schemas.json`). The frozen
+`success_criteria` are the coverage contract for the whole run; `baseline_sha` is the weave
+baseline, recorded once at DECOMPOSED and read back, never re-derived.
 
 ---
 
@@ -160,6 +161,14 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
 `ctxstore.write_artifact_atomic` so a crash mid-write never leaves a torn DAG.
 
 ### DECOMPOSED — plan the DAG (1 fenced LLM decision)
+- **Record the weave baseline, once (#69 b).** Before `start_run`, run `git rev-parse --verify HEAD`
+  in the target and put the printed sha in the packet as `baseline_sha` (`""` when the target is
+  not a git repository, as atlas's INIT records it). `start_run` stores it in the root run's state,
+  and every later step reads that record back — each node base (SCHEDULE step 4) and INTEGRATE's
+  union, through `uniontree.weave_baseline(".atlas", "${SESSION}")` — and never re-derives it: a
+  HEAD that moves during the weave (a commit between sessions, then a resume) moves no node's base.
+  A resumed root that records no `baseline_sha` (started before this step existed) cannot build a
+  node base and says so; start a new weave rather than supply a sha.
 
 - **Initialize the run + freeze the packet.** `ctxstore.start_run(".atlas","${SESSION}", packet, machine="weave")` —
   this starts a NEW weave root run (A1, #29: never the session's earlier runs, interrupted or not),
@@ -220,7 +229,32 @@ Loop until `scheduler.is_terminated(dag)` is true:
 3. **Charge + dispatch.** `dag = scheduler.dispatch_wave(dag, wave)` (charges 1 gas + marks RUNNING +
    stamps the fence lease per job). For each RUNNING job, record a real deadline:
    `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
-4. **Spawn the node runs (≤3, in parallel).** For each wave job, dispatch its node as an inner atlas
+4. **Spawn the node runs (≤3, in parallel).** **Build each node's base first (#69 b).** A node with
+   `deps` must start from a tree that already holds its dependencies' output. Before dispatching
+   such a node, run (every value is an argv token, never source)
+   `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.uniontree node-base .atlas "<run-id>" <node_id>`
+   There is no sha to pass: it builds on the weave baseline the root recorded at DECOMPOSED. It
+   reads the weave DAG and applies the captured diff of every transitive dependency (each must be
+   DONE; read from `.atlas/<run_id>/tasks/<dep_id>/diff.patch`) onto that baseline in dependency
+   order, as a commit no ref names: HEAD, every branch, the index and the working tree stay as they
+   were, and no git identity is needed. Each dependency must have run from the tree its diff is
+   relative to — the weave baseline for one without deps, its own recorded node base for one with
+   deps — or the command refuses it by name. It records the base with the dependency ids and a
+   digest of each diff in `.atlas/<run_id>/tasks/<node_id>/node_base.json` (a resume re-uses that
+   record when a rebuild gives the same sha; once the node's run has started, inputs that no longer
+   give the base it started from fail the node instead of rewriting the record) and prints one JSON
+   line. **Exit 0:** the printed `sha` is the node base, and it is the node packet's
+   `baseline_sha` — the node's INIT records it in place of the `BASELINE_SHA` it prints, so the
+   node's worktree, captured diff, presnap, pathcheck and red-to-green differential all start from
+   the node base and its own diff holds only its own changes. A node without `deps` skips the
+   command and keeps the weave baseline exactly as before: its packet's `baseline_sha` is the
+   recorded weave baseline (`uniontree.weave_baseline(".atlas", "${SESSION}")`), never a fresh
+   `git rev-parse HEAD`. **Any other exit:** the base could not be built — do NOT spawn that node (no coder ever
+   sees it). Its step-5 receipt carries `status` `"base_failed"`, so `apply_receipt` marks its job
+   FAILED; its dependents are never ready and never dispatched, `final_aggregate` adds the blocking
+   `unresolved:<node_id>` defect, and OUTPUT lists the printed `defect` (`node-base-failed:<node_id>`,
+   naming the dependency whose diff did not apply) with its reason.
+   Then, for each wave job, dispatch its node as an inner atlas
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
    **A headless node run passes the headless gate under its own key** before its TRIAGED — the
    root's gate covers only the root, and the ledger refuses to freeze a node that never ran it. The
@@ -247,7 +281,12 @@ Loop until `scheduler.is_terminated(dag)` is true:
    needs no weave-level machinery: each inner atlas run applies the activation contract
    (`scripts/activation_contract.py`) by stage and role for its own run state and records the
    activations in its own `.atlas/<run_id>/` ledger; there is no keyword ranking to call per node.
-5. **Collect thin receipts.** The node's inner atlas run ends by presenting its OUTPUT — it emits no
+5. **Collect thin receipts.** A receipt's `status` is the node's completion outcome, and each
+   outcome has exactly one status: a node that ran is mapped just below (completed or
+   lease-expired/no-return); a node that never reached a coder is stopped awaiting input (headless
+   gate exit 3) → `"awaiting_input"`, or node base not built (step 4) → `"base_failed"`. `"ok"`
+   marks the job DONE, `"timeout"` requeues it, and the other two mark it FAILED. The node's inner
+   atlas run ends by presenting its OUTPUT — it emits no
    `job_id`/`lease`/`status`. **YOU (the orchestrator) synthesize the receipt** for `apply_receipt`:
    attach the RUNNING job's stamped `lease` (the fence token you wrote in step 3, `f"{job_id}#{attempts}"`)
    and set `status` from the node's **completion outcome** — completed → `"ok"`, lease-expired/no-return
@@ -262,9 +301,14 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 ### INTEGRATE — the combined-tree sink (the headline gate)
 
-- **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}")` where
-  `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated worktree with every node diff
-  `git apply`-ed in order. A failed apply is a hidden overlap the declared scopes missed → a blocking
+- **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}",
+  nodes=dag["nodes"])` where `baseline_sha = uniontree.weave_baseline(".atlas", "${SESSION}")` (the
+  weave baseline recorded at DECOMPOSED; it raises when the root records none — stop and report)
+  and `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated
+  worktree with every node diff `git apply`-ed onto the ROOT baseline (the weave baseline, never a
+  node base). The `nodes` argument puts the changes in dependency order (`plandag.order_changes`):
+  a dependent node's diff was captured against its node base, so it applies only after its
+  dependencies' diffs. A failed apply is a hidden overlap the declared scopes missed → a blocking
   conflict (the third disjointness net).
 - **Re-validate disjointness against ACTUAL touched files:** `conflicts =
   integrate.actual_conflicts(changes)` (a clean `git apply` is NOT credited as proof —
@@ -306,9 +350,10 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 ### OUTPUT — human gate (no auto-apply)
 
-- Present the aggregate verdict, the per-node summaries, the combined diff, and the conflict/regression
-  /seam findings. **Never auto-apply** the union to the real tree — the merge is human-gated exactly as
-  a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
+- Present the aggregate verdict, the per-node summaries, the combined diff, the conflict/regression
+  /seam findings, and every node whose base could not be built (its `node-base-failed:<node_id>`
+  defect and reason, SCHEDULE step 4). **Never auto-apply** the union to the real tree — the merge
+  is human-gated exactly as a single atlas run's OUTPUT is. `ctxstore.advance(".atlas","${SESSION}","OUTPUT", verdict=status)` —
   `status` from `scheduler.run_status` above, so the root's persisted `final_status` matches what you print.
 
 ---
