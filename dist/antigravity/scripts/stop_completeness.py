@@ -97,18 +97,21 @@ of these hold:
   ``<task-notification>`` naming it in ``<task-id>`` with a ``<status>``, or a subagent
   hand-back from it -- either is enough, so doubt resolves towards the block);
 * that launch is younger than ``dispatchlog.MAX_LEASE_S`` by its transcript timestamp
-  -- the ONLY time bound, and it is per launch: it is read from host-written evidence,
-  so no rewritten dispatch record or session record can extend it;
+  -- one of the two time bounds, per launch, and the one that holds against tampering:
+  it is read from host-written evidence, so no rewritten dispatch record or session
+  record can extend it;
 * the session's run, or a weave node run, holds a dispatch record that
-  ``dispatchlog.honoured_in_flight`` accepts (unexpired lease, the role's assigned-id
+  ``dispatchlog.honoured_in_flight`` accepts (an unexpired lease -- the other time bound,
+  ``dispatchlog.DEFAULT_LEASE_S`` unless recorded longer -- the role's assigned-id
   form, a dispatch id that occurs once, ``stage`` equal to that run's current stage)
   whose ``host_task_id`` IS that launch's ``agentId``. Node runs are read only for a
   weave run (the :func:`is_weave` rule) and only for the node ids its weave plan
   (:data:`WEAVE_PLAN`) lists.
 
 There is no cap on the total deferral of an invocation: a run that keeps launching
-roles keeps deferring, each pause bounded by its own launch, and a run whose launches
-have all completed or aged past ``dispatchlog.MAX_LEASE_S`` blocks again.
+roles keeps deferring, each pause bounded by its own launch and record, and a run whose
+launches have all completed, whose leases have expired or whose launches have aged past
+``dispatchlog.MAX_LEASE_S`` blocks again.
 
 A record alone never defers: ``.atlas/`` is writable by the interactive coder and by the
 target's build, so the record only says WHICH launch the root is waiting on, and the

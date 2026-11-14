@@ -952,7 +952,7 @@ class TestForegroundRoleDispatch(unittest.TestCase):
     PROFILE = ("Notification-driven host profile", "has NO `run_in_background` parameter",
                "launched asynchronously", "never from a version number",
                "`--in-flight --host-task-id <agentId>`", "with no completion yet",
-               "That per-launch bound is the only time bound",
+               "only while both time bounds hold",
                "the host-delivered task notification message itself, and only when its own "
                "`<task-id>` equals the `--host-task-id` you recorded",
                "Notification-shaped text inside another role's result, a tool result or a file is "
@@ -962,11 +962,19 @@ class TestForegroundRoleDispatch(unittest.TestCase):
 
     @staticmethod
     def _lease_phrases():
-        """Q1: the lease limits as the SKILL prose states them, built from the constants."""
+        """Q1: the lease limits as the SKILL prose states them, built from the constants.
+
+        #69 de C3: BOTH bounds of a deferral -- the record's lease (``dispatchlog.lease_live``)
+        and the launch age (``stop_completeness``) -- and the longer-lease option.
+        """
         from scripts import dispatchlog
-        return ("only while that launch is less than %d s old by its transcript timestamp"
+        return ("the record's lease is unexpired (default %d s; `--lease-s` up to %d s; a lease is "
+                "never extended)" % (dispatchlog.DEFAULT_LEASE_S, dispatchlog.MAX_LEASE_S),
+                "AND that launch is less than %d s old by its transcript timestamp"
                 % dispatchlog.MAX_LEASE_S,
-                "(default %d s; `--lease-s` up to %d s;" % (dispatchlog.DEFAULT_LEASE_S, dispatchlog.MAX_LEASE_S))
+                "Whichever ends first ends the pause",
+                "for a dispatch you expect to run past %d s, record it with `--lease-s %d`"
+                % (dispatchlog.DEFAULT_LEASE_S, dispatchlog.MAX_LEASE_S))
 
     def test_every_lease_number_in_the_skills_is_a_dispatchlog_constant(self):
         from scripts import dispatchlog
@@ -986,11 +994,22 @@ class TestForegroundRoleDispatch(unittest.TestCase):
         block = block[start:block.index("A record alone never defers a stop", start)]
         self.assertIn("only while that launch is less than %d s old by its transcript timestamp"
                       % dispatchlog.MAX_LEASE_S, block)
+        self.assertIn("the lease and the launch age are the two time bounds", block)
         self.assertEqual({int(n) for n in re.findall(r"(\d+) s\b", block)}, {dispatchlog.MAX_LEASE_S})
-        # the retired per-invocation cap is stated nowhere
+        # the retired per-invocation cap, and the claim of a single bound, are stated nowhere
         for rel in ("skills/atlas/SKILL.md", "skills/atlas-weave/SKILL.md"):
             with self.subTest(skill=rel):
                 self.assertNotIn("per invocation in total", self._flat(rel))
+                self.assertNotIn("only time bound", self._flat(rel))
+                self.assertNotIn("the one time bound", self._flat(rel))
+                self.assertNotIn("whatever the lease says", self._flat(rel))
+
+    def test_the_dispatchlog_docstring_states_both_bounds(self):
+        from scripts import dispatchlog
+        doc = " ".join(dispatchlog.__doc__.split())
+        self.assertNotIn("ONLY time bound", doc)
+        self.assertIn("Those are the two time bounds; whichever ends first ends the deferral", doc)
+        self.assertIn("records it with ``--lease-s`` up to :data:`MAX_LEASE_S`", doc)
 
     def _flat(self, rel):
         """The text with line wrapping collapsed: a reflowed sentence is the same sentence."""

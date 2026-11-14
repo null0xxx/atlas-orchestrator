@@ -19,7 +19,7 @@ created starts where that import does not exist. ``node_base`` builds that tree:
 ROOT baseline plus the ``diff.patch`` of every transitive dependency, applied in
 topological order (``plandag.transitive_deps``), recorded as a commit object that no
 ref names. It builds the commit on a private temporary index with a fixed identity
-(``presnap.temp_index_env``, shared with ``presnap.snapshot``), so HEAD, every
+(``difftool.temp_index_env``, shared with ``presnap.snapshot``), so HEAD, every
 branch, the user's index and the working tree are never touched and no git identity
 needs to be configured. Fixed author and committer dates make the same inputs give
 the same COMMIT sha, not just the same tree. The sha becomes the node packet's
@@ -28,12 +28,16 @@ the red-to-green differential all measure from the node base with no change to t
 inner atlas machine, and the node's own ``diff.patch`` holds only the node's own
 changes. The ROOT baseline is RECORDED once, at DECOMPOSED, in the weave root's
 state (``weave_baseline``) and read back by every node base and by INTEGRATE, never
-re-derived from a HEAD that may have moved; each dependency must have run from the
-tree its diff is relative to. INTEGRATE applies every node diff onto that ROOT
-baseline (``apply_union(..., nodes=...)`` orders them so a dependent diff lands after
-its dependencies'). ``ensure_node_base`` records the result in the node's run
-directory and re-uses it on resume only when a rebuild gives the same sha; ``main``
-is the one command the SKILL's SCHEDULE step runs.
+re-derived from a HEAD that may have moved (``recorded_baseline`` is the one read of
+a recorded baseline, through the same confined walk the ledger writes with). Each
+dependency must have run from the tree its diff is relative to, and a dependency
+that has deps of its own must have a base that the dependency diffs applied NOW
+still build (``_dep_ran_from`` rebuilds it). INTEGRATE applies every node diff onto
+that ROOT baseline (``apply_union(..., nodes=...)`` orders them so a dependent diff
+lands after its dependencies'). ``ensure_node_base`` records the result in the
+node's run directory; the record is verified by rebuild, never trusted: the base is
+rebuilt on every call and the record re-used (on resume) only when the rebuild gives
+the same sha. ``main`` is the one command the SKILL's SCHEDULE step runs.
 """
 from __future__ import annotations
 
@@ -41,7 +45,6 @@ import hashlib
 import json
 import os
 import pathlib
-import stat
 import subprocess
 import sys
 
@@ -49,8 +52,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:  # CLI shim: `python3 scripts/uniontree.py ...`
     sys.path.insert(0, str(_ROOT))
 
-from scripts import ctxstore, plandag, presnap  # noqa: E402
-from scripts.difftool import _SHA  # noqa: E402
+from scripts import ctxstore, plandag  # noqa: E402
+from scripts.difftool import _SHA, git_identity, temp_index_env  # noqa: E402
 
 
 def _run(cwd, args, stdin=None, env=None):
@@ -177,9 +180,9 @@ def cleanup(worktree, repo_cwd: str, session: str) -> None:
 #: is what a user sees if one surfaces in `git fsck`, so it says where it came from.
 _NODE_BASE_MESSAGE = "atlas-weave: node base (unreferenced; safe to gc)"
 
-#: The fixed identity on node-base commits (``presnap.git_identity``): this
+#: The fixed identity on node-base commits (``difftool.git_identity``): this
 #: component's own name, so a node base never passes for a presnap snapshot.
-NODE_BASE_IDENTITY: dict[str, str] = presnap.git_identity("weave")
+_NODE_BASE_IDENTITY: dict[str, str] = git_identity("weave")
 
 #: Fixed author/committer dates (2000-01-01T00:00:00Z) so the same inputs give the
 #: same commit sha. Passed only through the node-base calls' env, like the identity.
@@ -215,7 +218,7 @@ def node_base(repo: str, baseline_sha: str, dep_changes: list) -> dict:
     "reason"}`` — ``id`` names the dependency whose diff did not apply, or is ``None``
     for a failure that is not one dependency's (a malformed baseline, git refusing the
     tree or commit). No commit is written on failure, so nothing exists that a later
-    step could mistake for a base; the temporary index (``presnap.temp_index_env``) is
+    step could mistake for a base; the temporary index (``difftool.temp_index_env``) is
     always removed. An empty diff (a dependency that changed nothing) contributes
     nothing and is not a failure.
     """
@@ -240,7 +243,7 @@ def node_base(repo: str, baseline_sha: str, dep_changes: list) -> dict:
     if rc != 0 or not _SHA.fullmatch(parent):
         return _base_failure(None, f"baseline {baseline_sha} is not a commit in {top}", deps)
 
-    with presnap.temp_index_env(NODE_BASE_IDENTITY, "atlas-nodebase-",
+    with temp_index_env(_NODE_BASE_IDENTITY, "atlas-nodebase-",
                                 date=_NODE_BASE_DATE) as env:
         rc, _out, err = _run(top, ["read-tree", parent], env=env)
         if rc != 0:
@@ -283,36 +286,20 @@ def _is_node_key(key) -> bool:
     return ctxstore.valid_run_key(key) and "/" in key
 
 
-def _symlinked_component(base: str, key: str, name: str) -> str | None:
-    """The first symlink among ``name`` and the run dirs above it, or ``None``.
+def recorded_baseline(base: str, key: str) -> str:
+    """The ``baseline_sha`` run ``key``'s state records, as recorded (``""`` if none).
 
-    The same components ``ctxstore.write_artifact_confined`` refuses on write: the
-    artifact, the node dir, ``tasks`` and the root run dir.
+    The one read of a recorded baseline -- the weave root's, a node's, a dependency's --
+    through ``ctxstore.read_artifact_confined``, the same component walk the ledger's
+    confined writer uses: a symlink at the root run dir, ``tasks``, the node dir or
+    the state file is refused (``ValueError``), as is a state that is not a regular file
+    or not JSON; an absent or unreadable state raises ``OSError``. A state that records
+    no string ``baseline_sha`` reads as ``""``, exactly what DECOMPOSED records for a
+    target that is not a git repository, so the caller decides what ``""`` means.
     """
-    path = pathlib.Path(ctxstore.run_dir(base, key)) / name
-    for p in (path, *list(path.parents)[:3]):
-        if p.is_symlink():
-            return str(p)
-    return None
-
-
-def _read_confined(base: str, key: str, name: str) -> str:
-    """Read an artifact of run ``key`` that no symlink leads to (``ValueError`` if one does).
-
-    Raises ``OSError`` when it is absent or unreadable. The final component is also
-    opened ``O_NOFOLLOW``, so a symlink swapped in after the check is refused too, and
-    ``O_NONBLOCK``, so a planted FIFO is refused (``ValueError``) instead of hanging.
-    """
-    link = _symlinked_component(base, key, name)
-    if link is not None:
-        raise ValueError(f"refusing a symlinked path component: {link}")
-    path = pathlib.Path(ctxstore.run_dir(base, key)) / name
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
-    with os.fdopen(fd, encoding="utf-8") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-            raise ValueError(f"not a regular file: {path}")
-        return fh.read()
+    state = ctxstore.read_artifact_confined(base, key, "state.json")
+    sha = state.get("baseline_sha") if isinstance(state, dict) else None
+    return sha if isinstance(sha, str) else ""
 
 
 def _started_baseline(base: str, node_key: str) -> str | None:
@@ -321,15 +308,12 @@ def _started_baseline(base: str, node_key: str) -> str | None:
     A run that exists but whose state cannot be read reads as started from ``""``
     (unknown), so it can never be taken for "not started yet".
     """
-    path = pathlib.Path(ctxstore.run_dir(base, node_key)) / "state.json"
-    if not (path.exists() or path.is_symlink()):
-        return None
     try:
-        state = json.loads(_read_confined(base, node_key, "state.json"))
+        return recorded_baseline(base, node_key)
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
         return ""
-    sha = state.get("baseline_sha") if isinstance(state, dict) else None
-    return sha if isinstance(sha, str) else ""
 
 
 def ensure_node_base(base: str, node_key: str, repo: str, baseline_sha: str,
@@ -342,13 +326,16 @@ def ensure_node_base(base: str, node_key: str, repo: str, baseline_sha: str,
     order with a sha256 of each diff, and ``failed``. A failure is recorded too
     (``ok=False``, empty sha) so OUTPUT can name it.
 
-    Re-use is never trust in the record. The base is rebuilt every call (``node_base``
-    is deterministic and cheap), and a recorded ``ok`` base with the same baseline and
-    the same ordered (id, diff digest) list is re-used (``reused=True``, the record is
-    not rewritten) only when the rebuilt sha equals the recorded one. A record that
-    disagrees with its rebuild — forged, or from other inputs — is replaced by the
-    rebuild. A symlinked record, or a symlink among the run dirs above it, is refused
-    outright and nothing is written.
+    Re-use is never trust in the record: the record is verified by rebuild. The base is
+    rebuilt on every call (``node_base`` is deterministic and cheap), and a recorded
+    ``ok`` base with the same baseline and the same ordered (id, diff digest) list is
+    re-used (``reused=True``, the record is not rewritten) only when the rebuilt sha
+    equals the recorded one. This is the accepted reading of "re-used instead of
+    rebuilt" (#69 b C3): what is re-used is the record and the commit it names, never
+    the work of checking them. A record that disagrees with its rebuild — forged, or
+    from other inputs — is replaced by the rebuild. A symlinked record, a record that
+    is not a regular file, or a symlink among the run dirs above it
+    (``ctxstore.read_artifact_confined``) is refused outright and nothing is written.
 
     Once the node's run exists, its frozen packet ``baseline_sha`` is the base it ran
     from, so the record must keep describing that base: when the rebuild does not give
@@ -369,13 +356,12 @@ def ensure_node_base(base: str, node_key: str, repo: str, baseline_sha: str,
     except (AttributeError, TypeError, ValueError) as exc:
         return _base_failure(None, f"malformed dependency change: {exc}")
     deps = [d["id"] for d in digests]
-    link = _symlinked_component(base, node_key, NODE_BASE_ARTIFACT)
-    if link is not None:
-        return _base_failure(None, f"refusing a symlinked node base record path: {link}", deps)
     try:
-        prior = json.loads(_read_confined(base, node_key, NODE_BASE_ARTIFACT))
-    except (OSError, ValueError):
+        prior = ctxstore.read_artifact_confined(base, node_key, NODE_BASE_ARTIFACT)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         prior = None  # absent, unreadable or not JSON: nothing to re-use
+    except ValueError as exc:  # a symlink on the way, or not a regular file
+        return _base_failure(None, f"refusing the node base record path: {exc}", deps)
     started = _started_baseline(base, node_key)
 
     res = node_base(repo, baseline_sha, changes)
@@ -417,16 +403,19 @@ def weave_baseline(base: str, session: str) -> str:
     dependency's ``diff.patch`` was captured against that tree: a HEAD that moved since
     (a commit made between sessions, then a resume) must not become anyone's base.
 
-    Raises ``ValueError`` when the root state cannot be read or records no commit sha
-    — a root started before the weave recorded its baseline, or a target that is not a
-    git repository. The message says so; nothing is guessed.
+    Raises ``ValueError`` when the root state cannot be read (``recorded_baseline``)
+    or records no commit sha — a root started before the weave recorded its baseline,
+    or a target that is not a git repository, where DECOMPOSED recorded ``""``. The
+    message says so; nothing is guessed. A node without deps does not call this: it
+    takes ``recorded_baseline`` as it is, ``""`` included, and INTEGRATE folds this
+    refusal into the blocking ``baseline-sha-unresolved`` defect
+    (``integrate.baseline_unresolved``) instead of stopping.
     """
     try:
-        state = ctxstore.get_state(base, session)
+        sha = recorded_baseline(base, session)
     except (OSError, ValueError) as exc:
         raise ValueError(f"cannot read the weave root run's state: {exc}") from exc
-    sha = state.get("baseline_sha") if isinstance(state, dict) else None
-    if not isinstance(sha, str) or not _SHA.fullmatch(sha):
+    if not _SHA.fullmatch(sha):
         raise ValueError(
             f"the weave root run records no baseline_sha (got {sha!r}): it was started "
             "before the weave recorded its baseline at DECOMPOSED, or the target is not a "
@@ -467,7 +456,7 @@ def node_base_for(base: str, session: str, node_id: str, repo: str = ".") -> dic
         except ValueError as exc:
             out = _base_failure(None, str(exc))
         else:
-            out = _node_base_for(base, session, node_id, baseline_sha, repo)
+            out = _base_from_done_deps(base, session, node_id, baseline_sha, repo)
     out["node_id"] = node_id
     out["baseline_sha"] = baseline_sha
     out["defect"] = None if out["ok"] else {
@@ -481,7 +470,7 @@ def node_base_for(base: str, session: str, node_id: str, repo: str = ".") -> dic
 
 
 def _dep_ran_from(base: str, session: str, dep: str, baseline_sha: str,
-                  nodes: dict) -> tuple[str | None, str]:
+                  nodes: dict, applied: dict, repo: str) -> tuple[str | None, str]:
     """``(None, "")`` when ``dep`` ran from the tree its diff must apply to, else a reason.
 
     A dependency's ``diff.patch`` is relative to its own frozen ``baseline_sha``: the
@@ -489,12 +478,19 @@ def _dep_ran_from(base: str, session: str, dep: str, baseline_sha: str,
     with deps (whose record must itself be built on the weave baseline). Any other
     value means its diff was captured against a different tree, and applying it here
     would build a base nobody verified.
+
+    For a dependency with deps the record is verified by rebuild (#69 b C1): its own
+    base is rebuilt from ``applied`` -- ``dep_id -> diff`` for the dependency diffs this
+    base is applying now, already read in topological order, so every dependency of
+    ``dep`` is in it -- and must give the recorded ``node_base_sha``. A dependency diff
+    rewritten after ``dep``'s base was built (a reaped first attempt writing late)
+    fails here, naming ``dep``.
     """
     key = f"{session}/tasks/{dep}"
     node = nodes.get(dep)
     if isinstance(node, dict) and node.get("deps"):
         try:
-            rec = json.loads(_read_confined(base, key, NODE_BASE_ARTIFACT))
+            rec = ctxstore.read_artifact_confined(base, key, NODE_BASE_ARTIFACT)
         except (OSError, ValueError) as exc:
             return dep, f"cannot read the node base record of dependency {dep}: {exc}"
         if (not isinstance(rec, dict) or rec.get("ok") is not True
@@ -504,24 +500,42 @@ def _dep_ran_from(base: str, session: str, dep: str, baseline_sha: str,
             return dep, (f"dependency {dep} has no node base recorded on the weave "
                          f"baseline {baseline_sha}")
         expected, what = rec["node_base_sha"], "its recorded node base"
+        own = plandag.transitive_deps(nodes, dep)
+        missing = [d for d in own if d not in applied]
+        rebuilt = (node_base(repo, baseline_sha, [{"id": d, "diff": applied[d]} for d in own])
+                   if not missing else None)
+        if rebuilt is None or not rebuilt["ok"] or rebuilt["sha"] != expected:
+            if missing:
+                now = f"its dependencies {missing} are not applied before it"
+            elif rebuilt["ok"]:
+                now = f"they build {rebuilt['sha']}"
+            else:
+                now = f"they no longer build: {rebuilt['failed']['reason']}"
+            return dep, (f"dependency {dep}'s recorded node base {expected} is not verified "
+                         f"by rebuild from the dependency diffs applied now ({now}); a diff "
+                         f"its base was built from changed after {dep} ran")
     else:
         expected, what = baseline_sha, "the weave baseline"
     try:
-        state = json.loads(_read_confined(base, key, "state.json"))
+        got = recorded_baseline(base, key)
     except (OSError, ValueError) as exc:
         return dep, f"cannot read the run state of dependency {dep}: {exc}"
-    got = state.get("baseline_sha") if isinstance(state, dict) else None
     if got != expected:
         return dep, (f"dependency {dep} ran from baseline {got!r}, not {what} {expected}; "
                      "its diff.patch was captured against a different tree")
     return None, ""
 
 
-def _node_base_for(base: str, session: str, node_id: str, baseline_sha: str,
-                   repo: str) -> dict:
-    """``node_base_for`` once the ids are safe and the weave baseline is known."""
+def _base_from_done_deps(base: str, session: str, node_id: str, baseline_sha: str,
+                         repo: str) -> dict:
+    """``node_base_for`` once the ids are safe and the weave baseline is known.
+
+    Reads the weave DAG (confined, like every other read here), refuses any transitive
+    dependency that is not DONE or did not run from the tree its diff is relative to
+    (``_dep_ran_from``), and hands the DONE dependencies' diffs to ``ensure_node_base``.
+    """
     try:
-        dag = ctxstore.read_artifact(base, session, "plan.dag.json")
+        dag = ctxstore.read_artifact_confined(base, session, "plan.dag.json")
     except (OSError, ValueError) as exc:
         return _base_failure(None, f"cannot read the weave plan.dag.json: {exc}")
     nodes = dag.get("nodes") if isinstance(dag, dict) else None
@@ -532,22 +546,23 @@ def _node_base_for(base: str, session: str, node_id: str, baseline_sha: str,
     except (ValueError, TypeError, AttributeError) as exc:
         return _base_failure(None, f"cannot order the node's dependencies: {exc}")
     states = _job_states(dag)
-    changes = []
+    applied: dict[str, str] = {}
     for dep in deps:
         if not ctxstore.valid_run_id(dep):
             return _base_failure(dep, f"dependency id {dep!r} is not a safe run id", deps)
         if states.get(dep) != "DONE":
             return _base_failure(
                 dep, f"dependency {dep} is not DONE (state {states.get(dep)!r})", deps)
-        blame, reason = _dep_ran_from(base, session, dep, baseline_sha, nodes)
+        blame, reason = _dep_ran_from(base, session, dep, baseline_sha, nodes, applied, repo)
         if blame is not None:
             return _base_failure(blame, reason, deps)
         try:
-            diff = _read_confined(base, f"{session}/tasks/{dep}", "diff.patch")
+            applied[dep] = ctxstore.read_artifact_confined(
+                base, f"{session}/tasks/{dep}", "diff.patch")
         except (OSError, ValueError) as exc:
             return _base_failure(
                 dep, f"cannot read the diff.patch of dependency {dep}: {exc}", deps)
-        changes.append({"id": dep, "diff": diff})
+    changes = [{"id": dep, "diff": applied[dep]} for dep in deps]
     return ensure_node_base(base, f"{session}/tasks/{node_id}", repo, baseline_sha, changes)
 
 

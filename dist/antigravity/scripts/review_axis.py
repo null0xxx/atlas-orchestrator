@@ -61,9 +61,14 @@ _MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
 #: The one location rule every critic packet states (#69 e1): the Step-3.4 persist block
 #: rejects a defect whose location does not open with a changed file
 #: (``quality.critic_location_errors``), so the critic is told before its first answer.
+#: That includes a requirements-coverage defect the floor located at ``success_criteria[i]``
+#: (``reqcoverage``), which a critic confirms with the changed file in front (#69 de C1).
 LOCATION_RULE = ("Every defect location must start with the repo-relative path of a file this "
                  "change touched (a path in the diff), optionally followed by :line -- e.g. "
-                 "'src/mod.py:42'. A location naming any other file, or no file, is rejected.")
+                 "'src/mod.py:42'. A location naming any other file, or no file, is rejected. "
+                 "A requirements-coverage or missing-behaviour defect opens with the changed "
+                 "file where that criterion belongs, never with the criterion alone -- e.g. "
+                 "'src/mod.py (success_criteria[2] not implemented)'.")
 
 #: The two review axes and the critic role the root assigns each one to (#28 "Critic contexts").
 AXIS_ROLE: dict[str, str] = {"spec": "correctness-critic", "standards": "code-quality-critic"}

@@ -385,6 +385,17 @@ def _is_our_unit(unit: str | None) -> bool:
     return bool(unit) and re.fullmatch(r"atlas-proccap-\d+-\d+", unit) is not None
 
 
+def _is_memory_capped(argv: list, unit: str | None) -> bool:
+    """True iff a scope ``unit`` was minted AND systemd-run's own options set ``MemoryMax=`` (pure).
+
+    Only the options before ``--`` belong to systemd-run; everything after it is the
+    target's workload, which must never be able to claim a cap the wrapper did not set
+    (#67). Without a ``--`` every argument is an option.
+    """
+    options = argv[:argv.index("--")] if "--" in argv else argv
+    return unit is not None and any(str(arg).startswith("MemoryMax=") for arg in options)
+
+
 # --- memory-cap kill detection (#67; see the module docstring) -------------------
 
 #: ``cap_exceeded`` value for a resident-memory cap kill.
@@ -411,9 +422,9 @@ _SCOPE_LOCATE_POLL_S = 0.005
 # scope's removal can fall between two samples AND beat the read at exit
 # (measured once in 20 runs with 0.25 s slices); a slice costs one pread.
 _SCOPE_POLL_S = 0.05
-# ``memory.events.local`` and ``/proc/<pid>/cgroup`` are a few short lines; never
-# read more than this from either.
-_MEMORY_EVENTS_MAX_BYTES = 4096
+# The small kernel files read here -- ``memory.events.local`` and ``/proc/<pid>/cgroup``
+# -- are a few short lines; never read more than this from either.
+_SMALL_KERNEL_FILE_MAX_BYTES = 4096
 # The two ``memory.events.local`` counters the verdict uses (kernel cgroup-v2 docs):
 # ``oom`` counts THIS cgroup's own limit being reached with an OOM kill in prospect;
 # ``oom_kill`` counts its processes killed by ANY OOM killer — the host-wide one and
@@ -564,7 +575,7 @@ class _ScopeOomWatch:
         """Bind to our child's scope if it has moved there (may raise; see ``_read``)."""
         fd = os.open(f"/proc/{self._pid}/cgroup", os.O_RDONLY | os.O_CLOEXEC)
         try:
-            text = os.read(fd, _MEMORY_EVENTS_MAX_BYTES).decode("utf-8", errors="replace")
+            text = os.read(fd, _SMALL_KERNEL_FILE_MAX_BYTES).decode("utf-8", errors="replace")
         finally:
             os.close(fd)
         path = _scope_cgroup_path(text, self._unit)
@@ -584,7 +595,7 @@ class _ScopeOomWatch:
                 self._locate()
                 if self._fd is None:
                     return None
-            text = os.pread(self._fd, _MEMORY_EVENTS_MAX_BYTES, 0).decode(
+            text = os.pread(self._fd, _SMALL_KERNEL_FILE_MAX_BYTES, 0).decode(
                 "ascii", errors="replace")
             return {key: _memory_event_count(text, key) for key in _OOM_EVENT_KEYS}
         except Exception:  # noqa: BLE001 -- observability must never fail the run
@@ -896,13 +907,15 @@ def _launch_and_wait(
     only ever set for a ``systemd-run`` argv carrying ``MemoryMax=`` that did not
     exit 0; a timed-out run is reported as a cap kill only when the kernel
     confirms the scope's own limit (the counters are sampled before the group
-    kill). Detection is bounded — at most 2 s of 5 ms slices to bind the scope
-    through the child's ``/proc/<pid>/cgroup``, then a 4 KB read per 50 ms slice,
-    and at most one 5 s ``systemctl`` query on a failed capped run — and never
-    raises. Every launch that named a scope then asks systemd, once and bounded, to
-    ``reset-failed`` THAT unit, so an OOM-killed scope does not stay loaded as a
-    failed unit. The child leads its own session
-    (``start_new_session=True``) so a timeout SIGKILLs the whole group, reaping
+    kill). Detection is bounded — at most ``_SCOPE_LOCATE_WINDOW_S`` of
+    ``_SCOPE_LOCATE_POLL_S`` slices to bind the scope through the child's
+    ``/proc/<pid>/cgroup``, then one read of at most ``_SMALL_KERNEL_FILE_MAX_BYTES``
+    per ``_SCOPE_POLL_S`` slice, and at most one ``systemctl`` query bounded by
+    ``_SYSTEMCTL_TIMEOUT_S`` on a failed capped run — and never raises. Whether the
+    run is capped at all is :func:`_is_memory_capped`. Every launch that named a
+    scope then asks systemd, once and bounded, to ``reset-failed`` THAT unit, so an
+    OOM-killed scope does not stay loaded as a failed unit. The child leads its own
+    session (``start_new_session=True``) so a timeout SIGKILLs the whole group, reaping
     grandchildren (test workers, compilers) that a single-child kill would orphan.
     ``timeout_s`` is a REAL bound: a ``setsid`` descendant escapes the process
     group but not the named transient scope, whose remaining pids are then
@@ -922,11 +935,7 @@ def _launch_and_wait(
     ``nativefloor`` and ``lintlens`` use.
     """
     argv, unit = _inject_scope_unit(list(argv))
-    # Only systemd-run's own options (before ``--``) say whether a cap is set; the
-    # workload after ``--`` is the target's and must not be able to claim one.
-    options = argv[:argv.index("--")] if "--" in argv else argv
-    memory_capped = unit is not None and any(
-        str(arg).startswith("MemoryMax=") for arg in options)
+    memory_capped = _is_memory_capped(argv, unit)
     try:
         proc = subprocess.Popen(
             argv,

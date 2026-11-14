@@ -92,13 +92,17 @@ In-flight dispatches and completion (#69 d):
   ``Agent`` launch whose host-built result says ``async_launched`` under an ``agentId``
   equal to the record's ``host_task_id`` and shows no completion notification for that
   id after it; and (2) the transcript timestamp of that launch is less than
-  :data:`MAX_LEASE_S` old. That per-launch bound is the ONLY time bound, and it holds
-  because it is read from host-written evidence: a rewritten deadline, a chain of new
-  records or a rewritten session record gain nothing past it. There is no cap on an
-  invocation's total deferral -- each pause needs a real host launch of its own, and
-  the number of leases a run can mint is NOT bounded by its dispatch ids (scout ids
-  grow, host ids are free tokens). A deferral only postpones a block; it never makes a
-  run look complete or ``VERIFIED``.
+  :data:`MAX_LEASE_S` old -- while, as for every in-flight record, the record's own lease
+  is unexpired (:func:`lease_live`; ``lease_deadline`` defaults to ``now +``
+  :data:`DEFAULT_LEASE_S`). Those are the two time bounds; whichever ends first ends the
+  deferral, so a root that expects a dispatch to run past :data:`DEFAULT_LEASE_S`
+  records it with ``--lease-s`` up to :data:`MAX_LEASE_S`. The launch-age bound is the
+  one that holds against tampering, because it is read from host-written evidence: a
+  rewritten deadline, a chain of new records or a rewritten session record gain nothing
+  past it. There is no cap on an invocation's total deferral -- each pause needs a real
+  host launch of its own, and the number of leases a run can mint is NOT bounded by its
+  dispatch ids (scout ids grow, host ids are free tokens). A deferral only postpones a
+  block; it never makes a run look complete or ``VERIFIED``.
 
 Advisory effort flag (#69 e2): :func:`low_effort` flags a CRITIC record whose recorded
 ``duration_s`` is below :data:`LOW_EFFORT_MIN_DURATION_S`, or whose stated tokens are
@@ -192,7 +196,6 @@ PACKET_BYTES_FIELD, PACKET_SOURCE = "packet_bytes", "diff.patch"
 LOW_EFFORT_MIN_DURATION_S = 20.0
 LOW_EFFORT_INPUT_FRACTION = 0.5
 BYTES_PER_TOKEN = 4
-CRITIC_ROLES = tuple(r for r in ROLES if r.endswith("-critic"))
 # ---------------------------------------------------------------------- declared id rules
 # The ONE place every dispatch/activation id rule is declared; activation_contract,
 # grounding, review_axis and reproduction all ask this module.
@@ -368,6 +371,14 @@ def requested_model(host: str, role: str, plugin_root: pathlib.Path | str = _PLU
 _CRITIC_AXIS = {"correctness-critic": "spec", "code-quality-critic": "standards",
                 "security-critic": "security"}
 
+#: The roles whose records carry ``packet_bytes`` and that :func:`low_effort` judges
+#: (#69 e2): the three critics above plus ``integration-critic``. The integration critic
+#: is a reviewer too, so its effort is measured the same way; it is absent from
+#: ``_CRITIC_AXIS`` only because it has no axis id and no sanctioned re-dispatch (it is
+#: recorded under its host id). Named, never matched by suffix, so a new role joins on
+#: purpose.
+PACKET_MEASURED_ROLES = (*_CRITIC_AXIS, "integration-critic")
+
 
 def next_assigned_id(base: str, key: str, role: str, retry: bool = False) -> str:
     """The root-assigned id of ``role``'s next dispatch, derived from the run itself (raises ``ValueError``).
@@ -538,7 +549,7 @@ def record(base: str, key: str, role: str, model: str, dispatch_id: str, host: s
     if lease is not None:
         entry["state"], entry["lease_deadline"] = STATE_IN_FLIGHT, lease
         entry["host_task_id"] = host_task_id
-    if role in CRITIC_ROLES:
+    if role in PACKET_MEASURED_ROLES:
         size = _packet_bytes(base, key)
         if size is not None:
             entry[PACKET_BYTES_FIELD] = size
@@ -607,7 +618,7 @@ def low_effort(rec) -> list[str]:
     or malformed number is never evidence. The tokens judged are ``input_tokens`` when
     recorded, else ``total_tokens`` (an upper bound on the input read).
     """
-    if not isinstance(rec, dict) or rec.get("role") not in CRITIC_ROLES:
+    if not isinstance(rec, dict) or rec.get("role") not in PACKET_MEASURED_ROLES:
         return []
     reasons = []
     duration = rec.get(DURATION_FIELD)

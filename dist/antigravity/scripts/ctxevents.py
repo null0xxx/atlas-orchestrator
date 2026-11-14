@@ -25,6 +25,19 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def event_line(kind: str, payload: dict, ts: str | None = None) -> str:
+    """The one serialisation of a `{kind, ts, payload}` event line, newline included.
+
+    Raises TypeError if `payload` is not a JSON object. `record` appends exactly this
+    text; a writer that must open hooks.jsonl itself (the confined final-status
+    downgrade in run_ledger) appends it too, so every event line has one format.
+    """
+    if not isinstance(payload, dict):
+        raise TypeError("payload must be a JSON object")
+    entry = {"kind": str(kind), "ts": ts or _now(), "payload": payload}
+    return json.dumps(entry, ensure_ascii=False) + "\n"
+
+
 def record(run_dir: str, kind: str, payload: dict, ts: str | None = None) -> pathlib.Path:
     """Append one `{kind, ts, payload}` event line to <run_dir>/hooks.jsonl; return its path.
 
@@ -34,12 +47,10 @@ def record(run_dir: str, kind: str, payload: dict, ts: str | None = None) -> pat
     d = pathlib.Path(run_dir)
     if not d.is_dir():
         raise FileNotFoundError(f"run dir does not exist: {run_dir}")
-    if not isinstance(payload, dict):
-        raise TypeError("payload must be a JSON object")
-    entry = {"kind": str(kind), "ts": ts or _now(), "payload": payload}
+    line = event_line(kind, payload, ts=ts)
     p = d / "hooks.jsonl"
     with p.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        f.write(line)
     return p
 
 

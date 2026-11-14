@@ -541,6 +541,64 @@ class TestWriteArtifactConfinedNodeKey(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(outside, "n1")), [])
 
 
+class TestReadArtifactConfined(unittest.TestCase):
+    """#69 b Q1: the read side of ``write_artifact_confined`` -- one walk, both directions."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.base = os.path.join(self.tmp, ".atlas")
+        self.sid = "sess-1"
+        self.key = self.sid + "/tasks/n1"
+        self.root = ctxstore.start_run(self.base, self.sid, {"intent": "weave"}, machine="weave")
+        self.root_dir = Path(self.base) / self.root
+        self.node_dir = self.root_dir / "tasks" / "n1"
+
+    def test_reads_back_what_the_confined_writer_wrote(self):
+        ctxstore.write_artifact_confined(self.base, self.key, "diff.patch", "--- a\n+++ b\n")
+        ctxstore.write_artifact_confined(self.base, self.key, "full_paths.json", ["a.py"])
+        self.assertEqual(ctxstore.read_artifact_confined(self.base, self.key, "diff.patch"),
+                         "--- a\n+++ b\n")
+        self.assertEqual(ctxstore.read_artifact_confined(self.base, self.key, "full_paths.json"),
+                         ["a.py"])
+        self.assertEqual(ctxstore.read_artifact_confined(self.base, self.sid, "state.json")["run_id"],
+                         self.root)
+
+    def test_an_absent_artifact_raises_oserror(self):
+        with self.assertRaises(OSError):
+            ctxstore.read_artifact_confined(self.base, self.key, "diff.patch")
+
+    def test_refuses_a_symlink_at_every_component(self):
+        outside = Path(self.tmp, "outside")
+        (outside / "n1").mkdir(parents=True)
+        (outside / "n1" / "diff.patch").write_text("PLANTED", encoding="utf-8")
+        cases = {"tasks dir": (self.root_dir / "tasks", outside),
+                 "node dir": (self.node_dir, outside / "n1"),
+                 "artifact": (self.node_dir / "diff.patch", outside / "n1" / "diff.patch")}
+        for what, (link, target) in cases.items():
+            with self.subTest(component=what):
+                shutil.rmtree(self.root_dir / "tasks", ignore_errors=True)
+                link.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(target, link)
+                with self.assertRaisesRegex(ValueError, "symlinked"):
+                    ctxstore.read_artifact_confined(self.base, self.key, "diff.patch")
+                os.unlink(link)
+
+    def test_refuses_a_fifo_instead_of_waiting_on_it(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("no FIFOs on this platform")
+        self.node_dir.mkdir(parents=True)
+        os.mkfifo(self.node_dir / "diff.patch")
+        with self.assertRaisesRegex(ValueError, "not a regular file"):
+            ctxstore.read_artifact_confined(self.base, self.key, "diff.patch")
+
+    def test_refuses_traversal_in_the_name_and_the_key(self):
+        for key, name in ((self.key, "../../state.json"), (self.sid + "/tasks/..", "state.json"),
+                          ("../tasks/n1", "x"), (self.key, "/etc/passwd")):
+            with self.subTest(key=key, name=name), self.assertRaises(ValueError):
+                ctxstore.read_artifact_confined(self.base, key, name)
+
+
 class TestWriteArtifactConfined(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

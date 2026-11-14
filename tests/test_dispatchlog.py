@@ -537,9 +537,14 @@ class TestInFlightRecord(_Cli):
         self.assertEqual(dispatchlog.MAX_LEASE_S, 2 * dispatchlog.DEFAULT_LEASE_S)
 
     def test_an_out_of_range_or_non_numeric_lease_is_refused_and_writes_nothing(self):
-        for bad in (0, -1, dispatchlog.MAX_LEASE_S + 1, float("nan"), float("inf"), True, "60", None):
+        for bad in (0, -1, dispatchlog.MAX_LEASE_S + 1, float("nan"), float("inf"), True, "60"):
             with self.subTest(lease=bad), self.assertRaises(ValueError):
-                self._in_flight(lease_s=bad) if bad is not None else self._in_flight(now=None)
+                self._in_flight(lease_s=bad)
+        self.assertEqual(self._raw(), b"")
+
+    def test_an_in_flight_record_without_a_clock_is_refused_and_writes_nothing(self):
+        with self.assertRaises(ValueError):
+            self._in_flight(now=None)
         self.assertEqual(self._raw(), b"")
 
     def test_a_lease_or_host_task_id_without_in_flight_is_refused(self):
@@ -917,6 +922,27 @@ class TestLowEffort(_Cli):
             with self.subTest(file=rel):
                 self.assertNotIn("low_effort", text)
                 self.assertNotIn("dispatchlog", text)
+
+
+class TestPacketMeasuredRoles(unittest.TestCase):
+    """#69 de Q1: the roles whose packets are measured are named, not matched by suffix."""
+
+    def test_the_axis_critics_plus_the_integration_critic(self):
+        self.assertEqual(dispatchlog.PACKET_MEASURED_ROLES,
+                         ("correctness-critic", "code-quality-critic", "security-critic",
+                          "integration-critic"))
+        self.assertFalse(hasattr(dispatchlog, "CRITIC_ROLES"))
+
+    def test_every_critic_role_is_a_deliberate_member(self):
+        # a new `*-critic` role must be added to the tuple on purpose (or this test says why not)
+        critics = {r for r in dispatchlog.ROLES if r.endswith("-critic")}
+        self.assertEqual(critics, set(dispatchlog.PACKET_MEASURED_ROLES))
+
+    def test_only_a_measured_role_is_judged_for_effort(self):
+        fast = {"duration_s": 1.0}
+        self.assertEqual(dispatchlog.low_effort(dict(fast, role="integration-critic")),
+                         ["duration_s=1<20"])
+        self.assertEqual(dispatchlog.low_effort(dict(fast, role="elite-coder")), [])
 
 
 if __name__ == "__main__":

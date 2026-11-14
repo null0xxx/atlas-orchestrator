@@ -52,11 +52,12 @@ as `atlas` govern everything, plus the outer-loop specifics:
    (2) You MAY end your turn while a recorded dispatch is in flight in the root run or any node run —
    the fourth sanctioned pause of the atlas COMPLETION INVARIANT. The Stop hook honours it only
    for a launch its own transcript shows under that `agentId` with no completion yet, and only
-   while that launch is less than 3600 s old by its transcript timestamp, whatever the lease says
-   (default 1800 s; `--lease-s` up to 3600 s; never extended). That per-launch bound is the only
-   time bound: a weave that keeps launching roles keeps deferring, each wait bounded by its own
-   launch, and once every launch has completed or is that old the ordinary completeness block
-   returns.
+   while both time bounds hold: the record's lease is unexpired (default 1800 s; `--lease-s` up to
+   3600 s; a lease is never extended) AND that launch is less than 3600 s old by its transcript
+   timestamp. Whichever ends first ends the pause, so for a dispatch you expect to run past
+   1800 s, record it with `--lease-s 3600`. A weave that keeps launching roles keeps deferring,
+   each wait bounded by its own launch and record, and once every launch has completed, its lease
+   has expired or it is that old, the ordinary completeness block returns.
    (3) When a notification arrives — the host-delivered task notification message itself, and
    only when its own `<task-id>` equals the `--host-task-id` you recorded — record its completion
    under the same run key, e.g.

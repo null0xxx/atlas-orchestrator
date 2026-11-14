@@ -1302,9 +1302,10 @@ class TestInFlightDispatchDefersTheBlock(_Tmp):
     """#69 (d): on a notification-driven host the root must end its turn while a role works.
 
     A stop is deferred only when the transcript shows the dispatch's ``Agent`` launch still
-    running AND the run holds an honoured in-flight record naming it, within both caps; a
-    record alone, a completed or expired one, or one the hook cannot read safely restores
-    today's block. Driven through the real ``sh hooks/stop-completeness.sh``.
+    running AND the run holds an honoured in-flight record naming it, while its lease is
+    unexpired and within the per-launch MAX_LEASE_S bound; a record alone, a completed or
+    expired one, or one the hook cannot read safely restores today's block. Driven through
+    the real ``sh hooks/stop-completeness.sh``.
     """
 
     def _hook(self, skill="atlas", active=False, extra=()):
@@ -1387,6 +1388,9 @@ class TestInFlightDispatchDefersTheBlock(_Tmp):
         _in_flight(base, run, now=long_ago + 1)
         dispatchlog.complete(base, run, assigned_id="coder-pass-0")
         _in_flight(base, run, role="context-scout", assigned="scout-grounded-1", task="agent-2")
+        # `deferred_since` is a leftover of the retired per-invocation cap (C1): a stop
+        # record written before it was retired may still carry it, and the hook must
+        # ignore it.
         old_stop = {"schema": sc.RECORD_SCHEMA, "session_id": _SID, "invocation_uuid": "inv-1",
                     "blocks": 0, "outcome": sc.DEFERRED, "deferred_since": long_ago,
                     "in_flight": ["elite-coder coder-pass-0"]}
@@ -1524,7 +1528,9 @@ class TestInFlightDispatchDefersTheBlock(_Tmp):
             self.assertEqual(json.loads(self._hook(active=active).stdout)["decision"], "block")
         self.assertIn("systemMessage", json.loads(self._hook(active=True).stdout))
         _in_flight(base, run)
-        self._assert_deferred()
+        res = self._hook(extra=_launch("agent-1"))
+        # released, not deferred: the stop goes through silently and the record stays INCOMPLETE
+        self.assertEqual((res.returncode, res.stdout), (0, ""), res.stderr)
         self.assertEqual(_record(self.cwd)["outcome"], sc.INCOMPLETE)   # not rewritten to DEFERRED
 
 

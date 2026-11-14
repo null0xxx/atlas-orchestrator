@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import copy
 
-from scripts import ctxstore, plandag, verdict
+from scripts import plandag, verdict
+from scripts.resume import valid_id
 
 
 def _seed_meta(caps: dict) -> dict:
@@ -104,11 +105,11 @@ def coerce_dag(planner_output, packet: dict, caps: dict) -> dict:
 
     Degrades to ``single_node_dag(packet, caps)`` whenever the planner output is
     not a dict, has no ``nodes``, exceeds ``node_max``, has a node key that is not
-    a safe run id (``ctxstore.valid_run_id``), has a non-dict node value, or
-    ``validate_planner_dag`` fails or raises on a malformed node
-    field. This is the degrade-to-atlas guarantee: any planner failure reduces
-    to today's exact single-change behavior instead of shipping a broken
-    decomposition.
+    a safe run id (``resume.valid_id``, the pure rule ``ctxstore.valid_run_id``
+    applies), has a non-dict node value, or ``validate_planner_dag`` fails or
+    raises on a malformed node field. This is the degrade-to-atlas guarantee: any
+    planner failure reduces to today's exact single-change behavior instead of
+    shipping a broken decomposition.
 
     A usable DAG is returned as a deep COPY (the planner output is never mutated)
     carrying the same ``meta`` and empty ``jobs`` that ``single_node_dag`` builds,
@@ -130,8 +131,8 @@ def coerce_dag(planner_output, packet: dict, caps: dict) -> dict:
         return single_node_dag(packet, caps)
     # A node id becomes a run key (`<session>/tasks/<node_id>`), a directory under
     # `.atlas/`, an argv token and a word in the SKILL's shell commands, so every key
-    # must be a safe run id (`ctxstore.valid_run_id`): `$(id)` or `../x` degrades.
-    if not all(ctxstore.valid_run_id(k) for k in nodes):
+    # must be a safe run id (`resume.valid_id`): `$(id)` or `../x` degrades.
+    if not all(valid_id(k) for k in nodes):
         return single_node_dag(packet, caps)
     # Deterministic shape gate: every node must be a dict whose field shapes are
     # lists of strings. This catches a malformed field even on a LONE node (where

@@ -212,6 +212,13 @@ def write_artifact_confined(base: str, run_id: str, name: str, data) -> pathlib.
     return RunLedger.write_artifact_confined(base, run_id, name, data)
 
 
+def read_artifact_confined(base: str, run_id: str, name: str):
+    """Read ``name`` under the run dir ``run_id`` resolves to through the same walk the
+    confined writer uses: a symlink at any component, or a final component that is not a
+    regular file, is refused (``ValueError``); ``.json`` is parsed, the rest is text."""
+    return RunLedger.read_artifact_confined(base, run_id, name)
+
+
 def downgrade_final_status(base: str, run_id: str, reason: str, by: str) -> dict:
     """Mark a FINISHED run's ``final_status`` UNVERIFIED (never upgrades; B10)."""
     return RunLedger.downgrade_final_status(base, run_id, reason, by)

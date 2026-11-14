@@ -3,8 +3,12 @@
   in the target and put the printed sha in the packet as `baseline_sha` (`""` when the target is
   not a git repository, as atlas's INIT records it). `start_run` stores it in the root run's state,
   and every later step reads that record back — each node base (SCHEDULE step 4) and INTEGRATE's
-  union, through `uniontree.weave_baseline(".atlas", "${SESSION}")` — and never re-derives it: a
+  union, through `uniontree.weave_baseline(".atlas", "${SESSION}")`, and a node without deps, which
+  takes it as recorded — and never re-derives it: a
   HEAD that moves during the weave (a commit between sessions, then a resume) moves no node's base.
+  In a target that is not a git repository `weave_baseline` refuses the recorded `""`, so no node
+  base can be built there; a node without deps still starts from the recorded `""` and INTEGRATE
+  folds the missing baseline into a blocking apply defect (below).
   A resumed root that records no `baseline_sha` (started before this step existed) cannot build a
   node base and says so; start a new weave rather than supply a sha.
 

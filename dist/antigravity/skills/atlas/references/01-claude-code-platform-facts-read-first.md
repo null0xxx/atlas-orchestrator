@@ -52,10 +52,12 @@ below:
    and never end the turn on it.
    (2) You MAY then end your turn while that dispatch is in flight — the fourth sanctioned pause
    of the COMPLETION INVARIANT. The Stop hook honours it only for a launch its own transcript
-   shows under that `agentId` with no completion yet, and only while that launch is less than
-   3600 s old by its transcript timestamp, whatever the lease says (default 1800 s; `--lease-s`
-   up to 3600 s; a lease is never extended). That per-launch bound is the only time bound: there
-   is no cap on a run's total waiting, and each pause needs a launch of its own.
+   shows under that `agentId` with no completion yet, and only while both time bounds hold:
+   the record's lease is unexpired (default 1800 s; `--lease-s` up to 3600 s; a lease is never
+   extended) AND that launch is less than 3600 s old by its transcript timestamp. Whichever ends
+   first ends the pause, so for a dispatch you expect to run past 1800 s, record it with
+   `--lease-s 3600`. There is no cap on a run's total waiting, and each pause needs a launch of
+   its own.
    (3) When its notification arrives — the host-delivered task notification message itself, and
    only when its own `<task-id>` equals the `--host-task-id` you recorded — record the completion
    with the same run key as its record line —
@@ -188,7 +190,8 @@ python3 -c "from scripts import <mod>; ..."
 > whose lease is unexpired AND the session transcript shows that dispatch's `Agent` launch
 > (`--host-task-id`) with no completion notification yet, the hook lets an unfinished run's stop
 > through silently and counts no block (pause 4) — only while that launch is less than 3600 s old
-> by its transcript timestamp, the one time bound (per launch; there is no per-invocation total).
+> by its transcript timestamp: the lease and the launch age are the two time bounds (both per
+> dispatch; there is no per-invocation total).
 > Once every such dispatch is completed, its lease has expired or its launch is that old, it
 > blocks exactly as above. A record alone never defers a stop, an in-flight record never
 > makes a run complete, never delays a finished run's downgrade, and a record the hook cannot read

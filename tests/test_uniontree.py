@@ -720,6 +720,30 @@ class NodeBaseCliTest(_NoIdentityRepo):
         self.assertEqual((rc, out["failed"]["id"]), (1, "b"))
         self.assertIn("node base record of dependency b", out["failed"]["reason"])
 
+    def test_a_dependency_whose_own_base_no_longer_matches_the_diffs_applied_now_fails(self):
+        # #69 b C1: a's diff.patch is rewritten after b's base was built from it (a reaped
+        # first attempt of a writing late). b's record and state still agree with each
+        # other, but b's diff was verified against baseline + a(old): c's base must not
+        # become baseline + a(new) + b.
+        ctxstore.write_artifact(self.base, "s/tasks/a", "diff.patch",
+                                _new_file("pkg/__init__.py", "") + _new_file("pkg/a.py", "VALUE = 8"))
+        rc, out, _ = self._node_base("c")
+        self.assertEqual((rc, out["ok"], out["sha"], out["failed"]["id"]), (1, False, "", "b"))
+        self.assertIn(f"dependency b's recorded node base {self.b_base}", out["failed"]["reason"])
+        self.assertIn("verified by rebuild", out["failed"]["reason"])
+        self.assertEqual(out["defect"]["id"], "node-base-failed:c")
+        self.assertFalse(pathlib.Path(ctxstore.run_dir(self.base, "s/tasks/c"),
+                                      uniontree.NODE_BASE_ARTIFACT).exists())
+
+    def test_a_dependency_with_deps_is_checked_against_a_rebuild_on_the_honest_chain(self):
+        with mock.patch.object(uniontree, "node_base", wraps=uniontree.node_base) as spy:
+            rc, out, _ = self._node_base("c")
+        self.assertEqual((rc, out["ok"], out["deps"]), (0, True, ["a", "b"]), out)
+        # b's expected base (baseline + a) is rebuilt from the diff applied now, then c's
+        self.assertEqual([[ch["id"] for ch in call.args[2]] for call in spy.call_args_list],
+                         [["a"], ["a", "b"]])
+        self.assertEqual(spy.call_args_list[0].args[1], self.sha)
+
     def test_a_root_without_a_recorded_baseline_fails_and_never_guesses(self):
         old = ctxstore.start_run(self.base, "old", {"intent": "weave"}, machine="weave")
         ctxstore.write_artifact_atomic(self.base, "old", "plan.dag.json", self.dag)
@@ -810,6 +834,7 @@ class WeaveSkillWiresNodeBases(unittest.TestCase):
     SKILLS = ("skills/atlas-weave/SKILL.md", "runtimes/opencode/skill/atlas-weave/SKILL.md",
               "runtimes/codex/skill/atlas-weave/SKILL.md")
     WEAVE_BASELINE = 'uniontree.weave_baseline(".atlas", "${SESSION}")'
+    RECORDED_BASELINE = 'uniontree.recorded_baseline(".atlas", "${SESSION}")'
 
     @staticmethod
     def _flat(rel: str) -> str:
@@ -837,12 +862,18 @@ class WeaveSkillWiresNodeBases(unittest.TestCase):
                         "recorded at DECOMPOSED",
                         "Each dependency must have run from the tree its diff is relative to",
                         "or the command refuses it by name",
-                        "a resume re-uses that record when a rebuild gives the same sha",
+                        "The record is verified by rebuild, never trusted: the base is rebuilt "
+                        "on every call, and a resume re-uses that record when a rebuild gives "
+                        "the same sha",
+                        "its own recorded node base for one with deps, which the dependency "
+                        "diffs applied now must still build",
                         "fail the node instead of rewriting the record",
                         "it is the node packet's `baseline_sha`",
                         "A node without `deps` skips the command and keeps the weave baseline "
-                        "exactly as before: its packet's `baseline_sha` is the recorded weave "
-                        f"baseline (`{self.WEAVE_BASELINE}`), never a fresh `git rev-parse HEAD`",
+                        "exactly as before: its packet's `baseline_sha` is the root's recorded "
+                        "`baseline_sha` as it is, `\"\"` included for a target that is not a git "
+                        f"repository (`{self.RECORDED_BASELINE}` — never `weave_baseline`, which "
+                        "refuses `\"\"`), never a fresh `git rev-parse HEAD`",
                         "do NOT spawn that node",
                         '`status` `"base_failed"`, so `apply_receipt` marks its job FAILED',
                         "its dependents are never ready and never dispatched",
@@ -850,6 +881,10 @@ class WeaveSkillWiresNodeBases(unittest.TestCase):
                         "`.atlas/<run_id>/tasks/<node_id>/node_base.json`"):
                     self.assertIn(pin, flat)
                 self.assertNotRegex(step4, r"[`](node_base\.json|diff\.patch)")
+                # C2: the no-deps node never calls the function that refuses `""`
+                no_deps = flat[flat.index("A node without `deps` skips the command"):]
+                no_deps = no_deps[:no_deps.index("**Any other exit:**")]
+                self.assertNotIn(self.WEAVE_BASELINE, no_deps)
 
     def test_decomposed_records_the_weave_baseline_once_before_start_run(self):
         for rel in self.SKILLS:
@@ -887,6 +922,30 @@ class WeaveSkillWiresNodeBases(unittest.TestCase):
                               integrate)
                 self.assertIn("`plandag.order_changes`", integrate)
 
+    def test_integrate_folds_a_missing_baseline_into_a_blocking_apply_defect(self):
+        # #69 b C2: a non-git target records `""`, which weave_baseline refuses; INTEGRATE
+        # must fold that into the floor and reach OUTPUT, never stop before it.
+        for rel in self.SKILLS:
+            with self.subTest(skill=rel):
+                integrate = self._between(self._flat(rel), "### INTEGRATE", "### AGGREGATE")
+                self.assertNotIn("stop and report", integrate)
+                for pin in ("**No recorded baseline is a blocking apply defect, not a stop.**",
+                            "Do NOT stop before OUTPUT",
+                            '`apply_defects = integrate.baseline_unresolved("union", <its '
+                            'message>)` — the blocking `baseline-sha-unresolved` defect',
+                            "so the run ends FAIL with its `final_status` recorded"):
+                    self.assertIn(pin, integrate)
+                self.assertLess(integrate.index("baseline_unresolved"),
+                                integrate.index("integrate.integration_verdict("))
+                dec = self._between(self._flat(rel), "### DECOMPOSED", "### BUDGETED")
+                self.assertIn("a node without deps still starts from the recorded `\"\"`", dec)
+
+    def test_the_skill_names_the_defect_id_the_code_raises(self):
+        from scripts import integrate as integrate_mod
+        self.assertEqual(integrate_mod.baseline_unresolved("union")[0]["id"],
+                         "baseline-sha-unresolved")
+        self.assertEqual(integrate_mod.BASELINE_UNRESOLVED_ID, "baseline-sha-unresolved")
+
     def test_the_antigravity_runtime_skill_builds_bases_on_the_recorded_baseline(self):
         text = self._flat("runtimes/antigravity/skill/atlas-weave/SKILL.md")
         self.assertIn("run `git rev-parse --verify HEAD` once, here, and record it", text)
@@ -895,6 +954,9 @@ class WeaveSkillWiresNodeBases(unittest.TestCase):
                         text.index("create an isolated worktree branch and dispatch:"))
         self.assertIn('`uniontree.apply_union(..., nodes=dag["nodes"])`, which applies them onto '
                       "the recorded weave baseline in dependency order", text)
+        self.assertIn("The base record is verified by rebuild on every call", text)
+        self.assertIn('uses the recorded weave baseline as it is, `""` included', text)
+        self.assertIn('integrate.baseline_unresolved("union", <reason>)', text)
 
 
 if __name__ == "__main__":

@@ -400,6 +400,40 @@ class TestCriticLocationErrors(unittest.TestCase):
                 self.assertIn("C1", errs[0])
                 self.assertIn("no file path", errs[0])
 
+    def test_a_call_style_line_and_a_comma_list_reach_the_file(self):
+        """#69 de C2: `path(42)` and `a.py,b.py` are honest forms, not files outside the change."""
+        for loc in ("src/paginate.py(42)", "`src/paginate.py(42)`", "src/paginate.py(42): off by one",
+                    "src/paginate.py,README.md", "src/paginate.py,tests/test_paginate.py:3",
+                    "see src/paginate.py(42)", "the pair README.md,src/paginate.py"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc), [])
+        # the rejection names the file, never the half-cut token `src/other.py(42`
+        errs = self._errors("src/other.py(42)")
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("'src/other.py'", errs[0])
+        self.assertNotIn("(42", errs[0])
+        # the changed path must still END where the location's token does
+        self.assertEqual(len(self._errors("src/paginate.pyc(3)")), 1)
+
+    def test_a_requirements_coverage_defect_opens_with_the_changed_file(self):
+        """#69 de C1: a floor-located `success_criteria[i]` defect, confirmed by a critic."""
+        for loc in ("src/paginate.py (success_criteria[2] not implemented)",
+                    "src/paginate.py: success_criteria[0] has no test",
+                    "success_criteria[2] belongs in src/paginate.py"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc), [])
+        for loc in ("success_criteria[2]", "`success_criteria[2]` not implemented"):
+            with self.subTest(loc=loc):
+                errs = self._errors(loc)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("names a success criterion, not a file", errs[0])
+                self.assertIn("opens with the repo-relative path of the changed file where that "
+                              "criterion belongs", errs[0])
+                self.assertIn("'src/mod.py (success_criteria[2] not implemented)'", errs[0])
+        # the guidance the error gives is the rule the critic packet states up front
+        from scripts import review_axis
+        self.assertIn("'src/mod.py (success_criteria[2] not implemented)'", review_axis.LOCATION_RULE)
+
     def test_an_unavailable_changed_path_set_skips_the_check(self):
         self.assertEqual(quality.critic_location_errors(self._critic("nowhere"), None), [])
 
@@ -443,12 +477,11 @@ class TestChangedPathSet(unittest.TestCase):
             with self.subTest(art=bad):
                 self.assertEqual(quality.changed_paths_from(_DIFF, bad, "abc"), {"src/a.py", "old.py", "Makefile"})
 
-    def test_pre_build_paths_is_the_one_acceptance_rule(self):
-        self.assertEqual(quality.pre_build_paths({"baseline": "b", "paths": ["x"]}, "b"), ["x"])
-        self.assertEqual(quality.pre_build_paths({"baseline": None, "paths": []}, ""), [])
-        for art in (None, {"baseline": "a", "paths": ["x"]}, {"baseline": "b", "paths": "x"}, ["x"]):
-            with self.subTest(art=art):
-                self.assertIsNone(quality.pre_build_paths(art, "b"))
+    def test_the_acceptance_rule_lives_beside_its_producer_in_difftool(self):
+        # #69 de Q2: one rule, owned by `difftool.pre_build_paths` beside the producer of
+        # the list; quality only imports it and keeps no copy of its own
+        from scripts import difftool
+        self.assertIs(quality.pre_build_paths, difftool.pre_build_paths)
 
     def test_no_diff_or_an_empty_set_is_unavailable(self):
         for diff in (None, b"+++ b/x", 7, "", "no headers here\n"):

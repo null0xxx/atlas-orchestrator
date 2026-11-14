@@ -165,8 +165,12 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   in the target and put the printed sha in the packet as `baseline_sha` (`""` when the target is
   not a git repository, as atlas's INIT records it). `start_run` stores it in the root run's state,
   and every later step reads that record back — each node base (SCHEDULE step 4) and INTEGRATE's
-  union, through `uniontree.weave_baseline(".atlas", "${SESSION}")` — and never re-derives it: a
+  union, through `uniontree.weave_baseline(".atlas", "${SESSION}")`, and a node without deps, which
+  takes it as recorded — and never re-derives it: a
   HEAD that moves during the weave (a commit between sessions, then a resume) moves no node's base.
+  In a target that is not a git repository `weave_baseline` refuses the recorded `""`, so no node
+  base can be built there; a node without deps still starts from the recorded `""` and INTEGRATE
+  folds the missing baseline into a blocking apply defect (below).
   A resumed root that records no `baseline_sha` (started before this step existed) cannot build a
   node base and says so; start a new weave rather than supply a sha.
 
@@ -239,17 +243,20 @@ Loop until `scheduler.is_terminated(dag)` is true:
    order, as a commit no ref names: HEAD, every branch, the index and the working tree stay as they
    were, and no git identity is needed. Each dependency must have run from the tree its diff is
    relative to — the weave baseline for one without deps, its own recorded node base for one with
-   deps — or the command refuses it by name. It records the base with the dependency ids and a
-   digest of each diff in `.atlas/<run_id>/tasks/<node_id>/node_base.json` (a resume re-uses that
-   record when a rebuild gives the same sha; once the node's run has started, inputs that no longer
-   give the base it started from fail the node instead of rewriting the record) and prints one JSON
+   deps, which the dependency diffs applied now must still build — or the command refuses it by
+   name. It records the base with the dependency ids and a
+   digest of each diff in `.atlas/<run_id>/tasks/<node_id>/node_base.json`. The record is verified
+   by rebuild, never trusted: the base is rebuilt on every call, and a resume re-uses that record
+   when a rebuild gives the same sha; once the node's run has started, inputs that no longer
+   give the base it started from fail the node instead of rewriting the record. It prints one JSON
    line. **Exit 0:** the printed `sha` is the node base, and it is the node packet's
    `baseline_sha` — the node's INIT records it in place of the `BASELINE_SHA` it prints, so the
    node's worktree, captured diff, presnap, pathcheck and red-to-green differential all start from
    the node base and its own diff holds only its own changes. A node without `deps` skips the
    command and keeps the weave baseline exactly as before: its packet's `baseline_sha` is the
-   recorded weave baseline (`uniontree.weave_baseline(".atlas", "${SESSION}")`), never a fresh
-   `git rev-parse HEAD`. **Any other exit:** the base could not be built — do NOT spawn that node (no coder ever
+   root's recorded `baseline_sha` as it is, `""` included for a target that is not a git repository
+   (`uniontree.recorded_baseline(".atlas", "${SESSION}")` — never `weave_baseline`, which refuses
+   `""`), never a fresh `git rev-parse HEAD`. **Any other exit:** the base could not be built — do NOT spawn that node (no coder ever
    sees it). Its step-5 receipt carries `status` `"base_failed"`, so `apply_receipt` marks its job
    FAILED; its dependents are never ready and never dispatched, `final_aggregate` adds the blocking
    `unresolved:<node_id>` defect, and OUTPUT lists the printed `defect` (`node-base-failed:<node_id>`,
@@ -303,7 +310,7 @@ Loop until `scheduler.is_terminated(dag)` is true:
 
 - **Build the union.** `u = uniontree.apply_union(baseline_sha, changes, ".", "${SESSION}",
   nodes=dag["nodes"])` where `baseline_sha = uniontree.weave_baseline(".atlas", "${SESSION}")` (the
-  weave baseline recorded at DECOMPOSED; it raises when the root records none — stop and report)
+  weave baseline recorded at DECOMPOSED)
   and `changes = [{id: node_id, diff: <node diff.patch>}]` — an isolated
   worktree with every node diff `git apply`-ed onto the ROOT baseline (the weave baseline, never a
   node base). The `nodes` argument puts the changes in dependency order (`plandag.order_changes`):
@@ -324,6 +331,13 @@ Loop until `scheduler.is_terminated(dag)` is true:
   or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a
   CRITICAL blocker decided HERE, not deferred to the seam critic. This is the promise L142 makes good:
   a clean `git apply` is never credited, and a dropped change can never fold to a false green.
+- **No recorded baseline is a blocking apply defect, not a stop.** When `weave_baseline` raises
+  (the root records no commit sha: a target that is not a git repository, where DECOMPOSED recorded
+  `""`, or a root started before it recorded one), there is no tree to build the union on. Do NOT
+  stop before OUTPUT: skip `apply_union`, the combined suite and the seam wave, set `apply_defects =
+  integrate.baseline_unresolved("union", <its message>)` — the blocking `baseline-sha-unresolved`
+  defect the dogfood driver raises for the same case — with `combined = {}`, and continue through
+  the fold below, AGGREGATE and OUTPUT, so the run ends FAIL with its `final_status` recorded.
 - **Seam wave.** Dispatch via `run_codex_role(role="integration-critic",
   description="judge the seams of the combined tree", prompt=<packet ONLY>)` (role already
   supplied by the runner — prompt carries the packet) over

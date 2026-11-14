@@ -257,3 +257,30 @@ class PlannerRoleFileTests(unittest.TestCase):
         self.assertIn("success_criteria_subset", text)
         self.assertIn("scope_paths", text)
         self.assertIn("SAFE-2", text)
+
+
+class PlanstageStaysPureTests(unittest.TestCase):
+    """#69 b Q4: the pure planning core takes its run-id predicate from the pure
+    definition (``resume.valid_id``), never from the ledger I/O layer."""
+
+    def test_planstage_imports_no_ledger_module_itself(self) -> None:
+        # `verdict` (FROZEN) reaches ctxstore on its own; what is pinned here is that
+        # planstage adds no dependency of its own on the ledger I/O layer.
+        import ast
+        tree = ast.parse((_ROOT / "scripts" / "planstage.py").read_text(encoding="utf-8"))
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                imported |= {node.module or ""} | {f"{node.module}.{a.name}" for a in node.names}
+            elif isinstance(node, ast.Import):
+                imported |= {a.name for a in node.names}
+        self.assertIn("scripts.resume.valid_id", imported)
+        self.assertEqual({m for m in imported if "ctxstore" in m or "run_ledger" in m}, set())
+
+    def test_node_keys_are_judged_by_the_shared_run_id_rule(self) -> None:
+        from scripts import ctxstore
+        for key in ("n1", "a.b-c_d", "$(id)", "../x", "..", "-x", ""):
+            with self.subTest(key=key):
+                dag = planstage.coerce_dag({"nodes": {key: {"kind": "LEAF"}}}, _PACKET, _CAPS)
+                if not ctxstore.valid_run_id(key):
+                    self.assertEqual(list(dag["nodes"]), ["root"])

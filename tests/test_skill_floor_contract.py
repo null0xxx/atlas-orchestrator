@@ -38,7 +38,9 @@ class TestStep45Delegates(unittest.TestCase):
         self.text = SKILL.read_text(encoding="utf-8")
 
     def test_imports_floorsynth(self):
-        self.assertIn("from scripts import ctxstore, difftool, floorsynth, quality, verdict", self.text)
+        # #69 de Q2: the pre-build stamp rule is `difftool.pre_build_paths`, so the block
+        # needs no quality
+        self.assertIn("from scripts import ctxstore, difftool, floorsynth, verdict", self.text)
 
     def test_calls_every_synthesiser(self):
         for call in ("floorsynth.script_defects_from(", "floorsynth.synth_runcheck(",

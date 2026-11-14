@@ -79,16 +79,6 @@ def _node_defects(nid, status) -> list:
     }]
 
 
-def _blocking_defect(defect_id: str, location: str, fix: str) -> dict:
-    return {
-        "id": defect_id,
-        "category": "CORRECTNESS",
-        "severity": "CRITICAL",
-        "location": location,
-        "fix": fix,
-    }
-
-
 def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -> dict:
     """Drive the full ATLAS-WEAVE flow end-to-end and return its aggregate result.
 
@@ -205,9 +195,7 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
             # source: the same integrate.apply_failures the ATLAS-WEAVE SKILL folds in.
             apply_defects.extend(integrate.apply_failures(u))
         elif changes:
-            apply_defects.append(_blocking_defect(
-                "baseline-sha-unresolved", repo_cwd,
-                "could not resolve the baseline sha; integration is unverifiable"))
+            apply_defects.extend(integrate.baseline_unresolved(repo_cwd))
 
         # --- differential regression oracle + folded integration verdict ---
         regressions = differential.regressions(baseline_pass, combined)

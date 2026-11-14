@@ -24,6 +24,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import stat
 import time
 from typing import Sequence
 
@@ -227,8 +228,9 @@ class RunLedger:
 
         ``active`` is the run ``<base>/sessions/<head>.json`` names (``active_run_id``), or
         None when ``head`` is not a live session handle and the key is taken literally.
-        The one head-resolution rule ``resolve_run_dir`` and ``write_artifact_confined``
-        share.
+        The one head-resolution rule: ``resolve_run_dir``, the confined walk
+        (``_confined_run_dir``), ``start_run``'s node branch and ``_init_run`` all
+        resolve a key's head through it.
         """
         head, rest = cls.split_handle(key)
         return (cls.active_run_id(base, head) if head else None), head, rest
@@ -369,8 +371,8 @@ class RunLedger:
             base_dir = pathlib.Path(base)
             if base_dir.is_symlink() or (base_dir / SESSION_POINTER_DIR).is_symlink():
                 raise SessionPointerError("symlinked run base or session pointer dir: %s" % base_dir)
-            root = cls.active_run_id(base, head) or head
-            root_dir = base_dir / root
+            active, _, _ = cls._resolve_head(base, session_id)
+            root_dir = base_dir / (active or head)
             if root_dir.is_symlink() or not (root_dir / "state.json").is_file():
                 raise ValueError("node %r has no root run to live in" % (session_id,))
             # NOTE: a node key keeps init_run's idempotence -- re-dispatching a node with
@@ -726,9 +728,8 @@ class RunLedger:
             intent_path.write_text(intent, encoding="utf-8")
 
         if not (d / "state.json").exists():
-            head, rest = cls.split_handle(run_id)
-            active = cls.active_run_id(base, head) if rest else None
-            if active:
+            active, head, rest = cls._resolve_head(base, run_id)
+            if rest and active:
                 # A weave child addressed through its session handle: record the
                 # REAL ids, so the child is distinct from and attributable to its root.
                 initial_state = cls._initial_state(active + "/" + rest, task_packet)
@@ -1103,6 +1104,55 @@ class RunLedger:
             return False
         return all(cls.valid_run_id(p) for p in parts)
 
+    @staticmethod
+    def _extend_unlinked(start: pathlib.Path, parts, label: str) -> pathlib.Path:
+        """``start`` extended by each of ``parts``, refusing every step that is a symlink.
+
+        The one symlink rule of the confined walk: ``ValueError("<label>: <path>")`` at the
+        first component that is a symlink. Nothing is created or opened.
+        """
+        path = start
+        for part in parts:
+            path = path / part
+            if path.is_symlink():
+                raise ValueError("%s: %s" % (label, path))
+        return path
+
+    @classmethod
+    def _confined_run_dir(cls, base: str, run_id: str) -> pathlib.Path:
+        """The run dir ``run_id`` resolves to, with no symlink from the root run dir down.
+
+        ``run_id`` is any ``valid_run_key`` (``ValueError("unsafe run_id ...")`` otherwise);
+        its head resolves through the session pointer (``_resolve_head``), so a node key
+        names ``<base>/<root run_id>/tasks/<node>/``. The root run dir, ``tasks`` and the
+        node dir are each refused when they are a symlink (``symlinked run dir``). The
+        base itself is resolved first, so the result is anchored where the base really is.
+        """
+        if not cls.valid_run_key(run_id):
+            raise ValueError("unsafe run_id: %r" % (run_id,))
+        active, head, rest = cls._resolve_head(base, run_id)
+        return cls._extend_unlinked(pathlib.Path(base).resolve(),
+                                    [active or head, *(rest.split("/") if rest else ())],
+                                    "symlinked run dir")
+
+    @classmethod
+    def _confined_artifact(cls, base: str, run_id: str, name: str) -> pathlib.Path:
+        """The path of artifact ``name`` of run ``run_id``, confined.
+
+        The walk ``write_artifact_confined`` and ``read_artifact_confined`` share:
+        ``_confined_run_dir``, then each component of ``name`` refused when it is a
+        symlink (``symlinked path component``); ``name`` is relative with no empty, ``.``
+        or ``..`` component, and the path must resolve inside the run dir.
+        """
+        run_dir = cls._confined_run_dir(base, run_id)
+        rel = pathlib.PurePosixPath(name)
+        if rel.is_absolute() or not rel.parts or any(p in ("", ".", "..") for p in rel.parts):
+            raise ValueError("unsafe artifact name: %r" % (name,))
+        path = cls._extend_unlinked(run_dir, rel.parts, "symlinked path component")
+        if not path.resolve().is_relative_to(run_dir):
+            raise ValueError("artifact escapes the run dir: %r" % (name,))
+        return path
+
     @classmethod
     def write_artifact_confined(cls, base: str, run_id: str, name: str, data) -> pathlib.Path:
         """Write ``data`` to ``name`` under the run dir ``run_id`` resolves to, confined.
@@ -1111,31 +1161,11 @@ class RunLedger:
         exactly as in ``resolve_run_dir``, so a node key lands in
         ``<base>/<root run_id>/tasks/<node>/``. Every component from the root run dir down
         (the root run dir, ``tasks``, the node dir, then each component of ``name``) is
-        refused when it is a symlink, the target must resolve inside the run dir, and the
-        temp file is opened ``O_EXCL|O_NOFOLLOW`` before an atomic ``os.replace``.
+        refused when it is a symlink, the target must resolve inside the run dir
+        (``_confined_artifact``), and the temp file is opened ``O_EXCL|O_NOFOLLOW`` before
+        an atomic ``os.replace``.
         """
-        if not cls.valid_run_key(run_id):
-            raise ValueError("unsafe run_id: %r" % (run_id,))
-        rel = pathlib.PurePosixPath(name)
-        if rel.is_absolute() or not rel.parts or any(p in ("", ".", "..") for p in rel.parts):
-            raise ValueError("unsafe artifact name: %r" % (name,))
-        base_dir = pathlib.Path(base).resolve()
-        active, head, rest = cls._resolve_head(base, run_id)
-        run_dir = base_dir / (active or head)
-        if run_dir.is_symlink():
-            raise ValueError("symlinked run dir: %s" % run_dir)
-        for part in rest.split("/") if rest else ():
-            run_dir = run_dir / part
-            if run_dir.is_symlink():
-                raise ValueError("symlinked run dir: %s" % run_dir)
-        probe = run_dir
-        for part in rel.parts:
-            probe = probe / part
-            if probe.is_symlink():
-                raise ValueError("symlinked path component: %s" % probe)
-        resolved = probe
-        if not resolved.resolve().is_relative_to(run_dir):
-            raise ValueError("artifact escapes the run dir: %r" % (name,))
+        resolved = cls._confined_artifact(base, run_id, name)
         resolved.parent.mkdir(parents=True, exist_ok=True)
         text = data if isinstance(data, str) else json.dumps(data, indent=2, sort_keys=True)
         tmp = resolved.parent / ("%s.%d.tmp" % (resolved.name, os.getpid()))
@@ -1152,6 +1182,26 @@ class RunLedger:
         return resolved
 
     @classmethod
+    def read_artifact_confined(cls, base: str, run_id: str, name: str):
+        """Read artifact ``name`` of run ``run_id`` through the same walk the writer uses.
+
+        Refuses (``ValueError``) exactly what ``write_artifact_confined`` refuses, plus a
+        final component that is not a regular file: it is opened ``O_NOFOLLOW``, so a
+        symlink swapped in after the walk is refused too, and ``O_NONBLOCK``, so a planted
+        FIFO is refused instead of hanging. Raises ``OSError`` when it is absent or
+        unreadable. Like ``read_artifact``, a ``.json`` name is parsed (``ValueError`` on
+        malformed JSON) and anything else is returned as text.
+        """
+        path = cls._confined_artifact(base, run_id, name)
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags)
+        with os.fdopen(fd, encoding="utf-8") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                raise ValueError("not a regular file: %s" % path)
+            text = fh.read()
+        return json.loads(text) if name.endswith(".json") else text
+
+    @classmethod
     def downgrade_final_status(cls, base: str, run_id: str, reason: str, by: str) -> dict:
         """Mark a FINISHED run's persisted ``final_status`` UNVERIFIED; never upgrade (B10).
 
@@ -1164,11 +1214,20 @@ class RunLedger:
         ``final_status_override`` event in ``hooks.jsonl``; ``log.jsonl`` is untouched, so
         the stage shape every other check folds over is unchanged. Idempotent.
         """
-        if not cls.valid_run_key(run_id):
-            raise ValueError("unsafe run_id: %r" % (run_id,))
+        # #68 S1: the run dir is the untrusted target's, and a node key reaches through
+        # `tasks/<node>`. Both files are reached through the confined walk
+        # (`_confined_artifact`), so a symlinked root run dir, tasks dir, node dir, state
+        # file or event log is refused (ValueError, "unsafe run_id" first for a key
+        # outside the grammar) with nothing written anywhere. The event log is then opened
+        # O_NOFOLLOW and checked to be a regular file BEFORE the state write, and the
+        # event is appended through that descriptor, so a symlink swapped in after the
+        # walk is refused too (OSError) and cannot redirect the event line.
+        events = cls._confined_artifact(base, run_id, "hooks.jsonl")
         if not (isinstance(reason, str) and reason and isinstance(by, str) and by):
             raise ValueError("a downgrade names its reason and its writer")
-        st = cls.get_state(base, run_id)
+        st = cls.read_artifact_confined(base, run_id, "state.json")
+        if not isinstance(st, dict):
+            raise ValueError("run %r has no state object to downgrade" % (run_id,))
         if st.get("current_state") not in TERMINAL_RUN_STATES:
             raise ValueError("run %r is at %s: only a finished run's final status can be downgraded"
                              % (run_id, st.get("current_state")))
@@ -1178,10 +1237,18 @@ class RunLedger:
         st["final_status"] = "UNVERIFIED"
         st["final_status_override"] = {"from": prior if isinstance(prior, str) else None,
                                        "by": by, "reason": reason}
-        cls._write_state_atomic(base, run_id, st)
-        ctxevents.append_event(str(cls._run_dir(base, run_id)), "final_status_override",
-                               {"from": st["final_status_override"]["from"], "to": "UNVERIFIED",
-                                "by": by, "reason": reason})
+        st["updated_ts"] = _now()
+        line = ctxevents.event_line("final_status_override",
+                                    {"from": st["final_status_override"]["from"], "to": "UNVERIFIED",
+                                     "by": by, "reason": reason})
+        flags = (os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(events, flags, 0o666)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+                raise ValueError("not a regular file: %s" % events)
+            cls.write_artifact_confined(base, run_id, "state.json", json.dumps(st, indent=2))
+            fh.write(line)
         return st
 
     @classmethod
@@ -1274,6 +1341,7 @@ read_artifact = RunLedger.read_artifact
 write_draft = RunLedger.write_draft
 read_draft = RunLedger.read_draft
 write_artifact_confined = RunLedger.write_artifact_confined
+read_artifact_confined = RunLedger.read_artifact_confined
 last_green_stage = RunLedger.last_green_stage
 rollback_to = RunLedger.rollback_to
 pending_rollback = RunLedger.pending_rollback

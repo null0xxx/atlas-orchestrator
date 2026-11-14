@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 import tempfile
 import textwrap
@@ -188,12 +189,31 @@ class TestLimitsAreStatedWhereTheyAreNeeded(unittest.TestCase):
     def _assert_coder_text(self, text: str) -> None:
         for phrase in _limit_phrases():
             self.assertIn(phrase, text)
-        # The capped self-check, in both forms, with the same numbers.
-        self.assertIn("scripts/runcheck.py\" --cmd '<verify_cmd>'", text)
-        self.assertIn("python3 -m scripts.runcheck --cmd '<verify_cmd>'", text)
+        # The capped self-check, in both self-protecting forms, with the same numbers.
+        self.assertIn("python3 -I \"$ATLAS_PLUGIN_ROOT/scripts/runcheck.py\" --cmd '<verify_cmd>'", text)
+        self.assertIn("python3 -P -m scripts.runcheck --cmd '<verify_cmd>'", text)
+        self._assert_only_self_protecting_forms(text)
         self.assertIn("timeout %d systemd-run --user --scope --quiet -p MemoryMax=%dM "
                       "-p MemorySwapMax=0 -- sh -c '<verify_cmd>'"
                       % (doesitrun.TIMEOUT_S, doesitrun.MEM_LIMIT_MB), text)
+
+    #: #67 S1: the only forms of the coder's capped self-check that a target shipping its
+    #: own ``scripts/`` package cannot replace -- ``-P`` keeps the cwd off ``sys.path``,
+    #: ``-I`` runs the plugin's file by path with the environment ignored.
+    SELF_PROTECTING = ("python3 -P -m scripts.runcheck ",
+                       "python3 -I \"$ATLAS_PLUGIN_ROOT/scripts/runcheck.py\" ")
+
+    def _assert_only_self_protecting_forms(self, text: str) -> None:
+        commands = re.findall(r"`([^`]*python3[^`]*runcheck[^`]*)`", text)
+        self.assertEqual(len(commands), 2, commands)
+        for cmd in commands:
+            self.assertTrue(cmd.startswith(self.SELF_PROTECTING), "unprotected form: %s" % cmd)
+
+    def test_an_unprotected_form_is_caught(self):
+        with self.assertRaises(AssertionError):
+            self._assert_only_self_protecting_forms(
+                "`python3 -P -m scripts.runcheck --cmd 'x'` or "
+                "`python3 -m scripts.runcheck --cmd 'x'`")
 
     def test_every_committed_coder_role_states_both_limits(self):
         for rel in self.CODER_COPIES:

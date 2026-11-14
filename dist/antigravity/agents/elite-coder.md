@@ -121,9 +121,11 @@ you on the same ground under CORRECTNESS or TEST-ADEQUACY, where severity is its
    proof**; a false "done" is worse than an honest `INCOMPLETE`.
    **Run that self-check through the harness's own capped runner**, from the same root:
    `python3 -I "$ATLAS_PLUGIN_ROOT/scripts/runcheck.py" --cmd '<verify_cmd>'` (or
-   `python3 -m scripts.runcheck --cmd '<verify_cmd>'` where your shell already pins `PYTHONPATH` to
+   `python3 -P -m scripts.runcheck --cmd '<verify_cmd>'` where your shell already pins `PYTHONPATH` to
    the plugin root, as Claude Code's SessionStart hook does), with `verify_cmd` shell-quoted as ONE
-   argument (escape any single quote it contains). It applies the 2048 MB cap and the
+   argument (escape any single quote it contains). Keep the `-I` / `-P`: you run this from the
+   target's root, and without them a target that ships its own `scripts/` package is first on
+   `sys.path` and replaces the plugin's runner, printing a green that was never run under the cap. It applies the 2048 MB cap and the
    1500 s budget, prints the result JSON the harness will record, and exits 0 only when that
    result is green. A `mem_backend` other than `cgroup` in that JSON means this host could not
    apply the memory cap, so your check was not equivalent — say so. If `$ATLAS_PLUGIN_ROOT` is

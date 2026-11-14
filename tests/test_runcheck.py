@@ -42,6 +42,33 @@ _CGROUP_OK = _cgroup_backend_works()
 _NODE = shutil.which("node")
 
 
+def _user_manager_delegates_memory(cgroup_root: str = "/sys/fs/cgroup") -> bool:
+    """True iff the systemd USER manager can enforce ``MemoryMax`` on its scopes (#67 C1).
+
+    ``_cgroup_backend_works`` only proves a ``--user --scope -p MemoryMax=`` scope STARTS.
+    On a hybrid or cgroup-v1 host, or one whose ``user@.service`` is not delegated the
+    memory controller, it starts with no limit applied. The scopes live under the user
+    manager's own cgroup, so the limit can apply only when ``memory`` is among that
+    cgroup's ``cgroup.controllers`` (cgroup v2). A read-only check: no allocation and no
+    extra OOM kill.
+    """
+    try:
+        proc = subprocess.run(["systemctl", "--user", "show", "-p", "ControlGroup", "--value"],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    group = proc.stdout.strip()
+    if proc.returncode != 0 or not group.startswith("/"):
+        return False
+    try:
+        controllers = Path(cgroup_root, group.lstrip("/"), "cgroup.controllers").read_text(
+            encoding="utf-8").split()
+    except OSError:
+        return False
+    return "memory" in controllers
+
+
 def _pytest_available() -> bool:
     """True iff ``python3 -m pytest --version`` actually runs (best-effort)."""
     try:
@@ -887,6 +914,15 @@ class TestRunMemoryCapKill(unittest.TestCase):
 
     _CAP_MB = 48
 
+    @classmethod
+    def setUpClass(cls):
+        # The probe-OK gate above stays the first condition; this second one skips --
+        # never fails -- a host whose user manager starts the scope but cannot enforce
+        # its MemoryMax, where the over-cap allocation would simply survive (#67 C1).
+        if not _user_manager_delegates_memory():
+            raise unittest.SkipTest("the systemd user manager does not delegate the memory "
+                                    "controller (cgroup v2), so MemoryMax is not enforced here")
+
     def setUp(self):
         # Real detection, never a cached or patched backend from another test.
         runcheck._reset_mem_backend_cache()
@@ -920,6 +956,42 @@ class TestRunMemoryCapKill(unittest.TestCase):
         self.assertIsNone(result["cap_evidence"])
         self.assertTrue(result["ok"], result)
         self.assertTrue(runcheck.green(result), result)
+
+
+class TestMemoryCapEnforcementGate(unittest.TestCase):
+    """#67 C1: the live cap test skips, never fails, where MemoryMax is not enforced."""
+
+    def _controllers(self, text, group="/user.slice/user-1000.slice/user@1000.service"):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        d = Path(root.name, group.lstrip("/"))
+        d.mkdir(parents=True)
+        (d / "cgroup.controllers").write_text(text, encoding="utf-8")
+        done = subprocess.CompletedProcess([], 0, stdout=group + "\n", stderr="")
+        with mock.patch.object(subprocess, "run", return_value=done):
+            return _user_manager_delegates_memory(root.name)
+
+    def test_memory_among_the_user_managers_controllers_is_enforceable(self):
+        self.assertTrue(self._controllers("cpu memory pids\n"))
+
+    def test_no_memory_controller_no_cgroup_v2_or_no_answer_is_not(self):
+        self.assertFalse(self._controllers("cpu pids\n"))
+        self.assertFalse(self._controllers("cpu memoryx\n"))
+        with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError("systemctl")):
+            self.assertFalse(_user_manager_delegates_memory("/nonexistent"))
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="no bus")
+        with mock.patch.object(subprocess, "run", return_value=failed):
+            self.assertFalse(_user_manager_delegates_memory("/nonexistent"))
+        missing = subprocess.CompletedProcess([], 0, stdout="/user.slice/x\n", stderr="")
+        with mock.patch.object(subprocess, "run", return_value=missing):
+            self.assertFalse(_user_manager_delegates_memory("/nonexistent"))   # cgroup v1: no file
+
+    def test_the_live_class_skips_when_the_controller_is_missing(self):
+        with mock.patch(__name__ + "._user_manager_delegates_memory", return_value=False):
+            with self.assertRaisesRegex(unittest.SkipTest, "MemoryMax is not enforced"):
+                TestRunMemoryCapKill.setUpClass()
+        with mock.patch(__name__ + "._user_manager_delegates_memory", return_value=True):
+            TestRunMemoryCapKill.setUpClass()   # enforced: the class runs
 
 
 class TestMain(unittest.TestCase):

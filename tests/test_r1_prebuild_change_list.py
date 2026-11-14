@@ -48,7 +48,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import difftool, floorsynth, quality  # noqa: E402
+from scripts import difftool, floorsynth  # noqa: E402
 
 _SKILL = _ROOT / "skills" / "atlas" / "SKILL.md"
 
@@ -217,7 +217,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         whose baseline is not the baseline being judged would make ``out_of_scope_defects``
         miss a real out-of-scope change.
 
-        The rule is ``quality.pre_build_paths`` (#69: the one rule the Step-3.4 location
+        The rule is ``difftool.pre_build_paths`` (#69: the one rule the Step-3.4 location
         check applies to the same artifact), so the call site is pinned here and the rule
         is executed against both failure shapes.
 
@@ -226,13 +226,13 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
         consume_at = self._code_line("floorsynth.out_of_scope_defects(full_paths")
         window = "\n".join(self.lines[read_at - 1:consume_at])
-        self.assertIn("_pre_build_paths = quality.pre_build_paths(_art, baseline)", window,
+        self.assertIn("_pre_build_paths = difftool.pre_build_paths(_art, baseline)", window,
                       "the artifact must pass the one stamp rule before it is trusted")
-        self.assertEqual(quality.pre_build_paths({"baseline": "b1", "paths": ["x"]}, "b1"), ["x"])
-        self.assertIsNone(quality.pre_build_paths({"baseline": "b0", "paths": ["x"]}, "b1"),
+        self.assertEqual(difftool.pre_build_paths({"baseline": "b1", "paths": ["x"]}, "b1"), ["x"])
+        self.assertIsNone(difftool.pre_build_paths({"baseline": "b0", "paths": ["x"]}, "b1"),
                           "the artifact must be honoured only when its stamp matches the "
                           "baseline this fold is judging")
-        self.assertIsNone(quality.pre_build_paths(["x"], "b1"),
+        self.assertIsNone(difftool.pre_build_paths(["x"], "b1"),
                           "an artifact of the wrong shape must re-derive, never be trusted")
 
 

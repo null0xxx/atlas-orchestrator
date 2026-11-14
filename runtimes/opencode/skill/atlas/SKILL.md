@@ -1199,7 +1199,9 @@ lens 3, `subagent_type="security-critic"`):
    Every packet, the security one included, also carries the location rule
    `review_axis.LOCATION_RULE` (the two axis builders put it in `location_rule`): each defect
    `location` opens with the repo-relative path of a changed file, because Step 3.4 rejects any
-   other location.
+   other location. That includes a confirmed `reqcoverage_defects` entry, which the floor locates
+   at `success_criteria[i]`: a requirements-coverage or missing-behaviour defect opens with the
+   changed file where that criterion belongs, e.g. `src/mod.py (success_criteria[2] not implemented)`.
    Hand over **nothing else** (no orchestrator state, no other critic's output) — isolation is prompt-level (F6), it buys anti-anchoring.
 3. Call `task(subagent_type="<lens>-critic", description="adversarial <lens> review of the
    change", prompt=<packet ONLY>)` — the task packet from step 2, never a role reference or role
@@ -1288,10 +1290,11 @@ critic attempting a break-out has nothing to break out of.
     this lens's judgment;
   - a defect located outside this run's change (#69): each defect's `location` must open with
     a path in the run's changed-path set (`quality.critic_location_errors`; `Makefile:42`,
-    `x.py:L42`, `tests/test_x.py::TestA::test_b`, `x.py#L4` and an absolute path under the
-    review root all reach their file). The set is built by `quality.changed_path_set` from the
+    `x.py:L42`, `tests/test_x.py::TestA::test_b`, `x.py#L4`, `x.py(42)`, `a.py,b.py` and an
+    absolute path under the review root all reach their file; a bare `success_criteria[2]` names
+    no file and is rejected with the requirements-coverage guidance below). The set is built by `quality.changed_path_set` from the
     headers of the captured `diff.patch` the critic was shown, plus the pre-build path list
-    Step 2 wrote when its baseline stamp matches (`quality.pre_build_paths`, the rule Step 4+5
+    Step 2 wrote when its baseline stamp matches (`difftool.pre_build_paths`, the rule Step 4+5
     applies too). A failure prints the `CRITIC_SCHEMA_ERRORS` line naming the rejected path, so
     it takes the same single re-dispatch. When the set cannot be established the block prints
     `LOCATION_CHECK_SKIPPED` and judges the shape only:
@@ -1388,7 +1391,9 @@ PY
 On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS`, re-dispatch that **one** critic **once**,
 quoting the exact errors and the required shape (for a location error, the rejected path and
 the rule that a `location` opens with the repo-relative path of a file in the diff — never a
-list of allowed paths). On `CRITIC_LENS_MISMATCH`, fix the routing
+list of allowed paths; for a requirements-coverage or missing-behaviour defect, that it opens
+with the changed file where the criterion belongs, e.g.
+`src/mod.py (success_criteria[2] not implemented)`). On `CRITIC_LENS_MISMATCH`, fix the routing
 first: `Write` each critic's own final message to its own `<lens>` path and re-run; only if this
 lens's own message is no longer available does it take that single re-dispatch.
 `CRITIC_PATH_INVALID` is **exempt** from the re-dispatch, because no critic was at fault: re-run
@@ -1436,7 +1441,7 @@ is refused with "already recorded" and writes nothing — the safe direction, ne
 ```
 python3 - <<'PY'
 import json
-from scripts import ctxstore, difftool, floorsynth, quality, verdict
+from scripts import ctxstore, difftool, floorsynth, verdict
 run = "$ATLAS_SESSION_ID"
 st = ctxstore.get_state(".atlas", run)
 ev = ctxstore.read_artifact(".atlas", run, "det_evidence.json")
@@ -1499,13 +1504,13 @@ baseline = (st.get("baseline_sha") or "").strip()
 # direction this project never accepts. So the artifact is honoured only when it is the
 # expected shape AND its baseline is the baseline this fold is judging; anything else
 # re-derives.
-# The acceptance rule is quality.pre_build_paths -- the one rule the Step-3.4 location
+# The acceptance rule is difftool.pre_build_paths -- the one rule the Step-3.4 location
 # check applies to the same artifact.
 try:
     _art = ctxstore.read_artifact(".atlas", run, "full_paths.json")
 except Exception:
     _art = None
-_pre_build_paths = quality.pre_build_paths(_art, baseline)
+_pre_build_paths = difftool.pre_build_paths(_art, baseline)
 if _pre_build_paths is None and _art is not None:
     print("R1_STAMP_REJECTED: artifact does not match baseline %r -- re-deriving" % baseline)
 full_paths = _pre_build_paths if _pre_build_paths is not None \

@@ -1342,8 +1342,25 @@ class TestLaunchAndWaitCapFields(unittest.TestCase):
         self.assertIsNone(res["cap_evidence"])
 
     def test_a_workload_cannot_claim_a_cap_the_wrapper_did_not_set(self):
-        # systemd-run argv WITHOUT MemoryMax, whose workload text starts with it:
-        # no cap is active, so a signal death with empty pipes is no cap kill.
+        # #67 Q1: the pure predicate, judged on plain argv lists. Only systemd-run's own
+        # options (before `--`) may set a cap; the workload's text cannot claim one.
+        unit = "atlas-proccap-1-2"
+        capped = ["systemd-run", "--user", "--scope", "-p", "MemoryMax=64M", "--", "true"]
+        self.assertTrue(proccap._is_memory_capped(capped, unit))
+        for argv in (["systemd-run", "--user", "--scope", "--quiet", "--",
+                      "MemoryMax=1M", "sh", "-c", "kill -TERM $$"],          # after `--`
+                     ["systemd-run", "--user", "--scope", "-p", "CPUQuota=50%", "--", "true"]):
+            with self.subTest(argv=argv):
+                self.assertFalse(proccap._is_memory_capped(argv, unit))
+        # no unit was minted: nothing is capped, whatever the argv says
+        self.assertFalse(proccap._is_memory_capped(capped, None))
+        # no `--` at all: every argument is systemd-run's own option
+        self.assertTrue(proccap._is_memory_capped(["systemd-run", "-p", "MemoryMax=1M"], unit))
+        self.assertFalse(proccap._is_memory_capped([], unit))
+
+    def test_a_minted_unit_without_memorymax_is_not_watched_or_judged(self):
+        # The wiring: the scope gets a minted unit, but the cap is named only in the
+        # workload's text, so the launch never treats the run as capped.
         from unittest import mock
         argv = ["systemd-run", "--user", "--scope", "--quiet", "--",
                 "MemoryMax=1M", "sh", "-c", "kill -TERM $$"]

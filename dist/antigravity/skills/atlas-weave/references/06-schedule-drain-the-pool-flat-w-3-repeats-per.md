@@ -23,17 +23,20 @@ Loop until `scheduler.is_terminated(dag)` is true:
    order, as a commit no ref names: HEAD, every branch, the index and the working tree stay as they
    were, and no git identity is needed. Each dependency must have run from the tree its diff is
    relative to — the weave baseline for one without deps, its own recorded node base for one with
-   deps — or the command refuses it by name. It records the base with the dependency ids and a
-   digest of each diff in `.atlas/<run_id>/tasks/<node_id>/node_base.json` (a resume re-uses that
-   record when a rebuild gives the same sha; once the node's run has started, inputs that no longer
-   give the base it started from fail the node instead of rewriting the record) and prints one JSON
+   deps, which the dependency diffs applied now must still build — or the command refuses it by
+   name. It records the base with the dependency ids and a
+   digest of each diff in `.atlas/<run_id>/tasks/<node_id>/node_base.json`. The record is verified
+   by rebuild, never trusted: the base is rebuilt on every call, and a resume re-uses that record
+   when a rebuild gives the same sha; once the node's run has started, inputs that no longer
+   give the base it started from fail the node instead of rewriting the record. It prints one JSON
    line. **Exit 0:** the printed `sha` is the node base, and it is the node packet's
    `baseline_sha` — the node's INIT records it in place of the `BASELINE_SHA` it prints, so the
    node's worktree, captured diff, presnap, pathcheck and red-to-green differential all start from
    the node base and its own diff holds only its own changes. A node without `deps` skips the
    command and keeps the weave baseline exactly as before: its packet's `baseline_sha` is the
-   recorded weave baseline (`uniontree.weave_baseline(".atlas", "${SESSION}")`), never a fresh
-   `git rev-parse HEAD`. **Any other exit:** the base could not be built — do NOT spawn that node (no coder ever
+   root's recorded `baseline_sha` as it is, `""` included for a target that is not a git repository
+   (`uniontree.recorded_baseline(".atlas", "${SESSION}")` — never `weave_baseline`, which refuses
+   `""`), never a fresh `git rev-parse HEAD`. **Any other exit:** the base could not be built — do NOT spawn that node (no coder ever
    sees it). Its step-5 receipt carries `status` `"base_failed"`, so `apply_receipt` marks its job
    FAILED; its dependents are never ready and never dispatched, `final_aggregate` adds the blocking
    `unresolved:<node_id>` defect, and OUTPUT lists the printed `defect` (`node-base-failed:<node_id>`,

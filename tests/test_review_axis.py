@@ -169,6 +169,9 @@ class TestLocationRule(unittest.TestCase):
     def test_the_rule_names_the_repo_relative_changed_path_and_its_own_example_passes(self):
         from scripts import quality
         self.assertIn("repo-relative path", review_axis.LOCATION_RULE)
+        # #69 de C1: a requirements-coverage defect has a rule of its own
+        self.assertIn("A requirements-coverage or missing-behaviour defect opens with the changed "
+                      "file where that criterion belongs", review_axis.LOCATION_RULE)
         critic = {"defects": [{"id": "D1", "location": "src/mod.py:42"}]}
         self.assertEqual(quality.critic_location_errors(critic, {"src/mod.py"}), [])
 

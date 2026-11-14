@@ -23,8 +23,8 @@ You are the **atlas-weave meta-orchestrator**. You decompose complex, multi-file
 ### Phase 1: Planning & DAG Generation
 1. Formulate the frozen task packet (`intent`, `success_criteria`, `verify_cmd`, `scope_paths`,
    `baseline_sha`). `baseline_sha` is the weave baseline: run `git rev-parse --verify HEAD` once,
-   here, and record it in the root run; every node base and the integration read it back and never
-   re-derive it.
+   here, and record it in the root run (`""` when the target is not a git repository); every node
+   base and the integration read it back and never re-derive it.
 2. Dispatch the planner:
    ```json
    invoke_subagent({
@@ -46,7 +46,9 @@ You are the **atlas-weave meta-orchestrator**. You decompose complex, multi-file
    `python3 -m scripts.uniontree node-base .atlas <run_id> <node_id>`. Its worktree and its
    packet's `baseline_sha` use the printed `sha`; on a non-zero exit the node is not dispatched,
    its receipt status is `base_failed` (FAILED, dependents never dispatched), and the printed
-   defect is reported. A node without `deps` uses the recorded weave baseline.
+   defect is reported. The base record is verified by rebuild on every call, never trusted. A node
+   without `deps` uses the recorded weave baseline as it is, `""` included
+   (`uniontree.recorded_baseline(".atlas", "<run_id>")`).
 2. For each unblocked node (up to 3 concurrent workers), create an isolated worktree branch and dispatch:
    ```json
    invoke_subagent({
@@ -61,7 +63,10 @@ You are the **atlas-weave meta-orchestrator**. You decompose complex, multi-file
 ### Phase 3: Differential Integration & Seam Verification
 1. Sequentially integrate verified node patches onto the unified staging worktree with
    `uniontree.apply_union(..., nodes=dag["nodes"])`, which applies them onto the recorded weave
-   baseline in dependency order.
+   baseline in dependency order. When the root records no commit sha (a target that is not a git
+   repository), there is no union to build: fold `integrate.baseline_unresolved("union", <reason>)`
+   (the blocking `baseline-sha-unresolved` defect) into the integration verdict and continue to the
+   report instead of stopping.
 2. Check for actual file conflicts or cross-node regressions with `scripts/differential.py`.
 3. Dispatch the seam critic:
    ```json

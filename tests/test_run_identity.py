@@ -16,6 +16,7 @@ import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts import activation_contract, ctxstore, dispatchlog
 from scripts.run_ledger import RunLedger
@@ -386,6 +387,86 @@ class TestNodeLedgerHelpersAcceptTheNodeKey(_Base):
         for key in ("%s/tasks/n1/x" % self.sid, "%s/other/n1" % self.sid, "%s/tasks" % self.sid):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsafe run_id"):
                 ctxstore.downgrade_final_status(self.base, key, "r", "w")
+
+    def _plant_finished_node_outside(self):
+        """Move the finished node out of the run dir and return ``(outside, its bytes)``.
+
+        ``outside`` is a tasks-shaped directory holding ``n1/`` with a terminal
+        state file: what a planted symlink would have to lead to for the downgrade
+        to write there (#68 S1).
+        """
+        self.finish(self.key)
+        outside = pathlib.Path(self._tmp.name, "outside")
+        outside.mkdir()
+        os.rename(self.root_dir / "tasks", outside / "tasks")
+        return outside / "tasks", _snapshot(outside)
+
+    def test_downgrade_refuses_a_symlinked_tasks_dir_and_writes_nothing_outside(self):
+        planted, before = self._plant_finished_node_outside()
+        os.symlink(planted, self.root_dir / "tasks")
+        with self.assertRaisesRegex(ValueError, "symlinked run dir"):
+            ctxstore.downgrade_final_status(self.base, self.key, "evidence missing", "stop")
+        self.assertEqual(_snapshot(planted.parent), before)
+        self.assertNotIn("final_status_override", ctxstore.get_state(self.base, self.sid))
+
+    def test_downgrade_refuses_a_symlinked_node_dir_and_writes_nothing_outside(self):
+        planted, before = self._plant_finished_node_outside()
+        (self.root_dir / "tasks").mkdir()
+        os.symlink(planted / "n1", self.root_dir / "tasks" / "n1")
+        with self.assertRaisesRegex(ValueError, "symlinked run dir"):
+            ctxstore.downgrade_final_status(self.base, self.key, "evidence missing", "stop")
+        self.assertEqual(_snapshot(planted.parent), before)
+
+    def test_downgrade_refuses_a_symlinked_root_run_dir(self):
+        """Addressed by the real root id, a symlinked root run dir is refused outright."""
+        self.finish(self.key)
+        moved = pathlib.Path(self._tmp.name, "moved-root")
+        os.rename(self.root_dir, moved)
+        os.symlink(moved, self.root_dir)
+        before = _snapshot(moved)
+        with self.assertRaisesRegex(ValueError, "symlinked run dir"):
+            ctxstore.downgrade_final_status(self.base, self.root + "/tasks/n1", "r", "w")
+        self.assertEqual(_snapshot(moved), before)
+
+    def test_downgrade_refuses_a_symlinked_event_log_before_writing_state(self):
+        self.finish(self.key)
+        outside = pathlib.Path(self._tmp.name, "planted.jsonl")
+        outside.write_text("", encoding="utf-8")
+        hooks = self.node_dir / "hooks.jsonl"
+        hooks.unlink(missing_ok=True)
+        os.symlink(outside, hooks)
+        state_before = (self.node_dir / "state.json").read_bytes()
+        with self.assertRaisesRegex(ValueError, "symlinked path component"):
+            ctxstore.downgrade_final_status(self.base, self.key, "r", "w")
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+        self.assertEqual((self.node_dir / "state.json").read_bytes(), state_before)
+
+    def test_downgrade_refuses_an_event_log_symlinked_after_the_walk(self):
+        """A symlink planted at the event log after the confined walk still gets nothing.
+
+        The walk passes on a regular path; the swap lands between it and the append,
+        which is what a concurrent writer in the run dir could do. The O_NOFOLLOW open
+        refuses it before the state write, so neither file changes.
+        """
+        self.finish(self.key)
+        outside = pathlib.Path(self._tmp.name, "planted.jsonl")
+        outside.write_text("", encoding="utf-8")
+        hooks = self.node_dir / "hooks.jsonl"
+        hooks.unlink(missing_ok=True)
+        state_before = (self.node_dir / "state.json").read_bytes()
+        walk = RunLedger._confined_artifact
+
+        def walk_then_swap(base, run_id, name):
+            path = walk(base, run_id, name)
+            if name == "hooks.jsonl":
+                os.symlink(outside, path)
+            return path
+
+        with mock.patch.object(RunLedger, "_confined_artifact", staticmethod(walk_then_swap)), \
+                self.assertRaises(OSError):
+            ctxstore.downgrade_final_status(self.base, self.key, "r", "w")
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+        self.assertEqual((self.node_dir / "state.json").read_bytes(), state_before)
 
 
 class TestResumeActivatesTheSelectedRun(_Base):
