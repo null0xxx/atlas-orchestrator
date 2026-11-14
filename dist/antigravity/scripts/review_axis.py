@@ -58,6 +58,13 @@ from scripts import activation_contract, dispatchlog, safewrap  # noqa: E402
 
 _MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
 
+#: The one location rule every critic packet states (#69 e1): the Step-3.4 persist block
+#: rejects a defect whose location does not open with a changed file
+#: (``quality.critic_location_errors``), so the critic is told before its first answer.
+LOCATION_RULE = ("Every defect location must start with the repo-relative path of a file this "
+                 "change touched (a path in the diff), optionally followed by :line -- e.g. "
+                 "'src/mod.py:42'. A location naming any other file, or no file, is rejected.")
+
 #: The two review axes and the critic role the root assigns each one to (#28 "Critic contexts").
 AXIS_ROLE: dict[str, str] = {"spec": "correctness-critic", "standards": "code-quality-critic"}
 ROLE_AXIS: dict[str, str] = {r: a for a, r in AXIS_ROLE.items()}
@@ -178,7 +185,8 @@ def build_spec_packet(
     """Build the isolated packet for the Spec axis (correctness critic).
 
     Contains strictly Spec axis inputs: frozen intent, success_criteria, originating
-    issue, diff against baseline, correctness rubric lens, and spec evidence slice.
+    issue, diff against baseline, correctness rubric lens, and spec evidence slice --
+    plus the axis-neutral :data:`LOCATION_RULE`.
     Must never contain repository standards documents or Fowler code smells.
     """
     intent_pkt = intent_packet or {}
@@ -191,6 +199,7 @@ def build_spec_packet(
         "diff": str(diff or ""),
         "rubric": str(rubric_slice or ""),
         "det_evidence": dict(evidence_slice or {}),
+        "location_rule": LOCATION_RULE,
     }
 
 
@@ -204,7 +213,8 @@ def build_standards_packet(
     """Build the isolated packet for the Standards axis (code-quality critic).
 
     Contains strictly Standards axis inputs: root-computed standards sources plus the
-    Fowler baseline, diff against baseline, code-quality rubric lens, and lint evidence slice.
+    Fowler baseline, diff against baseline, code-quality rubric lens, and lint evidence slice --
+    plus the axis-neutral :data:`LOCATION_RULE`.
     Must never contain frozen intent, success_criteria, or originating issue text.
     """
     std_ctx = standards_context or {}
@@ -217,6 +227,7 @@ def build_standards_packet(
         "fowler_baseline": list(std_ctx.get("fowler_baseline", list(FOWLER_SMELL_BASELINE))),
         "rubric": str(rubric_slice or ""),
         "det_evidence": dict(evidence_slice or {}),
+        "location_rule": LOCATION_RULE,
     }
 
 

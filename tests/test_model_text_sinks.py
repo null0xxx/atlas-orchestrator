@@ -479,5 +479,102 @@ class TestFailOpenProbes(unittest.TestCase):
         self.assertEqual(got.get("pass"), 0)
 
 
+class TestTheLocationCheckInThePersistBlock(unittest.TestCase):
+    """#69 (e1), driven through the SHIPPED Step-3.4 block.
+
+    The block builds the run's changed-path set from the headers of the captured
+    ``diff.patch`` the critic was shown, plus the pre-build full-path list only when its
+    baseline stamp matches (``quality.changed_path_set``), and rejects a critic whose
+    defect sits outside it on the existing ``CRITIC_SCHEMA_ERRORS`` line -- the one
+    sanctioned re-dispatch path -- naming only the rejected path. A set that cannot be
+    established skips the check and says so; it never manufactures a RED.
+    """
+
+    DIFF = ("diff --git a/src/m.py b/src/m.py\n--- a/src/m.py\n+++ b/src/m.py\n@@ -1 +1 @@\n-x\n+y\n"
+            "diff --git a/tests/test_m.py b/tests/test_m.py\n--- /dev/null\n+++ b/tests/test_m.py\n"
+            "@@ -0,0 +1 @@\n+t\n"
+            "diff --git a/Makefile b/Makefile\n--- a/Makefile\n+++ b/Makefile\n@@ -1 +1 @@\n-a\n+b\n")
+    STATE = {"baseline_sha": "abc"}
+
+    @classmethod
+    def setUpClass(cls):
+        TestFailOpenProbes.setUpClass()   # the same single-block extraction and its guard
+        cls.block = TestFailOpenProbes.block
+
+    def _run(self, location, artifacts=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = pathlib.Path(tmp.name)
+        run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
+        run_dir.mkdir(parents=True)
+        arts = {"diff.patch": self.DIFF, "state.json": self.STATE} if artifacts is None else artifacts
+        for name, body in arts.items():
+            (run_dir / name).write_text(body if isinstance(body, str) else json.dumps(body),
+                                        encoding="utf-8")
+        src = d / "atlas-RUN-correctness.raw.json"
+        src.write_text(json.dumps({
+            "axis": "spec", "dimensions": {dim: "yes" for dim in rubric.DIMENSIONS},
+            "defects": [{"id": "C1", "severity": "LOW", "category": "CORRECTNESS",
+                         "location": location(d) if callable(location) else location, "fix": "f"}],
+            "verdict": "OK"}), encoding="utf-8")
+        env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONSAFEPATH="1")
+        proc = subprocess.run([sys.executable, "-c", self.block, str(src)], cwd=str(d),
+                              capture_output=True, text=True, timeout=60, env=env)
+        return proc, run_dir
+
+    def _persisted(self, location, artifacts=None):
+        proc, run_dir = self._run(location, artifacts)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue((run_dir / "critic_correctness.json").is_file())
+        return proc
+
+    def _rejected(self, location, artifacts=None):
+        proc, run_dir = self._run(location, artifacts)
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIn("CRITIC_SCHEMA_ERRORS:", proc.stdout)
+        self.assertFalse((run_dir / "critic_correctness.json").exists())
+        return proc
+
+    def test_a_defect_in_a_changed_file_persists_in_every_honest_form(self):
+        for loc in ("src/m.py:3", "tests/test_m.py::TestM::test_x missing case", "Makefile:42",
+                    "src/m.py:L3", "src/m.py#L3", lambda d: "%s/src/m.py:3" % d):
+            with self.subTest(loc=loc):
+                proc = self._persisted(loc)
+                self.assertNotIn("LOCATION_CHECK_SKIPPED", proc.stdout)
+
+    def test_a_defect_outside_the_diff_takes_the_schema_error_path_naming_only_that_path(self):
+        proc = self._rejected("src/elsewhere.py:3")
+        self.assertIn("src/elsewhere.py", proc.stdout)
+        for allowed in ("src/m.py", "tests/test_m.py", "Makefile"):   # never the allowed set
+            self.assertNotIn(allowed, proc.stdout)
+
+    def test_a_location_with_no_path_is_rejected(self):
+        self._rejected("the overall approach")
+
+    def test_rewritten_coded_maps_cannot_widen_or_narrow_the_set(self):
+        """S2: the set comes from the diff the critic saw, not from maps a build can rewrite."""
+        arts = {"diff.patch": self.DIFF, "state.json": self.STATE,
+                "changed_files.json": {"src/elsewhere.py": ""}, "test_files.json": {}}
+        self._rejected("src/elsewhere.py:3", arts)
+        self._persisted("src/m.py:3", arts)
+
+    def test_the_pre_build_list_joins_the_set_only_under_its_baseline_stamp(self):
+        good = {"diff.patch": self.DIFF, "state.json": self.STATE,
+                "full_paths.json": {"baseline": "abc", "paths": ["docs/new.md"]}}
+        self._persisted("docs/new.md:2", good)
+        forged = dict(good, **{"full_paths.json": {"baseline": "other", "paths": ["docs/new.md"]}})
+        self._rejected("docs/new.md:2", forged)
+        no_state = {k: v for k, v in good.items() if k != "state.json"}
+        self._rejected("docs/new.md:2", no_state)   # unstamped: the list is dropped
+        self._persisted("src/m.py:2", no_state)     # ... the diff still decides
+
+    def test_an_unavailable_set_skips_the_check_and_says_so(self):
+        for arts in ({}, {"state.json": self.STATE}, {"diff.patch": "", "state.json": self.STATE},
+                     {"diff.patch": "no headers\n", "state.json": self.STATE}):
+            with self.subTest(arts=sorted(arts)):
+                proc = self._persisted("anywhere/at/all.py", arts)
+                self.assertIn("LOCATION_CHECK_SKIPPED", proc.stdout)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

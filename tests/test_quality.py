@@ -1,5 +1,8 @@
 """Unit tests for scripts/quality.py (enforce_critic_schema + lint_deliverable)."""
 import json
+import os
+import pathlib
+import tempfile
 import unittest
 
 from scripts import quality
@@ -263,6 +266,211 @@ class TestReservedDefectIds(unittest.TestCase):
         errs = quality.enforce_critic_schema(
             critic, reserved_ids=frozenset({"stale-verdict"}))
         self.assertTrue(any("defects[0]" in e for e in errs), errs)
+
+
+class TestCriticLocationErrors(unittest.TestCase):
+    """#69 (e1): a critic may only locate a defect in a file this run changed.
+
+    A location must OPEN with the file it concerns: its tokens are judged in order, and the
+    first one that names a changed path (after stripping backticks/brackets/punctuation,
+    making an absolute path under the review root relative, dropping ``./`` and cutting
+    at the first ``:`` or ``#``) accepts it; the first one that is instead path-like
+    rejects it as outside the change. ``None`` means the set is unavailable: skipped.
+    """
+
+    CHANGED = {"src/paginate.py", "tests/test_paginate.py", "README.md"}
+
+    def _critic(self, *locations):
+        return _well_formed_critic(defects=[dict(_defect(severity="LOW"), id="C%d" % i, location=loc)
+                                            for i, loc in enumerate(locations, 1)])
+
+    def _errors(self, loc, changed=None, root=None):
+        return quality.critic_location_errors(self._critic(loc), self.CHANGED if changed is None else changed,
+                                              root)
+
+    def test_a_location_in_a_changed_file_is_accepted(self):
+        for loc in ("src/paginate.py:42 (empty `items` list)", "`src/paginate.py:10-20`",
+                    "./src/paginate.py", "(src/paginate.py:3), in the loop", "README.md: the usage section",
+                    "tests/test_paginate.py:7:3 missing assertion", "src/paginate.py:12 `class Page`, and/or x",
+                    "`README.md`:42"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc), [])
+        self.assertEqual(self._errors("src/paginate.py:1", {"./src/paginate.py"}), [])
+
+    def test_every_honest_citation_form_reaches_its_file(self):
+        """C2: multi-line refs, L-prefixed lines, symbols, pytest node ids, anchors."""
+        for loc in ("src/paginate.py:42,57", "src/paginate.py:L42", "src/paginate.py:L42-L57",
+                    "src/paginate.py:paginate", "tests/test_paginate.py::TestPage::test_empty",
+                    "src/paginate.py#L4", "src/paginate.py#L4-L9:", "src/paginate.py:42."):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc), [])
+
+    def test_an_absolute_path_under_the_review_root_is_made_relative(self):
+        root = "/home/u/repo"
+        for loc in ("/home/u/repo/src/paginate.py:12", "`/home/u/repo/tests/test_paginate.py::T::t`"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc, root=root), [])
+                self.assertEqual(len(self._errors(loc)), 1)   # no root given: not made relative
+        self.assertEqual(self._errors("/home/u/repo/src/paginate.py:12", root=root + "/"), [])
+        errs = self._errors("/home/u/other/src/paginate.py:12", root=root)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("/home/u/other/src/paginate.py", errs[0])
+        # a sibling directory sharing the root as a string prefix is not under it
+        self.assertEqual(len(self._errors("/home/u/repo2/src/paginate.py:1", root=root)), 1)
+        # a relative review_root is ignored rather than resolved against the cwd
+        self.assertEqual(len(self._errors("/home/u/repo/src/paginate.py:1", root="repo")), 1)
+
+    def test_extension_less_and_unknown_extension_changed_files_are_accepted(self):
+        """C1: the extension heuristic never decides for a file the change touched."""
+        changed = {"Makefile", "Dockerfile", "go.mod", "Cargo.lock", ".gitignore", "web/index.mjs", "App.vue"}
+        for loc in ("Makefile:42", "Makefile", "./Makefile:3", "`Dockerfile`:2", "go.mod:5", "Cargo.lock",
+                    ".gitignore:1", "web/index.mjs:9", "App.vue:3", "the Makefile:42 target"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc, changed), [])
+
+    def test_an_extension_less_file_outside_the_change_is_rejected(self):
+        errs = self._errors("Makefile:3", {"src/a.py"})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("no file path", errs[0])
+
+    def test_a_location_outside_the_changed_set_is_rejected_naming_the_path(self):
+        errs = quality.critic_location_errors(self._critic("src/paginate.py:1", "src/other.py:9 `def f`"),
+                                              self.CHANGED)
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("C2", errs[0])
+        self.assertIn("'src/other.py'", errs[0])
+        for allowed in self.CHANGED:   # the rejection never lists the allowed set
+            self.assertNotIn(allowed, errs[0])
+        errs = self._errors("tests/test_other.py::TestA::test_b")
+        self.assertIn("'tests/test_other.py'", errs[0])
+
+    def test_only_the_first_path_like_token_is_judged(self):
+        errs = self._errors("lib/x.py:3 vs src/paginate.py:4")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("lib/x.py", errs[0])
+        self.assertEqual(self._errors("the `paginate()` call in src/paginate.py:4"), [])
+
+    def test_a_basename_is_not_the_changed_path(self):
+        errs = self._errors("paginate.py:42")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("'paginate.py'", errs[0])
+        # C2: the error says what is wrong -- not a repo-relative changed path -- and
+        # never claims the file went unchanged
+        self.assertIn("not the repo-relative path of a file this run changed", errs[0])
+        self.assertNotIn("did not change", errs[0])
+
+    def test_a_path_holding_a_space_or_non_ascii_reaches_its_file(self):
+        """S1: the location is matched against the changed paths before it is tokenised."""
+        changed = {"src/run tool.py", "src/café.py", "docs/a b/c d.md"}
+        for loc in ("src/run tool.py:30 unchecked input", "src/run tool.py", "`src/run tool.py`:30",
+                    "(src/run tool.py#L3), in main", "src/café.py:1 bad", "./src/café.py",
+                    "docs/a b/c d.md: the usage table", "**src/run tool.py:30**"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc, changed), [])
+        self.assertEqual(self._errors("/home/u/repo/src/run tool.py:4", changed, root="/home/u/repo"), [])
+        # the changed path must END where the location's token does
+        for loc in ("src/run tool.pyc:3", "src/run tool.py.bak:1", "src/café.pyx:2"):
+            with self.subTest(loc=loc):
+                self.assertEqual(len(self._errors(loc, changed)), 1)
+        # through the real set: an honoured pre-build list carries the unquoted path
+        art = {"baseline": "abc", "paths": ["src/run tool.py", "src/café.py"]}
+        real = quality.changed_paths_from(_DIFF, art, "abc")
+        self.assertEqual(self._errors("src/run tool.py:30 x", real), [])
+        self.assertEqual(self._errors("src/café.py:3", real), [])
+
+    def test_a_git_diff_header_prefix_and_markdown_emphasis_reach_the_file(self):
+        """C2: a location quoted from a git diff header, or wrapped in markdown emphasis."""
+        for loc in ("b/src/paginate.py:433", "a/src/paginate.py:1 (deleted line)", "(b/README.md):2",
+                    "**src/paginate.py:433**", "*src/paginate.py*", "the **b/src/paginate.py:4** call"):
+            with self.subTest(loc=loc):
+                self.assertEqual(self._errors(loc), [])
+        # the prefix is dropped only when what remains is a changed path
+        errs = self._errors("b/src/other.py:3")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("'b/src/other.py'", errs[0])
+        self.assertEqual(len(self._errors("c/src/paginate.py:3")), 1)
+        # a real directory named b/ still matches as itself
+        self.assertEqual(self._errors("b/x.py:1", {"b/x.py"}), [])
+
+    def test_a_location_with_no_path_like_token_is_rejected(self):
+        for loc in ("verify_cmd (the build)", "the whole design", "", "   ", "line 42"):
+            with self.subTest(loc=loc):
+                errs = self._errors(loc)
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("C1", errs[0])
+                self.assertIn("no file path", errs[0])
+
+    def test_an_unavailable_changed_path_set_skips_the_check(self):
+        self.assertEqual(quality.critic_location_errors(self._critic("nowhere"), None), [])
+
+    def test_an_empty_changed_set_rejects_every_location(self):
+        self.assertEqual(len(quality.critic_location_errors(self._critic("src/a.py", "src/b.py"), set())), 2)
+
+    def test_it_never_raises_on_malformed_input(self):
+        for critic in (None, [], "x", {"defects": "no"}, {"defects": [None, 3, {"location": 7},
+                                                                      {"id": ["x"], "location": None}]}):
+            with self.subTest(critic=critic):
+                errs = quality.critic_location_errors(critic, self.CHANGED)
+                self.assertIsInstance(errs, list)
+        errs = quality.critic_location_errors({"defects": [{"id": "C9", "location": 7}]}, self.CHANGED)
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(quality.critic_location_errors(self._critic("src/x.py"), ["src/x.py", 5, None]), [])
+        self.assertEqual(len(self._errors("src/x.py", root=7)), 1)
+
+    def test_a_clean_critic_has_nothing_to_check(self):
+        self.assertEqual(quality.critic_location_errors(_well_formed_critic(), set()), [])
+
+
+_DIFF = ("diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1 +1,2 @@\n-x\n+y\n"
+         "++++ b/not/a/header.py\n"
+         "diff --git a/old.py b/old.py\n--- a/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n"
+         "diff --git a/Makefile b/Makefile\nnew file mode 100644\n--- /dev/null\n+++ b/Makefile\n"
+         "@@ -0,0 +1 @@\n+all:\n")
+
+
+class TestChangedPathSet(unittest.TestCase):
+    """S2: the allowed set comes from the captured diff the critic saw, plus a STAMPED list."""
+
+    def test_the_diff_headers_name_the_changed_paths(self):
+        self.assertEqual(quality.changed_paths_from(_DIFF, None, "abc"), {"src/a.py", "old.py", "Makefile"})
+
+    def test_the_pre_build_list_is_added_only_when_its_stamp_matches(self):
+        art = {"baseline": "abc", "paths": ["gen/out.txt", "./tools/x.sh", 7, None]}
+        self.assertEqual(quality.changed_paths_from(_DIFF, art, "abc"),
+                         {"src/a.py", "old.py", "Makefile", "gen/out.txt", "tools/x.sh"})
+        for bad in (dict(art, baseline="other"), {"paths": art["paths"]}, {"baseline": "abc", "paths": "x"},
+                    ["gen/out.txt"], "x"):
+            with self.subTest(art=bad):
+                self.assertEqual(quality.changed_paths_from(_DIFF, bad, "abc"), {"src/a.py", "old.py", "Makefile"})
+
+    def test_pre_build_paths_is_the_one_acceptance_rule(self):
+        self.assertEqual(quality.pre_build_paths({"baseline": "b", "paths": ["x"]}, "b"), ["x"])
+        self.assertEqual(quality.pre_build_paths({"baseline": None, "paths": []}, ""), [])
+        for art in (None, {"baseline": "a", "paths": ["x"]}, {"baseline": "b", "paths": "x"}, ["x"]):
+            with self.subTest(art=art):
+                self.assertIsNone(quality.pre_build_paths(art, "b"))
+
+    def test_no_diff_or_an_empty_set_is_unavailable(self):
+        for diff in (None, b"+++ b/x", 7, "", "no headers here\n"):
+            with self.subTest(diff=diff):
+                self.assertIsNone(quality.changed_paths_from(diff, None, ""))
+        self.assertEqual(quality.changed_paths_from("", {"baseline": "", "paths": ["x"]}, ""), {"x"})
+
+    def test_the_hand_reads_the_run_through_ctxstore(self):
+        from scripts import ctxstore
+        with tempfile.TemporaryDirectory() as td:
+            base = os.path.join(td, ".atlas")
+            self.assertIsNone(quality.changed_path_set(base, "ag-missing"))
+            run = ctxstore.start_run(base, "ag-0123abcd", {"intent": "x", "baseline_sha": "abc"})
+            self.assertIsNone(quality.changed_path_set(base, "ag-0123abcd"))   # no diff captured yet
+            ctxstore.write_artifact(base, run, "diff.patch", _DIFF)
+            self.assertEqual(quality.changed_path_set(base, "ag-0123abcd"), {"src/a.py", "old.py", "Makefile"})
+            ctxstore.write_artifact(base, run, "full_paths.json", {"baseline": "abc", "paths": ["gen/o.txt"]})
+            self.assertIn("gen/o.txt", quality.changed_path_set(base, "ag-0123abcd"))
+            ctxstore.write_artifact(base, run, "full_paths.json", {"baseline": "forged", "paths": ["gen/o.txt"]})
+            self.assertNotIn("gen/o.txt", quality.changed_path_set(base, "ag-0123abcd"))
+            pathlib.Path(base, run, "full_paths.json").write_text("{")
+            self.assertEqual(quality.changed_path_set(base, "ag-0123abcd"), {"src/a.py", "old.py", "Makefile"})
 
 
 if __name__ == "__main__":

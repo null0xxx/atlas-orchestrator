@@ -107,6 +107,82 @@ dependent-node scenario and an unbuildable-base scenario. Two leftovers from #69
 (a key such as `$(id)` or `../x` would reach run keys, paths and shell words), and
 `scheduler.seed_jobs` builds its error message with an f-string like the rest of the module.
 
+### Fixed — a notification-driven host can wait for a role without the Stop hook blocking it (#69 d)
+On Claude Code desktop the `Agent` tool has no `run_in_background` parameter: every dispatch
+returns at once and the role's result arrives later as a notification, so the root has to end its
+turn to receive it. The Stop hook judged only stage completeness and blocked that turn end, twice,
+then recorded the run INCOMPLETE. `scripts/dispatchlog.py` can now record a dispatch in flight
+(`record ... --in-flight --host-task-id ID [--lease-s N]`): the normal record plus
+`state: "in_flight"`, the `agentId` the host's launch result names (required) and a
+`lease_deadline` of `now + lease` (the weave scheduler's deadline rule), 1800 s by default and at
+most 3600 s. `dispatchlog complete` records `state: "completed"` on the same record, joined by its
+assigned id or dispatch id; completing twice changes nothing and says so. A record with no
+`state` is a completed dispatch, so `record` without `--in-flight`, its id assignment and its
+retry rules are unchanged, and every refusal rule applies to an in-flight record too. No command
+extends a lease.
+
+`scripts/stop_completeness.py` now lets an unfinished run's stop through silently, with no block
+counted and the session record saying `DEFERRED`, only while all of these hold: the session
+transcript shows, after the invocation, an `Agent` launch whose host-built result says
+`async_launched` under an `agentId`, with no completion notification or hand-back for that id
+after it; that launch is under 3600 s old by its transcript timestamp; and the run, or a node run its weave plan (`.atlas/<run_id>/plan.dag.json`)
+lists when the run is a weave run, holds an unexpired in-flight record naming that `agentId` that also passes
+the write rules again on read (the role's assigned-id form, a dispatch id that occurs once, the
+run's current stage). A record alone never defers a stop: `.atlas/` is writable by the
+interactive coder and by the target's build, so the record only names the launch, and the
+transcript bounds it. The launch's age is the only time bound, and it is per launch: there is no
+cap on an invocation's total deferral, because a cap kept under `.atlas/` could be rewritten, and
+one counted over all elapsed time blocked honest long runs that were still launching roles. A
+rewritten deadline, a chain of new records or a rewritten session record gains nothing past it.
+Only the host's own notification, read up to its result body, ends a launch: notification-shaped
+text inside a tool result or inside another role's result ends none. Once the launch completes,
+the lease expires or the launch is 3600 s old, the hook blocks exactly as before, counting from
+where it stood. A finished run is unaffected: an unbacked `VERIFIED` is still downgraded. Every
+dispatch record, node state, weave plan and the session record is read only as a regular file,
+with no symlink followed, without blocking on a FIFO and within a 1 MiB bound; a malformed or
+unreadable file, a launch without a readable timestamp or a DEFERRED record that cannot be
+written means the stop blocks. `dispatchlog` never echoes a record's unknown `state` value back
+to the root. The atlas and atlas-weave SKILLs describe this host profile after the foreground
+rule, selected from the `Agent` tool's schema rather than a version number, state that only the
+host-delivered notification whose own task id equals the recorded `--host-task-id` counts as a
+role's result, and the COMPLETION INVARIANT lists the in-flight dispatch as the fourth sanctioned
+pause on that profile only.
+
+### Added — critic output is checked for its locations, and cheap reviews are flagged (#69 e)
+A critic's output was validated for shape only, so a defect located in a file the change never
+touched merged as a clean lens. `quality.critic_location_errors` requires each defect's
+`location` to open with a path in the run's changed-path set. A location whose start, before any
+tokenising, is a changed path followed by the end, `:`, `#` or whitespace is accepted, so a path
+holding a space or a non-ASCII name reaches its file. Otherwise the tokens are judged in order:
+the first that names a changed path accepts the location, after stripping backticks, markdown
+emphasis and punctuation, dropping a git diff-header prefix (a or b) when what remains is changed,
+making an absolute path under the review root relative, dropping `./` and cutting at the first
+`:` or `#` — so `Makefile:42`, `x.py:42,57`, `x.py:L42`, `x.py:func`,
+`tests/test_x.py::TestA::test_b` and `x.py#L4` all reach their file, and an extension-less or
+unknown-extension changed file counts by its name. The first path-like token that is not a
+changed path rejects the defect, naming that path only and never the allowed set (a bare basename
+is rejected as not a repo-relative changed path); a location with neither is rejected as naming no
+file path. `quality.changed_path_set` builds the set from the
+headers of the captured `diff.patch` the critic was shown, plus the pre-build path list from
+VERIFIED Step 2 only when its baseline stamp matches (`quality.pre_build_paths`, now the one
+acceptance rule Step 4+5 uses too), so CODED maps a build could rewrite no longer feed it. The
+Step 3.4 persist block rejects a failing critic on the existing `CRITIC_SCHEMA_ERRORS` line, so
+it takes the one sanctioned re-dispatch. When the set cannot be established the check is skipped
+and the block prints `LOCATION_CHECK_SKIPPED`. Orchestrator-synthesized defects never pass
+through this check. Both axis packets carry the rule as `location_rule`
+(`review_axis.LOCATION_RULE`), and the SKILL hands it to the security critic too.
+
+A critic record now stores `packet_bytes`, measured by `dispatchlog` as the size of the captured
+`diff.patch` every critic packet carries (a lower bound on the packet, never a claimed number).
+`dispatchlog complete` records optional `duration_s`, `input_tokens`, `output_tokens` and
+`total_tokens`, each a validated non-negative number, and the atlas SKILL tells every Claude host,
+foreground included, to record a critic's `duration_ms` and total tokens when its `Agent` result
+or notification states them. `dispatchlog.low_effort` flags a critic record under 20 s, or whose
+input tokens (else its stated total, an upper bound on the input) are under half the packet's
+estimated tokens, and `dispatchlog low-effort` lists such records. OUTPUT shows them as one
+informational line. The flag is advisory: `scripts/verdict.py` and `scripts/floorsynth.py` never
+read it, and a test pins that.
+
 ### Fixed — a memory-cap kill is reported as one, and the coder knows both limits (#67 a, b, d)
 A `verify_cmd` that outgrew the 2048 MB resident-memory cap came back as `returncode: -15` with
 empty `stdout_tail`/`stderr_tail` and nothing naming the cap, and the `runcheck` defect told the
