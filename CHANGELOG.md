@@ -4,6 +4,24 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed — a pytest `-q` run of a minute or longer is no longer reported RED (#66)
+Once a pytest session lasts 60 s, its `-q` summary gains a duration, as in
+`35 passed in 68.10s (0:01:08)`. The run recognizer's `-q` pattern ended at the `s`, so that line
+was not recognised: `test_count` was 0, and a suite that exited 0 was reported RED. The pattern now
+accepts the optional ` (h:mm:ss)` suffix. The suffix is anchored at the end of the line, hours are
+not zero-padded, and the match stays linear-time. The suffix is accepted only after the timing, so
+it gives a spoofed line no new way to count as a pass. The `(1 day, 0:00:00)` form stays
+unrecognised because a day is far beyond the 1500 s `verify_cmd` budget. A failed or `no tests ran`
+summary with the suffix is now read too, so a slow failing first invocation can no longer be skipped
+in favour of a later green one. The `runcheck` defect's fix text now says when the command exited 0
+but no passing test was counted: either its output held no recognised test summary, or the summary
+counted no passes (failing tests or `no tests ran` behind a masked exit), so the coder is told to fix
+any failing tests as well as to use a recognised runner's standard output. It is still a fixed
+string, chosen from the result fields only. The defect itself, and which runs are green, are
+unchanged.
+
 ## [5.0.0] — 2026-11-13
 
 **Breaking:** Atlas now publishes exactly three skills on every host: `atlas`, `atlas-weave` and

@@ -628,6 +628,30 @@ class TestRunSignalWiring(unittest.TestCase):
         self.assertEqual(result["test_count"], 5)
         self.assertTrue(runcheck.green(result))
 
+    def test_pytest_q_summary_over_sixty_seconds_is_green(self):
+        # #66: once a session lasts 60 s pytest appends ` (h:mm:ss)` to the
+        # `-q` tally. An exit-0 run printing that form must be green end to
+        # end, not reported test_count=0 and turned into a false RED.
+        result = self._run(
+            "printf '%s\\n' '.......' '35 passed in 68.10s (0:01:08)'  # pytest"
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["test_count"], 35)
+        self.assertTrue(result["new_tests_collected"])
+        self.assertTrue(runcheck.green(result))
+
+    def test_pytest_q_failed_summary_over_sixty_seconds_stays_red(self):
+        # The same suffix on a FAILED tally behind a masked exit 0 must not
+        # pass: the failure is read, so the run is counted but not collected.
+        result = self._run(
+            "printf '%s\\n' 'F......' '1 failed, 34 passed in 68.10s (0:01:08)'"
+            "; false || true  # pytest"
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["test_count"], 34)
+        self.assertFalse(result["new_tests_collected"])
+        self.assertFalse(runcheck.green(result))
+
     def test_unittest_golden_is_byte_identical(self):
         # Real `python -m unittest -v` tail: `Ran N tests in …` + `OK`.
         result = self._run(

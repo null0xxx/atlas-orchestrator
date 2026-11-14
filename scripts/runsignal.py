@@ -21,7 +21,9 @@ Invariants (each is pinned by a fixture in ``tests/test_runsignal.py``):
     not pass. pytest needs ``collected N items`` / the ``platform … -- Python``
     header / an ``=+…=+`` rule line / its own undecorated ``-q`` tally line
     (``N passed in 0.00s`` — the trailing timing suffix is the load-bearing,
-    hard-to-spoof signature); unittest needs ``Ran N tests in``; go needs a
+    hard-to-spoof signature; a session of 60 s or more adds pytest's anchored
+    `` (h:mm:ss)`` duration, ``N passed in 68.10s (0:01:08)``, which is accepted
+    too); unittest needs ``Ran N tests in``; go needs a
     ``-json`` test event (or a ``^--- (PASS|FAIL):`` line); etc.
   * **Broad fail_count.** ``fail_count`` counts more than the literal ``failed`` —
     pytest ``errors`` and ``no tests ran``; jest erroring/failed Test *Suites* — so
@@ -78,12 +80,30 @@ _PY_NO_TESTS_RE = re.compile(r"no tests ran")
 # still does NOT match (see the anti-spoofing fixtures in
 # tests/test_runsignal.py).
 #
+# DURATION SUFFIX (#66). Once a session lasts 60 s or more, pytest appends
+# the elapsed time as `str(timedelta)` in parentheses: `35 passed in 68.10s
+# (0:01:08)`, `35 passed in 3723.45s (1:02:03)`. Before #66 the `fullmatch`
+# ended at `s`, so that suffix voided the ONLY marker of a `-q` capture and an
+# exit-0 suite slower than a minute counted 0 and went RED. The pattern now
+# takes an OPTIONAL ` (\d+:\d{2}:\d{2})` tail, anchored at the line end like
+# everything else: exactly one space, hours `\d+` (timedelta does not
+# zero-pad them), minutes and seconds two digits each. It may appear only
+# AFTER the timing — `35 passed (0:01:08)` and `... (0:01:08) trailing` still
+# fail — so it adds no new way to open the gate. timedelta's day form,
+# `(1 day, 0:00:00)`, stays UNMATCHED on purpose: a day is far beyond
+# runcheck's 1500 s verify budget, so no capture the floor let finish can
+# carry it, and an unrecognised line fails closed.
+#
 # Linear/no-ReDoS: every group boundary is a mutually-exclusive character-class
 # transition (digit -> space -> lowercase letter) or a literal `", "` — there
 # is no repeated group that can re-partition the SAME span two different ways
 # (the classic `(a+)+` shape this module guards against elsewhere: SEC-1/
 # SEC-2 above), so match/fail is O(len(line)); ``count()`` additionally bounds
-# every line to ``_MAX_LINE`` before this ever runs.
+# every line to ``_MAX_LINE`` before this ever runs. The duration tail keeps
+# that property: it is entered only through the literal ` (`, which `s` (the
+# end of the timing) cannot also consume, and holds three single-quantifier
+# digit runs separated by literal `:` — no nested repetition, one way to
+# partition any span.
 #
 # KNOWN OPEN RISK (2026-08-21, found by live G39 adversarial verification,
 # round 3): this marker carries no provenance beyond its own shape. A bare
@@ -112,6 +132,7 @@ _PY_NO_TESTS_RE = re.compile(r"no tests ran")
 # solely of `.FEsxX` characters, optionally with a trailing `[NNN%]`).
 _PY_Q_SUMMARY_RE = re.compile(
     r"(?:\d+ [a-z]+(?:, \d+ [a-z]+)*|no tests ran) in \d+(?:\.\d+)?s"
+    r"(?: \(\d+:\d{2}:\d{2}\))?"
 )
 
 

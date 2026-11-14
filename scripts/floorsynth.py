@@ -94,18 +94,53 @@ def script_defects_from(evidence: dict) -> list[dict]:
     return out
 
 
+# The two coder-facing ``fix`` texts of the ``runcheck`` defect. Both are CONSTANTS:
+# the fix reaches the coder as a TRUSTED instruction, so ``synth_runcheck`` picks
+# between them from the rc dict's own result fields alone — never from
+# ``verify_cmd`` and never from ``stdout_tail``/``stderr_tail``, which are the
+# target's bytes (pinned by tests/test_floorsynth.py, benign vs hostile input).
+_RUNCHECK_FIX = "make build+tests green: exit 0, test_count>0, new/changed tests collected"
+# #66: a run that EXITED 0 yet counted no passing test (test_count=0) is a
+# different problem from a failing build. ``runsignal.count`` counts PASSED tests
+# only, so this shape covers two cases the rc dict cannot tell apart: output that
+# held no test summary the run recognizer could read, and a summary that was read
+# but counted no passes (failures or "no tests ran" behind a masked exit, e.g.
+# ``pytest -q || true``). The text names both, and rules out the one shortcut a
+# coder might take, which would be a fabricated pass.
+_RUNCHECK_FIX_NO_SUMMARY = (
+    "verify_cmd exited 0 but no passing test was counted (test_count=0): either "
+    "its output held no test summary the run recognizer could read, or the "
+    "summary it printed counted no passes (failures, no tests ran, or a masked "
+    "exit), so fix any failing tests and run the suite through a recognised "
+    "runner with its standard summary output, making sure the new/changed tests "
+    "are collected; do not echo or fake a summary line"
+)
+
+
 def synth_runcheck(rc: dict, verify_cmd: str = "") -> list[dict]:
-    """Mirror ``gate``'s runcheck condition as a blocking defect (SKILL Step 4+5)."""
+    """Mirror ``gate``'s runcheck condition as a blocking defect (SKILL Step 4+5).
+
+    Whether a defect is produced is decided by ``runcheck.green`` alone; the rc
+    fields below only choose WHICH constant ``fix`` text explains it. The
+    exit-0 text is used only when the run exited 0 and counted no passing test.
+    ``ok`` alone already excludes a timeout (runcheck defines it as returncode 0
+    and not timed out); the ``returncode == 0`` clause is a deliberate guard for
+    an rc dict that carries ``ok`` but lacks ``returncode``, which keeps the
+    original text. Every other red shape keeps the original text too.
+    """
     from scripts import runcheck
 
-    if runcheck.green(rc or {}):
+    rc = rc or {}
+    if runcheck.green(rc):
         return []
+    no_summary = (bool(rc.get("ok")) and rc.get("returncode") == 0
+                  and not rc.get("test_count"))
     return [{
         "id": "runcheck",
         "category": "DOES-IT-RUN",
         "severity": "CRITICAL",
         "location": "verify_cmd (%s)" % (verify_cmd or ""),
-        "fix": "make build+tests green: exit 0, test_count>0, new/changed tests collected",
+        "fix": _RUNCHECK_FIX_NO_SUMMARY if no_summary else _RUNCHECK_FIX,
     }]
 
 
