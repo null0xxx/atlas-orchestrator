@@ -194,7 +194,18 @@ def seed_jobs(dag: dict) -> dict:
     ``{job_id: f'{nid}#0', node_id: nid, kind: node.kind, deps: [f'{d}#0' ...], attempts: 0,
     state: 'PENDING'}``. Re-seeding after an ``expand`` graft is a no-op. (Multi-job
     stage-chains are the documented deferred extension.)
+
+    The loud entry check of the SCHEDULE loop: raises ``ValueError`` unless
+    ``dag["meta"]["gas_remaining"]`` is an ``int`` (a ``bool`` is not). ``plan_wave``
+    and ``plandag.gas_exhausted`` read a missing value as 0, so a DAG that reached
+    here without its meta would otherwise look gas-exhausted and the loop would end
+    with zero dispatches and no error (#69). A value of 0 is legitimate input.
     """
+    meta = dag.get("meta")
+    gas = meta.get("gas_remaining") if isinstance(meta, dict) else None
+    if not isinstance(gas, int) or isinstance(gas, bool):
+        raise ValueError("seed_jobs: meta.gas_remaining must be an integer, got %r; seed the "
+                         "DAG's meta from the caps (planstage.coerce_dag does)" % (gas,))
     out = copy.deepcopy(dag)
     jobs = out.setdefault("jobs", [])
     have = {j.get("node_id") for j in jobs}

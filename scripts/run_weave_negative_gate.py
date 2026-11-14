@@ -120,12 +120,15 @@ def _eval_combined_red(scn: dict) -> bool:
 def _eval_cyclic_dag(scn: dict) -> bool:
     """A cyclic planner DAG must be DEGRADED away, not shipped.
 
-    ``coerce_dag`` returns the planner output *by identity* when it is usable and a
-    fresh ``single_node_dag`` when it degrades, so ``coerced is not planner_output``
-    is an exact test that the bad decomposition was refused.
+    ``coerce_dag`` returns a copy of the planner's DAG, re-seeded with the root's
+    meta (#69), when it is usable and a fresh ``single_node_dag`` when it degrades.
+    Identity no longer tells the two apart and meta is the root's in both, so the
+    test compares the NODES: the decomposition was refused iff the coerced DAG does
+    not carry the planner's own nodes.
     """
-    coerced = planstage.coerce_dag(scn["planner_output"], scn["packet"], scn["caps"])
-    return coerced is not scn["planner_output"]
+    planner = scn["planner_output"]
+    coerced = planstage.coerce_dag(planner, scn["packet"], scn["caps"])
+    return not isinstance(planner, dict) or coerced.get("nodes") != planner.get("nodes")
 
 
 def _eval_dropped_requirement(scn: dict) -> bool:

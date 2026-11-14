@@ -42,6 +42,34 @@ that directory holds session pointers, not runs. That reserved name is compared 
 letter case — in `valid_run_key` and in the session and run id checks of `start_run` and
 `activate_run` — because on a case-insensitive filesystem `Sessions` is the same directory.
 
+### Fixed — a valid multi-node atlas-weave plan now schedules its first wave (#69 a)
+`planstage.coerce_dag` returned a usable planner DAG as it was, without `meta`; only the degraded
+one-node DAG carried one. `scheduler.plan_wave` and `plandag.gas_exhausted` read a missing
+`gas_remaining` as 0, so after `seed_jobs` the first wave was empty, `is_terminated` was already
+true, and the SCHEDULE loop ended with no dispatch and no error. `coerce_dag` now returns a deep copy
+of the planner's DAG, never its input, with `meta` (`gas_remaining` from `caps["gas"]`, `depth_max`,
+`node_max`, `next_seq`) built by the same helper as `single_node_dag`, and `jobs` empty. A `meta` or
+`jobs` the planner supplied is replaced, not merged: the planner cannot raise the root's halting caps
+or mark a job done. `scheduler.seed_jobs` now raises a `ValueError` naming `meta.gas_remaining` when
+that value is missing or not an integer (a bool is refused), instead of letting the DAG read as
+gas-exhausted; a value of 0 is still valid. The weave negative gate's cyclic-DAG check compared
+identity and now compares the coerced nodes with the planner's. The atlas-weave SKILL's BUDGETED step
+named a `gas` key the scheduler never reads; it now names `gas_remaining`, `depth_max`, `node_max`
+and `next_seq` and says `coerce_dag` already seeded them.
+
+### Fixed — the atlas-weave SKILL now runs the headless gate for every headless node run (#69 c)
+The ledger refuses to advance a headless run to TRIAGED until the headless gate ran under that run's
+own key, and a weave node's key is `<session>/tasks/<node_id>`, but the SKILL described the gate
+only once, for the root. Its node-run step (SCHEDULE step 4) now tells each headless node run to run
+`scripts.headless_gate check` under its own key with its own ambiguities file, and gives one rule
+for exit 3: the node stops awaiting input and none of its subagents is dispatched; its receipt is
+never `"ok"`, so `apply_receipt` fails its job and every node that depends on it is never
+dispatched; the SCHEDULE loop goes on with the remaining independent nodes; and the weave ends
+UNVERIFIED with the node's questions listed at OUTPUT. The node's file is
+`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`, in the node's own run directory, resolved with
+`scripts.ctxstore run-dir` once the node run has started, never a predictable path in world-writable
+/tmp, where another local user could plant an empty list and bypass the node's stop.
+
 ## [5.0.0] — 2026-11-13
 
 **Breaking:** Atlas now publishes exactly three skills on every host: `atlas`, `atlas-weave` and

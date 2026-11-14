@@ -26,7 +26,6 @@ the whole ``.atlas/`` scratch dir are torn down in a ``finally``; nothing is lef
 """
 from __future__ import annotations
 
-import copy
 import os
 import shutil
 import subprocess
@@ -102,15 +101,7 @@ def dogfood(repo_cwd: str, packet: dict, planner_output, scripted_nodes: dict) -
 
     # --- PLAN: halting caps + DAG (degrade to 1-node atlas on any planner failure) ---
     caps = runcaps.seed_caps(packet)
-    dag = copy.deepcopy(planstage.coerce_dag(planner_output, packet, caps))
-    # The planner proposes STRUCTURE; the harness provisions the halting FUEL. A valid
-    # planner DAG is returned by coerce_dag verbatim (no meta), so seed the caps here;
-    # single_node_dag already carries its own meta, which setdefault preserves.
-    meta = dag.setdefault("meta", {})
-    meta.setdefault("depth_max", caps["depth_max"])
-    meta.setdefault("node_max", caps["node_max"])
-    meta.setdefault("gas_remaining", caps["gas"])
-    meta.setdefault("next_seq", 0)
+    dag = planstage.coerce_dag(planner_output, packet, caps)
     dag = scheduler.seed_jobs(dag)
 
     node_verdicts: dict = {}

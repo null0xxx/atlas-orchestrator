@@ -10,7 +10,8 @@ import unittest
 
 from scripts import planstage, plandag, verdict, validate
 
-_PLANNER_MD = pathlib.Path(__file__).resolve().parents[1] / "agents" / "planner.md"
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+_PLANNER_MD = _ROOT / "agents" / "planner.md"
 
 _PACKET = {
     "intent": "do the thing",
@@ -79,9 +80,45 @@ class CoerceDagTests(unittest.TestCase):
         return {"nodes": {"a": _node(["src/a.py"], ["c1"]),
                           "b": _node(["src/b.py"], ["c2"])}}
 
-    def test_valid_output_passes_through_unchanged(self) -> None:
+    def test_valid_output_keeps_the_planner_nodes(self) -> None:
         out = self._valid_output()
-        self.assertIs(planstage.coerce_dag(out, _PACKET, _CAPS), out)
+        coerced = planstage.coerce_dag(out, _PACKET, _CAPS)
+        self.assertEqual(coerced["nodes"], self._valid_output()["nodes"])
+        self.assertEqual(sorted(coerced["nodes"]), ["a", "b"])  # not the degrade's "root"
+
+    def test_valid_output_is_seeded_with_meta_from_the_caps(self) -> None:
+        # #69 (a): a usable planner DAG used to come back without meta, so the
+        # scheduler read gas_remaining as 0 and the SCHEDULE loop ended at once.
+        caps = {"depth_max": 3, "node_max": 7, "gas": 41}
+        coerced = planstage.coerce_dag(self._valid_output(), _PACKET, caps)
+        self.assertEqual(coerced["meta"], {"depth_max": 3, "node_max": 7,
+                                           "gas_remaining": 41, "next_seq": 0})
+        self.assertEqual(coerced["meta"], planstage.single_node_dag(_PACKET, caps)["meta"])
+        self.assertEqual(coerced["jobs"], [])
+
+    def test_valid_output_is_copied_never_mutated(self) -> None:
+        out = self._valid_output()
+        coerced = planstage.coerce_dag(out, _PACKET, _CAPS)
+        self.assertEqual(out, self._valid_output())       # no meta/jobs added to the input
+        self.assertNotIn("meta", out)
+        coerced["nodes"]["a"]["scope_paths"].append("src/z.py")
+        self.assertEqual(out["nodes"]["a"]["scope_paths"], ["src/a.py"])  # deep, not shallow
+
+    def test_root_caps_win_over_a_planner_supplied_meta_and_jobs(self) -> None:
+        # The planner is an LLM: its meta cannot raise the halting caps, and its
+        # jobs cannot pre-mark work DONE. Both are replaced by the root's.
+        out = self._valid_output()
+        out["meta"] = {"gas_remaining": 10**6, "depth_max": 99, "node_max": 99,
+                       "next_seq": 5, "extra": 1}
+        out["jobs"] = [{"job_id": "a#0", "node_id": "a", "state": "DONE"}]
+        coerced = planstage.coerce_dag(out, _PACKET, _CAPS)
+        self.assertEqual(coerced["meta"], planstage.single_node_dag(_PACKET, _CAPS)["meta"])
+        self.assertEqual(coerced["jobs"], [])
+
+    def test_valid_output_without_caps_gas_gets_the_single_node_default(self) -> None:
+        caps = {"depth_max": 4, "node_max": 12}
+        coerced = planstage.coerce_dag(self._valid_output(), _PACKET, caps)
+        self.assertEqual(coerced["meta"]["gas_remaining"], plandag.MAX_ATTEMPTS + 1)
 
     def test_non_dict_degrades(self) -> None:
         degraded = planstage.coerce_dag("not a dag", _PACKET, _CAPS)
@@ -146,6 +183,32 @@ class CoerceDagTests(unittest.TestCase):
                                    "success_criteria_subset": ["c1", "c2"]}}}
             self.assertEqual(planstage.coerce_dag(dag, _PACKET, _CAPS),
                              planstage.single_node_dag(_PACKET, _CAPS))
+
+
+class WeaveSkillBudgetedTests(unittest.TestCase):
+    """#69 (a): the BUDGETED step must name the meta keys the scheduler reads."""
+
+    _SKILLS = ("skills/atlas-weave/SKILL.md", "runtimes/codex/skill/atlas-weave/SKILL.md",
+               "runtimes/opencode/skill/atlas-weave/SKILL.md")
+
+    def _budgeted(self, rel: str) -> str:
+        text = (_ROOT / rel).read_text(encoding="utf-8")
+        return text[text.index("### BUDGETED"):text.index("### SCHEDULE")]
+
+    def test_budgeted_names_the_real_meta_keys(self) -> None:
+        for rel in self._SKILLS:
+            with self.subTest(skill=rel):
+                section = self._budgeted(rel)
+                for key in ("`gas_remaining`", "`depth_max`", "`node_max`", "`next_seq`"):
+                    self.assertIn(key, section)
+                self.assertIn("`coerce_dag` seeded it from `caps`", section)
+
+    def test_budgeted_never_records_a_bare_gas_key(self) -> None:
+        for rel in self._SKILLS:
+            with self.subTest(skill=rel):
+                section = self._budgeted(rel)
+                self.assertNotIn("`gas`", section)
+                self.assertNotIn("Record `caps`", section)
 
 
 class PlannerOutputSchemaTests(unittest.TestCase):

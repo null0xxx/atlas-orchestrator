@@ -106,7 +106,7 @@ class TestRubberStampDetection(unittest.TestCase):
 
     def test_clean_acyclic_dag_ships(self):
         # A valid acyclic, disjoint, fully-covered planner DAG must NOT degrade —
-        # coerce_dag returns it unchanged, so the "block" (degrade) does not fire.
+        # coerce_dag ships its nodes (a re-seeded copy), so the degrade "block" never fires.
         broken = {
             "name": "cyclic-DAG",
             "kind": "cyclic-DAG",

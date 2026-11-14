@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts import scheduler
+from scripts import planstage, scheduler
 
 
 def _job(job_id, kind, state="RUNNING"):
@@ -257,13 +257,64 @@ class ApplyReceiptTests(unittest.TestCase):
 
 class SeedJobsTests(unittest.TestCase):
     def test_seeds_one_job_per_unjobbed_node_idempotent(self) -> None:
-        dag = {"meta": {}, "nodes": {"a": {"kind": "LEAF", "deps": []},
-                                     "b": {"kind": "LEAF", "deps": ["a"]}}, "jobs": []}
+        dag = {"meta": {"gas_remaining": 10}, "nodes": {"a": {"kind": "LEAF", "deps": []},
+                                                        "b": {"kind": "LEAF", "deps": ["a"]}},
+               "jobs": []}
         out = scheduler.seed_jobs(dag)
         self.assertEqual({j["node_id"] for j in out["jobs"]}, {"a", "b"})
         self.assertEqual(scheduler._find_job(out, "b#0")["deps"], ["a#0"])
         again = scheduler.seed_jobs(out)  # idempotent
         self.assertEqual(len(again["jobs"]), 2)
+
+    def test_coerced_planner_dag_schedules_its_first_wave(self) -> None:
+        # #69 (a), end to end: a valid 2-node planner DAG through coerce_dag and
+        # seed_jobs must have a first wave, not read as gas-exhausted.
+        packet = {"success_criteria": ["c1", "c2"], "scope_paths": ["a.py", "b.py"],
+                  "verify_cmd": "true"}
+        planner = {"nodes": {
+            "a": {"kind": "LEAF", "depth": 0, "deps": [], "scope_paths": ["a.py"],
+                  "success_criteria_subset": ["c1"]},
+            "b": {"kind": "LEAF", "depth": 0, "deps": ["a"], "scope_paths": ["b.py"],
+                  "success_criteria_subset": ["c2"]}}}
+        dag = planstage.coerce_dag(planner, packet, {"depth_max": 4, "node_max": 12, "gas": 30})
+        self.assertIsNot(dag, planner)
+        dag = scheduler.seed_jobs(dag)
+        self.assertFalse(scheduler.is_terminated(dag))
+        self.assertEqual([j["job_id"] for j in scheduler.plan_wave(dag, 16000)], ["a#0"])
+
+    def test_single_node_dag_seeds_and_schedules_root(self) -> None:
+        dag = planstage.single_node_dag({"success_criteria": ["c"], "scope_paths": ["a.py"],
+                                         "verify_cmd": "true"}, {"gas": 3})
+        out = scheduler.seed_jobs(dag)
+        self.assertEqual(out["meta"], dag["meta"])
+        self.assertEqual(out["jobs"], [{"job_id": "root#0", "node_id": "root", "kind": "LEAF",
+                                        "deps": [], "attempts": 0, "state": "PENDING"}])
+        self.assertEqual([j["job_id"] for j in scheduler.plan_wave(out, 16000)], ["root#0"])
+
+    def test_a_zero_gas_remaining_is_valid_input(self) -> None:
+        # Exhausted fuel is a legitimate state (the loop then drains); only a
+        # MISSING or non-integer gas_remaining is malformed.
+        out = scheduler.seed_jobs({"meta": {"gas_remaining": 0},
+                                   "nodes": {"a": {"kind": "LEAF", "deps": []}}, "jobs": []})
+        self.assertEqual(len(out["jobs"]), 1)
+        self.assertTrue(scheduler.is_terminated(out))
+
+    def test_missing_or_non_integer_gas_remaining_fails_loudly(self) -> None:
+        nodes = {"a": {"kind": "LEAF", "deps": []}}
+        cases = {
+            "no meta": {"nodes": nodes, "jobs": []},
+            "meta not a dict": {"meta": None, "nodes": nodes, "jobs": []},
+            "empty meta": {"meta": {}, "nodes": nodes, "jobs": []},
+            "legacy gas key": {"meta": {"gas": 30}, "nodes": nodes, "jobs": []},
+            "string": {"meta": {"gas_remaining": "30"}, "nodes": nodes, "jobs": []},
+            "float": {"meta": {"gas_remaining": 30.0}, "nodes": nodes, "jobs": []},
+            "None": {"meta": {"gas_remaining": None}, "nodes": nodes, "jobs": []},
+            "bool": {"meta": {"gas_remaining": True}, "nodes": nodes, "jobs": []},
+        }
+        for name, dag in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(ValueError, r"meta\.gas_remaining"):
+                    scheduler.seed_jobs(dag)
 
 
 class ReapTests(unittest.TestCase):

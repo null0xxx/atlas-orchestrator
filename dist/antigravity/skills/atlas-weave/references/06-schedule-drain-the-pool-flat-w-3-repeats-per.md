@@ -15,6 +15,25 @@ Loop until `scheduler.is_terminated(dag)` is true:
    `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
 4. **Spawn the node runs (≤3, in parallel).** For each wave job, dispatch its node as an inner atlas
    run at `run_id = ${SESSION}/tasks/<node_id>` over the node's `scope_paths` in its own worktree.
+   **A headless node run passes the headless gate under its own key** before its TRIAGED — the
+   root's gate covers only the root, and the ledger refuses to freeze a node that never ran it. The
+   node's INIT has already started its run (`ctxstore.start_run` under `${SESSION}/tasks/<node_id>`),
+   so its open questions live in that run's own directory, never in a shared temp path: no coder
+   exists yet and a node's coder is confined to its worktree, so the directory is root-owned state.
+   Resolve it with
+   `python3 -m scripts.ctxstore run-dir .atlas "${SESSION}/tasks/<node_id>"`,
+   write the node's open questions (same JSON list as the root's, `[]` when there is none) to the
+   file ambiguities.json in that directory (`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`), and
+   pass that path (`<node-run-dir>/ambiguities.json`) to
+   `python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" "<node-run-dir>/ambiguities.json"`.
+   Exit 3: that node stops awaiting input — dispatch none of its subagents and print its questions
+   with its run id. The weave does not end here: the node's step-5 receipt carries `status`
+   `"awaiting_input"`, never `"ok"`, so `apply_receipt` marks its job FAILED (terminal, no retry); a
+   node that depends on it is never ready and is never dispatched, and the SCHEDULE loop continues
+   with the remaining independent nodes. The weave's final status is UNVERIFIED (`final_aggregate`
+   adds a blocking `unresolved:<node_id>` defect for that node and for each dependent it blocked),
+   and OUTPUT lists the node's questions with its run id. Exit 0: continue. Any other exit: stop and
+   report the line.
    **Before EVERY subagent dispatch made for a node run** (its scout, coder and each critic — not
    only the first), declare it for telemetry attribution (A3, #31) so that node's events land in
    the node's own `hooks.jsonl`, never the root's or a sibling's:
