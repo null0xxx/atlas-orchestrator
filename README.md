@@ -8,7 +8,7 @@
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)** — what it does and why, without the source.
 
-**Current release: v5.0.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup (a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
+**Current release: v5.0.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.1), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup (a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
 
 atlas-orchestrator turns a rough coding request into human-gated, *verified* implemented code. It publishes exactly three skills on every host (`atlas`, `atlas-weave`, `atlas-resume`) and applies a small, pinned set of engineering skills inside its own runs, by stage and role. It is five composable capabilities:
 
@@ -147,7 +147,7 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v5.0.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+git clone --branch v5.0.1 https://github.com/null0xxx/atlas-orchestrator.git   # or:
 # https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0
 ```
 

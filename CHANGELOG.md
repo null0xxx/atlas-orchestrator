@@ -4,7 +4,20 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [5.0.1] — 2026-11-15
+
+Fixes for the defects found in a live 8-node `/atlas-orchestrator:atlas-weave` run on Claude Code
+desktop (#66, #67, #68, #69), each made by its own atlas run. The four-host acceptance matrix was
+not re-run for this version: it stands as measured for v5.0.0 at `482ab76`. The Antigravity
+release evidence is taken on this version's own commit.
+
+Three things a caller will notice: `runcheck` gained a command-line entry point, `dispatchlog`
+gained the `complete` and `low-effort` subcommands, and `dispatchlog record --in-flight` requires
+`--host-task-id`.
+
+### Known issues — open for the next release
+- **#67 (c):** the memory cap and the wall-clock budget cannot yet be set per run.
+- **#56–#65** are unchanged from v5.0.0; see that section below.
 
 ### Fixed — a pytest `-q` run of a minute or longer is no longer reported RED (#66)
 Once a pytest session lasts 60 s, its `-q` summary gains a duration, as in
