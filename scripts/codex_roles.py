@@ -338,13 +338,13 @@ def bootstrap_env(root: str | os.PathLike = ROOT, cwd: str | os.PathLike | None 
 def _node_key(run_id: str, session: str) -> bool:
     """True iff ``run_id`` is ``<session>/tasks/<node-id>`` with one safe node id.
 
-    This is the weave node key the Run Ledger accepts (``RunLedger.init_run``): three
-    segments, the middle one ``tasks``, each a ``ctxstore.valid_run_id`` token.
+    This is the weave node key the Run Ledger accepts: ``ctxstore.valid_run_key``, the one
+    run-key grammar ``RunLedger.start_run`` and every ledger helper share (#68), restricted
+    to a key of ``session`` that is a node key, not the bare session id.
     """
     from scripts import ctxstore
-    parts = run_id.split("/")
-    return (len(parts) == 3 and parts[0] == session and parts[1] == "tasks"
-            and all(ctxstore.valid_run_id(x) for x in parts))
+    head, sep, _ = run_id.partition("/")
+    return bool(sep) and head == session and ctxstore.valid_run_key(run_id)
 
 
 def core_run_id(flag: str | None, environ: dict | None = None) -> str:

@@ -486,6 +486,16 @@ class TestDowngradeFinalStatus(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 RunLedger.downgrade_final_status(self.base, *args)
 
+    def test_refuses_keys_outside_the_run_key_grammar(self):
+        """#68: the guard is ``valid_run_key`` -- a node key passes it, nothing else does."""
+        self._finish()
+        before = (pathlib.Path(self.base) / self.run / "state.json").read_bytes()
+        for key in (self.run + "/tasks", self.run + "/tasks/n1/x", self.run + "/other/n1",
+                    "sessions/tasks/n1", self.run + "/tasks/.."):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsafe run_id"):
+                RunLedger.downgrade_final_status(self.base, key, "r", "w")
+        self.assertEqual((pathlib.Path(self.base) / self.run / "state.json").read_bytes(), before)
+
     def test_ctxstore_exposes_it(self):
         from scripts import ctxstore
         self._finish()

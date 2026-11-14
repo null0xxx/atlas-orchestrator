@@ -196,6 +196,13 @@ class TestCodexCoreRunId(unittest.TestCase):
         with self.assertRaisesRegex(pluginroot.PluginRootError, "not a safe run id"):
             codex_roles.core_run_id(None, {"ATLAS_SESSION_ID": "../escape"})
 
+    def test_a_node_key_under_the_reserved_pointer_dir_is_refused(self):
+        """#68: ``_node_key`` is the shared run-key grammar, so it refuses exactly the node
+        keys ``start_run`` refuses -- including one rooted at the session-pointer dir."""
+        for env in ({"ATLAS_SESSION_ID": "sessions"}, {}):
+            with self.subTest(env=env), self.assertRaises(pluginroot.PluginRootError):
+                codex_roles.core_run_id("sessions/tasks/n1", env)
+
     def test_cli_empty_id_never_starts_the_core(self):
         with tempfile.TemporaryDirectory() as d:
             marker = Path(d) / "ran"

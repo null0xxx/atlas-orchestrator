@@ -22,6 +22,26 @@ any failing tests as well as to use a recognised runner's standard output. It is
 string, chosen from the result fields only. The defect itself, and which runs are green, are
 unchanged.
 
+### Fixed — an atlas-weave node run now keeps its own dispatch, activation and path records (#68)
+`start_run` accepts the node key `<session>/tasks/<node_id>`, but the ledger helpers that write a
+run's records checked the key with `valid_run_id`, which allows no `/`. So a node run's
+`dispatchlog record` failed with `DISPATCH_INVALID`, `record_activation` refused the key,
+`load_activations` returned an empty ledger, and the node's changed-path list was never written. One
+validator, `valid_run_key` (on `RunLedger`, also exported by `ctxstore`), now accepts exactly the
+keys `start_run` creates: a single run-id token, or `<token>/tasks/<token>` whose head is not
+`sessions` in any letter case. `start_run`, `write_artifact_confined`, `downgrade_final_status`,
+`load_activations`, `record_activation`, the Codex `_node_key` check and the
+`python3 -m scripts.ctxstore run-dir` CLI all use it; the CLI no longer accepts keys such as
+`s/other/n1` or `s/tasks/n1/x` that no ledger helper can address. `valid_run_id` is unchanged and still
+checks a single path component. For a node key, `write_artifact_confined` resolves the head through
+the session pointer as `resolve_run_dir` does, so the artifact lands in
+`.atlas/<root run_id>/tasks/<node_id>/` and the root run's own dispatch records are not touched. It
+refuses a symlink at every component from the root run directory down, and keeps its containment
+check and its `O_EXCL|O_NOFOLLOW` temp file. A plain key named `sessions` is now refused too, since
+that directory holds session pointers, not runs. That reserved name is compared without regard to
+letter case — in `valid_run_key` and in the session and run id checks of `start_run` and
+`activate_run` — because on a case-insensitive filesystem `Sessions` is the same directory.
+
 ## [5.0.0] — 2026-11-13
 
 **Breaking:** Atlas now publishes exactly three skills on every host: `atlas`, `atlas-weave` and

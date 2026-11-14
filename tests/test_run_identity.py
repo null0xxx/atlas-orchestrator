@@ -9,13 +9,15 @@
 # `ctxstore.*(".atlas", "$ATLAS_SESSION_ID", ...)` site keeps addressing the run
 # the current request started — while earlier runs stay where they were, byte for
 # byte. Legacy run directories (run id == session id) keep resolving as before.
+import contextlib
+import io
 import json
 import os
 import pathlib
 import tempfile
 import unittest
 
-from scripts import ctxstore
+from scripts import activation_contract, ctxstore, dispatchlog
 from scripts.run_ledger import RunLedger
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -164,6 +166,25 @@ class TestTheActivePointerIsNotTrustedBlindly(_Base):
         self._pointer().write_text(json.dumps({"active_run_id": "sessions"}))
         self.assertIsNone(ctxstore.active_run_id(self.base, self.sid))
 
+    def test_the_reserved_name_is_refused_in_any_letter_case(self):
+        # On a case-insensitive filesystem `Sessions` IS the pointer directory, so the
+        # reserved-name guard compares casefolded (#68 refine).
+        r1 = ctxstore.start_run(self.base, self.sid, _packet("r"))
+        ctxstore.start_run(self.base, "%s/tasks/n1" % self.sid, _packet("node"))
+        for name in ("Sessions", "SESSIONS", "sesSions"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    ctxstore.start_run(self.base, name, _packet("r"))
+                with self.assertRaises(ValueError):
+                    ctxstore.start_run(self.base, "%s/tasks/n1" % name, _packet("node"))
+                with self.assertRaises(ValueError):
+                    ctxstore.activate_run(self.base, name, r1)
+                with self.assertRaises(ValueError):
+                    ctxstore.activate_run(self.base, self.sid, name)
+                self.assertFalse(
+                    (pathlib.Path(self.base) / "sessions" / ("%s.json" % name)).exists())
+        self.assertEqual(ctxstore.active_run_id(self.base, self.sid), r1)
+
 
     def test_confined_artifact_writes_still_work_through_the_session_handle(self):
         run_id = ctxstore.start_run(self.base, self.sid, _packet("r"))
@@ -277,6 +298,94 @@ class TestWeaveNodeInitThroughStartRun(_Base):
         ctxstore.init_run(self.base, "%s/tasks/n2" % root, _packet("node 2"))
         st = ctxstore.get_state(self.base, "%s/tasks/n2" % root)
         self.assertEqual((st["parent_run_id"], st["owner_session_id"]), (root, self.sid))
+
+
+class TestNodeLedgerHelpersAcceptTheNodeKey(_Base):
+    """#68: every ledger helper accepts the node key ``start_run`` creates.
+
+    A started weave node used to end with no dispatch records, no activation
+    record and no changed-path list, because each of those writers guarded with the
+    single-component ``valid_run_id``. Each must now land in the node's own directory
+    under its root run and leave the root run's own ledger alone.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.root = ctxstore.start_run(self.base, self.sid, _packet("weave"), machine="weave")
+        self.key = "%s/tasks/n1" % self.sid
+        ctxstore.start_run(self.base, self.key, _packet("node 1"))
+        self.root_dir = pathlib.Path(self.base) / self.root
+        self.node_dir = self.root_dir / "tasks" / "n1"
+
+    def _entry(self):
+        return {"skill": "tdd", "stage": "CODED", "role": "elite-coder",
+                "dispatch_id": "coder-pass-0", "trigger": "feature default",
+                "status": "SELECTED", "details": {"assigned_id": "coder-pass-0"}}
+
+    def test_dispatchlog_record_lands_in_the_node_dir(self):
+        entry = dispatchlog.record(self.base, self.key, "context-scout", "flash", "d-1",
+                                   "antigravity", assigned_id="scout-grounded-1")
+        self.assertEqual((entry["seq"], entry["stage"]), (1, "INTENT_CAPTURED"))
+        on_disk = json.loads((self.node_dir / dispatchlog.ARTIFACT).read_text(encoding="utf-8"))
+        self.assertEqual([r["dispatch_id"] for r in on_disk], ["d-1"])
+        self.assertEqual(dispatchlog.load(self.base, self.key), on_disk)
+        self.assertFalse((self.root_dir / dispatchlog.ARTIFACT).exists())
+        self.assertEqual(dispatchlog.load(self.base, self.sid), [])
+
+    def test_root_dispatches_json_is_untouched_by_a_node_record(self):
+        dispatchlog.record(self.base, self.sid, "planner", "pro", "root-1", "antigravity")
+        before = (self.root_dir / dispatchlog.ARTIFACT).read_bytes()
+        dispatchlog.record(self.base, self.key, "planner", "pro", "node-1", "antigravity")
+        self.assertEqual((self.root_dir / dispatchlog.ARTIFACT).read_bytes(), before)
+        self.assertEqual([r["dispatch_id"] for r in dispatchlog.load(self.base, self.key)], ["node-1"])
+
+    def test_dispatchlog_cli_records_for_a_started_node(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = dispatchlog.main(["record", self.base, self.key, "--role", "context-scout",
+                                   "--host", "claude", "--assign"])
+        self.assertEqual(rc, 0, err.getvalue())
+        self.assertIn("DISPATCH_RECORDED", out.getvalue())
+        self.assertTrue((self.node_dir / dispatchlog.ARTIFACT).is_file())
+        self.assertFalse((self.root_dir / dispatchlog.ARTIFACT).exists())
+
+    def test_activation_record_and_load_round_trip_for_a_node(self):
+        self.assertTrue(activation_contract.record_activation(
+            self.base, self.key, "selected", self._entry()))
+        ledger = activation_contract.load_activations(self.base, self.key)
+        self.assertEqual([e["dispatch_id"] for e in ledger["selected"]], ["coder-pass-0"])
+        self.assertEqual((ledger["loaded"], ledger["claimed"], ledger["observed"]), ([], [], []))
+        self.assertTrue((self.node_dir / "activations.json").is_file())
+        self.assertFalse((self.root_dir / "activations.json").exists())
+        self.assertEqual(activation_contract.load_activations(self.base, self.sid)["selected"], [])
+
+    def test_activation_helpers_still_refuse_a_malformed_key(self):
+        for key in ("%s/tasks/n1/x" % self.sid, "%s/jobs/n1" % self.sid, "%s/tasks/.." % self.sid,
+                    "sessions/tasks/n1", "../tasks/n1"):
+            with self.subTest(key=key):
+                self.assertFalse(activation_contract.record_activation(
+                    self.base, key, "selected", self._entry()))
+                self.assertEqual(activation_contract.load_activations(self.base, key)["selected"], [])
+
+    def test_full_paths_json_lands_in_the_node_dir(self):
+        p = ctxstore.write_artifact_confined(self.base, self.key, "full_paths.json", ["calc.py"])
+        self.assertEqual(p, (self.node_dir / "full_paths.json").resolve())
+        self.assertEqual(ctxstore.read_artifact(self.base, self.key, "full_paths.json"), ["calc.py"])
+        self.assertFalse((self.root_dir / "full_paths.json").exists())
+
+    def test_downgrade_final_status_accepts_a_finished_node(self):
+        self.finish(self.key)
+        st = ctxstore.downgrade_final_status(self.base, self.key, "evidence missing", "stop")
+        self.assertEqual(st["final_status"], "UNVERIFIED")
+        on_disk = json.loads((self.node_dir / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(on_disk["final_status_override"]["by"], "stop")
+        self.assertNotIn("final_status_override", ctxstore.get_state(self.base, self.sid))
+
+    def test_downgrade_final_status_refuses_a_malformed_key(self):
+        self.finish(self.key)
+        for key in ("%s/tasks/n1/x" % self.sid, "%s/other/n1" % self.sid, "%s/tasks" % self.sid):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsafe run_id"):
+                ctxstore.downgrade_final_status(self.base, key, "r", "w")
 
 
 class TestResumeActivatesTheSelectedRun(_Base):

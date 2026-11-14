@@ -416,6 +416,131 @@ class TestValidRunId(unittest.TestCase):
         self.assertFalse(ctxstore.valid_run_id("."))
 
 
+class TestValidRunKey(unittest.TestCase):
+    """#68: the ONE run-key grammar every ledger helper shares with ``start_run``.
+
+    A key is a single run-id token, or exactly ``<token>/tasks/<token>`` (an atlas-weave
+    node). ``valid_run_id`` stays the single-component check.
+    """
+
+    def test_accepts_a_plain_token_and_a_weave_node_key(self):
+        for ok in ("s", "session_cf7b23ae-885a", "r-20261114T152547Z-24a0bfb20943",
+                   "s/tasks/n1", "cx-run/tasks/node-2.a"):
+            with self.subTest(key=ok):
+                self.assertTrue(ctxstore.valid_run_key(ok))
+
+    def test_rejects_every_other_shape(self):
+        for bad in ("s/tasks", "s/tasks/n1/x", "s/other/n1", "s/tasks/..", "s/tasks/.",
+                    "../tasks/n1", "./tasks/n1", "-s/tasks/n1", "s/tasks/-n1", "sessions/tasks/n1",
+                    "sessions", "", "s/", "/s/tasks/n1", "s//tasks/n1", "s/tasks/", "s/tasks/n 1",
+                    "s\\tasks\\n1", "s/tasks/n1\n", "..", ".", None, 5, b"s", ["s"]):
+            with self.subTest(key=bad):
+                self.assertFalse(ctxstore.valid_run_key(bad))
+
+    def test_rejects_the_session_pointer_dir_in_any_letter_case(self):
+        # A case-insensitive filesystem maps `Sessions` onto `<base>/sessions/`, so the
+        # reserved head is compared casefolded.
+        for bad in ("Sessions", "SESSIONS", "SESSIONS/tasks/n1", "Sessions/tasks/n1",
+                    "sessions/tasks/n1"):
+            with self.subTest(key=bad):
+                self.assertFalse(ctxstore.valid_run_key(bad))
+        self.assertTrue(ctxstore.valid_run_key("sessionsx/tasks/n1"))
+        self.assertTrue(ctxstore.valid_run_key("s/tasks/Sessions"))
+
+    def test_valid_run_id_stays_single_component(self):
+        self.assertTrue(ctxstore.valid_run_key("a/tasks/b"))
+        self.assertFalse(ctxstore.valid_run_id("a/tasks/b"))
+        self.assertFalse(ctxstore.valid_run_id("a/b"))
+
+    def test_ctxstore_and_the_run_ledger_agree(self):
+        from scripts.run_ledger import RunLedger
+        for key in ("s", "s/tasks/n1", "s/tasks", "sessions/tasks/n1", "", None):
+            with self.subTest(key=key):
+                self.assertEqual(ctxstore.valid_run_key(key), RunLedger.valid_run_key(key))
+
+
+class TestWriteArtifactConfinedNodeKey(unittest.TestCase):
+    """#68: a weave node key writes into ``.atlas/<root run_id>/tasks/<node>/``, confined."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.base = os.path.join(self.tmp, ".atlas")
+        self.sid = "sess-1"
+        self.key = self.sid + "/tasks/n1"
+        self.root = ctxstore.start_run(self.base, self.sid, {"intent": "weave"}, machine="weave")
+        self.root_dir = Path(self.base) / self.root
+
+    def test_lands_in_the_node_dir_of_the_root_run(self):
+        ctxstore.start_run(self.base, self.key, {"intent": "node"})
+        p = ctxstore.write_artifact_confined(self.base, self.key, "full_paths.json", ["a.py"])
+        self.assertEqual(p, (self.root_dir / "tasks" / "n1" / "full_paths.json").resolve())
+        self.assertEqual(json.loads(p.read_text(encoding="utf-8")), ["a.py"])
+        self.assertFalse((self.root_dir / "full_paths.json").exists())
+        self.assertFalse((Path(self.base) / self.sid).exists())
+
+    def test_creates_the_node_dir_when_absent(self):
+        p = ctxstore.write_artifact_confined(self.base, self.key, "x.txt", "ok")
+        self.assertEqual(p, (self.root_dir / "tasks" / "n1" / "x.txt").resolve())
+
+    def test_refuses_a_symlinked_tasks_dir(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(os.path.join(outside, "n1"))
+        os.symlink(outside, self.root_dir / "tasks")
+        with self.assertRaisesRegex(ValueError, "symlinked"):
+            ctxstore.write_artifact_confined(self.base, self.key, "blob.txt", "PWNED")
+        self.assertEqual(os.listdir(os.path.join(outside, "n1")), [])
+
+    def test_refuses_a_symlinked_node_dir(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        (self.root_dir / "tasks").mkdir()
+        os.symlink(outside, self.root_dir / "tasks" / "n1")
+        with self.assertRaisesRegex(ValueError, "symlinked"):
+            ctxstore.write_artifact_confined(self.base, self.key, "blob.txt", "PWNED")
+        self.assertEqual(os.listdir(outside), [])
+
+    def test_refuses_a_symlinked_root_run_dir(self):
+        """Addressed by its real root id, a symlinked root run dir is refused outright."""
+        moved = os.path.join(self.tmp, "moved-root")
+        os.rename(self.root_dir, moved)
+        os.symlink(moved, self.root_dir)
+        with self.assertRaisesRegex(ValueError, "symlinked run dir"):
+            ctxstore.write_artifact_confined(self.base, self.root + "/tasks/n1", "blob.txt", "PWNED")
+        self.assertFalse(os.path.exists(os.path.join(moved, "tasks")))
+
+    def test_refuses_a_symlinked_component_of_the_name(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        node = self.root_dir / "tasks" / "n1"
+        node.mkdir(parents=True)
+        os.symlink(outside, node / "untrusted")
+        with self.assertRaisesRegex(ValueError, "symlinked"):
+            ctxstore.write_artifact_confined(self.base, self.key, "untrusted/blob.txt", "PWNED")
+        self.assertEqual(os.listdir(outside), [])
+
+    def test_refuses_traversal_in_the_name_and_the_key(self):
+        before = sorted(p.name for p in self.root_dir.iterdir())
+        for key, name in ((self.key, "../../state.json"), (self.key, "../n2/x"),
+                          (self.sid + "/tasks/..", "state.json"), ("../tasks/n1", "x"),
+                          (self.sid + "/../" + self.root, "x"), ("sessions/tasks/n1", "x"),
+                          (self.sid + "/tasks/n1/deeper", "x")):
+            with self.subTest(key=key, name=name), self.assertRaises(ValueError):
+                ctxstore.write_artifact_confined(self.base, key, name, "PWNED")
+        self.assertEqual(sorted(p.name for p in self.root_dir.iterdir()), before)
+        self.assertFalse((Path(self.base) / "sessions" / "tasks").exists())
+
+    def test_containment_refuses_when_the_symlink_walk_is_defeated(self):
+        """The base-anchored containment check still holds for a node key on its own."""
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(os.path.join(outside, "n1"))
+        os.symlink(outside, self.root_dir / "tasks")
+        with mock.patch.object(Path, "is_symlink", lambda self: False):
+            with self.assertRaises(ValueError):
+                ctxstore.write_artifact_confined(self.base, self.key, "blob.txt", "PWNED")
+        self.assertEqual(os.listdir(os.path.join(outside, "n1")), [])
+
+
 class TestWriteArtifactConfined(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -588,6 +713,28 @@ class TestRunDirCli(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertEqual(out, "")
         self.assertIn("unsafe run key", err)
+
+    def test_prints_the_node_directory_for_a_weave_node_key(self):
+        import pathlib
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.join(tmp, ".atlas")
+            root = ctxstore.start_run(base, "sess", {"intent": "w"}, machine="weave")
+            ctxstore.start_run(base, "sess/tasks/n1", {"intent": "node"})
+            rc, out, err = self._run(["run-dir", base, "sess/tasks/n1"])
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(out.strip(), str(pathlib.Path(base) / root / "tasks" / "n1"))
+
+    def test_refuses_every_key_valid_run_key_refuses(self):
+        # #68 refine: the CLI shares the ledger's one run-key grammar instead of its own
+        # per-component check, which accepted all of these.
+        for bad in ("s/other/n1", "s/tasks/n1/x", "s/tasks", "sessions/tasks/n1",
+                    "Sessions", "sessions"):
+            with self.subTest(key=bad):
+                self.assertFalse(ctxstore.valid_run_key(bad))
+                rc, out, err = self._run(["run-dir", ".atlas", bad])
+                self.assertEqual(rc, 2)
+                self.assertEqual(out, "")
+                self.assertEqual(err, "ctxstore: unsafe run key: %r\n" % (bad,))
 
     def test_wrong_arguments_print_usage(self):
         rc, _, err = self._run(["run-dir", ".atlas"])

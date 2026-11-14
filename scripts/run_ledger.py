@@ -212,6 +212,27 @@ class RunLedger:
         head, _, rest = str(key).partition("/")
         return head, rest
 
+    @staticmethod
+    def _is_pointer_dir_name(name) -> bool:
+        """True iff ``name`` names ``SESSION_POINTER_DIR`` in any letter case.
+
+        Compared casefolded because on a case-insensitive filesystem ``Sessions`` IS
+        ``<base>/sessions/``; the reserved name is never a session, a run or a run-key head.
+        """
+        return isinstance(name, str) and name.casefold() == SESSION_POINTER_DIR.casefold()
+
+    @classmethod
+    def _resolve_head(cls, base: str, key: str) -> tuple[str | None, str, str]:
+        """Split a run key and resolve its head: ``(active, head, rest)``.
+
+        ``active`` is the run ``<base>/sessions/<head>.json`` names (``active_run_id``), or
+        None when ``head`` is not a live session handle and the key is taken literally.
+        The one head-resolution rule ``resolve_run_dir`` and ``write_artifact_confined``
+        share.
+        """
+        head, rest = cls.split_handle(key)
+        return (cls.active_run_id(base, head) if head else None), head, rest
+
     @classmethod
     def resolve_run_dir(cls, base: str, run_id: str) -> pathlib.Path:
         """Return the directory for ``run_id`` — a run id, or a session HANDLE.
@@ -224,8 +245,7 @@ class RunLedger:
         taken literally, which is how legacy runs (run id == session id) and explicit run
         ids keep resolving.
         """
-        head, rest = cls.split_handle(run_id)
-        active = cls.active_run_id(base, head) if head else None
+        active, _, rest = cls._resolve_head(base, run_id)
         if active:
             return pathlib.Path(base) / active / rest if rest else pathlib.Path(base) / active
         return pathlib.Path(base) / str(run_id)
@@ -344,9 +364,7 @@ class RunLedger:
         if rest:
             # A weave NODE key (`<session>/tasks/<node_id>`): the inner atlas INIT of a
             # node creates its child run under the root and never moves the pointer (B1).
-            parts = [head] + rest.split("/")
-            if (not all(cls.valid_run_id(x) for x in parts) or parts[1:2] != ["tasks"]
-                    or len(parts) != 3 or head == SESSION_POINTER_DIR):
+            if not cls.valid_run_key(session_id):
                 raise ValueError("unsafe node run key: %r" % (session_id,))
             base_dir = pathlib.Path(base)
             if base_dir.is_symlink() or (base_dir / SESSION_POINTER_DIR).is_symlink():
@@ -390,7 +408,7 @@ class RunLedger:
                     cls._restore_bytes(child / t, None)
                 raise
             return st["run_id"]
-        if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
+        if not cls.valid_run_id(session_id) or cls._is_pointer_dir_name(session_id):
             raise ValueError("unsafe session_id: %r" % (session_id,))
         base_dir = pathlib.Path(base)
         pointer = cls._pointer_path(base, session_id)
@@ -533,9 +551,9 @@ class RunLedger:
         before the pointer moves. A healthy run's files stay byte-identical, as do a
         weave root's and a pre-B10 unstamped run's; a refused run is never written.
         """
-        if not cls.valid_run_id(session_id) or session_id == SESSION_POINTER_DIR:
+        if not cls.valid_run_id(session_id) or cls._is_pointer_dir_name(session_id):
             raise ValueError("unsafe session_id: %r" % (session_id,))
-        if not cls.valid_run_id(run_id) or run_id == SESSION_POINTER_DIR:
+        if not cls.valid_run_id(run_id) or cls._is_pointer_dir_name(run_id):
             raise ValueError("unsafe run_id: %r" % (run_id,))
         base_dir = pathlib.Path(base)
         d = base_dir / run_id
@@ -1066,16 +1084,50 @@ class RunLedger:
         return bool(_RUN_ID_RE.match(run_id))
 
     @classmethod
+    def valid_run_key(cls, key) -> bool:
+        """True iff ``key`` is a run key ``start_run`` creates (#68).
+
+        Either a single ``valid_run_id`` token, or exactly ``<token>/tasks/<token>`` -- the
+        atlas-weave node key -- with each component a ``valid_run_id`` token. The head is
+        never ``SESSION_POINTER_DIR`` in any letter case (``_is_pointer_dir_name``): that
+        directory holds the session pointers, not runs.
+        This is the ONE run-key grammar shared by every ledger helper that addresses a run;
+        ``valid_run_id`` stays the check for a single path component or argv token.
+        """
+        if not isinstance(key, str):
+            return False
+        parts = key.split("/")
+        if len(parts) not in (1, 3) or cls._is_pointer_dir_name(parts[0]):
+            return False
+        if len(parts) == 3 and parts[1] != "tasks":
+            return False
+        return all(cls.valid_run_id(p) for p in parts)
+
+    @classmethod
     def write_artifact_confined(cls, base: str, run_id: str, name: str, data) -> pathlib.Path:
-        if not cls.valid_run_id(run_id):
+        """Write ``data`` to ``name`` under the run dir ``run_id`` resolves to, confined.
+
+        ``run_id`` is any ``valid_run_key``: its head resolves through the session pointer
+        exactly as in ``resolve_run_dir``, so a node key lands in
+        ``<base>/<root run_id>/tasks/<node>/``. Every component from the root run dir down
+        (the root run dir, ``tasks``, the node dir, then each component of ``name``) is
+        refused when it is a symlink, the target must resolve inside the run dir, and the
+        temp file is opened ``O_EXCL|O_NOFOLLOW`` before an atomic ``os.replace``.
+        """
+        if not cls.valid_run_key(run_id):
             raise ValueError("unsafe run_id: %r" % (run_id,))
         rel = pathlib.PurePosixPath(name)
         if rel.is_absolute() or not rel.parts or any(p in ("", ".", "..") for p in rel.parts):
             raise ValueError("unsafe artifact name: %r" % (name,))
         base_dir = pathlib.Path(base).resolve()
-        run_dir = base_dir / (cls.active_run_id(base, run_id) or run_id)
+        active, head, rest = cls._resolve_head(base, run_id)
+        run_dir = base_dir / (active or head)
         if run_dir.is_symlink():
             raise ValueError("symlinked run dir: %s" % run_dir)
+        for part in rest.split("/") if rest else ():
+            run_dir = run_dir / part
+            if run_dir.is_symlink():
+                raise ValueError("symlinked run dir: %s" % run_dir)
         probe = run_dir
         for part in rel.parts:
             probe = probe / part
@@ -1112,7 +1164,7 @@ class RunLedger:
         ``final_status_override`` event in ``hooks.jsonl``; ``log.jsonl`` is untouched, so
         the stage shape every other check folds over is unchanged. Idempotent.
         """
-        if not cls.valid_run_id(run_id):
+        if not cls.valid_run_key(run_id):
             raise ValueError("unsafe run_id: %r" % (run_id,))
         if not (isinstance(reason, str) and reason and isinstance(by, str) and by):
             raise ValueError("a downgrade names its reason and its writer")
@@ -1226,4 +1278,5 @@ last_green_stage = RunLedger.last_green_stage
 rollback_to = RunLedger.rollback_to
 pending_rollback = RunLedger.pending_rollback
 valid_run_id = RunLedger.valid_run_id
+valid_run_key = RunLedger.valid_run_key
 packet_is_frozen = RunLedger.packet_is_frozen

@@ -333,7 +333,7 @@ def resolve_skill_load(
 def load_activations(base: str, run_id: str) -> dict:
     """Return the activation ledger dict for run_id fail-open."""
     default_ledger = {"selected": [], "loaded": [], "claimed": [], "observed": []}
-    if not ctxstore.valid_run_id(run_id):
+    if not ctxstore.valid_run_key(run_id):
         return default_ledger
     try:
         data = ctxstore.read_artifact(base, run_id, _ARTIFACT_NAME)
@@ -383,7 +383,7 @@ def record_activation(base: str, run_id: str, layer: str, entry: dict) -> bool:
     if layer not in _LAYERS:
         sys.stderr.write(f"activation_contract: invalid layer: {layer!r}\n")
         return False
-    if not ctxstore.valid_run_id(run_id):
+    if not ctxstore.valid_run_key(run_id):
         sys.stderr.write(f"activation_contract: invalid run_id: {run_id!r}\n")
         return False
     if not isinstance(entry, dict):
