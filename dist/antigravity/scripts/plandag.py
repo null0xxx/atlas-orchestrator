@@ -9,6 +9,7 @@ monotone ``gas_remaining`` are the two bounds that make the scheduler provably h
 from __future__ import annotations
 
 import copy
+import heapq
 import posixpath
 
 # Canonical state vocabulary for the plan-DAG. Later phases (the scheduler,
@@ -50,6 +51,100 @@ def is_dag(nodes: dict) -> bool:
             if indeg[nxt] == 0:
                 queue.append(nxt)
     return peeled == len(ids)
+
+
+def _node_deps(nodes: dict, node_id: str) -> list[str]:
+    """``nodes[node_id]["deps"]``; raises ``ValueError`` for an unknown node id."""
+    node = nodes.get(node_id)
+    if not isinstance(node, dict):
+        raise ValueError(f"unknown node id {node_id!r}")
+    return list(node.get("deps", []))
+
+
+def _closure(nodes: dict, node_id: str) -> set[str]:
+    """Every node ``node_id`` depends on, directly or transitively (never itself).
+
+    Raises ``ValueError`` for an unknown id anywhere in the closure (a dangling dep)
+    or a cycle that leads back to ``node_id``.
+    """
+    seen: set[str] = set()
+    stack = _node_deps(nodes, node_id)
+    while stack:
+        cur = stack.pop()
+        if cur == node_id:
+            raise ValueError(f"node {node_id!r} depends on itself through a cycle")
+        if cur in seen:
+            continue
+        seen.add(cur)
+        stack.extend(_node_deps(nodes, cur))
+    return seen
+
+
+def _topo(keys: list, deps_of: dict) -> list:
+    """Kahn's algorithm over ``keys``; ties are broken by position in ``keys``.
+
+    ``deps_of[k]`` holds the keys ``k`` must follow (only keys in ``keys`` count).
+    Raises ``ValueError`` when the induced graph has a cycle.
+    """
+    rank = {k: i for i, k in enumerate(keys)}
+    indeg = {k: 0 for k in keys}
+    succ: dict = {k: [] for k in keys}
+    for k in keys:
+        for d in deps_of.get(k, ()):
+            if d in rank and d != k:
+                succ[d].append(k)
+                indeg[k] += 1
+    ready = [rank[k] for k in keys if indeg[k] == 0]
+    heapq.heapify(ready)
+    out: list = []
+    while ready:
+        cur = keys[heapq.heappop(ready)]
+        out.append(cur)
+        for nxt in succ[cur]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                heapq.heappush(ready, rank[nxt])
+    if len(out) != len(keys):
+        raise ValueError("dependency cycle")
+    return out
+
+
+def transitive_deps(nodes: dict, node_id: str) -> list[str]:
+    """``node_id``'s transitive dependency ids in a deterministic topological order.
+
+    Every id appears after all of its own dependencies; independent ids are ordered
+    by sorted id, so the same DAG always yields the same list (the order a node base
+    applies dependency diffs in, ``uniontree.node_base``). ``node_id`` itself is never
+    in the list, and a node without deps yields ``[]``. Raises ``ValueError`` for an
+    unknown ``node_id``, a dangling dependency or a cycle — ``coerce_dag`` already
+    refused all three at DECOMPOSED (``is_dag``), so a caller that sees one is reading
+    a DAG that did not come from there.
+    """
+    ids = sorted(_closure(nodes, node_id))
+    return _topo(ids, {i: _node_deps(nodes, i) for i in ids})
+
+
+def order_changes(nodes: dict, changes: list) -> list:
+    """Return ``changes`` (``[{"id", ...}]``) reordered so dependencies come first.
+
+    A change follows every change whose ``id`` is a transitive dependency of its own
+    ``id`` in ``nodes`` (the INTEGRATE union applies node diffs in this order, see
+    ``uniontree.apply_union``'s ``nodes`` argument). Otherwise the input order is
+    kept: a change list with no dependency among its ids — including any id that is
+    not a node of ``nodes`` — comes back in exactly the order it went in. Pure: the
+    input list and its dicts are never mutated. Raises ``ValueError`` on a dependency
+    cycle or a dangling dependency, as ``transitive_deps`` does.
+    """
+    changes = list(changes or [])
+    ids = [ch.get("id") if isinstance(ch, dict) else None for ch in changes]
+    ids = [cid if isinstance(cid, str) else None for cid in ids]
+    closures = {cid: _closure(nodes, cid) for cid in set(ids) if cid in nodes}
+    positions = list(range(len(changes)))
+    deps_of = {
+        i: [j for j in positions if ids[j] in closures.get(ids[i], ())]
+        for i in positions
+    }
+    return [changes[i] for i in _topo(positions, deps_of)]
 
 
 def _norm(path: str) -> str:

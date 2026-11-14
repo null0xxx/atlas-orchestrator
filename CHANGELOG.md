@@ -4,6 +4,255 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed — a pytest `-q` run of a minute or longer is no longer reported RED (#66)
+Once a pytest session lasts 60 s, its `-q` summary gains a duration, as in
+`35 passed in 68.10s (0:01:08)`. The run recognizer's `-q` pattern ended at the `s`, so that line
+was not recognised: `test_count` was 0, and a suite that exited 0 was reported RED. The pattern now
+accepts the optional ` (h:mm:ss)` suffix. The suffix is anchored at the end of the line, hours are
+not zero-padded, and the match stays linear-time. The suffix is accepted only after the timing, so
+it gives a spoofed line no new way to count as a pass. The `(1 day, 0:00:00)` form stays
+unrecognised because a day is far beyond the 1500 s `verify_cmd` budget. A failed or `no tests ran`
+summary with the suffix is now read too, so a slow failing first invocation can no longer be skipped
+in favour of a later green one. The `runcheck` defect's fix text now says when the command exited 0
+but no passing test was counted: either its output held no recognised test summary, or the summary
+counted no passes (failing tests or `no tests ran` behind a masked exit), so the coder is told to fix
+any failing tests as well as to use a recognised runner's standard output. It is still a fixed
+string, chosen from the result fields only. The defect itself, and which runs are green, are
+unchanged.
+
+### Fixed — an atlas-weave node run now keeps its own dispatch, activation and path records (#68)
+`start_run` accepts the node key `<session>/tasks/<node_id>`, but the ledger helpers that write a
+run's records checked the key with `valid_run_id`, which allows no `/`. So a node run's
+`dispatchlog record` failed with `DISPATCH_INVALID`, `record_activation` refused the key,
+`load_activations` returned an empty ledger, and the node's changed-path list was never written. One
+validator, `valid_run_key` (on `RunLedger`, also exported by `ctxstore`), now accepts exactly the
+keys `start_run` creates: a single run-id token, or `<token>/tasks/<token>` whose head is not
+`sessions` in any letter case. `start_run`, `write_artifact_confined`, `downgrade_final_status`,
+`load_activations`, `record_activation`, the Codex `_node_key` check and the
+`python3 -m scripts.ctxstore run-dir` CLI all use it; the CLI no longer accepts keys such as
+`s/other/n1` or `s/tasks/n1/x` that no ledger helper can address. `valid_run_id` is unchanged and still
+checks a single path component. For a node key, `write_artifact_confined` resolves the head through
+the session pointer as `resolve_run_dir` does, so the artifact lands in
+`.atlas/<root run_id>/tasks/<node_id>/` and the root run's own dispatch records are not touched. It
+refuses a symlink at every component from the root run directory down, and keeps its containment
+check and its `O_EXCL|O_NOFOLLOW` temp file. That walk is now written once and shared:
+`read_artifact_confined` (new, also exported by `ctxstore`) is its read side, and
+`downgrade_final_status`, which a node key now reaches, reads and writes the run's state and event
+log through it, so a symlinked root run directory, `tasks` directory, node directory, state file or
+event log makes it raise with nothing written. A plain key named `sessions` is now refused too, since
+that directory holds session pointers, not runs. That reserved name is compared without regard to
+letter case — in `valid_run_key` and in the session and run id checks of `start_run` and
+`activate_run` — because on a case-insensitive filesystem `Sessions` is the same directory.
+
+### Fixed — a valid multi-node atlas-weave plan now schedules its first wave (#69 a)
+`planstage.coerce_dag` returned a usable planner DAG as it was, without `meta`; only the degraded
+one-node DAG carried one. `scheduler.plan_wave` and `plandag.gas_exhausted` read a missing
+`gas_remaining` as 0, so after `seed_jobs` the first wave was empty, `is_terminated` was already
+true, and the SCHEDULE loop ended with no dispatch and no error. `coerce_dag` now returns a deep copy
+of the planner's DAG, never its input, with `meta` (`gas_remaining` from `caps["gas"]`, `depth_max`,
+`node_max`, `next_seq`) built by the same helper as `single_node_dag`, and `jobs` empty. A `meta` or
+`jobs` the planner supplied is replaced, not merged: the planner cannot raise the root's halting caps
+or mark a job done. `scheduler.seed_jobs` now raises a `ValueError` naming `meta.gas_remaining` when
+that value is missing or not an integer (a bool is refused), instead of letting the DAG read as
+gas-exhausted; a value of 0 is still valid. The weave negative gate's cyclic-DAG check compared
+identity and now compares the coerced nodes with the planner's. The atlas-weave SKILL's BUDGETED step
+named a `gas` key the scheduler never reads; it now names `gas_remaining`, `depth_max`, `node_max`
+and `next_seq` and says `coerce_dag` already seeded them.
+
+### Fixed — the atlas-weave SKILL now runs the headless gate for every headless node run (#69 c)
+The ledger refuses to advance a headless run to TRIAGED until the headless gate ran under that run's
+own key, and a weave node's key is `<session>/tasks/<node_id>`, but the SKILL described the gate
+only once, for the root. Its node-run step (SCHEDULE step 4) now tells each headless node run to run
+`scripts.headless_gate check` under its own key with its own ambiguities file, and gives one rule
+for exit 3: the node stops awaiting input and none of its subagents is dispatched; its receipt is
+never `"ok"`, so `apply_receipt` fails its job and every node that depends on it is never
+dispatched; the SCHEDULE loop goes on with the remaining independent nodes; and the weave ends
+UNVERIFIED with the node's questions listed at OUTPUT. The node's file is
+`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`, in the node's own run directory, resolved with
+`scripts.ctxstore run-dir` once the node run has started, never a predictable path in world-writable
+/tmp, where another local user could plant an empty list and bypass the node's stop.
+
+### Fixed — a dependent atlas-weave node now starts from its dependencies' output (#69 b)
+Every node's worktree was created from the root `baseline_sha`, so in a greenfield package a node
+whose dependency created the module it imports started from a tree where that import did not exist.
+`uniontree.node_base` now builds a node base: the root baseline plus the diff of every transitive
+dependency, applied in topological order (`plandag.transitive_deps`, ties broken by sorted id), as a
+commit no ref names. It builds the commit on a private temporary index with a fixed `atlas-weave`
+identity passed only to its own git calls (`difftool.temp_index_env` and `difftool.git_identity`,
+which `presnap.snapshot` now shares: the index lives in a fresh 0700 directory removed afterwards, so
+no other local user can name it or its lock; presnap's own identity and snapshots are unchanged), so
+HEAD, every branch, the
+user's index and the working tree are untouched and no git identity has to be configured; fixed
+dates make the same inputs give the same commit sha. A dependency diff that does not apply returns a
+structured failure naming that dependency, and no commit is written. The weave baseline is now
+recorded once: DECOMPOSED puts `git rev-parse --verify HEAD` in the root packet as `baseline_sha`,
+and every node base and INTEGRATE's union read it back (`uniontree.weave_baseline`) instead of
+re-deriving it, so a HEAD that moves between sessions moves no base; a root without one fails with
+a message and never guesses. A target that is not a git repository records `""`: no node base can
+be built there, a node without deps starts from the recorded value as it is
+(`uniontree.recorded_baseline`), and INTEGRATE folds the missing baseline into the blocking
+`baseline-sha-unresolved` apply defect (`integrate.baseline_unresolved`, which `dogfood_weave` uses
+too) and goes on to OUTPUT instead of stopping. `python3 -m scripts.uniontree node-base` takes no
+sha: it reads the recorded baseline, the weave DAG and the DONE dependencies' diffs itself, each
+through `ctxstore.read_artifact_confined`, refuses by name a dependency that ran from any other tree
+(the weave baseline for one without deps, its own recorded node base for one with deps, which the
+dependency diffs applied now must still build), records the base with the dependency ids and a
+digest of each diff in the node's run directory (`.atlas/<run_id>/tasks/<node_id>/node_base.json`),
+and exits 1 with a `node-base-failed:<node_id>` defect when the base cannot be built. The record is
+verified by rebuild, never trusted: the base is rebuilt on every call and, on resume, the record is
+re-used only when the rebuild gives the same sha; a symlinked record is refused, and once the node's run has
+started, inputs that no longer give the base it started from fail the node instead of rewriting the
+record. The atlas-weave SKILL's SCHEDULE step 4 runs it before dispatching a node with deps and
+passes the printed sha as the node packet's `baseline_sha`, so the inner atlas machine is unchanged
+and the node's own diff holds only its own changes; a node without deps keeps the recorded weave
+baseline. A node whose base cannot be built is never dispatched, its receipt is `"base_failed"`
+(FAILED, dependents never dispatched), and OUTPUT lists the defect. INTEGRATE still applies every
+node diff onto the root baseline, now in dependency order: `apply_union` takes an optional `nodes`
+argument (`plandag.order_changes`), and keeps the given order when no change depends on another.
+The step-5 receipt mapping now names every outcome exactly once, including `"awaiting_input"` for a
+node stopped at the headless gate. `dogfood_weave` builds node bases the same way and gains a
+dependent-node scenario and an unbuildable-base scenario. Two leftovers from #69 (a):
+`planstage.coerce_dag` now degrades to the one-node DAG when a planner node key is not a safe run id
+(a key such as `$(id)` or `../x` would reach run keys, paths and shell words), and
+`scheduler.seed_jobs` builds its error message with an f-string like the rest of the module.
+
+### Fixed — a notification-driven host can wait for a role without the Stop hook blocking it (#69 d)
+On Claude Code desktop the `Agent` tool has no `run_in_background` parameter: every dispatch
+returns at once and the role's result arrives later as a notification, so the root has to end its
+turn to receive it. The Stop hook judged only stage completeness and blocked that turn end, twice,
+then recorded the run INCOMPLETE. `scripts/dispatchlog.py` can now record a dispatch in flight
+(`record ... --in-flight --host-task-id ID [--lease-s N]`): the normal record plus
+`state: "in_flight"`, the `agentId` the host's launch result names (required) and a
+`lease_deadline` of `now + lease` (the weave scheduler's deadline rule), 1800 s by default and at
+most 3600 s. `dispatchlog complete` records `state: "completed"` on the same record, joined by its
+assigned id or dispatch id; completing twice changes nothing and says so. A record with no
+`state` is a completed dispatch, so `record` without `--in-flight`, its id assignment and its
+retry rules are unchanged, and every refusal rule applies to an in-flight record too. No command
+extends a lease.
+
+`scripts/stop_completeness.py` now lets an unfinished run's stop through silently, with no block
+counted and the session record saying `DEFERRED`, only while all of these hold: the session
+transcript shows, after the invocation, an `Agent` launch whose host-built result says
+`async_launched` under an `agentId`, with no completion notification or hand-back for that id
+after it; that launch is under 3600 s old by its transcript timestamp; and the run, or a node run its weave plan (`.atlas/<run_id>/plan.dag.json`)
+lists when the run is a weave run, holds an unexpired in-flight record naming that `agentId` that also passes
+the write rules again on read (the role's assigned-id form, a dispatch id that occurs once, the
+run's current stage). A record alone never defers a stop: `.atlas/` is writable by the
+interactive coder and by the target's build, so the record only names the launch, and the
+transcript bounds it. Two time bounds hold together, and whichever ends first ends the deferral:
+the record's lease and the launch's age. The launch age is the one that holds against tampering,
+being read from host-written evidence, and the SKILLs tell the root to record a dispatch it expects
+to run past 1800 s with `--lease-s 3600`. Both are per dispatch: there is no cap on an
+invocation's total deferral, because a cap kept under `.atlas/` could be rewritten, and one counted
+over all elapsed time blocked honest long runs that were still launching roles. A rewritten
+deadline, a chain of new records or a rewritten session record gains nothing past the launch age.
+Only the host's own notification, read up to its result body, ends a launch: notification-shaped
+text inside a tool result or inside another role's result ends none. Once the launch completes,
+the lease expires or the launch is 3600 s old, the hook blocks exactly as before, counting from
+where it stood. A finished run is unaffected: an unbacked `VERIFIED` is still downgraded. Every
+dispatch record, node state, weave plan and the session record is read only as a regular file,
+with no symlink followed, without blocking on a FIFO and within a 1 MiB bound; a malformed or
+unreadable file, a launch without a readable timestamp or a DEFERRED record that cannot be
+written means the stop blocks. `dispatchlog` never echoes a record's unknown `state` value back
+to the root. The atlas and atlas-weave SKILLs describe this host profile after the foreground
+rule, selected from the `Agent` tool's schema rather than a version number, state that only the
+host-delivered notification whose own task id equals the recorded `--host-task-id` counts as a
+role's result, and the COMPLETION INVARIANT lists the in-flight dispatch as the fourth sanctioned
+pause on that profile only.
+
+### Added — critic output is checked for its locations, and cheap reviews are flagged (#69 e)
+A critic's output was validated for shape only, so a defect located in a file the change never
+touched merged as a clean lens. `quality.critic_location_errors` requires each defect's
+`location` to open with a path in the run's changed-path set. A location whose start, before any
+tokenising, is a changed path followed by the end, `:`, `#`, `(`, `,` or whitespace is accepted,
+so a path holding a space or a non-ASCII name reaches its file. Otherwise the tokens are judged in order:
+the first that names a changed path accepts the location, after stripping backticks, markdown
+emphasis and punctuation, dropping a git diff-header prefix (a or b) when what remains is changed,
+making an absolute path under the review root relative, dropping `./` and cutting at the first
+`:`, `#`, `(` or `,` — so `Makefile:42`, `x.py:42,57`, `x.py:L42`, `x.py:func`,
+`tests/test_x.py::TestA::test_b`, `x.py#L4`, `x.py(42)` and `a.py,b.py` all reach their file,
+and an extension-less or unknown-extension changed file counts by its name. The first path-like token that is not a
+changed path rejects the defect, naming that path only and never the allowed set (a bare basename
+is rejected as not a repo-relative changed path); a location with neither is rejected as naming no
+file path. A requirements-coverage or missing-behaviour defect, which the floor locates at
+`success_criteria[i]`, opens with the changed file where that criterion belongs; a bare criterion
+reference is rejected with that guidance, and `review_axis.LOCATION_RULE` and the Step 3.4
+re-dispatch text state it. `quality.changed_path_set` builds the set from the
+headers of the captured `diff.patch` the critic was shown, plus the pre-build path list from
+VERIFIED Step 2 only when its baseline stamp matches (`difftool.pre_build_paths`, beside the
+producer of that list, the one acceptance rule Step 4+5 uses too), so CODED maps a build could
+rewrite no longer feed it. The
+Step 3.4 persist block rejects a failing critic on the existing `CRITIC_SCHEMA_ERRORS` line, so
+it takes the one sanctioned re-dispatch. When the set cannot be established the check is skipped
+and the block prints `LOCATION_CHECK_SKIPPED`. Orchestrator-synthesized defects never pass
+through this check. Both axis packets carry the rule as `location_rule`
+(`review_axis.LOCATION_RULE`), and the SKILL hands it to the security critic too.
+
+A critic record (`dispatchlog.PACKET_MEASURED_ROLES`: the three axis critics and the integration
+critic, named rather than matched by suffix) now stores `packet_bytes`, measured by `dispatchlog`
+as the size of the captured `diff.patch` every critic packet carries (a lower bound on the packet,
+never a claimed number).
+`dispatchlog complete` records optional `duration_s`, `input_tokens`, `output_tokens` and
+`total_tokens`, each a validated non-negative number, and the atlas SKILL tells every Claude host,
+foreground included, to record a critic's `duration_ms` and total tokens when its `Agent` result
+or notification states them. `dispatchlog.low_effort` flags a critic record under 20 s, or whose
+input tokens (else its stated total, an upper bound on the input) are under half the packet's
+estimated tokens, and `dispatchlog low-effort` lists such records. OUTPUT shows them as one
+informational line. The flag is advisory: `scripts/verdict.py` and `scripts/floorsynth.py` never
+read it, and a test pins that.
+
+### Fixed — the upstream-skills extraction test skips on a local clone without the pin
+`test_extract_from_git_repo_tag_and_commit` errored on a machine whose local mattpocock/skills
+clone was fetched without tag `v1.3.2`. It now skips, naming the clone and the pinned commit, when
+a read-only `git cat-file -e` cannot resolve that commit there, and still runs the extraction on a
+clone that has it; the searched locations are unchanged and no clone is written.
+
+### Fixed — a memory-cap kill is reported as one, and the coder knows both limits (#67 a, b, d)
+A `verify_cmd` that outgrew the 2048 MB resident-memory cap came back as `returncode: -15` with
+empty `stdout_tail`/`stderr_tail` and nothing naming the cap, and the `runcheck` defect told the
+coder to "make build+tests green". The reason for the -15: the kernel OOM-kills a process, systemd
+then stops the scope and SIGTERMs the rest, and the scope's cgroup is removed about 0.2 s after its
+last process exits. `proccap._launch_and_wait` now binds the scope it named at launch through its
+own child's `/proc/<pid>/cgroup`, never by searching the cgroup tree, where the workload owns its
+delegated subtree and could plant a same-named decoy. It reads that scope's `memory.events.local`
+while the run lasts and again at the moment it exits. Only `oom` (the scope's own limit was reached)
+and `oom_kill` (a process was killed) together confirm a cap kill, because `oom_kill` also counts
+kills by the host-wide OOM killer or an ancestor slice's limit. Measured: a kill by a parent slice's
+limit reads `oom 0` / `oom_kill 1` in the scope. If the last read loses the race with the scope's
+removal, systemd's `Result=oom-kill` for the scope is consulted, but systemd also sets that for
+other OOM kills, so it only makes the kill probable. Measured on this host in batches of 40 runs:
+the issue's four-worker fork pool at a 128 MB cap was confirmed 37 to 39 times per batch (three
+batches) and probable the rest, and a single 128 MB allocation at a 48 MB cap was confirmed 40 of
+40. No run was missed. The result carries
+`cap_exceeded: "memory"` and `cap_evidence`. That is `"oom_kill"` when the kernel confirms the
+scope's own limit. It is `"heuristic"` when the kill is only probable: an OOM kill without the own
+limit, systemd's record alone, or a signal death with nothing on either pipe and the counters
+unreadable. A timed-out run counts as a cap kill only when confirmed. An `oom_kill` read as 0 at
+exit is never reported as a cap kill. Each launch then runs `systemctl --user reset-failed` on the
+one unit it named, so OOM-killed scopes no longer pile up as failed units. The search used by the
+timeout teardown is also capped at 4096 directories. The `ulimit` and `none` backends never report
+one. `runcheck.run` now also returns `timed_out`, `timeout_s`, `mem_limit_mb` and `mem_backend`.
+`mem_backend` is `none` after a fail-open re-run. A result with `cap_exceeded` set is never `ok`. `floorsynth.synth_runcheck`
+now gives a fix text that names the cap in MB, says "probably" for the heuristic case, or names the
+wall-clock budget in seconds for a timed-out run. Each text is still a constant chosen from result
+fields only, and a limit is formatted in only when it is a plain positive integer. The defect's id,
+category, severity and location are unchanged, and so is which runs are green. A new CLI,
+`python3 -m scripts.runcheck --cmd <verify_cmd>`, runs the command through the same capped
+runner with the lens-5 defaults, prints the result JSON, and exits 0 only when that result is
+green. The coder role on every host now states both limits and gives this command, only in its
+self-protecting forms (`python3 -P -m scripts.runcheck ...`, or `python3 -I` on the plugin's own
+runcheck script), so a target that ships its own `scripts` package cannot stand in for it, plus a
+raw `systemd-run` fallback, so its self-verification runs under the cap. The live cap-kill test
+skips, never fails, on a host whose systemd user manager is not delegated the memory controller,
+where a `MemoryMax` scope starts but no limit applies. The atlas SKILL's Timeout
+handling section documents both limits and what a cap kill looks like. Tests derive the numbers from
+`doesitrun.MEM_LIMIT_MB` and `TIMEOUT_S`. Item (c) of #67, per-run configurable limits, is not
+included. Also from the #66 review: the exit-0 fix text's constant is now
+`_RUNCHECK_FIX_EXIT0_NO_PASS_COUNTED`, and the second ReDoS probe of the `-q` suffix test is built
+from whole tally units, with a positive control proving it reaches the suffix.
+
 ## [5.0.0] — 2026-11-13
 
 **Breaking:** Atlas now publishes exactly three skills on every host: `atlas`, `atlas-weave` and

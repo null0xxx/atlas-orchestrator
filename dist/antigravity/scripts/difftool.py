@@ -62,12 +62,24 @@ Two companion entry points serve the integration layer:
   must NEVER parse patch TEXT for paths: patch text is content-spoofable (a
   file whose added content contains a line like ``++ b/evil.py`` fools
   ``+++``-regex extraction, and a pure rename emits no ``+++`` lines at all).
+
+:func:`pre_build_paths` is the acceptance rule for the stamped pre-build list of
+:func:`change_paths` that VERIFIED Step 2 persists (#69 de Q2). It also holds the
+shared git plumbing other modules build on (``_SHA``, ``_run``,
+``_is_git_repo``), including the two pieces every unreferenced-commit writer uses
+(#69 b): :func:`git_identity`, a fixed per-component author/committer, and
+:func:`temp_index_env`, a private temporary index — ``presnap.snapshot`` and
+``uniontree.node_base`` both build their commits through them.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
 
 #: A baseline sha is 7-40 hex characters and nothing else; anything that could be
 #: read by git as an option, a path or a revision expression is refused (SEC-2).
@@ -146,6 +158,50 @@ def _run_rev(head: list[str], rev: str, tail: list[str], cwd: str) -> tuple[str,
     if rc == 129:  # git < 2.24: the terminator is itself the unknown option
         out, rc = _run([*head, rev, *tail], cwd)
     return out, rc
+
+
+def git_identity(component: str) -> dict[str, str]:
+    """The fixed author/committer env for one atlas component's unreferenced commits.
+
+    ``atlas-<component>`` / ``atlas-<component>@localhost`` for both roles, so a commit
+    that surfaces in `git fsck` names the component that wrote it. `commit-tree`
+    refuses to run without an author/committer, and a HOME with no user.name/email —
+    the acceptance VM, CI images, fresh containers — is ordinary (P3, B10 diagnosis).
+    The commits are unreferenced, so the identity is a label, not a claim.
+    """
+    name = f"atlas-{component}"
+    return {
+        "GIT_AUTHOR_NAME": name,
+        "GIT_AUTHOR_EMAIL": f"{name}@localhost",
+        "GIT_COMMITTER_NAME": name,
+        "GIT_COMMITTER_EMAIL": f"{name}@localhost",
+    }
+
+
+@contextlib.contextmanager
+def temp_index_env(identity: dict[str, str], prefix: str,
+                   date: str | None = None) -> Iterator[dict[str, str]]:
+    """An environment for git calls that build a commit on a private temporary index.
+
+    Yields ``os.environ`` plus ``GIT_INDEX_FILE`` (``index`` inside a fresh directory
+    from `tempfile.mkdtemp`, mode 0700, so no other local user can name or pre-create
+    the index or its ``.lock``), ``identity`` and — when ``date`` is given — fixed
+    ``GIT_AUTHOR_DATE``/``GIT_COMMITTER_DATE``, which make the same inputs give the same
+    commit sha. The env reaches only the calls the caller passes it to, so the user's
+    index, config and working tree are never touched. git creates the index itself
+    (an existing zero-byte file is not a valid index); the directory and everything
+    git left in it are removed on exit, success or failure.
+    """
+    tmpdir = tempfile.mkdtemp(prefix=prefix)
+    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmpdir, "index"), **identity)
+    if date is not None:
+        env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+    try:
+        yield env
+    finally:
+        # The temp index is ours alone; leaving it behind would leak one directory
+        # per call into the system temp directory.
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def _is_git_repo(cwd: str) -> bool:
@@ -399,6 +455,23 @@ def git_tree_has_baseline(cwd: str, baseline_sha: str) -> bool:
         return False
     _, rc = _run_rev(["cat-file", "-e"], "%s^{commit}" % baseline, [], cwd)
     return rc == 0
+
+
+def pre_build_paths(artifact, baseline: str) -> list | None:
+    """The pre-build path list (``.atlas/<run_id>/full_paths.json``), or None when it may not be used (pure).
+
+    THE one acceptance rule for that artifact (VERIFIED Step 2 writes it, from
+    :func:`change_paths`, before the target's build runs; it is read after): honoured only
+    as ``{"baseline", "paths"}`` with a ``paths`` list and a ``baseline`` equal to the
+    baseline being judged. Anything else is None, and each caller falls back to its own
+    degraded path -- the Step 4+5 out-of-scope fold re-derives with :func:`change_paths`,
+    the Step-3.4 location check (``quality.changed_paths_from``) drops the list. It lives
+    beside the producer of the list it judges.
+    """
+    if isinstance(artifact, dict) and isinstance(artifact.get("paths"), list) \
+            and (artifact.get("baseline") or "") == baseline:
+        return artifact["paths"]
+    return None
 
 
 def change_paths(baseline_sha: str, cwd: str) -> list[str]:

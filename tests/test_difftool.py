@@ -15,6 +15,7 @@ option-shaped ``baseline_sha`` — at every sink and asserts on the filesystem,
 because the remedy for an option-injection bug cannot be validated by reading
 the argv it builds.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scripts import difftool
+from scripts import difftool, quality
 
 _HAS_GIT = shutil.which("git") is not None
 
@@ -767,6 +768,73 @@ class TestBaselineOptionInjection(unittest.TestCase):
         self.assertEqual(difftool._validated_baseline(" %s " % self.baseline), self.baseline)
         self.assertEqual(difftool._validated_baseline(""), "")
         self.assertEqual(difftool._validated_baseline(None), "")
+
+
+
+class TestTheSharedTemporaryIndex(unittest.TestCase):
+    """`temp_index_env` is the one temporary-index setup `presnap.snapshot` and
+    `uniontree.node_base` share (#69 b; moved here from presnap, Q3). Killed by: a
+    temp index created by NAME in the shared temp dir (another local user could
+    pre-create it or its `.lock`), a directory left behind on an exception, or a
+    changed identity format."""
+
+    def test_the_identity_names_the_component(self):
+        self.assertEqual(difftool.git_identity("weave"), {
+            "GIT_AUTHOR_NAME": "atlas-weave",
+            "GIT_AUTHOR_EMAIL": "atlas-weave@localhost",
+            "GIT_COMMITTER_NAME": "atlas-weave",
+            "GIT_COMMITTER_EMAIL": "atlas-weave@localhost",
+        })
+
+    def test_the_index_lives_in_a_private_directory_removed_on_exit(self):
+        ident = difftool.git_identity("t")
+        with difftool.temp_index_env(ident, "atlas-t-", date="@0 +0000") as env:
+            tmpdir = os.path.dirname(env["GIT_INDEX_FILE"])
+            self.assertEqual(os.path.basename(env["GIT_INDEX_FILE"]), "index")
+            self.assertTrue(os.path.basename(tmpdir).startswith("atlas-t-"))
+            self.assertEqual(os.stat(tmpdir).st_mode & 0o777, 0o700)
+            self.assertFalse(os.path.exists(env["GIT_INDEX_FILE"]))  # git creates it
+            self.assertEqual(env["GIT_AUTHOR_NAME"], "atlas-t")
+            self.assertEqual((env["GIT_AUTHOR_DATE"], env["GIT_COMMITTER_DATE"]),
+                             ("@0 +0000", "@0 +0000"))
+            with open(env["GIT_INDEX_FILE"] + ".lock", "w", encoding="utf-8"):
+                pass  # whatever git leaves behind goes with the directory
+        self.assertFalse(os.path.exists(tmpdir))
+
+    def test_the_directory_is_removed_when_the_body_raises(self):
+        with self.assertRaises(RuntimeError):
+            with difftool.temp_index_env(difftool.git_identity("t"), "atlas-t-") as env:
+                tmpdir = os.path.dirname(env["GIT_INDEX_FILE"])
+                raise RuntimeError("boom")
+        self.assertFalse(os.path.exists(tmpdir))
+
+    def test_without_a_date_the_dates_are_inherited_not_fixed(self):
+        with mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": "@5 +0000"}):
+            with difftool.temp_index_env(difftool.git_identity("t"), "atlas-t-") as env:
+                self.assertEqual(env["GIT_AUTHOR_DATE"], "@5 +0000")
+                self.assertEqual(env.get("GIT_COMMITTER_DATE"),
+                                 os.environ.get("GIT_COMMITTER_DATE"))
+
+
+class TestPreBuildPaths(unittest.TestCase):
+    """#69 de Q2: THE acceptance rule for the pre-build path list, beside its producer
+    (``change_paths``), applied by the Step 4+5 out-of-scope fold and by the Step-3.4
+    location check through ``quality.changed_paths_from``."""
+
+    def test_honoured_only_with_the_shape_and_the_stamp(self):
+        self.assertEqual(difftool.pre_build_paths({"baseline": "b", "paths": ["x"]}, "b"), ["x"])
+        self.assertEqual(difftool.pre_build_paths({"baseline": None, "paths": []}, ""), [])
+        for art in (None, {"baseline": "a", "paths": ["x"]}, {"baseline": "b", "paths": "x"}, ["x"],
+                    {"paths": ["x"]}, "x"):
+            with self.subTest(art=art):
+                self.assertIsNone(difftool.pre_build_paths(art, "b"))
+
+    def test_the_location_check_applies_the_same_rule(self):
+        diff = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(quality.changed_paths_from(diff, {"baseline": "b", "paths": ["g.txt"]}, "b"),
+                         {"a.py", "g.txt"})
+        self.assertEqual(quality.changed_paths_from(diff, {"baseline": "a", "paths": ["g.txt"]}, "b"),
+                         {"a.py"})
 
 
 if __name__ == "__main__":

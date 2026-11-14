@@ -523,6 +523,104 @@ class TestPytest(unittest.TestCase):
         )
 
 
+class TestPytestQDurationSuffix(unittest.TestCase):
+    """#66: pytest's ``-q`` tally gains `` (h:mm:ss)`` once a session lasts 60 s.
+
+    pytest formats the timing as ``in 68.10s (0:01:08)`` when the session is a
+    minute or longer (``str(timedelta)``, so hours are NOT zero-padded and grow
+    without bound). Before the fix the ``-q`` marker's ``fullmatch`` ended at
+    ``s``, so every suite slower than a minute lost its only structural marker:
+    an exit-0 run reported ``test_count=0`` and degraded to a RED floor.
+
+    Every expected value below is a literal taken from pytest's own report
+    format, never recomputed from the grammar under test.
+    """
+
+    def _count(self, line):
+        return runsignal.count(line, ("pytest",))
+
+    def test_sub_minute_summary_still_counts(self):
+        # Control: the form that always worked must keep working.
+        self.assertEqual(self._count("35 passed in 59.99s"), (35, True))
+
+    def test_exactly_one_minute_summary_counts(self):
+        self.assertEqual(self._count("35 passed in 60.00s (0:01:00)"), (35, True))
+
+    def test_multi_hour_summary_counts(self):
+        # Hours are `\d+`: one digit here, unpadded, exactly as timedelta prints.
+        self.assertEqual(self._count("35 passed in 3723.45s (1:02:03)"), (35, True))
+
+    def test_double_digit_hours_count(self):
+        self.assertEqual(self._count("35 passed in 36000.00s (10:00:00)"), (35, True))
+
+    def test_suffix_after_progress_line_counts(self):
+        # The shape a real `pytest -q` capture has: progress dots, then the tally.
+        self.assertEqual(
+            self._count(".......\n7 passed in 75.20s (0:01:15)\n"), (7, True)
+        )
+
+    def test_trailing_whitespace_after_suffix_is_tolerated(self):
+        # The marker matches `line.rstrip()`, as for the sub-minute form.
+        self.assertEqual(self._count("35 passed in 68.10s (0:01:08)  \r"), (35, True))
+
+    def test_failed_summary_with_suffix_matches_its_sub_minute_form(self):
+        # A RED run must stay red at any duration: same (passed, collected) as
+        # the identical tally under a minute — the failure is SEEN, not skipped.
+        slow = self._count("1 failed, 34 passed in 68.10s (0:01:08)")
+        self.assertEqual(slow, self._count("1 failed, 34 passed in 8.10s"))
+        self.assertEqual(slow, (34, False))
+
+    def test_no_tests_ran_with_suffix_matches_its_sub_minute_form(self):
+        slow = self._count("no tests ran in 61.00s (0:01:01)")
+        self.assertEqual(slow, self._count("no tests ran in 1.00s"))
+        self.assertEqual(slow, (0, False))
+
+    def test_slow_red_first_invocation_vetoes_later_green_one(self):
+        # Fail-closed across invocations: before the fix the slow FAILED tally
+        # was invisible, so the later green line alone yielded (3, True) — a
+        # fabricated pass on a multi-invocation recipe whose first run failed.
+        self.assertEqual(
+            self._count("1 failed, 3 passed in 61.00s (0:01:01)\n3 passed in 0.10s"),
+            (3, False),
+        )
+
+    def test_suffix_without_timing_is_not_a_marker(self):
+        # Anti-spoofing: the `in <secs>s` timing stays load-bearing; the
+        # duration suffix alone is not pytest's signature.
+        self.assertEqual(self._count("35 passed (0:01:08)"), (0, False))
+
+    def test_text_after_suffix_is_not_a_marker(self):
+        # The suffix is anchored: fullmatch still has to reach the line's end.
+        self.assertEqual(
+            self._count("35 passed in 68.10s (0:01:08) trailing"), (0, False)
+        )
+
+    def test_malformed_suffixes_are_not_markers(self):
+        # Minutes and seconds are exactly two digits; one space, no other
+        # separator; the parenthesised form is required in full.
+        for line in (
+            "35 passed in 68.10s (0:1:08)",
+            "35 passed in 68.10s (0:01:8)",
+            "35 passed in 68.10s (0:01)",
+            "35 passed in 68.10s (:01:08)",
+            "35 passed in 68.10s  (0:01:08)",
+            "35 passed in 68.10s(0:01:08)",
+            "35 passed in 68.10s (0:01:08",
+            "35 passed in 68.10s (0:01:08)(0:01:08)",
+            "35 passed in 68.10s (0:01:08) (0:01:08)",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self._count(line), (0, False))
+
+    def test_day_form_stays_unmatched(self):
+        # timedelta's `1 day, 0:00:00` form is far beyond runcheck's 1500 s
+        # budget, so a capture carrying it cannot come from a run the floor let
+        # finish; it stays unrecognised (fail closed), as documented.
+        self.assertEqual(
+            self._count("35 passed in 86400.00s (1 day, 0:00:00)"), (0, False)
+        )
+
+
 class TestUnittest(unittest.TestCase):
     def test_ok(self):
         self.assertEqual(runsignal.count(UNITTEST_OK, ("unittest",)), (7, True))
@@ -781,6 +879,41 @@ class TestReDoSHardening(unittest.TestCase):
         elapsed = time.perf_counter() - start
         self.assertLess(elapsed, self._BUDGET_S, f"pytest -q direct ReDoS: {elapsed:.3f}s")
         self.assertFalse(result)
+
+    def test_pytest_q_duration_suffix_redos_probes_are_linear(self):
+        # #66 added an optional `` (\d+:\d{2}:\d{2})`` tail. Each probe is a
+        # `_MAX_LINE`-long line that drives the matcher deep into that tail and
+        # then withholds what it needs, forcing a full failure search: a
+        # 8 KB hour field with no `:`, a long tally body whose suffix never
+        # closes, and an over-long timing number before an unclosed suffix.
+        # The tail has no nested repetition and opens on a literal `" ("`, so
+        # each must still resolve in linear time.
+        cap = runsignal._MAX_LINE
+        # Whole `1 a, ` units only: a body cut mid-unit (`... 1 a, 1`) breaks the
+        # tally a few characters in, so the matcher never reaches the suffix the
+        # probe exists to exercise. The positive control below proves it does.
+        unit = "1 a, "
+        body = unit * ((cap - 40) // len(unit))
+        closed = body + "1 a in 61.00s (0:01:01)"
+        self.assertLessEqual(len(closed), cap)
+        self.assertTrue(runsignal._is_pytest_q_summary_line(closed),
+                        "positive control: probe 2's body + a CLOSED suffix must match, "
+                        "or the probe never reaches the suffix")
+        hostiles = (
+            ("1 passed in 60.00s (" + "9" * cap)[:cap],
+            closed[:-1],                              # the same line, suffix unclosed
+            ("1 passed in " + "9" * cap)[: cap - 20] + "s (0:01:0",
+        )
+        for hostile in hostiles:
+            with self.subTest(head=hostile[:24]):
+                # Never longer than count() would ever hand the matcher.
+                self.assertLessEqual(len(hostile), cap)
+                start = time.perf_counter()
+                result = runsignal._is_pytest_q_summary_line(hostile)
+                elapsed = time.perf_counter() - start
+                self.assertLess(elapsed, self._BUDGET_S,
+                                f"pytest -q suffix ReDoS: {elapsed:.3f}s")
+                self.assertFalse(result)
 
 
 class TestUniversalUntrustedBound(unittest.TestCase):

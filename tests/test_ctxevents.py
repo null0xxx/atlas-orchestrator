@@ -33,6 +33,16 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(json.loads(lines[-1]),
                          {"kind": "tool_call", "ts": "T", "payload": {"tool": "Bash", "stage": "CODED"}})
 
+    def test_event_line_is_exactly_what_record_appends(self):
+        line = ctxevents.event_line("error", {"msg": "é"}, ts="T")
+        ctxevents.record(self.run_dir, "error", {"msg": "é"}, ts="T")
+        self.assertEqual((Path(self.run_dir) / "hooks.jsonl").read_text(encoding="utf-8"), line)
+        self.assertEqual(line, '{"kind": "error", "ts": "T", "payload": {"msg": "é"}}\n')
+
+    def test_event_line_refuses_a_non_object_payload(self):
+        with self.assertRaises(TypeError):
+            ctxevents.event_line("error", ["not", "an", "object"])
+
     def test_cli_rejects_non_object_payload(self):
         err = io.StringIO()
         with redirect_stderr(err):

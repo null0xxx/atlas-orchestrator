@@ -201,9 +201,22 @@ def valid_run_id(run_id) -> bool:
     return RunLedger.valid_run_id(run_id)
 
 
+def valid_run_key(key) -> bool:
+    """True iff ``key`` is a run id or a weave node key ``<token>/tasks/<token>`` (#68)."""
+    return RunLedger.valid_run_key(key)
+
+
 def write_artifact_confined(base: str, run_id: str, name: str, data) -> pathlib.Path:
-    """Write ``data`` under the run dir, refusing traversal and symlinked components."""
+    """Write ``data`` under the run dir ``run_id`` (any run key) resolves to, refusing
+    traversal and a symlink at any component from the root run dir down."""
     return RunLedger.write_artifact_confined(base, run_id, name, data)
+
+
+def read_artifact_confined(base: str, run_id: str, name: str):
+    """Read ``name`` under the run dir ``run_id`` resolves to through the same walk the
+    confined writer uses: a symlink at any component, or a final component that is not a
+    regular file, is refused (``ValueError``); ``.json`` is parsed, the rest is text."""
+    return RunLedger.read_artifact_confined(base, run_id, name)
 
 
 def downgrade_final_status(base: str, run_id: str, reason: str, by: str) -> dict:
@@ -247,17 +260,17 @@ def main(argv=None) -> int:
     """CLI: ``run-dir <base> <key>`` prints the directory the key resolves to.
 
     Shell call sites (``git worktree add``, ``test -f``) need the REAL run
-    directory, because a session handle is not itself a directory. Every
-    component of ``key`` must be a valid run-id component; exit 2 otherwise.
+    directory, because a session handle is not itself a directory. ``key`` must be
+    a ``valid_run_key`` (a run id or session handle, or a weave node key
+    ``<session>/tasks/<node>``) -- the one grammar every ledger helper shares (#68);
+    exit 2 otherwise.
     """
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) != 3 or args[0] != "run-dir":
         sys.stderr.write("usage: python3 -m scripts.ctxstore run-dir <base> <key>\n")
         return 2
     _, base, key = args
-    head, rest = RunLedger.split_handle(key)
-    parts = [head] + (rest.split("/") if rest else [])
-    if not all(valid_run_id(p) for p in parts):
+    if not valid_run_key(key):
         sys.stderr.write("ctxstore: unsafe run key: %r\n" % (key,))
         return 2
     sys.stdout.write(run_dir(base, key) + "\n")

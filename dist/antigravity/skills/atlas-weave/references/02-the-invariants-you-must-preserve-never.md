@@ -13,8 +13,9 @@
 >   receipt from a killed turn (see [`atlas-resume`](../atlas-resume/SKILL.md)).
 
 **Task packet** (immutable intent — frozen once, at DECOMPOSED): `{intent, success_criteria[],
-scope_paths[], verify_cmd, test_glob}` (`references/schemas.json`). The frozen `success_criteria`
-are the coverage contract for the whole run.
+scope_paths[], verify_cmd, test_glob, baseline_sha}` (`references/schemas.json`). The frozen
+`success_criteria` are the coverage contract for the whole run; `baseline_sha` is the weave
+baseline, recorded once at DECOMPOSED and read back, never re-derived.
 
 ---
 

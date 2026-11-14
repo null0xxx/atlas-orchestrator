@@ -14,12 +14,29 @@ import hashlib
 import json
 import os
 import pathlib
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts import hostbundle, import_upstream, validate
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+def _clone_has_commit(source: pathlib.Path, commit: str = import_upstream.PINNED_COMMIT) -> bool:
+    """True iff the git clone at ``source`` holds ``commit`` as a commit object (read-only).
+
+    ``git cat-file -e`` only reads the object store: nothing is fetched and nothing in
+    the clone is written. A directory that is not a git repository, a missing git, or a
+    clone fetched without the pinned tag all read as False.
+    """
+    try:
+        proc = subprocess.run(["git", "-C", str(source), "cat-file", "-e", f"{commit}^{{commit}}"],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
 
 
 def _make_synthetic_files() -> dict[str, bytes]:
@@ -287,6 +304,10 @@ class TestVerifyUpstream(unittest.TestCase):
         source = import_upstream.find_default_source_repo()
         if not source:
             self.skipTest("No local mattpocock/skills clone found")
+        if not _clone_has_commit(source):
+            self.skipTest(f"the local mattpocock/skills clone at {source} cannot resolve the "
+                          f"pinned commit {import_upstream.PINNED_COMMIT} (tag "
+                          f"{import_upstream.PINNED_TAG}); fetch that tag into it to run this test")
         files = import_upstream.extract_from_git_repo(
             source, commit=import_upstream.PINNED_COMMIT, tag=import_upstream.PINNED_TAG
         )
@@ -298,6 +319,65 @@ class TestVerifyUpstream(unittest.TestCase):
             import_upstream.extract_from_git_repo(
                 source, commit=import_upstream.PINNED_COMMIT, tag="v1.0.0"
             )
+
+
+class TestLocalCloneGate(unittest.TestCase):
+    """The clone-dependent extraction test skips, with its reason, on a clone that lacks
+    the pin, and runs the extraction on one that has it. Only temporary repositories are
+    used: no real clone is written, and the searched locations are not changed -- the
+    clone is pointed at through ``ATLAS_UPSTREAM_SKILLS_REPO``, the first one searched."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = pathlib.Path(tmp.name, "skills")
+        self.repo.mkdir()
+        env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+               "HOME": tmp.name}
+        git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@t",
+               "-c", "commit.gpgsign=false"]
+        run = dict(check=True, capture_output=True, env=dict(os.environ, **env))
+        subprocess.run([*git, "init", "-q"], **run)
+        (self.repo / "LICENSE").write_text("mit\n", encoding="utf-8")
+        subprocess.run([*git, "add", "LICENSE"], **run)
+        subprocess.run([*git, "commit", "-q", "-m", "not the pin"], **run)
+        self.head = subprocess.run([*git, "rev-parse", "HEAD"], text=True,
+                                   **run).stdout.strip()
+
+    def _extraction_test(self):
+        return TestVerifyUpstream("test_extract_from_git_repo_tag_and_commit")
+
+    def test_the_check_reads_the_object_store_only(self):
+        self.assertTrue(_clone_has_commit(self.repo, self.head))
+        self.assertFalse(_clone_has_commit(self.repo))                  # the pin is absent
+        self.assertFalse(_clone_has_commit(self.repo.parent))           # not a repository
+
+    def test_a_clone_without_the_pin_skips_with_a_reason(self):
+        with mock.patch.dict(os.environ, {"ATLAS_UPSTREAM_SKILLS_REPO": str(self.repo)}):
+            self.assertEqual(import_upstream.find_default_source_repo(), self.repo)
+            with mock.patch.object(import_upstream, "extract_from_git_repo",
+                                   side_effect=AssertionError("extraction ran")):
+                with self.assertRaises(unittest.SkipTest) as ctx:
+                    self._extraction_test().test_extract_from_git_repo_tag_and_commit()
+        reason = str(ctx.exception)
+        self.assertIn("cannot resolve the pinned commit %s" % import_upstream.PINNED_COMMIT, reason)
+        self.assertIn(str(self.repo), reason)
+
+    def test_a_clone_with_the_pin_runs_the_extraction(self):
+        calls = []
+
+        def extract(source, commit, tag):
+            calls.append((source, commit, tag))
+            if tag != import_upstream.PINNED_TAG:
+                raise ValueError("tag mismatch")
+            return {"LICENSE": b"x", **{f"f{i}": b"" for i in range(14)}}
+
+        with mock.patch.dict(os.environ, {"ATLAS_UPSTREAM_SKILLS_REPO": str(self.repo)}), \
+                mock.patch(__name__ + "._clone_has_commit", return_value=True), \
+                mock.patch.object(import_upstream, "extract_from_git_repo", side_effect=extract):
+            self._extraction_test().test_extract_from_git_repo_tag_and_commit()
+        self.assertEqual(calls, [(self.repo, import_upstream.PINNED_COMMIT, import_upstream.PINNED_TAG),
+                                 (self.repo, import_upstream.PINNED_COMMIT, "v1.0.0")])
 
 
 class TestCommittedTree(unittest.TestCase):

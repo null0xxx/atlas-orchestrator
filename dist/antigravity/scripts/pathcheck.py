@@ -27,7 +27,7 @@ _KNOWN_EXTS: set[str] = {
 }
 
 
-def _is_path_claim(token: str) -> bool:
+def is_path_claim(token: str) -> bool:
     """True if ``token`` is a path-like citation (has a slash or a known extension)."""
     if "/" in token:
         return True
@@ -55,7 +55,7 @@ def cross_check(text: str, ctx: dict, root: str) -> list[dict]:
     root_path = pathlib.Path(root)
     defects: list[dict] = []
 
-    candidates = [m for m in dict.fromkeys(_PATH_RE.findall(text)) if _is_path_claim(m)]
+    candidates = [m for m in dict.fromkeys(_PATH_RE.findall(text)) if is_path_claim(m)]
     for i, m in enumerate(candidates):
         if m in known or (root_path / m).exists():
             continue

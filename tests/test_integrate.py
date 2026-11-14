@@ -173,6 +173,19 @@ class ApplyFailuresTests(unittest.TestCase):
         u = {"worktree": None, "applied": [], "failed": [], "combined_diff": ""}
         self.assertEqual(integrate.apply_failures(u), [])
 
+    def test_an_unresolved_baseline_is_one_blocking_apply_defect(self) -> None:
+        # #69 b C2: a weave root with no recorded commit sha (a non-git target) has no
+        # tree to apply the union onto; INTEGRATE folds this instead of stopping.
+        defects = integrate.baseline_unresolved("union", "the root records ''")
+        self.assertEqual(defects, [{
+            "id": "baseline-sha-unresolved", "category": "CORRECTNESS", "severity": "CRITICAL",
+            "location": "union",
+            "fix": "could not resolve the baseline sha; integration is unverifiable: "
+                   "the root records ''"}])
+        self.assertEqual(integrate.baseline_unresolved("/repo")[0]["fix"],
+                         "could not resolve the baseline sha; integration is unverifiable")
+        self.assertEqual(integrate.integration_verdict([[], [], defects])["verdict"], "FAIL")
+
     def test_apply_failures_fold_fails_the_integration_verdict(self) -> None:
         # The whole point: a reject must FAIL integration_verdict, not merely be recorded.
         u = {"worktree": "/wt", "applied": [],

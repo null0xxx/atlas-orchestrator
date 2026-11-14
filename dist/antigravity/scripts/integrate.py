@@ -144,3 +144,29 @@ def integration_verdict(defect_lists) -> dict:
     """
     all_defects = [defect for lst in defect_lists for defect in (lst or [])]
     return verdict.merge([], all_defects)
+
+
+#: The id the dogfood driver and the atlas-weave INTEGRATE step give a union that has
+#: no baseline to apply onto.
+BASELINE_UNRESOLVED_ID = "baseline-sha-unresolved"
+
+
+def baseline_unresolved(location: str, reason: str = "") -> list[dict]:
+    """The ONE CRITICAL blocker for a union with no baseline sha to apply onto (pure).
+
+    A weave root that records no commit sha — a target that is not a git repository,
+    where DECOMPOSED records ``""``, or a root started before it recorded one — has no
+    tree to build the union on, so no node change can land and the combined suite cannot
+    run. That is folded here as a blocking apply defect, in the same slot as
+    :func:`apply_failures`, so INTEGRATE still reaches AGGREGATE and OUTPUT records a
+    ``final_status`` instead of the run stopping before it (#69 b C2). ``reason`` (the
+    ``uniontree.weave_baseline`` refusal) is appended to the fix when given.
+    """
+    fix = "could not resolve the baseline sha; integration is unverifiable"
+    return [{
+        "id": BASELINE_UNRESOLVED_ID,
+        "category": "CORRECTNESS",
+        "severity": "CRITICAL",
+        "location": str(location),
+        "fix": f"{fix}: {reason}" if reason else fix,
+    }]

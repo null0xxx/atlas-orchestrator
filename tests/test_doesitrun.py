@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import sys
 import tempfile
 import textwrap
@@ -162,6 +163,101 @@ class TestEveryStep2aCallsTheOneHelper(unittest.TestCase):
                 for body in _heredoc_bodies((_ROOT / rel).read_text(encoding="utf-8")):
                     self.assertNotIn("runcheck.run(", body)
                     self.assertNotIn("redgreen.execute_differential_pipeline(", body)
+
+
+def _limit_phrases() -> tuple[str, ...]:
+    """The two limits as the docs must state them, derived from the constants."""
+    return ("%d MB resident-memory cap" % doesitrun.MEM_LIMIT_MB,
+            "%d s wall-clock budget" % doesitrun.TIMEOUT_S)
+
+
+class TestLimitsAreStatedWhereTheyAreNeeded(unittest.TestCase):
+    """#67: the coder self-verified uncapped because no doc it reads named the limits.
+
+    Every number below is derived from ``doesitrun.MEM_LIMIT_MB`` / ``TIMEOUT_S``, so a
+    changed constant fails here until the prose follows it.
+    """
+
+    # The committed coder role on every host (Antigravity's is the bundle copy).
+    CODER_COPIES = (
+        "agents/elite-coder.md",
+        "runtimes/codex/roles/elite-coder.md",
+        "runtimes/opencode/agent/elite-coder.md",
+        "dist/antigravity/agents/elite-coder.md",
+    )
+
+    def _assert_coder_text(self, text: str) -> None:
+        for phrase in _limit_phrases():
+            self.assertIn(phrase, text)
+        # The capped self-check, in both self-protecting forms, with the same numbers.
+        self.assertIn("python3 -I \"$ATLAS_PLUGIN_ROOT/scripts/runcheck.py\" --cmd '<verify_cmd>'", text)
+        self.assertIn("python3 -P -m scripts.runcheck --cmd '<verify_cmd>'", text)
+        self._assert_only_self_protecting_forms(text)
+        self.assertIn("timeout %d systemd-run --user --scope --quiet -p MemoryMax=%dM "
+                      "-p MemorySwapMax=0 -- sh -c '<verify_cmd>'"
+                      % (doesitrun.TIMEOUT_S, doesitrun.MEM_LIMIT_MB), text)
+
+    #: #67 S1: the only forms of the coder's capped self-check that a target shipping its
+    #: own ``scripts/`` package cannot replace -- ``-P`` keeps the cwd off ``sys.path``,
+    #: ``-I`` runs the plugin's file by path with the environment ignored.
+    SELF_PROTECTING = ("python3 -P -m scripts.runcheck ",
+                       "python3 -I \"$ATLAS_PLUGIN_ROOT/scripts/runcheck.py\" ")
+
+    def _assert_only_self_protecting_forms(self, text: str) -> None:
+        commands = re.findall(r"`([^`]*python3[^`]*runcheck[^`]*)`", text)
+        self.assertEqual(len(commands), 2, commands)
+        for cmd in commands:
+            self.assertTrue(cmd.startswith(self.SELF_PROTECTING), "unprotected form: %s" % cmd)
+
+    def test_an_unprotected_form_is_caught(self):
+        with self.assertRaises(AssertionError):
+            self._assert_only_self_protecting_forms(
+                "`python3 -P -m scripts.runcheck --cmd 'x'` or "
+                "`python3 -m scripts.runcheck --cmd 'x'`")
+
+    def test_every_committed_coder_role_states_both_limits(self):
+        for rel in self.CODER_COPIES:
+            with self.subTest(copy=rel):
+                self._assert_coder_text((_ROOT / rel).read_text(encoding="utf-8"))
+
+    def test_every_host_render_of_the_coder_role_states_both_limits(self):
+        # From the template, through each host's own profile — not the committed
+        # files — so a host added later is covered without editing this list.
+        from scripts import hostbundle
+        hosts = hostbundle._all_hosts(_ROOT)
+        self.assertLessEqual({"claude", "codex", "opencode", "antigravity"}, set(hosts))
+        for host in hosts:
+            with self.subTest(host=host):
+                files = hostbundle.build(
+                    _ROOT, hostbundle.load_profile(hostbundle.default_profile_path(host)))
+                coder = [rel for rel in files if rel.endswith("elite-coder.md")]
+                self.assertEqual(len(coder), 1, coder)
+                self._assert_coder_text(files[coder[0]].decode("utf-8"))
+
+    def test_skill_timeout_section_documents_both_limits_and_the_cap_kill(self):
+        text = (_ROOT / "skills" / "atlas" / "SKILL.md").read_text(encoding="utf-8")
+        start = text.index("## Timeout handling")
+        section = text[start:text.index("\n## ", start + 1)]
+        for phrase in _limit_phrases():
+            self.assertIn(phrase, section)
+        self.assertIn("MemoryMax=%dM" % doesitrun.MEM_LIMIT_MB, section)
+        for needle in ('cap_exceeded: "memory"', "`-15`", "EMPTY", '"oom_kill"',
+                       '"heuristic"', "PROBABLY", "**not by retrying**",
+                       "`timed_out: true`", "`returncode: 124`",
+                       "python3 -m scripts.runcheck --cmd"):
+            self.assertIn(needle, section)
+
+    def test_every_host_render_of_the_skill_documents_the_limits(self):
+        from scripts import hostbundle
+        for host in hostbundle._all_hosts(_ROOT):
+            with self.subTest(host=host):
+                files = hostbundle.build(
+                    _ROOT, hostbundle.load_profile(hostbundle.default_profile_path(host)))
+                atlas = b"".join(body for rel, body in files.items()
+                                 if "/atlas/" in rel and rel.endswith(".md")).decode("utf-8")
+                for phrase in _limit_phrases():
+                    self.assertIn(phrase, atlas)
+                self.assertIn('cap_exceeded: "memory"', atlas)
 
 
 if __name__ == "__main__":

@@ -354,6 +354,54 @@ class TestWeaveRootStop(_Run):
         ctxstore.advance(self.base, "s", "DECOMPOSED")
 
 
+class TestWeaveNodeGate(_Run):
+    """#69 (c): the root's gate does not cover its nodes — each headless node run
+    must pass the gate under its own key before its TRIAGED."""
+
+    def _check(self, key, ambiguities, name):
+        amb = pathlib.Path(self._tmp.name) / name
+        amb.write_text(json.dumps(ambiguities))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return headless_gate.main(["check", self.base, key, str(amb)])
+
+    def setUp(self):
+        super().setUp()
+        headless = dict(_packet(), invocation_form="headless")
+        self.root = ctxstore.start_run(self.base, "w", headless, machine="weave")
+        self.assertEqual(self._check("w", [], "root-amb.json"), 0)
+        ctxstore.advance(self.base, "w", "DECOMPOSED")
+        self.child = "w/tasks/n1"
+        ctxstore.start_run(self.base, self.child, headless)
+
+    def test_a_headless_node_cannot_freeze_on_its_roots_gate(self):
+        root_stamp = pathlib.Path(self.base) / self.root / "headless_gate.json"
+        self.assertEqual(json.loads(root_stamp.read_text())["decision"], "proceed")
+        with self.assertRaisesRegex(ValueError, "never ran the headless gate"):
+            ctxstore.advance(self.base, self.child, "TRIAGED")
+        self.assertNotEqual(ctxstore.get_state(self.base, self.child)["current_state"], "TRIAGED")
+
+    def test_the_node_freezes_after_its_own_gate_proceeds(self):
+        self.assertEqual(self._check(self.child, [], "w-n1-ambiguities.json"), 0)
+        child_dir = pathlib.Path(ctxstore.run_dir(self.base, self.child))
+        self.assertEqual(child_dir, pathlib.Path(self.base) / self.root / "tasks" / "n1")
+        self.assertEqual(json.loads((child_dir / "headless_gate.json").read_text())["decision"],
+                         "proceed")
+        ctxstore.advance(self.base, self.child, "TRIAGED")
+        self.assertEqual(ctxstore.get_state(self.base, self.child)["current_state"], "TRIAGED")
+
+    def test_a_node_gate_that_stops_keeps_the_node_frozen_out(self):
+        self.assertEqual(self._check(self.child, [{"id": "q1", "category": "scope",
+                                                   "question": "which file?",
+                                                   "recommendation": "numbers.py"}],
+                                     "w-n1-ambiguities.json"), 3)
+        st = ctxstore.get_state(self.base, self.child)
+        self.assertEqual(st["clarify_status"], "awaiting_input")
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, self.child, "TRIAGED")
+        self.assertNotEqual(ctxstore.get_state(self.base, "w").get("clarify_status"),
+                            "awaiting_input")  # the stop is the node's, not the root's
+
+
 class TestCli(_Run):
     def _main(self, argv, stdin=None):
         out, err = io.StringIO(), io.StringIO()
@@ -516,6 +564,54 @@ class TestSkillsWireTheGate(unittest.TestCase):
             self.assertLess(section.index("ctxstore.start_run("), gate, rel)
             self.assertLess(gate, section.index("planner", section.index("scripts.headless_gate check")), rel)
             self.assertIn("ambiguities.json", section[gate - 600:gate + 600], rel)
+
+    def test_weave_runs_the_gate_for_every_headless_node_under_its_own_key(self):
+        # #69 (c): the ledger refuses a headless node's TRIAGED until the gate ran for
+        # "<session>/tasks/<node_id>", so the node-run step must say so on every host. The
+        # node's ambiguities file lives in the node's own run directory: a predictable path
+        # in world-writable /tmp would let another local user plant "[]" (or a symlink to
+        # it) and bypass the node's headless stop.
+        claude_like = (
+            'python3 -m scripts.ctxstore run-dir .atlas "${SESSION}/tasks/<node_id>"',
+            'python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" '
+            '"<node-run-dir>/ambiguities.json"',
+        )
+        wanted = {
+            "skills/atlas-weave/SKILL.md": claude_like,
+            "runtimes/opencode/skill/atlas-weave/SKILL.md": claude_like,
+            "runtimes/codex/skill/atlas-weave/SKILL.md": (
+                'core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.ctxstore run-dir .atlas '
+                '"<run-id>/tasks/<node_id>"',
+                'core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.headless_gate check .atlas '
+                '"<run-id>/tasks/<node_id>" "<node-run-dir>/ambiguities.json"',
+            ),
+        }
+        for rel, (run_dir, cmd) in wanted.items():
+            with self.subTest(skill=rel):
+                text = (_ROOT / rel).read_text(encoding="utf-8")
+                step4 = text[text.index("4. **Spawn the node runs"):text.index("5. **Collect thin receipts")]
+                self.assertIn(cmd, step4)
+                self.assertLess(step4.index("ctxstore.start_run"), step4.index(run_dir))
+                self.assertLess(step4.index(run_dir), step4.index(cmd))
+                self.assertIn("`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`", step4)
+                self.assertNotIn("/tmp/", step4)
+                self.assertIn("before its TRIAGED", step4)
+                after = " ".join(step4[step4.index(cmd):].split())
+                self.assertIn("Exit 3: that node stops awaiting input", after)
+                self.assertIn("dispatch none of its subagents", after)
+                # ONE rule on a node's exit 3, matching scripts/scheduler.py: a non-"ok"
+                # receipt fails the job, its dependents are never ready, independent nodes
+                # keep running, and the weave ends UNVERIFIED — never "or end the weave".
+                self.assertIn("The weave does not end here", after)
+                self.assertIn('never `"ok"`, so `apply_receipt` marks its job FAILED', after)
+                self.assertIn("a node that depends on it is never ready and is never dispatched", after)
+                self.assertIn("the SCHEDULE loop continues with the remaining independent nodes", after)
+                self.assertIn("The weave's final status is UNVERIFIED", after)
+                self.assertIn("OUTPUT lists the node's questions", after)
+                self.assertNotIn("END the weave", after)
+                # The node's file is cited only by its full run-artifact placeholder: a bare
+                # backticked file name is not a path under the repo root.
+                self.assertNotRegex(step4, r"[`]ambiguities\.json")
 
     def test_resume_activates_before_folding_answers(self):
         for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",

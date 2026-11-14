@@ -94,18 +94,125 @@ def script_defects_from(evidence: dict) -> list[dict]:
     return out
 
 
+# The coder-facing ``fix`` texts of the ``runcheck`` defect. All are CONSTANT
+# templates: the fix reaches the coder as a TRUSTED instruction, so
+# ``synth_runcheck`` picks among them from the rc dict's own result fields alone —
+# never from ``verify_cmd`` and never from ``stdout_tail``/``stderr_tail``, which are
+# the target's bytes (pinned by tests/test_floorsynth.py, benign vs hostile input).
+# The only value ever formatted in is a limit (MB or seconds), and only after
+# ``_positive_int`` has proved it a plain positive ``int``.
+_RUNCHECK_FIX = "make build+tests green: exit 0, test_count>0, new/changed tests collected"
+# #67: the kernel confirmed the scope's own limit was reached and a process OOM-killed.
+_RUNCHECK_FIX_CAP_MEMORY = (
+    "verify_cmd exceeded %s: the kernel OOM-killed part of its process tree, so "
+    "the run ended with no usable test result. Reduce the suite's peak memory "
+    "(fewer parallel workers, smaller fixtures or data) until it fits under the "
+    "cap; re-running it unchanged will be killed again. Then " + _RUNCHECK_FIX
+)
+# #67: the run was killed while the cap was active, but the kernel did not confirm
+# the cap's own limit (an OOM kill the scope's limit did not cause, systemd's
+# Result=oom-kill alone, or a signal death with no output and the counter
+# unreadable). A host-wide OOM kill or an external SIGTERM looks the same, so the
+# text says "probably" and keeps the ordinary instruction.
+_RUNCHECK_FIX_CAP_MEMORY_PROBABLE = (
+    "verify_cmd was probably killed by %s: it was killed while the cap was active, "
+    "but the kernel did not confirm that the cap itself was reached (a host-wide "
+    "out-of-memory kill or an external signal looks the same). If the suite is "
+    "memory-heavy, reduce its peak memory (fewer parallel workers, smaller fixtures "
+    "or data). Then " + _RUNCHECK_FIX
+)
+# #67: the harness killed the process tree at the wall-clock budget.
+_RUNCHECK_FIX_TIMEOUT = (
+    "verify_cmd exceeded %s and its process tree was killed. Make the suite "
+    "finish well inside the budget (narrow what it runs, remove hangs and sleeps, "
+    "speed up slow fixtures). Then " + _RUNCHECK_FIX
+)
+# The phrases formatted into the three templates above: the limit from the rc
+# dict when ``_positive_int`` accepts it, else the generic phrase.
+_MEM_CAP_PHRASE = "the %d MB resident-memory cap"
+_MEM_CAP_PHRASE_GENERIC = "the resident-memory cap"
+_TIMEOUT_PHRASE = "the %d s wall-clock budget"
+_TIMEOUT_PHRASE_GENERIC = "the wall-clock budget"
+# #66: a run that EXITED 0 yet counted no passing test (test_count=0) is a
+# different problem from a failing build. ``runsignal.count`` counts PASSED tests
+# only, so this shape covers two cases the rc dict cannot tell apart: output that
+# held no test summary the run recognizer could read, and a summary that was read
+# but counted no passes (failures or "no tests ran" behind a masked exit, e.g.
+# ``pytest -q || true``). The text names both, and rules out the one shortcut a
+# coder might take, which would be a fabricated pass.
+_RUNCHECK_FIX_EXIT0_NO_PASS_COUNTED = (
+    "verify_cmd exited 0 but no passing test was counted (test_count=0): either "
+    "its output held no test summary the run recognizer could read, or the "
+    "summary it printed counted no passes (failures, no tests ran, or a masked "
+    "exit), so fix any failing tests and run the suite through a recognised "
+    "runner with its standard summary output, making sure the new/changed tests "
+    "are collected; do not echo or fake a summary line"
+)
+
+
+def _positive_int(value: object) -> int | None:
+    """``value`` iff it is a plain ``int`` (never a ``bool``) above zero, else ``None``."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _limit_phrase(value: object, phrase: str, generic: str) -> str:
+    """``phrase`` with ``value`` formatted in, or ``generic`` when it is not a valid limit."""
+    limit = _positive_int(value)
+    return generic if limit is None else phrase % limit
+
+
+def _runcheck_fix(rc: dict) -> str:
+    """Choose the ``fix`` text of a non-green ``rc`` from its result fields only.
+
+    In order: a memory-cap kill (``cap_exceeded == proccap.CAP_MEMORY``; CONFIRMED
+    only when ``cap_evidence == proccap.CAP_EVIDENCE_OOM_KILL``, every other
+    evidence value reads "probably" — the vocabulary is proccap's, so a changed
+    value there cannot silently drop this text to a weaker one), a
+    wall-clock kill (``timed_out is True``), the #66 exit-0 shape (``ok``,
+    ``returncode == 0``, no passing test counted), else the original text. ``ok``
+    alone already excludes a timeout (runcheck defines it as returncode 0 and not
+    timed out); the ``returncode == 0`` clause is a deliberate guard for an rc dict
+    that carries ``ok`` but lacks ``returncode``, which keeps the original text.
+    """
+    from scripts import proccap
+
+    if rc.get("cap_exceeded") == proccap.CAP_MEMORY:
+        cap = _limit_phrase(rc.get("mem_limit_mb"), _MEM_CAP_PHRASE, _MEM_CAP_PHRASE_GENERIC)
+        if rc.get("cap_evidence") == proccap.CAP_EVIDENCE_OOM_KILL:
+            return _RUNCHECK_FIX_CAP_MEMORY % cap
+        return _RUNCHECK_FIX_CAP_MEMORY_PROBABLE % cap
+    if rc.get("timed_out") is True:
+        return _RUNCHECK_FIX_TIMEOUT % _limit_phrase(
+            rc.get("timeout_s"), _TIMEOUT_PHRASE, _TIMEOUT_PHRASE_GENERIC)
+    exit0_no_pass_counted = (bool(rc.get("ok")) and rc.get("returncode") == 0
+                             and not rc.get("test_count"))
+    if exit0_no_pass_counted:
+        return _RUNCHECK_FIX_EXIT0_NO_PASS_COUNTED
+    return _RUNCHECK_FIX
+
+
 def synth_runcheck(rc: dict, verify_cmd: str = "") -> list[dict]:
-    """Mirror ``gate``'s runcheck condition as a blocking defect (SKILL Step 4+5)."""
+    """Mirror ``gate``'s runcheck condition as a blocking defect (SKILL Step 4+5).
+
+    Whether a defect is produced is decided by ``runcheck.green`` alone; the rc
+    fields only choose WHICH constant ``fix`` text explains it (``_runcheck_fix``),
+    so the cap-kill and timeout texts of #67 change no result's colour and no
+    defect's id, category, severity or location. ``verify_cmd`` reaches only the
+    ``location``, never the ``fix``.
+    """
     from scripts import runcheck
 
-    if runcheck.green(rc or {}):
+    rc = rc or {}
+    if runcheck.green(rc):
         return []
     return [{
         "id": "runcheck",
         "category": "DOES-IT-RUN",
         "severity": "CRITICAL",
         "location": "verify_cmd (%s)" % (verify_cmd or ""),
-        "fix": "make build+tests green: exit 0, test_count>0, new/changed tests collected",
+        "fix": _runcheck_fix(rc),
     }]
 
 

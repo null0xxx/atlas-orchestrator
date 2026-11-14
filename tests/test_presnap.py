@@ -158,6 +158,25 @@ class TestItNeverTouchesTheTreeItIsMeasuring(_Repo):
         self.assertNotIn(".atlas/", listing)
 
 
+class TestTheSnapshotIdentity(unittest.TestCase):
+    """The snapshot commits keep their exact identity after `git_identity` and
+    `temp_index_env` moved to `difftool` (#69 b Q3): the checkpoints' snapshot shas
+    depend on those exact strings."""
+
+    def test_presnap_keeps_its_exact_identity(self):
+        self.assertEqual(presnap._SNAPSHOT_IDENTITY, {
+            "GIT_AUTHOR_NAME": "atlas-presnap",
+            "GIT_AUTHOR_EMAIL": "atlas-presnap@localhost",
+            "GIT_COMMITTER_NAME": "atlas-presnap",
+            "GIT_COMMITTER_EMAIL": "atlas-presnap@localhost",
+        })
+
+    def test_presnap_builds_on_the_shared_difftool_helpers(self):
+        from scripts import difftool
+        self.assertIs(presnap.temp_index_env, difftool.temp_index_env)
+        self.assertIs(presnap.git_identity, difftool.git_identity)
+
+
 class TestEveryFailureDegradesToTodaysBehaviour(_Repo):
     """`None` means "this module produced no evidence; use the existing difftool
     path". It must never be confused with `[]`, which means "the coder changed

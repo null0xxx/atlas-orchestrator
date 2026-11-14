@@ -115,6 +115,18 @@
       "import json,sys; from scripts import contextgraph; g=contextgraph.project('.atlas','$ATLAS_SESSION_ID'); sys.stdout.write('[!] tool-use completeness: PARTIAL - dispatched stage(s) with no recorded tool_call marker: '+', '.join(g['partial_stages'])) if g.get('used_tools')=='PARTIAL' else None" \
       2>/dev/null || true    # empty/unreadable graph -> no line; the summary still ships
     ```
+  - **Low-effort critic reviews (informational, NEVER a gate, #69).** List the critic dispatches
+    whose recorded duration, or stated tokens against the measured packet size, fall below the
+    named thresholds in `scripts/dispatchlog.py` (a record carries the duration and tokens only
+    when the host stated them):
+    ```
+    python3 -m scripts.dispatchlog low-effort .atlas "$ATLAS_SESSION_ID" 2>/dev/null || true
+    ```
+    When it prints `LOW_EFFORT_CRITIC` lines, add ONE informational line to the summary naming
+    each flagged critic by role, assigned id and its numbers — the only tokens the command prints,
+    each validated — and add nothing when it prints nothing. It reads only the run's dispatch
+    records: it never feeds `verdict.merge`, `verdict.gate` or a floor synthesizer, never changes
+    the status, and never triggers a REFINE.
   - **Predicate coverage (informational, NEVER a gate).** Add ONE line to the summary, AFTER
     `status` is computed above, printed verbatim on every run as a **fixed literal**:
     `predicate coverage: not measured for this run — the deterministic floor's blocking predicates

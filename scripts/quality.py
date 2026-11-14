@@ -23,11 +23,26 @@ Two responsibilities, both purely mechanical (no model judgment):
   adds a SECURITY emitter here must update ``references/rubric.md``'s Lens 3
   section in the same change — ``tests/test_doc_fictions.py`` pins the pair.
 
-Both return ``list[dict]`` defects in the ``{id, category, severity, location,
-fix}`` shape used across the backbone, so the orchestrator merges them into
-``critic.defects`` identically.
+The two defect producers above both return ``list[dict]`` defects in the ``{id,
+category, severity, location, fix}`` shape used across the backbone, so the
+orchestrator merges them into ``critic.defects`` identically.
+
+Beside those two defect producers the module holds one guard, also purely mechanical,
+over the RAW critic before persistence: ``critic_location_errors`` (#69 e1) -- a
+critic may only locate a defect in a file this run changed. Shape validation alone let
+a critic cite a file the change never touched (a fabricated location) and merge as a
+clean lens. The Step-3.4 persist block calls it with ``changed_path_set`` -- the paths
+of the captured ``diff.patch`` the critic was shown, plus the pre-build path list when
+its baseline stamp matches (``difftool.pre_build_paths``, the one acceptance rule the
+Step 4+5 fold applies to the same artifact) -- and rejects a failing critic on the same
+``CRITIC_SCHEMA_ERRORS`` path as a schema error. It returns violation strings, not
+defects, each naming only the rejected path (never the allowed set), and is never
+applied to the defects the orchestrator synthesizes: those are added after Step 3.4
+and never pass through it.
 """
 from __future__ import annotations
+
+import os
 
 # Canonical rubric vocabulary — the 6 lenses, severity ladder, blocking subset
 # and critic-schema key sets (references/rubric.md). Single-sourced in
@@ -41,6 +56,10 @@ from scripts.rubric import (
     DIMENSIONS as _DIMENSIONS,
     SEVERITIES as _SEVERITIES,
 )
+# The one path-claim rule (a "/" or a known extension), shared with the harness pathcheck.
+from scripts.pathcheck import is_path_claim
+# The pre-build path list's one acceptance rule, beside the producer of the list.
+from scripts.difftool import pre_build_paths
 
 # Heuristic defects are gameable both ways (V6), so they are capped here and can
 # never flip the gate on their own.
@@ -170,6 +189,208 @@ def enforce_critic_schema(
     if stray:
         errs.append(f"unexpected top-level keys (not in critic schema): {sorted(stray)}")
 
+    return errs
+
+
+#: Characters stripped from either end of a location token before it is judged.
+_LEAD_PUNCT = "`'\"([{<*"
+_TRAIL_PUNCT = "`'\")]}>,;:.*"
+#: The prefixes git puts on a diff header path (the old and the new side), dropped only
+#: when what remains is a changed path.
+_GIT_PREFIXES = ("a/", "b/")
+#: Longest location excerpt quoted back in an error line.
+_EXCERPT = 80
+#: How ``reqcoverage`` locates its floor defects: ``success_criteria[<i>]`` (#69 de C1).
+_CRITERION_REF = "success_criteria["
+#: Where a location token may end before its line or its next file (``x.py(42)``, ``a.py,b.py``).
+_TOKEN_CUTS = ":#(,"
+
+
+def changed_paths_from(diff, full_paths_artifact, baseline: str) -> set[str] | None:
+    """The run's changed-path set (pure): ``None`` when it cannot be established.
+
+    Every path a header of the captured ``diff`` names (``integrate.touched_files``: the
+    ``+++``/``---`` headers outside hunks and rename/copy endpoints, ``a/``/``b/`` and
+    ``/dev/null`` dropped), plus the string entries of the pre-build path list when
+    ``difftool.pre_build_paths`` -- the one acceptance rule, beside the producer of the
+    list -- honours it. A ``diff`` that is not a string, or a set that comes out empty,
+    is None: the location check is then skipped, never run against an empty set that
+    would reject every defect.
+    """
+    from scripts.integrate import touched_files   # deferred: integrate imports verdict
+    if not isinstance(diff, str):
+        return None
+    paths = {_norm_path(p) for p in touched_files(diff)}
+    pre = pre_build_paths(full_paths_artifact, baseline)
+    paths.update(_norm_path(p) for p in pre or () if isinstance(p, str))
+    paths.discard("")
+    return paths or None
+
+
+def changed_path_set(base: str, run: str) -> set[str] | None:
+    """The changed-path set of run ``run`` under ``base`` (the I/O hand of :func:`changed_paths_from`).
+
+    Reads the captured ``diff.patch``, then the pre-build path list and the run's
+    ``baseline_sha`` through ``ctxstore``. An unreadable diff is None (skip the check);
+    an absent or unreadable list or state only drops the pre-build list, whose stamp then
+    cannot be checked. Never raises on unreadable input.
+    """
+    from scripts import ctxstore
+    try:
+        diff = ctxstore.read_artifact(base, run, "diff.patch")
+    except (OSError, ValueError):
+        return None
+    try:
+        baseline = (ctxstore.get_state(base, run).get("baseline_sha") or "").strip()
+        pre = ctxstore.read_artifact(base, run, "full_paths.json")
+    except (OSError, ValueError, AttributeError):
+        baseline, pre = "", None
+    return changed_paths_from(diff, pre, baseline)
+
+
+def _norm_path(path: str) -> str:
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def _relative(text: str, root: str | None) -> str:
+    """``text`` with its leading punctuation stripped, made relative to ``root``, ``./`` dropped."""
+    text = text.lstrip(_LEAD_PUNCT)
+    if root and text.startswith(root + "/"):
+        text = text[len(root) + 1:]
+    return _norm_path(text)
+
+
+def _opens_with_changed(location: str, changed: set[str], root: str | None) -> bool:
+    """Whether ``location`` OPENS with a changed path, read before any tokenising (pure).
+
+    The normalised start of the location (:func:`_relative`, also with a git ``a/``/``b/``
+    prefix dropped) must be a changed path followed by the end, ``:``, ``#``, ``(``, ``,``
+    or whitespace, optionally after a closing backtick, quote or bracket -- so a path
+    holding a space (``src/run tool.py:30``), a call-style line (``x.py(42)``) and a file
+    list (``a.py,b.py``) reach their file, while ``Makefile.bak`` is not ``Makefile``.
+    """
+    head = _relative(location.lstrip(), root)
+    heads = [head] + [head[2:] for pre in _GIT_PREFIXES if head.startswith(pre)]
+    for h in heads:
+        for path in changed:
+            if not (path and h.startswith(path)):
+                continue
+            rest = h[len(path):]
+            after = rest.lstrip(_TRAIL_PUNCT)
+            stripped = rest[:len(rest) - len(after)]   # the trailing punctuation run
+            # The path ends where the location's token does when nothing follows, when
+            # whitespace follows, or when a `_TOKEN_CUTS` character follows or sits in the
+            # stripped punctuation -- an anchor `#` or a call-style `(line)` follows the
+            # path, while `Makefile:42` puts the `:` before the line number and
+            # `a.py,b.py` names a second file -- so a mere suffix (`Makefile.bak`, `x.pyc`)
+            # never reads as the changed path.
+            if (not after or after[0].isspace() or after[0] in _TOKEN_CUTS
+                    or any(c in stripped for c in _TOKEN_CUTS)):
+                return True
+    return False
+
+
+def _location_forms(raw: str, root: str | None) -> list[str]:
+    """The forms one location token may name a file by, most specific first (pure).
+
+    Surrounding backticks, quotes, brackets and trailing punctuation are stripped, an
+    absolute path under ``root`` is made relative, and a leading ``./`` is dropped; then
+    the token is offered cut at the first of ``:``, ``#``, ``(`` and ``,``, at its first
+    ``:`` and ``#`` together, at each of those alone, and whole -- so ``Makefile:42``,
+    ``x.py:42,57``, ``x.py:L42``, ``x.py:func``, ``tests/test_x.py::TestA::test_b``,
+    ``x.py#L4``, ``x.py(42)`` and ``a.py,b.py`` all reach their file.
+    """
+    token = _relative(raw.rstrip(_TRAIL_PUNCT), root)
+    colon, hash_ = token.split(":", 1)[0], token.split("#", 1)[0]
+    first = token
+    for cut in _TOKEN_CUTS:   # the prefix before the earliest of them
+        first = first.split(cut, 1)[0]
+    forms = [f.rstrip(_TRAIL_PUNCT) for f in (first, colon.split("#", 1)[0], colon, hash_, token)]
+    return [f for i, f in enumerate(forms) if f and f not in forms[:i]]
+
+
+def _location_error(location: str, changed: set[str], root: str | None) -> tuple[str, str] | None:
+    """``None`` when ``location`` names a changed file, else ``(kind, path)`` (pure).
+
+    A location that opens with a changed path (:func:`_opens_with_changed`) is accepted
+    first. Otherwise the tokens are judged in order: the first one that is, in any of its
+    :func:`_location_forms` -- or in one with a git ``a/``/``b/`` prefix dropped -- a
+    changed path accepts the location; the first one that is instead path-like
+    (``pathcheck``'s rule) rejects it, naming its most specific path-like form, as
+    ``"outside"`` or -- when that form has no ``/`` -- as ``"bare"`` (a basename is not a
+    repo-relative path). A location with neither is ``("none", "")``.
+    """
+    if _opens_with_changed(location, changed, root):
+        return None
+    for raw in location.split():
+        forms = _location_forms(raw, root)
+        if any(f in changed or (f[:2] in _GIT_PREFIXES and f[2:] in changed) for f in forms):
+            return None
+        claimed = next((f for f in forms if is_path_claim(f)), None)
+        if claimed is not None:
+            return ("outside" if "/" in claimed else "bare"), claimed
+    return "none", ""
+
+
+def critic_location_errors(critic, changed_paths, review_root: str | None = None) -> list[str]:
+    """Defects whose ``location`` names no path this run changed; ``[]`` means clean (pure).
+
+    A location must OPEN with the file it concerns: its tokens are judged in order and
+    the first one that names a changed path (exactly, after the normalisation of
+    :func:`_location_forms`, which also makes an absolute path under the absolute
+    ``review_root`` relative) accepts it -- so an extension-less or unknown-extension
+    changed file such as ``Makefile`` or ``App.vue`` is accepted on its own name. The
+    first token that is instead path-like (a ``/`` or a known extension) rejects the
+    defect as located outside the change; a location with neither names no file path and
+    is rejected too. ``changed_paths is None`` means the set could not be established:
+    the check is skipped and ``[]`` returned (fail-open to the shape-only check). Errors
+    name the defect id and the rejected path only -- never the allowed set. Never
+    raises: a malformed critic or defect is ``enforce_critic_schema``'s to report, and is
+    skipped here.
+    """
+    if changed_paths is None or not isinstance(critic, dict):
+        return []
+    defects = critic.get("defects")
+    if not isinstance(defects, list):
+        return []
+    changed = {_norm_path(p) for p in changed_paths if isinstance(p, str)}
+    root = os.path.normpath(review_root) if isinstance(review_root, str) and os.path.isabs(review_root) \
+        else None
+    errs: list[str] = []
+    for i, df in enumerate(defects):
+        if not isinstance(df, dict):
+            continue
+        did = df.get("id") if isinstance(df.get("id"), str) else "?"
+        loc = df.get("location")
+        found = _location_error(loc, changed, root) if isinstance(loc, str) else ("none", "")
+        if found is None:
+            continue
+        kind, path = found
+        if kind == "none" and isinstance(loc, str) and _CRITERION_REF in loc:
+            errs.append(
+                f"defects[{i}].location: defect {did[:_EXCERPT]!r} names a success criterion, "
+                f"not a file (got {str(loc)[:_EXCERPT]!r}); a requirements-coverage or "
+                f"missing-behaviour defect opens with the repo-relative path of the changed "
+                f"file where that criterion belongs, e.g. "
+                f"'src/mod.py (success_criteria[2] not implemented)'")
+        elif kind == "none":
+            errs.append(
+                f"defects[{i}].location: defect {did[:_EXCERPT]!r} names no file path "
+                f"(got {str(loc)[:_EXCERPT]!r}); open the location with the repo-relative "
+                f"path of the changed file it concerns, e.g. 'src/mod.py:42'")
+        elif kind == "bare":
+            errs.append(
+                f"defects[{i}].location: defect {did[:_EXCERPT]!r} is located in "
+                f"{path[:_EXCERPT]!r}, which is not the repo-relative path of a file this run "
+                f"changed; open the location with the repo-relative path of a file in the "
+                f"captured diff, e.g. 'src/mod.py:42'")
+        else:
+            errs.append(
+                f"defects[{i}].location: defect {did[:_EXCERPT]!r} is located in "
+                f"{path[:_EXCERPT]!r}, which this run did not change; open the location with "
+                f"the repo-relative path of a file in the captured diff")
     return errs
 
 

@@ -51,28 +51,20 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-import tempfile
 
 from scripts import ctxstore
-from scripts.difftool import _SHA, _is_git_repo, _run
+from scripts.difftool import _SHA, _is_git_repo, _run, git_identity, temp_index_env
 
 #: Message on the snapshot commits. Never parsed — a commit is addressed by sha —
 #: but it is what a user sees if one ever surfaces in `git fsck` output, so it says
 #: where it came from.
 _SNAPSHOT_MESSAGE = "atlas: working-tree snapshot (unreferenced; safe to gc)"
 
-#: The fixed identity on the snapshot commits (P3, B10 diagnosis). `commit-tree`
-#: refuses to run without an author/committer, and a HOME with no user.name/email —
-#: the acceptance VM, CI images, fresh containers — is ordinary: measured there,
-#: `snapshot()` returned None in all four runs. These env vars reach ONLY presnap's
-#: own git calls (`_run_with_index`'s env), never the user's config or the target's
-#: build. The commits are unreferenced, so the identity is a label, not a claim.
-_SNAPSHOT_IDENTITY: dict[str, str] = {
-    "GIT_AUTHOR_NAME": "atlas-presnap",
-    "GIT_AUTHOR_EMAIL": "atlas-presnap@localhost",
-    "GIT_COMMITTER_NAME": "atlas-presnap",
-    "GIT_COMMITTER_EMAIL": "atlas-presnap@localhost",
-}
+#: The fixed identity on the snapshot commits (P3, B10 diagnosis): measured on a HOME
+#: with no git identity, `snapshot()` returned None in all four runs without it. It
+#: reaches ONLY the git calls `snapshot` makes under `temp_index_env`, never the
+#: user's config or the target's build.
+_SNAPSHOT_IDENTITY: dict[str, str] = git_identity("presnap")
 
 
 def _head(cwd: str) -> str | None:
@@ -99,13 +91,7 @@ def snapshot(review_root: str) -> str | None:
         return None
 
     head = _head(review_root)
-    index_fd, index_path = tempfile.mkstemp(prefix="atlas-presnap-", suffix=".index")
-    os.close(index_fd)
-    # mkstemp created the file; git wants to create it itself, and an existing
-    # zero-byte file is not a valid index.
-    os.unlink(index_path)
-    env = dict(os.environ, GIT_INDEX_FILE=index_path, **_SNAPSHOT_IDENTITY)
-    try:
+    with temp_index_env(_SNAPSHOT_IDENTITY, "atlas-presnap-") as env:
         seed = ["read-tree", head] if head else ["read-tree", "--empty"]
         for argv in (seed, ["add", "-A", "."]):
             if _run_with_index(argv, review_root, env)[1] != 0:
@@ -126,13 +112,6 @@ def snapshot(review_root: str) -> str | None:
             return None
         commit = out.strip()
         return commit if _SHA.fullmatch(commit) else None
-    finally:
-        # The temp index is ours alone; leaving it behind would leak one file per
-        # run into the system temp directory.
-        try:
-            os.unlink(index_path)
-        except OSError:
-            pass
 
 
 def recorded_before(base_dir: str, run_id: str) -> tuple[str, dict | None]:

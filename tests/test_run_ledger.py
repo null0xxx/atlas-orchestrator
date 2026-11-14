@@ -467,6 +467,20 @@ class TestDowngradeFinalStatus(unittest.TestCase):
                  (pathlib.Path(self.base) / self.run / "hooks.jsonl").read_text().splitlines()]
         self.assertEqual(kinds.count("final_status_override"), 1)
 
+    def test_the_event_line_is_the_one_ctxevents_writes(self):
+        """The downgrade opens hooks.jsonl itself; its line is still ctxevents' format."""
+        self._finish()
+        hooks = pathlib.Path(self.base) / self.run / "hooks.jsonl"
+        with mock.patch.object(ctxevents, "_now", return_value="T"):
+            RunLedger.downgrade_final_status(self.base, self.run, "evidence missing", "stop")
+        written = hooks.read_bytes().splitlines(keepends=True)[-1]
+        with tempfile.TemporaryDirectory() as other:
+            ctxevents.record(other, "final_status_override",
+                             {"from": "VERIFIED", "to": "UNVERIFIED", "by": "stop",
+                              "reason": "evidence missing"}, ts="T")
+            expected = (pathlib.Path(other) / "hooks.jsonl").read_bytes()
+        self.assertEqual(written, expected)
+
     def test_is_idempotent(self):
         self._finish()
         RunLedger.downgrade_final_status(self.base, self.run, "r", "w")
@@ -485,6 +499,16 @@ class TestDowngradeFinalStatus(unittest.TestCase):
         for args in (("../x", "r", "w"), (self.run, "", "w"), (self.run, "r", "")):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 RunLedger.downgrade_final_status(self.base, *args)
+
+    def test_refuses_keys_outside_the_run_key_grammar(self):
+        """#68: the guard is ``valid_run_key`` -- a node key passes it, nothing else does."""
+        self._finish()
+        before = (pathlib.Path(self.base) / self.run / "state.json").read_bytes()
+        for key in (self.run + "/tasks", self.run + "/tasks/n1/x", self.run + "/other/n1",
+                    "sessions/tasks/n1", self.run + "/tasks/.."):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsafe run_id"):
+                RunLedger.downgrade_final_status(self.base, key, "r", "w")
+        self.assertEqual((pathlib.Path(self.base) / self.run / "state.json").read_bytes(), before)
 
     def test_ctxstore_exposes_it(self):
         from scripts import ctxstore

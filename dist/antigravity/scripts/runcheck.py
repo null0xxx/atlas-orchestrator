@@ -50,15 +50,24 @@ retains only its own host-probe/cache seam (kept local for the monkeypatch tests
 """
 from __future__ import annotations
 
+import argparse
+import json
 import pathlib
 import re
 import subprocess
+import sys
 
-from scripts import langfloor, runsignal
+# Plugin root on sys.path, so the CLI also runs as a plain script path
+# (``python3 -I <plugin-root>/scripts/runcheck.py``), where no PYTHONPATH applies.
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from scripts import langfloor, runsignal  # noqa: E402
 
 # The cap/subprocess primitives now live in scripts.proccap (extracted
 # byte-equivalent). ``_wrap_command`` is re-exported for back-compat callers/tests.
-from scripts.proccap import (
+from scripts.proccap import (  # noqa: E402
     _BACKEND_CGROUP,
     _BACKEND_NONE,
     _BACKEND_ULIMIT,
@@ -238,9 +247,18 @@ def run(cmd: str, cwd: str, timeout_s: int, mem_limit_mb: int) -> dict:
     """Execute ``verify_cmd`` under a memory cap + wall-clock timeout (lens 5).
 
     Returns ``{ok, returncode, test_count, new_tests_collected, revert_red,
-    stdout_tail, stderr_tail}``. ``ok`` is True only on a clean exit-0, non-timed-out
-    run. ``revert_red`` is always ``False`` — no orchestrator path computes it
-    (the second-run differential is designed but unbuilt, deferred with S14(a));
+    stdout_tail, stderr_tail, timed_out, timeout_s, mem_limit_mb, mem_backend,
+    cap_exceeded, cap_evidence}``. ``ok`` is True only on a clean exit-0,
+    non-timed-out run that no cap killed. ``timed_out`` reports the wall-clock kill
+    (``returncode`` is then ``124``, which a command can also exit with on its own).
+    ``cap_exceeded``/``cap_evidence`` are :mod:`scripts.proccap`'s memory-cap kill
+    verdict — ``"memory"`` with ``"oom_kill"`` (the kernel confirmed the scope's own
+    limit) or ``"heuristic"`` (probable), else ``None`` — and ``mem_backend`` is the
+    backend the reported run actually used (``"none"`` after a fail-open re-run), so
+    a reader can tell whether a cap was enforced at all. ``timeout_s``/``mem_limit_mb``
+    echo the limits this run was given. ``revert_red`` is always ``False`` — no
+    orchestrator path computes it (the second-run differential is designed but
+    unbuilt, deferred with S14(a));
     it is kept for result-shape compatibility and must not be treated as evidence.
     Use :func:`green` for the composite V4 pass decision.
 
@@ -270,6 +288,7 @@ def run(cmd: str, cwd: str, timeout_s: int, mem_limit_mb: int) -> dict:
 
     # FAIL-OPEN: never let the cap mechanism itself turn a fine build RED.
     if _is_cap_start_failure(backend, res):
+        backend = _BACKEND_NONE
         res = _launch_and_wait(
             _build_wrapper(cmd, mem_limit_mb, _BACKEND_NONE), cwd, timeout_s,
             env=target_env(),
@@ -277,6 +296,7 @@ def run(cmd: str, cwd: str, timeout_s: int, mem_limit_mb: int) -> dict:
 
     stdout, stderr = res["stdout"], res["stderr"]
     returncode, timed_out = res["returncode"], res["timed_out"]
+    cap_exceeded = res.get("cap_exceeded") or None
     combined = stdout + "\n" + stderr
 
     # Positively identify the runner from the (frozen) verify ``cmd`` + ``cwd``,
@@ -288,11 +308,68 @@ def run(cmd: str, cwd: str, timeout_s: int, mem_limit_mb: int) -> dict:
     runner_tags = langfloor.resolve_runner_tag(cmd, cwd)
     test_count, new_tests_collected = runsignal.count(combined, runner_tags)
     return {
-        "ok": (returncode == 0) and not timed_out,
+        # ``not cap_exceeded`` is redundant with ``returncode == 0`` today (proccap
+        # never reports a kill for an exit-0 run); it keeps "a cap kill is never
+        # green" true even if that ever changes.
+        "ok": (returncode == 0) and not timed_out and not cap_exceeded,
         "returncode": returncode,
         "test_count": test_count,
         "new_tests_collected": new_tests_collected,
         "revert_red": False,
         "stdout_tail": _tail(stdout),
         "stderr_tail": _tail(stderr),
+        "timed_out": bool(timed_out),
+        "timeout_s": timeout_s,
+        "mem_limit_mb": mem_limit_mb,
+        "mem_backend": backend,
+        "cap_exceeded": cap_exceeded,
+        "cap_evidence": res.get("cap_evidence") if cap_exceeded else None,
     }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI: run ``--cmd`` exactly as lens 5 does and print the result JSON.
+
+    ``python3 -m scripts.runcheck --cmd <verify_cmd> [--cwd DIR] [--timeout-s N]
+    [--mem-limit-mb N]`` — the coder's capped self-verify. The limits default to
+    :data:`scripts.doesitrun.TIMEOUT_S` / :data:`scripts.doesitrun.MEM_LIMIT_MB`,
+    the values the harness's own lens-5 run uses, and the command goes through the
+    same :func:`run`, so the printed JSON has the shape the harness writes to
+    ``.atlas/<run_id>/runcheck.json``.
+    Exit status: ``0`` iff :func:`green`, ``1`` for any non-green result, ``2`` for a
+    usage error (argparse). The JSON is written with ``sys.stdout.write``.
+
+    NO NEW TRUST BOUNDARY: ``--cmd`` is executed through ``sh -c`` exactly as the
+    harness already executes the operator-supplied ``verify_cmd``; whoever can run
+    this CLI can already run that command in that shell.
+    """
+    # Imported here, not at module top: doesitrun imports this module.
+    from scripts import doesitrun
+
+    parser = argparse.ArgumentParser(
+        prog="python3 -m scripts.runcheck",
+        description="Run verify_cmd under lens 5's memory cap and wall-clock budget; "
+                    "print the runcheck result JSON (exit 0 iff green).",
+    )
+    parser.add_argument("--cmd", required=True, help="the verify_cmd, as one shell argument")
+    parser.add_argument("--cwd", default=".", help="directory to run it in (default: .)")
+    parser.add_argument("--timeout-s", type=int, default=doesitrun.TIMEOUT_S,
+                        help="wall-clock budget in seconds (default: %(default)s)")
+    parser.add_argument("--mem-limit-mb", type=int, default=doesitrun.MEM_LIMIT_MB,
+                        help="resident-memory cap in MB, 0 = uncapped (default: %(default)s)")
+    args = parser.parse_args(argv)
+    if not args.cmd.strip():
+        parser.error("--cmd must not be empty")
+    if args.timeout_s <= 0:
+        parser.error("--timeout-s must be a positive integer")
+    if args.mem_limit_mb < 0:
+        parser.error("--mem-limit-mb must be 0 (uncapped) or a positive integer")
+    if not pathlib.Path(args.cwd).is_dir():
+        parser.error("--cwd is not a directory: %s" % args.cwd)
+    result = run(args.cmd, args.cwd, timeout_s=args.timeout_s, mem_limit_mb=args.mem_limit_mb)
+    sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
+    return 0 if green(result) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

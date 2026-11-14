@@ -1196,6 +1196,12 @@ lens 3, `subagent_type="security-critic"`):
      - **code-quality** ← the full `lint_defects`,
    - **security**: `{captured diff.patch, SECURITY lens 3 from rubric.md, sast_defects from semgrep SAST floor (Step 2)}`. The per-lens evidence slice:
      - **security** ← the `sast_defects` from the semgrep SAST floor (Step 2). If it is **non-empty**, hand the critic each finding (id/severity/location/fix) as confirmed static evidence to corroborate and extend. If it is **empty** (semgrep found nothing, or is absent/failed — the floor is fail-open), say so explicitly so the critic knows the deterministic floor caught nothing and this lens rests on its own reading. Either way the SECURITY critic **still runs** — SAST augments the judgment eye, it never replaces it.
+   Every packet, the security one included, also carries the location rule
+   `review_axis.LOCATION_RULE` (the two axis builders put it in `location_rule`): each defect
+   `location` opens with the repo-relative path of a changed file, because Step 3.4 rejects any
+   other location. That includes a confirmed `reqcoverage_defects` entry, which the floor locates
+   at `success_criteria[i]`: a requirements-coverage or missing-behaviour defect opens with the
+   changed file where that criterion belongs, e.g. `src/mod.py (success_criteria[2] not implemented)`.
    Hand over **nothing else** (no orchestrator state, no other critic's output) — isolation is prompt-level (F6), it buys anti-anchoring.
 3. Call `task(subagent_type="<lens>-critic", description="adversarial <lens> review of the
    change", prompt=<packet ONLY>)` — the task packet from step 2, never a role reference or role
@@ -1239,6 +1245,9 @@ lens 3, `subagent_type="security-critic"`):
    python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-quality-critic --host opencode --assign
    python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role security-critic --host opencode --assign
    ```
+   Each critic record also stores `packet_bytes`, the byte size of the captured `diff.patch` its
+   packet carries (measured by `dispatchlog`, never claimed), for the advisory low-effort line at
+   OUTPUT.
 
 4. Each critic **RETURNS its `critic` JSON as its final message and WRITES NOTHING** (read-only
    `plan` — F2; the ROOT persists). A critic's judgment is validated **where it is produced,
@@ -1278,11 +1287,21 @@ critic attempting a break-out has nothing to break out of.
     code-quality critics MUST report `"axis": "spec"` / `"axis": "standards"` and the security
     critic reports none, so a body with the wrong axis, or with **no** axis on an axis lens, is
     another lens's critic written to this path — a routing slip by the root, never stored as
-    this lens's judgment:
+    this lens's judgment;
+  - a defect located outside this run's change (#69): each defect's `location` must open with
+    a path in the run's changed-path set (`quality.critic_location_errors`; `Makefile:42`,
+    `x.py:L42`, `tests/test_x.py::TestA::test_b`, `x.py#L4`, `x.py(42)`, `a.py,b.py` and an
+    absolute path under the review root all reach their file; a bare `success_criteria[2]` names
+    no file and is rejected with the requirements-coverage guidance below). The set is built by `quality.changed_path_set` from the
+    headers of the captured `diff.patch` the critic was shown, plus the pre-build path list
+    Step 2 wrote when its baseline stamp matches (`difftool.pre_build_paths`, the rule Step 4+5
+    applies too). A failure prints the `CRITIC_SCHEMA_ERRORS` line naming the rejected path, so
+    it takes the same single re-dispatch. When the set cannot be established the block prints
+    `LOCATION_CHECK_SKIPPED` and judges the shape only:
 
 ```
 python3 - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 from scripts import ctxstore, floorsynth, quality, review_axis
 run = "$ATLAS_SESSION_ID"
 SRC = pathlib.Path(sys.argv[1])       # the critic's text arrives as a PATH, never as source
@@ -1327,6 +1346,22 @@ errors = quality.enforce_critic_schema(
 if errors:
     print("CRITIC_SCHEMA_ERRORS: " + json.dumps(errors))
     raise SystemExit(2)
+# #69 (e): every defect must open with a file this run changed -- a path the captured
+# diff.patch names (the diff the critic was shown), plus the Step-2 pre-build list when
+# its baseline stamp matches (quality.changed_path_set). A set that cannot be
+# established SKIPS the check, said on its own line; a rejection names only the
+# rejected path, never the set.
+try:
+    _root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
+except (OSError, ValueError):
+    _root = "."
+changed = quality.changed_path_set(".atlas", run)
+if changed is None:
+    print("LOCATION_CHECK_SKIPPED: the run's changed-path set could not be established")
+errors = quality.critic_location_errors(obj, changed, os.path.abspath(_root))
+if errors:
+    print("CRITIC_SCHEMA_ERRORS: " + json.dumps(errors))
+    raise SystemExit(2)
 # S5: stamp with the current refine pass AFTER validation (orchestrator
 # metadata, never part of the validated object -- CF-0). Step 4+5 requires
 # the stamp to match the then-current pass, so a clean artifact from an
@@ -1354,7 +1389,11 @@ PY
 ```
 
 On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS`, re-dispatch that **one** critic **once**,
-quoting the exact errors and the required shape. On `CRITIC_LENS_MISMATCH`, fix the routing
+quoting the exact errors and the required shape (for a location error, the rejected path and
+the rule that a `location` opens with the repo-relative path of a file in the diff — never a
+list of allowed paths; for a requirements-coverage or missing-behaviour defect, that it opens
+with the changed file where the criterion belongs, e.g.
+`src/mod.py (success_criteria[2] not implemented)`). On `CRITIC_LENS_MISMATCH`, fix the routing
 first: `Write` each critic's own final message to its own `<lens>` path and re-run; only if this
 lens's own message is no longer available does it take that single re-dispatch.
 `CRITIC_PATH_INVALID` is **exempt** from the re-dispatch, because no critic was at fault: re-run
@@ -1465,15 +1504,14 @@ baseline = (st.get("baseline_sha") or "").strip()
 # direction this project never accepts. So the artifact is honoured only when it is the
 # expected shape AND its baseline is the baseline this fold is judging; anything else
 # re-derives.
+# The acceptance rule is difftool.pre_build_paths -- the one rule the Step-3.4 location
+# check applies to the same artifact.
 try:
     _art = ctxstore.read_artifact(".atlas", run, "full_paths.json")
 except Exception:
     _art = None
-_pre_build_paths = None
-if isinstance(_art, dict) and isinstance(_art.get("paths"), list) \
-        and (_art.get("baseline") or "") == baseline:
-    _pre_build_paths = _art["paths"]
-elif _art is not None:
+_pre_build_paths = difftool.pre_build_paths(_art, baseline)
+if _pre_build_paths is None and _art is not None:
     print("R1_STAMP_REJECTED: artifact does not match baseline %r -- re-deriving" % baseline)
 full_paths = _pre_build_paths if _pre_build_paths is not None \
     else (difftool.change_paths(baseline, review_root)
@@ -1807,6 +1845,18 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
       "import json,sys; from scripts import contextgraph; g=contextgraph.project('.atlas','$ATLAS_SESSION_ID'); sys.stdout.write('[!] tool-use completeness: PARTIAL - dispatched stage(s) with no recorded tool_call marker: '+', '.join(g['partial_stages'])) if g.get('used_tools')=='PARTIAL' else None" \
       2>/dev/null || true    # empty/unreadable graph -> no line; the summary still ships
     ```
+  - **Low-effort critic reviews (informational, NEVER a gate, #69).** List the critic dispatches
+    whose recorded duration, or stated tokens against the measured packet size, fall below the
+    named thresholds in `scripts/dispatchlog.py` (a record carries the duration and tokens only
+    when the host stated them):
+    ```
+    python3 -m scripts.dispatchlog low-effort .atlas "$ATLAS_SESSION_ID" 2>/dev/null || true
+    ```
+    When it prints `LOW_EFFORT_CRITIC` lines, add ONE informational line to the summary naming
+    each flagged critic by role, assigned id and its numbers — the only tokens the command prints,
+    each validated — and add nothing when it prints nothing. It reads only the run's dispatch
+    records: it never feeds `verdict.merge`, `verdict.gate` or a floor synthesizer, never changes
+    the status, and never triggers a REFINE.
   - **Predicate coverage (informational, NEVER a gate).** Add ONE line to the summary, AFTER
     `status` is computed above, printed verbatim on every run as a **fixed literal**:
     `predicate coverage: not measured for this run — the deterministic floor's blocking predicates
@@ -1852,6 +1902,30 @@ timed-out subagent cannot be resumed — it must be re-dispatched. So:
   same too-large task. A fresh bounded re-dispatch keeps the degradation ladder's assumptions
   simple — and it is the only path, because opencode has no resume-by-id. Never treat a timeout as
   silent success.
+
+**`verify_cmd` limits (lens 5).** `doesitrun.run_lens5` runs `verify_cmd` under two limits, both
+constants in `scripts/doesitrun.py`: a **2048 MB resident-memory cap** (`MEM_LIMIT_MB`; a
+`systemd-run --user --scope -p MemoryMax=2048M -p MemorySwapMax=0` cgroup where the host has one,
+else a `ulimit -v` fallback, else none) and a **1500 s wall-clock budget** (`TIMEOUT_S`), at which
+the whole process tree is killed. The coder's role file states both and gives it the capped
+self-check, `python3 -m scripts.runcheck --cmd <verify_cmd>` (the command as one shell argument),
+which prints the same result JSON.
+What each kill looks like in `.atlas/<run_id>/runcheck.json`:
+- **Cap kill:** `cap_exceeded: "memory"`, `ok: false`, a signal returncode (`-15` when systemd
+  stops the scope after the kernel's OOM kill, `137` for a lone allocator) and usually EMPTY
+  `stdout_tail`/`stderr_tail`. `cap_evidence` says how it is known: `"oom_kill"` means the
+  kernel confirmed it — the scope's own `memory.events.local` showed both `oom` (its own limit
+  reached) and `oom_kill` (a process killed); `"heuristic"` means it is only PROBABLY the cap — a
+  process was OOM-killed but the scope's own limit was not confirmed (a host-wide OOM kill looks
+  the same), or the counters were unreadable and systemd's `Result=oom-kill` or a signal death
+  with nothing on either pipe is all there is. The `runcheck` defect's fix text names the cap. A
+  cap kill is fixed by reducing the suite's peak memory (fewer parallel workers, smaller fixtures
+  or data), **not by retrying**: the same run is killed again. The `ulimit` and `none` backends
+  never report one (`ulimit -v` fails allocations instead of killing).
+- **Wall-clock kill:** `timed_out: true` and `returncode: 124`; the fix text names the budget.
+  Narrow or speed up the suite.
+- `mem_backend` records the backend the reported run actually used (`none` after a fail-open
+  re-run), so a RED under no cap is not mistaken for a cap kill.
 
 ## Degradation ladder (intelligent, never catastrophic)
 - **Scout returns unusable JSON after one retry** → continue **ungrounded**; plan/critics state

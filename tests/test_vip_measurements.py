@@ -20,7 +20,8 @@ now pin the FIXED behaviour — an option-shaped ``baseline_sha`` writes nothing
 its killing mutation is the plan's: restore the unvalidated baseline in
 ``scripts/difftool.py`` and the probe file reappears. Leaving it pinned to the defect
 would have been the tell that nothing changed. Every other class below still pins an
-OPEN defect and still flips when its item is fixed.
+OPEN defect and still flips when its item is fixed — except the VIP-B1 duration-suffix
+test, which #66 fixed and flipped in place; its class sibling stays open.
 
 Scope note: ``TestVIPA2OptionInjection`` fires a LIVE arbitrary-file-write attempt.
 Its probe path is confined to a per-test ``TemporaryDirectory`` that is removed on
@@ -103,7 +104,11 @@ class TestVIPA1UncorroboratedTally(unittest.TestCase):
 
 
 class TestVIPB1FalseRedGrammar(unittest.TestCase):
-    """VIP-B1 (Class RED): honest green runs the ``-q`` grammar rejects."""
+    """VIP-B1 (Class RED): honest green runs the ``-q`` grammar rejects.
+
+    The over-sixty-seconds item is FIXED (#66) and its test is polarity-flipped;
+    the warnings-summary item is a different defect and still pins it OPEN.
+    """
 
     def test_one_warnings_summary_header_beats_the_q_tally(self):
         """VIP-B1: a green ``-q`` capture with one ``=== warnings summary ===`` -> ``(0, False)``.
@@ -117,17 +122,19 @@ class TestVIPB1FalseRedGrammar(unittest.TestCase):
         """
         self.assertEqual(runsignal.count(_GREEN_Q_WITH_WARNINGS, ("pytest",)), (0, False))
 
-    def test_a_run_over_sixty_seconds_is_rejected_by_the_grammar(self):
-        """VIP-B1: ``"2 passed in 61.20s (0:01:01)"`` -> ``(0, False)``.
+    def test_a_run_over_sixty_seconds_is_accepted_by_the_grammar(self):
+        """VIP-B1 duration item — **FIXED (#66); this test is polarity-flipped.**
 
         pytest appends a ``(H:MM:SS)`` suffix once a run reaches 60s. The
-        ``_PY_Q_SUMMARY_RE`` ``fullmatch`` ends at ``s``, so the suffix voids the
-        only marker in the capture and every suite slower than a minute is
-        unverifiable. FLIPS when the grammar accepts the duration suffix: this
-        input must then return ``(2, True)``.
+        ``_PY_Q_SUMMARY_RE`` ``fullmatch`` used to end at ``s``, so the suffix
+        voided the only marker in the capture and every suite slower than a
+        minute was unverifiable: this input returned ``(0, False)``. The grammar
+        now accepts the anchored `` (\\d+:\\d{2}:\\d{2})`` suffix, so it returns
+        ``(2, True)``. Killing mutation: drop the optional suffix group from
+        ``_PY_Q_SUMMARY_RE`` and this test turns red again.
         """
         self.assertEqual(runsignal.count("2 passed in 61.20s (0:01:01)", ("pytest",)),
-                         (0, False))
+                         (2, True))
 
     def test_control_the_same_run_without_the_header_counts(self):
         """Control: the identical tally line, minus the warnings section, counts 4.

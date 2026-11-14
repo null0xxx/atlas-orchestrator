@@ -1,6 +1,6 @@
 {
-  "branch_line": 101,
-  "branch_source": "if runcheck.green(rc or {}):",
+  "branch_line": 208,
+  "branch_source": "if runcheck.green(rc):",
   "derivation": "runcheck.green requires ok AND test_count > 0 AND new_tests_collected. Both arms carry all three keys and differ only in their values, so the silent arm is what kills the mis-marshalling synth_runcheck(ev): handed the whole evidence dict, green() finds no 'ok' key and the emitter fires on BOTH arms.",
   "emitter": "runcheck",
   "fires": {

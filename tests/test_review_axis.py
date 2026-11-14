@@ -120,6 +120,7 @@ class TestPacketIsolation(unittest.TestCase):
         self.assertEqual(pkt["intent"], self.intent_pkt["intent"])
         self.assertEqual(pkt["success_criteria"], self.intent_pkt["success_criteria"])
         self.assertEqual(pkt["originating_issue"], self.intent_pkt["originating_issue"])
+        self.assertEqual(pkt["location_rule"], review_axis.LOCATION_RULE)   # #69 e1
 
         # Pinned by test: MUST NOT contain any standards docs or Fowler smells
         self.assertNotIn("standards_sources", pkt)
@@ -147,6 +148,7 @@ class TestPacketIsolation(unittest.TestCase):
         self.assertEqual(pkt["axis"], "standards")
         self.assertEqual(pkt["dispatch_id"], "critic-code-quality-pass-0")
         self.assertEqual(pkt["standards_mode"], "repo_plus_baseline")
+        self.assertEqual(pkt["location_rule"], review_axis.LOCATION_RULE)   # #69 e1
         self.assertIn("standards_sources", pkt)
         self.assertIn("fowler_baseline", pkt)
 
@@ -159,6 +161,19 @@ class TestPacketIsolation(unittest.TestCase):
         for crit in self.intent_pkt["success_criteria"]:
             self.assertNotIn(crit, pkt_str)
         self.assertNotIn(self.intent_pkt["originating_issue"], pkt_str)
+
+
+class TestLocationRule(unittest.TestCase):
+    """#69 (e1): the packet states the rule Step 3.4 enforces, in terms the check accepts."""
+
+    def test_the_rule_names_the_repo_relative_changed_path_and_its_own_example_passes(self):
+        from scripts import quality
+        self.assertIn("repo-relative path", review_axis.LOCATION_RULE)
+        # #69 de C1: a requirements-coverage defect has a rule of its own
+        self.assertIn("A requirements-coverage or missing-behaviour defect opens with the changed "
+                      "file where that criterion belongs", review_axis.LOCATION_RULE)
+        critic = {"defects": [{"id": "D1", "location": "src/mod.py:42"}]}
+        self.assertEqual(quality.critic_location_errors(critic, {"src/mod.py"}), [])
 
 
 class TestCriticAxisVerification(unittest.TestCase):
