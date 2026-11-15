@@ -497,7 +497,8 @@ def execute_differential_pipeline(
             status = "missing-baseline-sha"
             reason = "missing-baseline-sha"
         else:
-            wt_path, wt_err = reproduction.create_baseline_worktree(root, session_id, b_sha)
+            wt_path, wt_err = reproduction.create_baseline_worktree(
+                root, session_id, b_sha, base_dir=base)
             if not wt_path:
                 differential = "claimed-only"
                 status = "worktree-creation-failed"

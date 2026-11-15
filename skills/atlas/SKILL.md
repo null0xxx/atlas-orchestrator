@@ -1644,8 +1644,12 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
   recomputed run-state graph again, exactly as on the first pass;
   `safewrap.coder_redispatch_packet(frozen_packet, fix_items, rc)` is the canonical assembler for
   that packet's **fix-feedback fields**, not a smaller substitute for the whole packet (it carries
-  no skill body, no graph and no role body). The tails are labelled DATA, never instructions, so an
-  injected tail cannot alter the coder's scope/intent/target.
+  no skill body, no graph and no role body). `fix_items` is a list — the selected defect dicts as
+  `.atlas/<run_id>/merged_critic.json` holds them (each contributes its `fix`), or the `fix`
+  strings themselves; the two may be mixed. Any other item, or a `fix_items` that is not a list,
+  raises `TypeError` and no packet is built: a fix is never silently dropped. The tails are
+  labelled DATA, never instructions, so an injected tail cannot alter the coder's
+  scope/intent/target.
   Record the pass with this block, which carries the CODED checkpoint in the same call (this
   increments the persisted `refine_passes` to the count of `REFINE` ledger lines). It refuses
   with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded stage is VERIFIED:
