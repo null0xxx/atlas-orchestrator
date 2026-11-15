@@ -598,6 +598,13 @@ class TestReviewRoundTwo(_Base):
             ctxstore.start_run(self.base, "sessions/tasks/n1", _packet("node"))
 
 
+def _executed(rel):
+    """The SKILL at ``rel`` as a run executes it: each ``scripts.atlasrun`` command line
+    followed by the body of the step it runs (#60 moved the heredocs into the driver)."""
+    from tests.test_atlasrun import expanded_skill
+    return expanded_skill((_ROOT / rel).read_text(encoding="utf-8"))
+
+
 class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
     """Pin the call site: every host's /atlas INIT uses start_run, and no INIT
     block tells the model to absorb a new request into a resumable run."""
@@ -606,10 +613,15 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
              "runtimes/opencode/skill/atlas/SKILL.md")
 
     def test_init_calls_start_run(self):
+        from tests.test_atlasrun import step_commands
         for rel in self.HOSTS:
-            text = (_ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn('ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)', text, rel)
-            self.assertNotIn('ctxstore.init_run(".atlas", "$ATLAS_SESSION_ID", packet)', text, rel)
+            text = _executed(rel)
+            # the `freeze` step, run with the session handle (or a node key) as its run key
+            self.assertIn('ctxstore.start_run(".atlas", run, packet)', text, rel)
+            self.assertNotIn("ctxstore.init_run(", text, rel)
+            cmds = dict(step_commands((_ROOT / rel).read_text(encoding="utf-8")))
+            key = '"<run-id>"' if "/codex/" in rel else '"$ATLAS_SESSION_ID"'
+            self.assertIn("scripts.atlasrun freeze %s " % key, cmds["freeze"], rel)
 
     def test_init_no_longer_resumes_instead_of_starting(self):
         for rel in self.HOSTS:
@@ -632,16 +644,21 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
         for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
                     "runtimes/opencode/skill/atlas-resume/SKILL.md",
                     "runtimes/antigravity/skill/atlas-resume/SKILL.md"):
-            text = (_ROOT / rel).read_text(encoding="utf-8")
-            self.assertIn("ctxstore.activate_run(", text, rel)
+            text = _executed(rel)
+            self.assertIn('ctxstore.activate_run(".atlas", run, run_id, adopt=adopt)', text, rel)
+            self.assertIn("scripts.atlasrun activate ", text, rel)
 
     def test_resume_never_adopts_without_explicit_consent(self):
         for rel in ("skills/atlas-resume/SKILL.md", "runtimes/codex/skill/atlas-resume/SKILL.md",
                     "runtimes/opencode/skill/atlas-resume/SKILL.md",
                     "runtimes/antigravity/skill/atlas-resume/SKILL.md"):
-            text = (_ROOT / rel).read_text(encoding="utf-8")
-            self.assertNotIn('adopt = owner != "$ATLAS_SESSION_ID"', text, rel)
-            self.assertIn('adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"', text, rel)
+            text = _executed(rel)
+            self.assertNotIn("adopt = owner != ", text, rel)
+            self.assertIn('adopt = len(argv) > 2 and argv[2] == "--adopt-confirmed"', text, rel)
+            # ...and no shipped command line carries the flag: only the user's yes adds it
+            raw = (_ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual([ln for ln in raw.splitlines()
+                              if "scripts.atlasrun activate" in ln and "--adopt-confirmed" in ln], [], rel)
 
     def test_node_worktree_branch_includes_the_root_run(self):
         for rel in self.HOSTS:

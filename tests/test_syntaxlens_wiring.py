@@ -92,9 +92,16 @@ class TestSyntaxlensGateWiring(unittest.TestCase):
         self.assertEqual(_fold_and_gate(_green_evidence(broken)), "UNVERIFIED")
 
 
+def _executed_skill() -> str:
+    """The SKILL as a run executes it: each `scripts.atlasrun` command line followed by the
+    body of the step it runs (#60: the VERIFIED heredoc is the `det-lenses` step)."""
+    from tests.test_atlasrun import expanded_skill
+    return expanded_skill(_SKILL.read_text(encoding="utf-8"))
+
+
 class TestSkillWiringPin(unittest.TestCase):
     def test_skill_verified_heredoc_wires_syntaxlens(self):
-        text = _SKILL.read_text(encoding="utf-8")
+        text = _executed_skill()
         # import line names syntaxlens
         self.assertRegex(text, r"from scripts import[^\n]*\bsyntaxlens\b")
         # the Lens-5c call, passing the review_root as cwd
@@ -121,7 +128,7 @@ class TestSkillWiringPin(unittest.TestCase):
         # is syntax-checked (it drifted before — the R4 node-removal missed SKILL.md), and
         # the dispatched-ext prose must list the real ruby/php/go/bash set. This catches the
         # drift next time WITHOUT reintroducing the false claim.
-        text = _SKILL.read_text(encoding="utf-8")
+        text = _executed_skill()
         # The drift signature is node listed AS a parse checker in the `/`-delimited
         # checker list (`node --check / ruby -cw / ...`); an explanatory mention of WHY
         # node is NOT used is allowed, so this targets the list form, not any occurrence.

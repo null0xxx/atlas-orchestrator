@@ -10,18 +10,9 @@
   from this decision — they never burn a coder pass, and the run still ends `⚠️ UNVERIFIED`
   because `final_status` reads the FULL merged critic at OUTPUT:
   ```
-  python3 - <<'PY'
-  from scripts import ctxstore, floorsynth
-  passes = ctxstore.get_refine_passes(".atlas", "$ATLAS_SESSION_ID")
-  merged = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json")
-  # THE rule, in one pure function: verdict.should_refine (CRITICAL/HIGH + passes <
-  # MAX_PASSES=2) OR V7 (any CORRECTNESS/SECURITY defect at ANY severity, guarded by
-  # passes < 1), both over coder-actionable defects only -- ORCHESTRATOR_DEFECT_IDS have
-  # their own remediation paths and never burn a coder pass. final_status still reads the
-  # FULL merged critic, so the terminal label can never go green on that filter.
-  print("REFINE=" + str(floorsynth.refine_required(merged, passes)) + " PASSES=" + str(passes))
-  PY
+  python3 -m scripts.atlasrun refine-decision "$ATLAS_SESSION_ID"
   ```
+  It prints `REFINE=True` or `REFINE=False`, then `PASSES=` and the pass count, on one line.
   **Never decide REFINE? by hand** (no self-written `refine_decision`, no reading the defects and
   judging): the OUTPUT fold re-takes this exact decision from `merged_critic.json` and the ledger
   (`floorsynth.refine_skipped_defects`), and a VERIFIED that the rule says must be followed by a
@@ -51,22 +42,10 @@
   with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded stage is VERIFIED:
   then run the Step 4+5 block first — it records VERIFIED — and take the REFINE? decision again:
   ```
-  python3 - <<'PY'
-  # ATLAS-CHECKPOINT-CARRIER: REFINE
-  from scripts import checkpoint, ctxstore
-  run = "$ATLAS_SESSION_ID"
-  # B10: a refine pass follows a RECORDED VERIFIED, never CODED. Refuse, writing nothing.
-  last = ctxstore.get_state(".atlas", run).get("current_state")
-  if last != "VERIFIED":
-      print("REFINE_REFUSED: the last recorded stage is %s, not VERIFIED -- run the "
-            "Step 4+5 block first (it records VERIFIED), then REFINE? again" % last)
-      raise SystemExit(3)
-  # checkpoint.updates never raises and needs no git identity; None is simply omitted.
-  upd = checkpoint.updates(".atlas", run, "CODED")
-  ctxstore.advance(".atlas", run, "REFINE", updates=upd)
-  print("REFINE_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("CODED") or "none"))
-  PY
+  python3 -m scripts.atlasrun refine-record "$ATLAS_SESSION_ID"
   ```
+  On success it prints `REFINE_RECORDED checkpoint=` and the CODED checkpoint sha (`none` when
+  no ref could be made — the pass is still recorded).
   Because the re-dispatch re-enters CODED,
   its **GRAPH_LOOKUP** step re-runs and the run-state graph is **recomputed** from the now-updated
   ledger + `hooks.jsonl` (reflecting this pass's failure/error events), so the coder sees the refreshed

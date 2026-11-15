@@ -9,14 +9,10 @@ multi-line prose quoting file names and code, so it **cannot** live in a one-lin
 paths**; the `$(...)` in the command below prints it) with the native
 `Write` tool, then persist it from that path:
 ```
-python3 - "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" plan.md)" <<'PY'
-import pathlib, sys
-from scripts import ctxstore
-ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "plan.md",
-                        pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-print("PLAN_PERSISTED")
-PY
+python3 -m scripts.atlasrun plan "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" plan.md)"
 ```
+It prints `PLAN_PERSISTED`. A missing or unreadable scratch file is a failed step, not a
+persisted plan: write the preview and run the step again.
 
 > **Set the `review_root` HERE, once — it is load-bearing.** The coder writes to exactly one tree,
 > and **VERIFIED must capture the diff *and* run `runcheck` against that same tree.** If VERIFIED

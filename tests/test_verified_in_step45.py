@@ -1,4 +1,4 @@
-"""VERIFIED is recorded by the Step 4+5 heredoc itself, on every host (B10).
+"""VERIFIED is recorded by the Step 4+5 step itself, on every host (B10).
 
 THE DEFECT (measured twice on OpenCode 2.2.5 / candidate 86fa525). Recording VERIFIED
 was a separate prose step after Step 4+5. The root ran Step 4+5, then REFINE?, then
@@ -6,7 +6,9 @@ was a separate prose step after Step 4+5. The root ran Step 4+5, then REFINE?, t
 with no pass-0 VERIFIED; on later passes it ran REFINE? before the VERIFIED step. The
 floor turned the run UNVERIFIED (no false green), but the ledger was illegal.
 
-THE CONTRACT pinned here, by EXECUTING the heredocs each host renders:
+THE CONTRACT pinned here, by EXECUTING the step each host's SKILL names at Step 4+5 and
+at the REFINE record (since #60 the two heredocs are the ``gate`` and ``refine-record``
+steps of ``scripts/atlasrun.py``; the SKILL carries the one-line command):
 
 * the Step 4+5 block alone records VERIFIED with the verdict it just computed, and the
   identity-free checkpoint only when that verdict is OK;
@@ -26,7 +28,8 @@ import sys
 import tempfile
 import unittest
 
-from scripts import ctxstore, floorsynth, fsm, rubric
+from scripts import atlasrun, ctxstore, floorsynth, fsm, rubric
+from tests.test_atlasrun import step_commands, step_source
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -44,28 +47,23 @@ def _text(host: str) -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in _HOSTS[host])
 
 
-def _dedent(body: str) -> str:
-    lines = body.splitlines()
-    indent = min(len(x) - len(x.lstrip()) for x in lines if x.strip())
-    return "\n".join(x[indent:] for x in lines)
+def step45_step(text: str) -> str:
+    """The step the host's SKILL runs at Step 4+5 (the first command after its heading)."""
+    steps = [s for s, _line in step_commands(text[text.index("**Step 4 + 5"):])]
+    if not steps:
+        raise AssertionError("no Step 4+5 command found")
+    return steps[0]
 
 
-def step45_block(text: str) -> str:
-    """The Step 4+5 heredoc body exactly as rendered (the first heredoc after its heading)."""
-    i = text.index("**Step 4 + 5")
-    m = re.compile(r"<<'PY'\n(.*?)\n\s*PY\n", re.S).search(text, i)
-    if not m:
-        raise AssertionError("Step 4+5 heredoc not found")
-    return _dedent(m.group(1))
-
-
-def refine_block(text: str) -> str:
-    """The REFINE-recording heredoc body exactly as rendered."""
-    m = re.search(r"<<'PY'\n((?:(?!\n\s*PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: REFINE\n.*?)\n\s*PY\n",
-                  text, re.S)
-    if not m:
-        raise AssertionError("REFINE heredoc not found")
-    return _dedent(m.group(1))
+def refine_step(text: str) -> str:
+    """The step the host's SKILL runs to record a refine pass: the one command in the
+    REFINE? section whose step carries the REFINE checkpoint."""
+    section = text[text.index("### REFINE?"):text.index("### Checkpoints & rollback")]
+    steps = [s for s, _line in step_commands(section)
+             if "# ATLAS-CHECKPOINT-CARRIER: REFINE" in step_source(s)]
+    if len(steps) != 1:
+        raise AssertionError("REFINE-recording command not found: %r" % steps)
+    return steps[0]
 
 
 def _git(cwd, *argv):
@@ -125,21 +123,20 @@ class _Run(unittest.TestCase):
                                for d in rubric.DIMENSIONS},
                 "defects": defects, "verdict": "FAIL" if defects else "PASS", "pass": p})
 
-    def run_block(self, body: str) -> subprocess.CompletedProcess:
-        src = body.replace("$ATLAS_SESSION_ID", "sess")
-        self.assertNotIn("<run-id>", src)
+    def run_block(self, step: str) -> subprocess.CompletedProcess:
+        self.assertIn(step, atlasrun.STEPS)
         env = dict(getattr(self, "block_env", None) or os.environ,
                    PYTHONSAFEPATH="1", PYTHONNOUSERSITE="1", PYTHONPATH=str(_ROOT))
-        return subprocess.run([sys.executable, "-"], input=src, cwd=self.repo, env=env,
-                              capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-m", "scripts.atlasrun", step, "sess"],
+                              cwd=self.repo, env=env, capture_output=True, text=True)
 
     def step45(self) -> subprocess.CompletedProcess:
-        r = self.run_block(step45_block(_text(self.HOST)))
+        r = self.run_block(step45_step(_text(self.HOST)))
         self.assertEqual(r.returncode, 0, r.stderr)
         return r
 
     def refine(self) -> subprocess.CompletedProcess:
-        return self.run_block(refine_block(_text(self.HOST)))
+        return self.run_block(refine_step(_text(self.HOST)))
 
     # ---- reading the ledger
     def records(self) -> list[dict]:
@@ -350,16 +347,19 @@ class TestCommittedResumeText(unittest.TestCase):
 
 class TestCommittedSkillShape(unittest.TestCase):
     def test_no_separate_verified_step_remains(self) -> None:
-        """VERIFIED is advanced in exactly one heredoc per host, and it is Step 4+5.
+        """VERIFIED is advanced by exactly one step, it is the Step 4+5 one, and every
+        host runs it exactly once.
         Killed by: a second, separate VERIFIED-recording step (the skippable shape)."""
+        carriers = [name for name in atlasrun.STEPS if re.search(
+            r'ctxstore\.advance\([^)]*"VERIFIED"', step_source(name))]
+        self.assertEqual(carriers, ["gate"])
+        self.assertIn("merge_and_validate(", step_source("gate"))
         for host in _HOSTS:
             with self.subTest(host=host):
                 text = _text(host)
-                bodies = re.findall(r"<<'PY'\n(.*?)\n\s*PY\n", text, re.S)
-                carriers = [b for b in bodies if re.search(
-                    r'ctxstore\.advance\([^)]*"VERIFIED"', b)]
-                self.assertEqual(len(carriers), 1)
-                self.assertIn("merge_and_validate(", carriers[0])
+                self.assertEqual(step45_step(text), "gate")
+                self.assertEqual([s for s, _line in step_commands(text)].count("gate"), 1)
+                self.assertEqual(re.findall(r"<<'PY'\n", text), [])
 
 
 if __name__ == "__main__":

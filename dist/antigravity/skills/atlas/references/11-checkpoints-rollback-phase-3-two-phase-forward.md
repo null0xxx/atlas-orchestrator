@@ -11,13 +11,15 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   that fixed everything at ⚠️ UNVERIFIED. There are exactly two checkpoints, and each has one carrier:
   - **A *passing* VERIFIED** → ride the **VERIFIED** advance itself, which the Step 4+5 block
     makes as its last act once `provisional_status` is known, and only when that status is
-    `OK` (its `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` lines).
+    `OK` (the `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` lines of the `gate` step in
+    `scripts/atlasrun.py`).
   - **CODED, just before a REFINE re-dispatch** → ride the **REFINE** advance (the REFINE? `True`
     branch). A re-dispatch is only *knowable* after `REFINE?=True`, so that transition is the first
-    point at which this checkpoint is even decidable: the `# ATLAS-CHECKPOINT-CARRIER: REFINE` block.
+    point at which this checkpoint is even decidable: the `# ATLAS-CHECKPOINT-CARRIER: REFINE`
+    lines of the `refine-record` step.
     **Never ride CODED's own advance:** it fires *before any lens has run*, so a checkpoint recorded
     there would make `last_green_stage` hand out a "last STABLE" ref for a tree nothing verified.
-  Both blocks get the ref AND the rebuilt map from `checkpoint.updates(".atlas", run, <stage>)`.
+  Both steps get the ref AND the rebuilt map from `checkpoint.updates(".atlas", run, <stage>)`.
   `updates` **replaces** the whole top-level key (`ctxstore.advance` does `st.update(updates)`), so
   the helper rebuilds the map from the persisted one — a bare one-entry map would **erase every
   checkpoint recorded earlier**, including a genuinely green VERIFIED ref. The ref is a

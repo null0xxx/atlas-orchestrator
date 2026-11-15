@@ -121,10 +121,19 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
     Every earlier pin in this repo that keyed on a token was satisfied at some point by the
     surrounding explanation. These locate non-comment code and compare positions.
+
+    #60: the two blocks are the ``det-lenses`` (Step 2) and ``gate`` (Step 4+5) steps of
+    ``scripts/atlasrun.py``; the SKILL runs them by name, in that order. The lines read
+    here are the driver's -- the same statements the heredocs held.
     """
 
     def setUp(self):
-        self.lines = _SKILL.read_text(encoding="utf-8").splitlines()
+        from tests.test_atlasrun import step_commands
+        self.lines = (_SKILL.parents[2] / "scripts" / "atlasrun.py").read_text(
+            encoding="utf-8").splitlines()
+        steps = [s for s, _line in step_commands(_SKILL.read_text(encoding="utf-8"))]
+        self.assertLess(steps.index("det-lenses"), steps.index("gate"),
+                        "the SKILL must take the list (Step 2) before it folds it (Step 4+5)")
 
     def _code_line(self, needle: str) -> int:
         hits = [n for n, l in enumerate(self.lines, 1)
@@ -132,10 +141,10 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         self.assertTrue(hits, "no executable line contains %r" % needle)
         return hits[0]
 
-    def _heredoc_of(self, line_no: int) -> tuple[int, int]:
-        opens = [n for n, l in enumerate(self.lines, 1) if l.rstrip().endswith("<<'PY'")]
-        closes = [n for n, l in enumerate(self.lines, 1) if l.strip() == "PY"]
-        return max(x for x in opens if x < line_no), min(x for x in closes if x > line_no)
+    def _heredoc_of(self, line_no: int) -> str:
+        """The step (one process) the driver line belongs to: its enclosing ``def step_``."""
+        defs = [(n, l) for n, l in enumerate(self.lines, 1) if l.startswith("def ")]
+        return max((n, l) for n, l in defs if n < line_no)[1]
 
     def test_the_list_is_taken_before_runcheck_runs(self):
         capture_at = self._code_line("difftool.change_paths(_baseline, review_root)")
@@ -150,7 +159,9 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         self.assertEqual(
             self._heredoc_of(self._code_line("difftool.change_paths(_baseline, review_root)")),
             self._heredoc_of(self._code_line("doesitrun.run_lens5(")),
-            "the pre-build capture and the build must share one heredoc process")
+            "the pre-build capture and the build must share one step, i.e. one process")
+        self.assertIn("def step_det_lenses(",
+                      self._heredoc_of(self._code_line("doesitrun.run_lens5(")))
 
     def test_the_fold_reads_the_artifact_rather_than_re_deriving(self):
         consume_at = self._code_line("floorsynth.out_of_scope_defects(full_paths")

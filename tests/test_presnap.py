@@ -20,7 +20,6 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 import unittest.mock
 
@@ -379,18 +378,16 @@ def _identityless_repo():
     return tmp
 
 
+def _skill_steps(rel):
+    """``(step, body)`` for every ``scripts.atlasrun`` step the SKILL at ``rel`` runs (#60:
+    the SKILL's executable blocks are the steps of the one driver)."""
+    from tests.test_atlasrun import step_body, step_commands
+    text = (_REPO_ROOT / rel).read_text(encoding="utf-8")
+    return [(step, step_body(step)) for step, _line in step_commands(text)]
+
+
 def _skill_bodies(rel):
-    bodies, cur = [], None
-    for line in (_REPO_ROOT / rel).read_text(encoding="utf-8").splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+    return [body for _step, body in _skill_steps(rel)]
 
 
 class TestSnapshotNeedsNoGitIdentity(unittest.TestCase):
@@ -450,15 +447,25 @@ class TestTheShippedPresnapBlocks(unittest.TestCase):
 
     HOSTS = ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md")
 
+    def _coded_step(self, rel):
+        """The NAME of the CODED snapshot step this host runs (it is run, not pasted)."""
+        (step,) = [st for st, b in _skill_steps(rel) if "PRESNAP_BEFORE" in b]
+        return step
+
     def _coded_block(self, rel):
         (body,) = [b for b in _skill_bodies(rel) if "PRESNAP_BEFORE" in b]
-        return body.replace("$ATLAS_SESSION_ID", "RUN")
+        return body
+
+    def _step(self, root, env, step):
+        return subprocess.run([sys.executable, "-m", "scripts.atlasrun", step, "RUN"], cwd=root,
+                              env=env, capture_output=True, text=True)
 
     def _step2a_fragment(self, rel):
         (body,) = [b for b in _skill_bodies(rel) if "full_paths_pre_build" in b
                    and "det_evidence.json" in b]
         start = body.index('_baseline = (st.get("baseline_sha")')
         end = body.index('try:\n    ctxstore.write_artifact_confined(".atlas", run, "full_paths.json"')
+        self.assertNotIn("$ATLAS_SESSION_ID", body)
         prelude = ("import json\nfrom scripts import ctxstore, presnap, difftool\n"
                    "run = 'RUN'\nst = ctxstore.get_state('.atlas', run)\nreview_root = '.'\n")
         return prelude + body[start:end] + "\nprint(json.dumps(full_paths_pre_build))\n"
@@ -485,7 +492,7 @@ class TestTheShippedPresnapBlocks(unittest.TestCase):
                 self.assertEqual(self._py(root, env, "from scripts import ctxstore\n"
                                           "ctxstore.write_artifact('.atlas', 'RUN', 'review_root', '.')\n"
                                           ).returncode, 0)
-                proc = self._py(root, env, self._coded_block(rel))
+                proc = self._step(root, env, self._coded_step(rel))
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertRegex(proc.stdout, r"PRESNAP_BEFORE=[0-9a-f]{40} NEW")
 

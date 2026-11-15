@@ -251,10 +251,20 @@ class TestRenderedCodexBindingBootstraps(unittest.TestCase):
         self.assertLess(text.index(self.BOOTSTRAP), text.index("**Resume check FIRST.**"))
 
     def test_codex_init_guard_comment_names_the_codex_bootstrap(self):
+        """The Codex reader must be sent to the Codex bootstrap, never to another host's
+        mechanism. #60: the guard is one shared step, so its source names no host's
+        mechanism wrongly, and the Codex text around the command names its own."""
+        from tests.test_atlasrun import step_source
         block = _init_guard_block(_rendered("atlas"))
-        self.assertNotIn("uuidgen", block)
-        self.assertNotIn("platform-facts", block)
-        self.assertIn("codex_roles.py env", block)
+        self.assertIn("codex_roles.py", block)
+        for where in (block, step_source("init-check")):
+            self.assertNotIn("uuidgen", where)
+            self.assertNotIn("platform-facts", where)
+        text = _rendered("atlas")
+        init = text[text.index("**Resume check FIRST.**"):text.index("- **Record `baseline_sha`**")]
+        self.assertNotIn("uuidgen", init)
+        self.assertNotIn("SessionStart", init)
+        self.assertIn("`codex_roles.py env` printed at INIT", init)
 
     def test_weave_names_the_node_run_id_separately_from_the_session(self):
         text = _rendered("atlas-weave")
@@ -318,13 +328,17 @@ def _weave_node_commands(text: str) -> list[str]:
                       r'--run-id "\$ATLAS_SESSION_ID/tasks/<node-id>" -- [^`]+)`', text)
 
 
+#: How the Codex binding launches the INIT guard since #60: the `init-check` step of the
+#: one driver, through the `core` wrapper, with the session id in argv.
+_INIT_GUARD_TAIL = '-- -m scripts.atlasrun init-check "$ATLAS_SESSION_ID"'
+
+
 def _init_guard_block(text: str) -> str:
-    """The INIT resume-check command block as shipped (first line through ``PY``)."""
+    """The INIT resume-check command as shipped (one line: the step, run by the wrapper)."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if "codex_roles.py" in line
-                 and line.rstrip().endswith('-- - "$ATLAS_SESSION_ID" <<\'PY\''))
-    end = next(i for i in range(start + 1, len(lines)) if lines[i].strip() == "PY")
-    return textwrap.dedent("\n".join(lines[start:end + 1])) + "\n"
+    (line,) = [line for line in lines if "codex_roles.py" in line
+               and line.rstrip().endswith(_INIT_GUARD_TAIL)]
+    return line.strip() + "\n"
 
 
 class TestCodexInitGuardEndToEnd(unittest.TestCase):
@@ -361,11 +375,12 @@ class TestCodexInitGuardEndToEnd(unittest.TestCase):
     def test_measured_old_form_is_refused_by_the_wrapper(self):
         # The command the model ran on candidate dd27652: no export, the id expanded
         # from an empty shell. Since B10 the `core` wrapper refuses the empty
-        # --run-id itself (ATLAS-PRECONDITION-FAILED, rc 2) BEFORE the guard heredoc
+        # --run-id itself (ATLAS-PRECONDITION-FAILED, rc 2) BEFORE the guard step
         # runs; the guard's own empty-id refusal is pinned by the next test.
+        self.assertIn(_INIT_GUARD_TAIL, self.block)
         old = self._bash(self.block.replace("<plugin-root>", str(_REPO))
                          .replace('"<run-id>"', '"${ATLAS_SESSION_ID:-}"')
-                         .replace('-- - "$ATLAS_SESSION_ID"', '-- - "${ATLAS_SESSION_ID:-}"'))
+                         .replace('init-check "$ATLAS_SESSION_ID"', 'init-check "${ATLAS_SESSION_ID:-}"'))
         self.assertEqual(old.returncode, 2)
         self.assertIn("ATLAS-PRECONDITION-FAILED", old.stdout + old.stderr)
 
@@ -418,10 +433,14 @@ class TestCodexInitGuardEndToEnd(unittest.TestCase):
         self.assertTrue((atlas / sid / "hooks.jsonl").is_file())
 
     def test_guard_itself_still_refuses_an_empty_argv_id(self):
-        guard = self._as_instructed().replace('-- - "$ATLAS_SESSION_ID"', '-- - ""')
+        self.assertIn(_INIT_GUARD_TAIL, self._as_instructed())
+        guard = self._as_instructed().replace('init-check "$ATLAS_SESSION_ID"', 'init-check ""')
         r = self._bash(self._export() + "\n" + guard)
         self.assertEqual(r.returncode, 2)
         self.assertIn("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty", r.stdout)
+        # the wrapper exports ATLAS_HOST=codex, so the step names Codex's own mechanism
+        self.assertIn("INIT-stage export did not provide a run id", r.stdout)
+        self.assertNotIn("SessionStart hook", r.stdout)
 
 
 # --------------------------------------------------------------------------- B10 observability

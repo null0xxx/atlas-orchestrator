@@ -629,12 +629,17 @@ class TestPromptContractAndSkillProse(unittest.TestCase):
         for skill_path in self.SKILL_FILES:
             with self.subTest(path=str(skill_path.relative_to(_ROOT))):
                 self.assertTrue(skill_path.is_file(), f"Missing {skill_path}")
-                content = skill_path.read_text(encoding="utf-8")
+                from tests.test_atlasrun import expanded_skill, step_commands
+                raw = skill_path.read_text(encoding="utf-8")
+                # #60: the recorder is the `coder-report` step of scripts/atlasrun.py; each
+                # skill runs it once, and what it executes is read here with the prose.
+                self.assertEqual([s for s, _line in step_commands(raw)].count("coder-report"), 1)
+                content = expanded_skill(raw)
                 self.assertIn("coder_telemetry", content)
                 self.assertIn("advisory", content.lower())
                 # The returned text arrives as a file PATH in argv; no invented vars.
-                self.assertIn("--coder-output-file", content)
-                self.assertIn("sys.argv[1]", content)
+                self.assertIn('"--coder-output-file", argv[1]', content)
+                self.assertRegex(raw, r'atlasrun coder-report "[^"]+" "\$\(')
                 self.assertNotIn("$CODER_OUTPUT", content)
                 self.assertNotIn("$CODER_STATUS", content)
 
@@ -646,7 +651,7 @@ class TestPromptContractAndSkillProse(unittest.TestCase):
         self.assertIn("self-check", coded)
         self.assertIn("STATUS: COMPLETE", coded)
         self.assertIn("last line", coded)
-        self.assertIn("--coder-output-file", coded)
+        self.assertIn("scripts.atlasrun coder-report", coded)
 
     def test_antigravity_refine_reeners_coded_so_recording_cannot_be_bypassed(self):
         content = (_ROOT / "runtimes" / "antigravity" / "skill" / "atlas" / "SKILL.md"

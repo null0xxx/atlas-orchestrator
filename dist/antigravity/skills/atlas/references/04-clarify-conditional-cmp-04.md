@@ -5,14 +5,7 @@
   (`scope_paths`, `success_criteria`, `verify_cmd`) for emptiness, and writes the result to
   `.atlas/<run_id>/clarify_trigger.json`:
   ```
-  python3 - <<'PY'
-  import json, sys
-  from scripts import grounding
-  # invocation_form is the value start_run recorded in state.json at INIT (the one
-  # you decided there); it is read from the state -- never re-inferred or re-typed here.
-  result = grounding.record_clarify_trigger(".atlas", "$ATLAS_SESSION_ID")
-  sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
-  PY
+  python3 -m scripts.atlasrun clarify-trigger "$ATLAS_SESSION_ID"
   ```
   A non-empty `schema_errors` or `empty_or_missing` is a **mechanical ambiguity signal**, and it
   is not yours to waive (#63): the Run Ledger reads the record at the packet freeze and

@@ -8,27 +8,10 @@
   re-enters this step keeps the original rather than re-taking it. A non-git target, or any git
   failure, records `""` and VERIFIED silently uses the existing `difftool` path.
   ```
-  python3 - <<'PY'
-  from scripts import ctxstore, presnap
-  run = "$ATLAS_SESSION_ID"
-  root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-  # P3: a fresh run has written neither record yet; an absent one is "not taken", never a crash
-  kept, kept_files = presnap.recorded_before(".atlas", run)
-  if kept or isinstance(kept_files, dict):
-      print("PRESNAP_BEFORE KEPT")
-  else:
-      sha = presnap.snapshot(root) or ""
-      ctxstore.write_artifact(".atlas", run, "presnap_before", sha)
-      if not sha:
-          # R4: git could not answer. The digest walk can, and in THIS lane it is
-          # the only thing that can -- a non-git review_root switches
-          # out_of_scope_defects off entirely, so a file written outside scope is
-          # executed by runcheck and seen by nothing.
-          ctxstore.write_artifact(".atlas", run, "presnap_files_before.json",
-                                  presnap.snapshot_files(root) or {})
-      print("PRESNAP_BEFORE=%s NEW" % (sha or "digest-walk"))
-  PY
+  python3 -m scripts.atlasrun presnap "$ATLAS_SESSION_ID"
   ```
+  It prints `PRESNAP_BEFORE=<sha> NEW` (`PRESNAP_BEFORE=digest-walk NEW` where git cannot
+  snapshot the tree), or `PRESNAP_BEFORE KEPT` when a resume re-enters this step.
 - **Memory guard:** before spawning, confirm ≥3 GB `available` (`free -m`); if tight, wait/serialize
   (never exceed 3 concurrent agents — here peak is orchestrator + 1 coder).
 - **Dispatch `elite-coder`** via `Agent(subagent_type="atlas-orchestrator:elite-coder", …)`: the runtime
@@ -48,27 +31,12 @@
 - **Record the coder's contract rows (#28) — before the dispatch, once per CODED or REFINE pass.**
   One coder dispatch per pass: its id is `coder-pass-<n>` (`n` = the ledger's refine-pass count:
   `0` at CODED, `1` on the first REFINE re-dispatch), or, on a host whose bootstrap section records
-  host dispatch ids, the id the host returned for this dispatch — then run the block right after
+  host dispatch ids, the id the host returned for this dispatch — then run the step right after
   the host returns it, passing it in place of `-`. It records `selected` and `loaded` (file
   hashes) for every row the contract selects for `elite-coder` at this pass (`CODED` rows at pass
   0, `REFINE` rows after), from the run's frozen `archetype`:
   ```
-  python3 - - <<'PY'
-  import json, os, sys
-  from scripts import activation_contract, ctxstore
-  run = "$ATLAS_SESSION_ID"
-  st = ctxstore.get_state(".atlas", run)
-  try:
-      rec = activation_contract.record_coder_dispatch(
-          ".atlas", run, ctxstore.get_refine_passes(".atlas", run),
-          host=os.environ.get("ATLAS_HOST", "antigravity"),
-          archetype=activation_contract.run_archetype(st),
-          host_dispatch_id=None if sys.argv[1] == "-" else sys.argv[1])
-  except ValueError as exc:
-      print("DISPATCH_ID_INVALID: %s" % exc)
-      raise SystemExit(2)
-  print("CODER_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
-  PY
+  python3 -m scripts.atlasrun coder-dispatch "$ATLAS_SESSION_ID" -
   ```
   `skills` in the printed line are the ACTIVE skills to inject. On `DISPATCH_ID_INVALID` nothing
   was recorded: re-run with the id the host returned.
@@ -145,21 +113,7 @@
     (**Scratch paths**; the `$(...)` in the command below prints it).
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
-    python3 - "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt)" <<'PY'
-    import os, sys
-    from scripts import activation_contract, coder_telemetry, ctxstore
-    run = os.environ.get("ATLAS_SESSION_ID", "")
-    coder_telemetry.main(["record", "--base", ".atlas",
-                          "--run-id", run,
-                          "--coder-output-file", sys.argv[1]])
-    try:
-        content = open(sys.argv[1], encoding="utf-8").read()
-        # bound to the coder dispatch recorded for THIS pass; nothing if none was recorded
-        activation_contract.record_coder_claims(
-            ".atlas", run, ctxstore.get_refine_passes(".atlas", run), content)
-    except Exception:
-        pass
-    PY
+    python3 -m scripts.atlasrun coder-report "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt)"
     ```
 - **Record the CODED dispatch marker (REQUIRED — dispatch-integrity).** Immediately after that
   `agent="elite-coder"` advance returns, emit the **stage-tagged `tool_call`** cover for `CODED`

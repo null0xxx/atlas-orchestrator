@@ -213,8 +213,10 @@ class TestCommittedSkillUsesTheHelper(unittest.TestCase):
                 self.assertNotIn("stash create", text)
 
     def test_both_carriers_use_the_helper_inside_their_block_on_every_host(self) -> None:
-        """Checked WITHIN each carrier heredoc of every render, not as a whole-file
-        substring: the helper call and the advance it feeds sit in the same block."""
+        """Checked WITHIN each carrier step, not as a whole-file substring: the helper
+        call and the advance it feeds sit in the same step, and every render runs it.
+        (#60: the two carrier heredocs are the `gate` and `refine-record` steps of
+        `scripts/atlasrun.py`; a render carries the command, the driver the program.)"""
         want = {"VERIFIED": ('upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None',
                              'ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)',
                              # B10: the VERIFIED carrier is the Step 4+5 block itself
@@ -288,14 +290,21 @@ class TestCommittedFencesBalance(unittest.TestCase):
                 self.assertEqual(fence_problems(p.read_text(encoding="utf-8")), [])
 
 def _carrier_block(skill: str, tag: str) -> str:
-    """The ``# ATLAS-CHECKPOINT-CARRIER: <tag>`` heredoc body exactly as rendered."""
-    m = re.search(r"<<'PY'\n((?:(?!\n\s*PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: %s\n.*?)\n\s*PY\n"
-                  % tag, skill, re.S)
-    if not m:
-        raise AssertionError("%s carrier heredoc not found" % tag)
-    lines = m.group(1).splitlines()
-    indent = min(len(x) - len(x.lstrip()) for x in lines if x.strip())
-    return "\n".join(x[indent:] for x in lines)
+    """The source of the ``# ATLAS-CHECKPOINT-CARRIER: <tag>`` step ``skill`` runs.
+
+    Exactly one driver step carries the tag, and the skill text must name that step in a
+    command (a template names it once per host form), or there is no carrier to read.
+    """
+    from scripts import atlasrun
+    from tests.test_atlasrun import step_commands, step_source
+    carriers = [name for name in atlasrun.STEPS
+                if "# ATLAS-CHECKPOINT-CARRIER: %s\n" % tag in step_source(name)]
+    if len(carriers) != 1:
+        raise AssertionError("%s carrier step not found: %r" % (tag, carriers))
+    named = [step for step, _line in step_commands(skill)]
+    if carriers[0] not in named:
+        raise AssertionError("the skill never runs the %s carrier step %r" % (tag, carriers[0]))
+    return step_source(carriers[0])
 
 
 if __name__ == "__main__":

@@ -32,6 +32,12 @@ shipped in the first place:
 
 The fail-open direction is probed by execution: a BOM, invalid UTF-8, a missing
 scratch file, and an honest critic quoting ``'''``/``\"\"\"``/``EOF``/``PY``.
+
+#60. The four blocks are no longer heredocs in the SKILL: they are the ``freeze``,
+``ground``, ``plan`` and ``persist-critic`` steps of ``scripts/atlasrun.py``, and the
+SKILL carries one command line per step. The defect class is unchanged and so are the
+pins -- they now read the step's source and execute the step. What the move adds is
+structural: the SKILL holds no Python source into which text COULD be pasted.
 """
 from __future__ import annotations
 
@@ -43,7 +49,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -52,7 +57,8 @@ _SKILL = _ROOT / "skills" / "atlas" / "SKILL.md"
 if str(_ROOT) not in sys.path:  # pragma: no cover - import shim
     sys.path.insert(0, str(_ROOT))
 
-from scripts import rubric  # noqa: E402
+from scripts import atlasrun, rubric  # noqa: E402
+from tests.test_atlasrun import step_commands, step_source  # noqa: E402
 
 # A quoted string literal whose body carries an <angle-bracket placeholder> —
 # i.e. "the model substitutes text here". Covers ''' and \"\"\" as well as the
@@ -78,33 +84,22 @@ def _fences(lines):
 
 
 def heredoc_bodies(text):
-    """The project's shared extractor: every ``<<'PY'`` … ``PY`` body, dedented.
+    """The Python the orchestrator executes for the steps a SKILL text runs.
 
-    This is what the orchestrator actually executes — the shell wrapper line and
-    the markdown indentation are not part of it. Kept byte-compatible with
-    ``tests/test_skill_floor_contract.py`` and ``tests/test_critic_shapes_e2e.py``
-    so all three drive the same text.
+    Before #60 this extracted every ``<<'PY'`` … ``PY`` body from the SKILL. The bodies
+    are now the steps of ``scripts/atlasrun.py``, so this returns the source of each step
+    the text's command lines name, in order -- the same program, read from where it lives.
     """
-    bodies, cur = [], None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+    return [step_source(step) for step, _line in step_commands(text)]
 
 
 def python_regions(text):
-    """Return ``[(lineno, line)]`` for every PYTHON-EXECUTABLE line of the SKILL.
+    """Return ``[(where, line)]`` for every PYTHON-EXECUTABLE line the SKILL runs.
 
-    Two shapes carry executable Python in this program: a ```` ```python ````
-    fence, and the body of a ``python3 - … <<'PY'`` heredoc inside a bare fence.
-    The heredoc's own wrapper line is shell, not Python, and is excluded — it is
-    where ``PYTHONPATH="…"`` lives, which would otherwise swamp the signal.
+    Three shapes carry executable Python in this program: a ```` ```python ```` fence in
+    the SKILL, a heredoc body in a bare fence (none may remain -- kept so a reintroduced
+    one is scanned, not skipped), and the source of every driver step the SKILL names.
+    A heredoc's own wrapper line is shell, not Python, and is excluded.
     """
     lines = text.splitlines()
     out = []
@@ -118,6 +113,9 @@ def python_regions(text):
             out.extend(body[first + 1:last])
         elif info in ("python", "py"):
             out.extend(body)
+    for step, _line in step_commands(text):
+        out.extend(("atlasrun %s:%d" % (step, n), ln)
+                   for n, ln in enumerate(step_source(step).splitlines(), 1))
     return out
 
 
@@ -160,11 +158,11 @@ WAIVED = {
     '3. Call `Agent(subagent_type="atlas-orchestrator:<lens>-critic", prompt=<packet ONLY>)`':
         "Same by-name dispatch template, restated at the literal Agent() call site. "
         "<lens> is author-enumerated, never foreign text.",
-    'python3 - "<packet path>" <<\'PY\'':
-        "#59: the shell launch line of the packet freeze, not Python source. <packet path> is "
-        "the path `scripts.scratch --new` just printed for this request -- the packet is "
-        "written before its run exists, so no run key can name it. It reaches the block as "
-        "argv[1], which is the sanctioned route for foreign text.",
+    'python3 -m scripts.atlasrun freeze "$ATLAS_SESSION_ID" "<packet path>"':
+        "#59/#60: the shell command line of the packet freeze, not Python source. "
+        "<packet path> is the path `scripts.scratch --new` just printed for this request -- "
+        "the packet is written before its run exists, so no run key can name it. It reaches "
+        "the step as a path in argv, which is the sanctioned route for foreign text.",
 }
 
 
@@ -177,7 +175,7 @@ class TestNoForeignTextReachesPythonSource(unittest.TestCase):
     def test_no_python_region_carries_a_quoted_placeholder(self):
         """ZERO tolerance inside anything the orchestrator actually executes."""
         offenders = [
-            "SKILL.md:%d: %s" % (n, ln.strip())
+            "%s: %s" % (n, ln.strip())
             for n, ln in python_regions(self.text)
             if _QUOTED_PLACEHOLDER.search(ln)
         ]
@@ -194,6 +192,21 @@ class TestNoForeignTextReachesPythonSource(unittest.TestCase):
         self.assertIn('"context.json"', found)
         self.assertIn('"plan.md"', found)
         self.assertGreater(len(python_regions(self.text)), 100)
+        # ...and the scanner still sees a heredoc, should one ever come back
+        old = "```\npython3 - <<'PY'\nRAW = r\'\'\'<the critic\'s returned JSON text>\'\'\'\nPY\n```\n"
+        self.assertEqual([ln for _, ln in python_regions(old)],
+                         ["RAW = r\'\'\'<the critic\'s returned JSON text>\'\'\'"])
+
+    def test_the_skill_itself_holds_no_python_source_to_paste_into(self):
+        """#60: the structural half. Every executable region is a driver step, so there is
+        no source literal in the SKILL for foreign text to land in."""
+        lines = self.text.splitlines()
+        inline = []
+        for start, end, info in _fences(lines):
+            body = lines[start:end - 1]
+            if info in ("python", "py") or any("<<'PY'" in ln for ln in body):
+                inline.append(start)
+        self.assertEqual(inline, [], "an inline Python region came back at SKILL.md line(s) %s" % inline)
 
     def test_every_quoted_placeholder_anywhere_is_enumerated_and_waived(self):
         """The widened pin: the whole SKILL, not just the executable regions."""
@@ -245,7 +258,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         self.assertEqual(len(blocks), 1,
                          "expected exactly one executed block containing %r, found %d"
                          % (needle, len(blocks)))
-        return ast.parse(blocks[0].replace("$ATLAS_SESSION_ID", "SID")), blocks[0]
+        return ast.parse(blocks[0]), blocks[0]
 
     @staticmethod
     def _read_calls(tree):
@@ -255,9 +268,11 @@ class TestEverySinkReadsAFile(unittest.TestCase):
 
     @staticmethod
     def _argv_index_nodes(tree):
+        """Subscripts of the step's ``argv`` parameter (the heredocs' ``sys.argv``)."""
         return [n for n in ast.walk(tree)
                 if isinstance(n, ast.Subscript)
-                and isinstance(n.value, ast.Attribute) and n.value.attr == "argv"]
+                and ((isinstance(n.value, ast.Name) and n.value.id == "argv")
+                     or (isinstance(n.value, ast.Attribute) and n.value.attr == "argv"))]
 
     def _assert_reads_from_argv(self, needle, want_bom_tolerant=True):
         tree, _src = self._tree(needle)
@@ -266,6 +281,16 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         self.assertTrue(self._argv_index_nodes(tree),
                         "%s: nothing is indexed out of sys.argv -- the text is still "
                         "coming from somewhere other than a path argument" % needle)
+        # the path a read_text is called on is built from that argument and nothing else
+        for call in reads:
+            names = {n.id for n in ast.walk(call.func.value) if isinstance(n, ast.Name)}
+            bound = {t.id: v for a in ast.walk(tree) if isinstance(a, ast.Assign)
+                     for t in a.targets if isinstance(t, ast.Name) for v in [a.value]}
+            reaches = set(names)
+            for name in names:
+                if name in bound:
+                    reaches |= {n.id for n in ast.walk(bound[name]) if isinstance(n, ast.Name)}
+            self.assertIn("argv", reaches, "%s: read_text() is not called on the argv path" % needle)
         if want_bom_tolerant:
             encodings = {kw.value.value for r in reads for kw in r.keywords
                          if kw.arg == "encoding" and isinstance(kw.value, ast.Constant)}
@@ -277,7 +302,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         self._assert_reads_from_argv("quality.enforce_critic_schema")
 
     def test_the_grounding_digest_block_reads_its_text_from_argv(self):
-        self._assert_reads_from_argv('write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json"')
+        self._assert_reads_from_argv('write_artifact(".atlas", run, "context.json"')
 
     def test_the_init_packet_block_reads_its_text_from_argv(self):
         self._assert_reads_from_argv("ctxstore.start_run")
@@ -293,7 +318,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         break-out wide open) without ever mentioning ``r'''``.
         """
         for needle in ("quality.enforce_critic_schema",
-                       'write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json"',
+                       'write_artifact(".atlas", run, "context.json"',
                        "ctxstore.start_run", '"plan.md"'):
             with self.subTest(block=needle):
                 tree, _src = self._tree(needle)
@@ -365,18 +390,20 @@ class TestFailOpenProbes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         text = _SKILL.read_text(encoding="utf-8")
-        blocks = [b for b in heredoc_bodies(text)
-                  if "enforce_critic_schema" in b and "object_pairs_hook" in b]
+        blocks = [step for step, _line in step_commands(text)
+                  if "enforce_critic_schema" in step_source(step)
+                  and "object_pairs_hook" in step_source(step)]
         assert len(blocks) == 1, (
-            "expected exactly one Step-3.4 validate-and-persist block, found %d"
+            "expected exactly one Step-3.4 validate-and-persist step, found %d"
             % len(blocks))
-        cls.block = blocks[0]
+        assert blocks[0] in atlasrun.STEPS
+        cls.block = blocks[0]       # the step's name: it is run, never pasted
 
     def _run(self, payload_bytes, write_payload=True):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = pathlib.Path(tmp.name)
-        run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
+        run_dir = d / ".atlas" / "RUN"
         run_dir.mkdir(parents=True)
         src = d / "atlas-RUN-correctness.raw.json"   # P1: the path names the lens
         if write_payload:
@@ -384,7 +411,7 @@ class TestFailOpenProbes(unittest.TestCase):
         # This child must resolve THIS checkout's `scripts`, not the tempdir cwd it
         # runs in, so the repository is pinned outright rather than inherited.
         env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONSAFEPATH="1")
-        proc = subprocess.run([sys.executable, "-c", self.block, str(src)],
+        proc = subprocess.run([sys.executable, "-m", "scripts.atlasrun", self.block, "RUN", str(src)],
                               cwd=str(d), capture_output=True, text=True,
                               timeout=60, env=env)
         return proc, d, run_dir
@@ -510,7 +537,7 @@ class TestTheLocationCheckInThePersistBlock(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = pathlib.Path(tmp.name)
-        run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
+        run_dir = d / ".atlas" / "RUN"
         run_dir.mkdir(parents=True)
         arts = {"diff.patch": self.DIFF, "state.json": self.STATE} if artifacts is None else artifacts
         for name, body in arts.items():
@@ -523,8 +550,8 @@ class TestTheLocationCheckInThePersistBlock(unittest.TestCase):
                          "location": location(d) if callable(location) else location, "fix": "f"}],
             "verdict": "OK"}), encoding="utf-8")
         env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONSAFEPATH="1")
-        proc = subprocess.run([sys.executable, "-c", self.block, str(src)], cwd=str(d),
-                              capture_output=True, text=True, timeout=60, env=env)
+        proc = subprocess.run([sys.executable, "-m", "scripts.atlasrun", self.block, "RUN", str(src)],
+                              cwd=str(d), capture_output=True, text=True, timeout=60, env=env)
         return proc, run_dir
 
     def _persisted(self, location, artifacts=None):

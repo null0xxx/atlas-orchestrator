@@ -1,8 +1,11 @@
 # tests/test_skill_floor_contract.py
 """SKILL-text contracts: the Step 4+5 floor block, and the resolved contradictions.
 
-Two families live here. ``TestStep45*``/``TestEveryHeredocParses`` pin that the
+Two families live here. ``TestStep45*``/``TestEveryStepParses`` pin that the
 Step 4+5 block DELEGATES to floorsynth rather than re-inlining the marshalling.
+Since #60 that block is the ``gate`` step of ``scripts/atlasrun.py`` (the SKILL names
+the step; the program is the driver), so the structural pins parse the step's source
+-- the same statements the heredoc held, moved, not rewritten.
 ``TestContradictionsResolved`` pins the E1/E2/M7 prose resolutions: the advisory
 skill list is coder-only, the REFINE re-dispatch re-enters CODED in full, the
 80 KB registry read path is gone, and ORCHESTRATOR defect ids are fenced out of
@@ -13,29 +16,29 @@ from __future__ import annotations
 import ast
 import os
 import pathlib
-import textwrap
 import unittest
+
+from scripts import atlasrun
+from tests.test_atlasrun import step_commands, step_source, step_tree
 
 SKILL = pathlib.Path(__file__).resolve().parents[1] / "skills" / "atlas" / "SKILL.md"
 
 
-def _heredoc_bodies(text):
-    bodies, cur = [], None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+def _steps_containing(*needles):
+    """The step names whose source holds every needle (what filtering heredocs was)."""
+    return [name for name in atlasrun.STEPS if all(n in step_source(name) for n in needles)]
 
 
 class TestStep45Delegates(unittest.TestCase):
     def setUp(self):
-        self.text = SKILL.read_text(encoding="utf-8")
+        self.skill = SKILL.read_text(encoding="utf-8")
+        self.text = step_source("gate")
+
+    def test_the_skill_runs_the_gate_step_at_step_45(self):
+        """The pins below read the `gate` step; this one ties that step to the SKILL."""
+        step45 = self.skill.split("**Step 4 + 5", 1)[1].split("### REFINE?", 1)[0]
+        self.assertEqual([s for s, _ in step_commands(step45)], ["gate"])
+        self.assertEqual(_steps_containing("floorsynth.merge_and_validate("), ["gate"])
 
     def test_imports_floorsynth(self):
         # #69 de Q2: the pre-build stamp rule is `difftool.pre_build_paths`, so the block
@@ -58,6 +61,7 @@ class TestStep45Delegates(unittest.TestCase):
                      '"fix": "make build+tests green'):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, self.text)
+                self.assertNotIn(gone, self.skill)
 
     def test_records_which_critics_loaded(self):
         self.assertIn("loaded_critics", self.text)
@@ -144,10 +148,9 @@ class TestStep45FoldIsStructural(unittest.TestCase):
     and assert every synthesiser is folded INTO script_defects and BEFORE the merge."""
 
     def setUp(self):
-        blocks = [b for b in _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
-                  if "floorsynth.merge_and_validate(" in b]
-        self.assertEqual(len(blocks), 1, "expected exactly one Step-4/5 block")
-        self.tree = ast.parse(blocks[0].replace("${KIMI_SESSION_ID}", "SID"))
+        self.assertEqual(_steps_containing("floorsynth.merge_and_validate("), ["gate"],
+                         "expected exactly one Step-4/5 step")
+        self.tree = step_tree("gate")
 
     def _folds(self):
         folded, merge_line = {}, None
@@ -239,10 +242,9 @@ class TestStep45FoldIsStructural(unittest.TestCase):
         the whole honest repo. This asserts the Step-2 assignment is the SAME gated
         expression, parsed from that block rather than pattern-matched.
         """
-        blocks = [b for b in _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
-                  if "doesitrun.run_lens5(" in b]
-        self.assertEqual(len(blocks), 1, "expected exactly one Step-2 block")
-        tree = ast.parse(blocks[0].replace("${KIMI_SESSION_ID}", "SID"))
+        self.assertEqual(_steps_containing("doesitrun.run_lens5("), ["det-lenses"],
+                         "expected exactly one Step-2 step")
+        tree = step_tree("det-lenses")
         assigns = [n for n in ast.walk(tree)
                    if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
                    and n.targets[0].id == "full_paths_pre_build"]
@@ -371,14 +373,17 @@ class TestRawCriticValidationAtProduction(unittest.TestCase):
     AFTER this validation, never as part of the validated object."""
 
     def _step34_bodies(self):
-        return [b for b in _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
-                if "enforce_critic_schema" in b and "object_pairs_hook" in b]
+        return [step_source(name) for name in _steps_containing("enforce_critic_schema",
+                                                                "object_pairs_hook")]
 
     def test_exactly_one_validate_and_persist_block(self):
-        self.assertEqual(len(self._step34_bodies()), 1)
+        self.assertEqual(_steps_containing("enforce_critic_schema", "object_pairs_hook"),
+                         ["persist-critic"])
+        step34 = SKILL.read_text(encoding="utf-8").split("**Step 3.4", 1)[1].split("**Step 4", 1)[0]
+        self.assertEqual([s for s, _ in step_commands(step34)], ["persist-critic"])
 
     def test_validation_precedes_persistence_and_dupes_are_rejected(self):
-        tree = ast.parse(self._step34_bodies()[0].replace("${KIMI_SESSION_ID}", "SID"))
+        tree = ast.parse(self._step34_bodies()[0])
         schema_lines = [n.lineno for n in ast.walk(tree)
                         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                         and n.func.attr == "enforce_critic_schema"]
@@ -399,7 +404,7 @@ class TestRawCriticValidationAtProduction(unittest.TestCase):
         # The persist call must be reachable ONLY past the validation gate:
         # an early SystemExit between them, so CRITIC_SCHEMA_ERRORS never
         # reaches write_artifact.
-        tree = ast.parse(self._step34_bodies()[0].replace("${KIMI_SESSION_ID}", "SID"))
+        tree = ast.parse(self._step34_bodies()[0])
         exits = [n.lineno for n in ast.walk(tree)
                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                  and n.func.id == "SystemExit"]
@@ -432,7 +437,7 @@ class TestRawCriticValidationAtProduction(unittest.TestCase):
         # CF-0/T4: the pass-stamp (get_refine_passes at write time) is added to
         # the object ONLY after enforce_critic_schema passes and before
         # write_artifact — the stamped object is never the validated one.
-        tree = ast.parse(self._step34_bodies()[0].replace("${KIMI_SESSION_ID}", "SID"))
+        tree = ast.parse(self._step34_bodies()[0])
         schema_lines = [n.lineno for n in ast.walk(tree)
                         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                         and n.func.attr == "enforce_critic_schema"]
@@ -462,13 +467,12 @@ class TestOutputFoldsStageOrder(unittest.TestCase):
     atlas machine only — the weave root ledger uses outer stages by design."""
 
     def _output_block(self):
-        bodies = [b for b in _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
-                  if "verdict.final_status(" in b]
-        self.assertEqual(len(bodies), 1, "exactly one OUTPUT/final_status heredoc")
-        return bodies[0]
+        self.assertEqual(_steps_containing("verdict.final_status("), ["output"],
+                         "exactly one OUTPUT/final_status step")
+        return step_source("output")
 
     def test_stale_verdict_fold_precedes_final_status(self):
-        tree = ast.parse(self._output_block().replace("${KIMI_SESSION_ID}", "SID"))
+        tree = ast.parse(self._output_block())
         fold_lines = [n.lineno for n in ast.walk(tree)
                       if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                       and n.func.attr == "stale_verdict_defects"]
@@ -482,7 +486,7 @@ class TestOutputFoldsStageOrder(unittest.TestCase):
 
     def test_folded_defect_is_written_back(self):
         body = self._output_block()
-        tree = ast.parse(body.replace("${KIMI_SESSION_ID}", "SID"))
+        tree = ast.parse(body)
         writes = [n for n in ast.walk(tree)
                   if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                   and n.func.attr == "write_artifact"
@@ -509,7 +513,7 @@ class TestOutputFoldsStageOrder(unittest.TestCase):
         ``advance(REFINE)`` the un-flipped literal is what turns the missing
         re-verification into a printed ✅. It must be COMPUTED from the same
         ledger the stale-verdict fold reads."""
-        tree = ast.parse(self._output_block().replace("${KIMI_SESSION_ID}", "SID"))
+        tree = ast.parse(self._output_block())
         rhs = [n.value for n in ast.walk(tree)
                if isinstance(n, ast.Assign)
                and any(isinstance(t, ast.Name) and t.id == "budget_exhausted"
@@ -537,12 +541,13 @@ class TestOutputFoldsStageOrder(unittest.TestCase):
                       "budget_exhausted must be derived from the append-only ledger")
 
 
-class TestEveryHeredocParses(unittest.TestCase):
-    def test_all_heredocs_are_valid_python(self):
+class TestEveryStepParses(unittest.TestCase):
+    def test_the_skill_names_seventeen_steps_and_each_is_a_function_that_parses(self):
         text = SKILL.read_text(encoding="utf-8")
-        bodies = _heredoc_bodies(text)
-        self.assertEqual(len(bodies), text.count("<<'PY'"),
-                         "a heredoc lost its PY terminator")
+        self.assertEqual(text.count("<<'PY'"), 0, "an executable heredoc came back")
+        steps = [step for step, _line in step_commands(text)]
+        # The count is the history of the heredocs these steps replaced (#60), kept
+        # because it forbids adding an executable block SILENTLY:
         # 11 at plan time; 12 with the Step-3.4 validate-and-persist block;
         # 13 with the v1.5.2.1 plan-preview persist block (C1: a multi-line
         # preview cannot live in a one-line Python literal, so it is now read
@@ -551,9 +556,7 @@ class TestEveryHeredocParses(unittest.TestCase):
         # cannot share an existing block: it must run AFTER review_root exists
         # (the headless worktree is created in the step above) and BEFORE the
         # coder is dispatched, and no block spans that seam. R3 filed this
-        # increment as a BLOCKER ("bumps the pinned 13"); it is not one. This
-        # assertion forbids adding a heredoc SILENTLY, and the four increments
-        # recorded here are what "deliberately" looks like.
+        # increment as a BLOCKER ("bumps the pinned 13"); it is not one.
         # 15 with the #25 advisory coder-self-report recorder. It cannot ride an
         # existing block: its input is the coder's returned text, which arrives
         # as a PATH in argv (C1), and that write happens between the coder
@@ -571,11 +574,12 @@ class TestEveryHeredocParses(unittest.TestCase):
         # VERIFIED is recorded by the Step 4+5 block itself (measured 86fa525: a root ran
         # Step 4+5 and REFINE but never the separate VERIFIED step), so a root that runs
         # the gate cannot skip recording it.
-        self.assertEqual(len(bodies), 17)
-        for i, b in enumerate(bodies):
-            with self.subTest(block=i):
-                ast.parse(b.replace("${KIMI_SESSION_ID}", "SID")
-                           .replace("${KIMI_SKILL_DIR}", "SDIR"))
+        self.assertEqual(len(steps), 17)
+        self.assertEqual(len(set(steps)), 17, "a step is run from two places")
+        for step in steps:
+            with self.subTest(step=step):
+                tree = step_tree(step)
+                self.assertIsInstance(tree.body[0], ast.FunctionDef)
 
 
 def _orchestrator_fix_prefix():
@@ -678,7 +682,9 @@ class TestContradictionsResolved(unittest.TestCase):
         prefix = _orchestrator_fix_prefix()
         self.assertTrue(prefix.endswith(":"), prefix)
         self.assertIn("whose `fix` begins `%s`" % prefix, self.text)
-        self.assertIn('"blocking": blocking', self.text)
+        # the `gate` step (Step 4+5) prints them, and the SKILL says so
+        self.assertIn('"blocking": blocking', step_source("gate"))
+        self.assertIn("`blocking` (the CRITICAL/HIGH defects of the merged critic)", self.text)
 
     def test_the_readable_rule_selects_exactly_the_orchestrator_ids(self):
         """The SKILL's prose rule and `ORCHESTRATOR_DEFECT_IDS` must not be able to
@@ -772,10 +778,9 @@ class TestFullDiffNeverEntersCriticPackets(unittest.TestCase):
         # RESULT is what gets persisted — not a copy of diff.patch, which would
         # silently make the two artifacts identical and delete the point of
         # persisting both (a dead `full_diff = ...` assignment must not pass).
-        bodies = [b for b in _heredoc_bodies(text=SKILL.read_text(encoding="utf-8"))
-                  if "diff.full.patch" in b]
-        self.assertEqual(len(bodies), 1, "exactly one heredoc touches diff.full.patch")
-        tree = ast.parse(bodies[0].replace("${KIMI_SESSION_ID}", "SID"))
+        self.assertEqual(_steps_containing("diff.full.patch"), ["capture-diff"],
+                         "exactly one step touches diff.full.patch")
+        tree = step_tree("capture-diff")
         calls = [n for n in ast.walk(tree)
                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == "capture_full"]

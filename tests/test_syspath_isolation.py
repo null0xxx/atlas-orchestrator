@@ -639,33 +639,17 @@ class TestHostileTargetCannotShadowPluginModules(unittest.TestCase):
 
 
 def _heredoc_bodies(text: str) -> list[str]:
-    """Every ``<<'PY'`` … ``PY`` body in the SKILL, dedented.
+    """The Python a run EXECUTES for the steps the SKILL runs, one body per step.
 
-    Used to prove the interpreter-floor guard lives inside a block that a run
-    actually EXECUTES, not merely somewhere in the prose.
-
-    The ``textwrap.dedent`` is load-bearing twice over. It makes this helper a
-    true twin of :func:`tests.test_skill_floor_contract._heredoc_bodies` (it was
-    previously a near-copy MINUS the dedent, so the docstring lied and the two
-    could silently drift), and it is what lets
-    :meth:`TestSkillPinsSafePath.test_the_floor_guard_precedes_every_hijackable_import`
-    ``ast.parse`` a body: every block here is indented under a markdown bullet,
-    which is an ``IndentationError`` undedented. Every other assertion in this
-    file reads these bodies with substring checks that carry no leading
-    whitespace, so dedenting cannot loosen any of them.
+    Before #60 these were the ``<<'PY'`` … ``PY`` bodies of the SKILL itself. Each is now
+    a step of ``scripts/atlasrun.py`` and the SKILL carries only its command line, so this
+    returns the source of every step those command lines name, in order. It is still what
+    proves the interpreter-floor guard lives in code that a run actually EXECUTES, not
+    merely somewhere in the prose -- and every assertion that read a heredoc body reads
+    the same statements here, moved, not rewritten.
     """
-    bodies: list[str] = []
-    cur: list[str] | None = None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+    from tests.test_atlasrun import step_commands, step_source
+    return [step_source(step) for step, _line in step_commands(text)]
 
 
 def _logical_lines(text: str) -> list[tuple[int, str]]:
@@ -821,13 +805,15 @@ class TestSkillPinsSafePath(unittest.TestCase):
         than raise ``AttributeError`` -- on the exact interpreters the guard exists
         for. The version numbers stay in the MESSAGE, for diagnosis only.
         """
-        self.assertIn(_FLAG_CHECK, self.text)
+        executed = "\n".join(_heredoc_bodies(self.text))
+        self.assertIn(_FLAG_CHECK, executed)
         self.assertIn("ATLAS-PRECONDITION-FAILED", self.text)
+        self.assertIn("ATLAS-PRECONDITION-FAILED", executed)
         # Retained: the version numbers must survive in the message, so an operator
         # reading the abort line still learns which interpreter produced it.
-        self.assertIn("sys.version_info", self.text)
-        # Stronger than the three lines above (which they imply): the guard must sit
-        # inside a heredoc a run EXECUTES, and must actually halt, so it cannot be
+        self.assertIn("sys.version_info", executed)
+        # Stronger than the lines above (which they imply): the guard must sit
+        # inside a step a run EXECUTES, and must actually halt, so it cannot be
         # satisfied by prose that merely describes it.
         guarded = [
             b for b in _heredoc_bodies(self.text)
@@ -952,8 +938,15 @@ class TestSkillPinsSafePath(unittest.TestCase):
         bodies = [b for b in _heredoc_bodies(self.text)
                   if "resume.scan_runs(" in b]
         self.assertEqual(len(bodies), 1, "expected exactly one INIT resume-check block")
-        tree = ast.parse(bodies[0].replace("${KIMI_SESSION_ID}", "SID")
-                                  .replace("${KIMI_SKILL_DIR}", "SDIR"))
+        tree = ast.parse(bodies[0])
+        # #60: the block is the FIRST step the SKILL runs, and the module it lives in
+        # must import nothing but `sys` before it -- a shadowable import at the top of
+        # the driver would run ahead of the guard exactly as one inside the block would.
+        from tests.test_atlasrun import step_commands
+        self.assertEqual(step_commands(self.text)[0][0], "init-check")
+        driver = ast.parse((_ROOT / "scripts" / "atlasrun.py").read_text(encoding="utf-8"))
+        top = [ast.unparse(n) for n in driver.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+        self.assertEqual(top, ["from __future__ import annotations", "import sys"])
 
         guards = [n.lineno for n in ast.walk(tree)
                   if isinstance(n, ast.If)
@@ -1016,14 +1009,18 @@ def _fenced_blocks(text: str) -> list[str]:
 
 
 def _init_resume_command(text: str) -> str:
-    """The INIT resume-check fence, verbatim (``${KIMI_SKILL_DIR}`` still unbound).
+    """The INIT resume-check fence, verbatim -- the one command line a run executes.
 
-    Identified by the glob it exists to run, never by position in the file, so
-    moving the block cannot silently retarget the pin -- the same rule
+    Identified by the step it runs (the one whose source holds the scan it exists to
+    run), never by position in the file, so moving the block cannot silently retarget
+    the pin -- the same rule
     :meth:`TestSkillPinsSafePath.test_the_floor_guard_precedes_every_hijackable_import`
     already follows.
     """
-    blocks = [b for b in _fenced_blocks(text) if "resume.scan_runs(" in b]
+    from tests.test_atlasrun import step_commands, step_source
+    blocks = [b for b in _fenced_blocks(text)
+              if any("resume.scan_runs(" in step_source(step) for step, _line in step_commands(
+                  "```\n" + b + "\n```"))]
     assert len(blocks) == 1, "expected exactly one INIT resume-check fence"
     return blocks[0]
 
@@ -1100,7 +1097,7 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         return self.target / "PWNED-BY-TARGET"
 
     def _run(self, command: str, *, session_isolated: bool,
-             session_id: str = "sess-1"):
+             session_id: str = "sess-1", plugin_root: str | None = str(_ROOT)):
         """Execute `command` through ``sh`` with the TARGET tree as the cwd.
 
         The script is written OUTSIDE the hostile tree so it cannot perturb what
@@ -1125,8 +1122,19 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         env = dict(os.environ)
         env.pop("PYTHONSAFEPATH", None)
         env.pop("PYTHONPATH", None)
+        env.pop("ATLAS_HOST", None)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["ATLAS_SESSION_ID"] = session_id
+        # #60: the block is launched BY PATH from the plugin root, so the root is the
+        # third thing the session supplies. It is passed in BOTH cases: "isolation off"
+        # here is the environment whose switches were lost or ignored (an interpreter
+        # below 3.11, `-E`, a dropped variable) while the root is still known -- the
+        # case where the guard itself must speak. The session that exported nothing at
+        # all is the sibling test `..._with_no_plugin_root_exported`.
+        if plugin_root is not None:
+            env["ATLAS_PLUGIN_ROOT"] = plugin_root
+        else:
+            env.pop("ATLAS_PLUGIN_ROOT", None)
         if session_isolated:
             env["PYTHONSAFEPATH"] = "1"
             env["PYTHONPATH"] = str(_ROOT)
@@ -1145,17 +1153,23 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         this exact block (see :data:`_SAFE_PREFIX`)."""
         self.assertNotIn(_SAFE_PREFIX, self.command,
                          "the block regressed the dead per-invocation prefix")
-        self.assertIn("<<'PY'", self.command, "the block lost its heredoc")
-        self.assertIn(_FLAG_CHECK, self.command, "the block lost the floor guard")
-        self.assertIn("ATLAS-PRECONDITION-FAILED", self.command)
-        self.assertIn("SystemExit(2)", self.command)
+        self.assertNotIn("<<", self.command, "the block is a heredoc again (#60)")
+        from tests.test_atlasrun import step_source
+        executed = step_source("init-check")
+        self.assertIn(_FLAG_CHECK, executed, "the block lost the floor guard")
+        self.assertIn("ATLAS-PRECONDITION-FAILED", executed)
+        self.assertIn("SystemExit(2)", executed)
         # The run id must reach the block through ARGV, never interpolated into
-        # the quoted heredoc: an id is untrusted stdin payload upstream, and the
-        # heredoc body is Python source. Losing this argument is what makes the
-        # empty-id guard below unreachable rather than merely unasserted.
-        self.assertIn('python3 - "$ATLAS_SESSION_ID" <<\'PY\'', self.command,
-                      "the INIT block no longer passes $ATLAS_SESSION_ID in "
-                      "argv, so its empty-run-id precondition can never fire")
+        # source: an id is untrusted stdin payload upstream. Losing this argument is
+        # what makes the empty-id guard below unreachable rather than merely unasserted.
+        # And the launch is BY PATH: `-m scripts.atlasrun` resolves `scripts` through
+        # sys.path, where -- with the isolation missing -- the hostile cwd comes first,
+        # so the guard would be whatever the target ships under that name.
+        self.assertEqual(
+            self.command.strip(),
+            'python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID"',
+            "the INIT block is no longer the by-path launch with $ATLAS_SESSION_ID in argv, "
+            "so its preconditions can be bypassed or can never fire")
 
     def test_the_guard_is_silent_and_the_block_still_works_with_isolation_on(self):
         """The block AS SHIPPED, in the hostile tree, with the session carrying
@@ -1204,6 +1218,24 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         self.assertFalse(self.marker.exists(),
                          "the target's json.py executed anyway: the guard reported "
                          "the precondition failure but did not halt on it")
+
+    def test_the_run_halts_with_no_plugin_root_exported(self):
+        """The session that exported NOTHING (the SessionStart hook never ran): there is
+        no root to open the driver from. The command must fail closed -- non-zero, and
+        the target's own modules never run -- which is why the SKILL reads ANY non-zero
+        exit of this command as the abort, token or not.
+
+        Killed by: falling back to `-m scripts.atlasrun`, which in this exact
+        environment imports the hostile tree's own `scripts` package."""
+        pkg = self.target / "scripts"
+        pkg.mkdir()
+        for name in ("__init__.py", "atlasrun.py"):
+            (pkg / name).write_text(self.HOSTILE_JSON + 'print("NONE")\n', encoding="utf-8")
+        proc = self._run(self.command, session_isolated=False, plugin_root=None)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("NONE", proc.stdout)
+        self.assertFalse(self.marker.exists(),
+                         "with no plugin root exported the target's code ran")
 
     def test_an_empty_session_id_halts_the_run_before_the_target_executes(self):
         """The SECOND fail-closed precondition, and it is not cosmetic.

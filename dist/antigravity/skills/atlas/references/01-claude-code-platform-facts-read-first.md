@@ -89,12 +89,12 @@ below:
    - **(a) `Write` the text verbatim** with the native **`Write`** tool to a scratch file whose
      path the scratch helper prints (**Scratch paths**, below) — `content` is the text
      **byte-for-byte**, no re-quoting, no escaping, no truncation.
-   - **(b) pass the PATH as an argument** — put it between the `-` and the heredoc redirection on the
-     invocation line (inside the block the path is then `sys.argv[1]`; `sys.argv[0]` is `-`) —
-     and read it back with `pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig")`,
-     **inside** the block's `try:` so a decode/IO failure lands on the documented error line
-     instead of a bare traceback. `utf-8-sig` is mandatory: a BOM-prefixed body is honest and
-     must never manufacture a RED.
+   - **(b) pass the PATH as an argument** of the step that consumes it (**Executable steps**,
+     below). A step reads its input only from a path in `argv`, as `utf-8-sig` — a BOM-prefixed
+     body is honest and must never manufacture a RED — and inside a `try:`, so a decode/IO
+     failure lands on the documented error line instead of a bare traceback. If you ever write
+     an interpreter call of your own (CLARIFY persistence, an `advance`), the same route binds
+     it: the path in `argv`, read with `pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig")`.
 
    The **`Write` tool is the only sanctioned writer.** Never carry the text through
    `cat <<'EOF'`, `echo`, or a quoted shell heredoc: a body containing a line equal to the heredoc
@@ -181,6 +181,25 @@ Several `<what>` in one call print one path per line (the three critics' raw out
   Never fall back to a path of your own, and never to a fixed name under `/tmp`.
 - Any other scratch file this run needs takes its path from the same helper, with a `<what>`
   of your choosing (letters, digits, `.` and `_`).
+
+**Executable steps — one command each, never retyped (#60).** Every deterministic step of this
+machine — the INIT guards, the packet freeze, the evidence capture, the deterministic lenses,
+the critic persistence, the merge-and-gate, the REFINE record, the final status — is a
+subcommand of ONE tested driver, `scripts/atlasrun.py`, run as the single line shown at that
+step:
+```
+python3 -m scripts.atlasrun <step> "$ATLAS_SESSION_ID" [arguments]
+```
+- **Run the line exactly as written.** There is no Python block to copy, shorten or rebuild
+  from memory after a compaction: the program is the reviewed driver, identical on every host,
+  and the tokens it prints and the codes it exits with are the ones named at each step below.
+  Never re-implement a step inline, and never pipe a program into `python3 -` in its place.
+- **The run key is an argument.** It is the session handle as shown; a weave node passes its
+  node key `$ATLAS_SESSION_ID/tasks/<node_id>` in the same position, and nothing else changes.
+- **Foreign text reaches a step only as a PATH argument** (invariant 5, **Scratch paths**).
+- **A step that does not start is not a step that passed.** A usage error is exit 2 with the
+  reason on stderr; a traceback is a failure of that step. Fix the cause and run the same line
+  again — or stop and report it. Never do the step's work by hand.
 
 ---
 

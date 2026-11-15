@@ -41,9 +41,12 @@ class TestAstlensGateWiring(unittest.TestCase):
 
 class TestSkillProsePin(unittest.TestCase):
     def test_verified_floor_names_astlens(self):
+        from tests.test_atlasrun import step_commands, step_source
         text = _SKILL.read_text(encoding="utf-8")
         self.assertIn("astlens", text)
-        self.assertIn("astlens_defects", text)
+        # #60: the evidence key is written by the `det-lenses` step the SKILL runs
+        self.assertIn("det-lenses", [s for s, _line in step_commands(text)])
+        self.assertIn('"astlens_defects": astlens_defects', step_source("det-lenses"))
         # VP-4 (A7): this was `assertNotIn("astlens.*type-check", text)` — a REGEX
         # handed to a LITERAL substring check, so only the 19-character string
         # `astlens.*type-check` could ever fail it. It pinned nothing: rewriting the

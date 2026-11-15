@@ -9,24 +9,18 @@ from scripts import verdict
 
 def _skill_text():
     # Default to the tracked SKILL; ATLAS_SKILL_PATH lets the mutation-catch proof
-    # point THIS test at a copy with an injected leak (see report). Not used in prod.
+    # point THIS test at a copy (see report). Not used in prod. #60: the executable
+    # blocks are the steps of scripts/atlasrun.py, so a leak is injected THERE; what is
+    # scanned is the SKILL text and the steps it runs.
     path = os.environ.get("ATLAS_SKILL_PATH", "skills/atlas/SKILL.md")
     return pathlib.Path(path).read_text(encoding="utf-8")
 
 
 def _heredoc_blocks(text):
-    """Yield each ``python3 - <<'PY' ... PY`` heredoc body as a list of lines."""
-    blocks, body = [], None
-    for line in text.splitlines():
-        if body is None:
-            if line.rstrip().endswith("<<'PY'"):
-                body = []
-        elif line.strip() == "PY":
-            blocks.append(body)
-            body = None
-        else:
-            body.append(line)
-    return blocks
+    """The body of every ``scripts.atlasrun`` step the SKILL text runs, as a list of
+    lines each (what the ``python3 - <<'PY' ... PY`` bodies were before #60)."""
+    from tests.test_atlasrun import skill_step_bodies
+    return [body.splitlines() for body in skill_step_bodies(text)]
 
 
 def _merge_heredoc_lines(text):
@@ -79,7 +73,9 @@ class TestAdvisoryFirewall(unittest.TestCase):
         # Structural pin: lintlens_advisory is stored in evidence + surfaced, but is NEVER
         # merged into script_defects (in ANY form: +=/.append/.extend/local-var) nor added
         # to gate_results.
-        text = pathlib.Path("skills/atlas/SKILL.md").read_text(encoding="utf-8")
+        from tests.test_atlasrun import expanded_skill
+        text = expanded_skill(pathlib.Path("skills/atlas/SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("gate_results = {", text)
         self.assertIn("lintlens.check(", text)
         self.assertIn('"lintlens_advisory": lintlens_advisory', text)
         for line in text.splitlines():

@@ -7,29 +7,13 @@
     site resolves through the session's active-run pointer, which names the session's NEWEST run.
     Point it at the run you selected, or the stages below would read and write a different run:
   ```
-  python3 - "<selected run_id>" <<'PY'
-  import sys
-  from scripts import ctxstore
-  run_id = sys.argv[1]
-  try:
-      st = ctxstore.get_state(".atlas", run_id)
-      owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
-      adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"
-      ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
-  except PermissionError as exc:
-      print("RESUME_NEEDS_ADOPTION: %s" % exc)
-      raise SystemExit(4)
-  except Exception as exc:
-      print("RESUME_REFUSED: %s" % exc)
-      raise SystemExit(3)
-  print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
-  PY
+  python3 -m scripts.atlasrun activate "$ATLAS_SESSION_ID" "<selected run_id>"
   ```
     On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
     nothing else may be substituted. On `RESUME_NEEDS_ADOPTION` the run belongs to ANOTHER session,
     which may still be driving it: never adopt on your own. Interactive: ask the user, naming the
-    run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
-    as the second argument. Headless: stop and report the line.
+    run and its owning session; only on an explicit yes, re-run the step with `--adopt-confirmed`
+    appended after the run id. Headless: stop and report the line.
 
     **A run stopped for input** (A4, #32: `current_state` is `CLARIFY`) — after activating it above, check:
     ```

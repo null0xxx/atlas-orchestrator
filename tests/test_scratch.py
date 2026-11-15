@@ -255,7 +255,8 @@ def _skill_texts():
         tpl = (_ROOT / "references" / "host-sources" / "skills" / (name + ".md.tmpl")).read_text(encoding="utf-8")
         for host in sources["hosts"]:
             out["%s template rendered for %s" % (name, host)] = hosttemplate.render(tpl, host, sources["hosts"])
-    for rel in ("skills", "runtimes/codex/skill", "runtimes/opencode/skill", "dist/antigravity/skills"):
+    for rel in ("skills", "runtimes/codex/skill", "runtimes/opencode/skill", "dist/antigravity/skills",
+                "runtimes/antigravity/skill"):      # the last: the older hand-written adapter
         for path in sorted((_ROOT / rel).rglob("*.md")):
             out[str(path.relative_to(_ROOT))] = path.read_text(encoding="utf-8")
     return out

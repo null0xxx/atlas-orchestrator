@@ -864,12 +864,14 @@ class TestAdapterIsBoundToTheSkillFold(unittest.TestCase):
     """
 
     def _skill_calls(self):
-        """Every ``floorsynth.<fn>(...)`` call in the SKILL's python heredocs."""
-        from tests.test_skill_floor_contract import SKILL, _heredoc_bodies
+        """Every ``floorsynth.<fn>(...)`` call in the steps the SKILL runs (#60: its
+        python heredocs are the steps of ``scripts/atlasrun.py``)."""
+        from tests.test_atlasrun import skill_step_bodies
+        from tests.test_skill_floor_contract import SKILL
 
         calls: dict[str, list[tuple]] = {}
-        for body in _heredoc_bodies(SKILL.read_text(encoding="utf-8")):
-            for node in ast.walk(ast.parse(body.replace("${KIMI_SESSION_ID}", "SID"))):
+        for body in skill_step_bodies(SKILL.read_text(encoding="utf-8")):
+            for node in ast.walk(ast.parse(body)):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                         and isinstance(node.func.value, ast.Name)
                         and node.func.value.id == "floorsynth"):
@@ -2227,13 +2229,19 @@ class TestStopBlockLine(unittest.TestCase):
         self.assertIn(self._BULLET_ANCHOR, self._stop_block())
 
     def test_the_line_is_printed_after_the_status_is_computed(self):
-        """It cannot influence the label it is printed beside."""
-        self.assertLess(self.src.index("status = verdict.final_status("),
+        """It cannot influence the label it is printed beside. #60: the status is computed
+        by the `output` step, which the SKILL runs before the bullet."""
+        from tests.test_atlasrun import step_source
+        self.assertIn("status = verdict.final_status(", step_source("output"))
+        self.assertLess(self.src.index("-m scripts.atlasrun output "),
                         self.src.index(self._BULLET_ANCHOR))
 
     def test_gate_results_keys_are_unchanged(self):
-        self.assertEqual(self.src.count("gate_results = {"), 1)
+        driver = (_ROOT / "scripts" / "atlasrun.py").read_text(encoding="utf-8")
+        self.assertEqual(driver.count("gate_results = {"), 1)
+        self.assertNotIn("gate_results = {", self.src)
         self.assertNotIn("predcov", self.src)
+        self.assertNotIn("predcov", driver)
 
     def test_the_line_says_it_is_not_a_per_run_measurement(self):
         """The one claim the line MUST make, because the alternative is a false green.

@@ -5,70 +5,14 @@
 - **Compute final status, record OUTPUT first, then run the bookkeeping backstop** (recording
   OUTPUT *before* `missing_stages` prevents OUTPUT itself showing as "missing"):
   ```
-  python3 - <<'PY'
-  import json
-  from scripts import ctxstore, floorsynth, verdict
-  merged = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json")
-  # S10: the tree must not have mutated AFTER verification. Fold the stage-order
-  # check over the append-only ledger -- non-raising, single-change machine only
-  # (never the weave root ledger) -- and write the folded defect BACK so the STOP
-  # block's residual list (which reads merged_critic.json) can show it.
-  log_records = list(ctxstore._iter_log_records(".atlas", "$ATLAS_SESSION_ID"))
-  stale = floorsynth.stale_verdict_defects(log_records)
-  # B10: the REFINE? decision re-taken from the SAME critic and ledger. A VERIFIED the
-  # rule says must be followed by a REFINE, and is not, is a skipped pass -- under V7 a
-  # LOW/MEDIUM correctness defect would otherwise print a green.
-  stale += floorsynth.refine_skipped_defects(merged, log_records)
-  if stale:
-      merged["defects"] = list(merged.get("defects", [])) + stale
-      merged["verdict"] = "FAIL"
-      merged.setdefault("dimensions", {})["DOES-IT-RUN"] = "no"
-      ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json", merged)
-  # budget_exhausted is True ONLY in the degraded case where VERIFIED could not be
-  # re-run after the last refine (e.g. coder timeout), so no fresh critic exists to
-  # trust. DERIVED from the ledger, never a literal the model must remember to flip
-  # (H6): "no VERIFIED after the last REFINE" IS that condition, and a hard-coded
-  # False turned an honest crash-after-REFINE into a printed green. In the normal
-  # path a VERIFIED follows every REFINE, so this stays False and the blocking-ness
-  # of the final merged critic decides: a run fixed on its 2nd (last) refine pass is
-  # legitimately OK, and residual CRITICAL/HIGH already forces UNVERIFIED via
-  # final_status's _has_blocking.
-  _stages = [r.get("stage") for r in log_records]
-  def _last_index(stage):
-      return max((i for i, s in enumerate(_stages) if s == stage), default=-1)
-  budget_exhausted = _last_index("REFINE") > _last_index("VERIFIED")
-  status = verdict.final_status(merged, budget_exhausted)
-  # P3 advisory surface -- SAFE-2-wrapped, NON-BLOCKING. Load det_evidence ourselves
-  # (this heredoc otherwise reads only merged_critic.json); a missing artifact omits
-  # the note. lint messages are attacker-controllable -> wrap_untrusted (SAFE-2).
-  import sys
-  from scripts import safewrap
-  try:
-      _ev = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "det_evidence.json")
-  except Exception:
-      _ev = {}
-  adv = _ev.get("lintlens_advisory", [])
-  if adv:
-      lines = "\n".join("- [%s/%s] %s%s: %s" % (
-          a["lane"], a["tool"], a["path"] or "", (":%d" % a["line"]) if a["line"] else "",
-          a["message"]) for a in adv)
-      sys.stdout.write(safewrap.wrap_untrusted("lintlens-advisory",
-          "Advisory lint (NOT a gate -- informational only):\n" + lines) + "\n")
-  # R1. Same firewall, same reason: these are filenames from the TARGET repo, so
-  # they are untrusted text, and the convention behind them is not the target's.
-  # The wording is explicit that nothing should be renamed, because the blocking
-  # version of this message used to tell an autonomous coder exactly that.
-  docs_adv = _ev.get("docs_naming_advisory", [])
-  if docs_adv:
-      sys.stdout.write(safewrap.wrap_untrusted("docs-naming-advisory",
-          "Advisory doc naming (NOT a gate). This convention is atlas's own and "
-          "this repository never adopted it -- do NOT rename anything on this "
-          "basis:\n" + "\n".join("- " + str(d) for d in docs_adv)) + "\n")
-  ctxstore.advance(".atlas", "$ATLAS_SESSION_ID", "OUTPUT", verdict=status)
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  print(json.dumps({"status": status, "missing": verdict.missing_stages(st)}))
-  PY
+  python3 -m scripts.atlasrun output "$ATLAS_SESSION_ID"
   ```
+  It prints one JSON line, `status` (`OK` or `UNVERIFIED`) and `missing` (the mandatory stages
+  the state does not record), preceded by the SAFE-2-wrapped advisory notes when there are any.
+  Before it computes the status it folds the two ledger checks into `merged_critic.json`
+  (`floorsynth.stale_verdict_defects`, `floorsynth.refine_skipped_defects`) and derives
+  `budget_exhausted` from the ledger — "no VERIFIED after the last REFINE" — never from a value
+  you supply.
   If `missing` is non-empty, an earlier transition's `advance` was skipped (or its state write
   was lost after the ledger line). When the ledger itself lacks the stage, the fold above has
   already made the status ⚠️ UNVERIFIED (`stale-verdict` names the missing stage). **Record the missing

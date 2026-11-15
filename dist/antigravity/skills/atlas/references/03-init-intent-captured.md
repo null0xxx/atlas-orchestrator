@@ -1,37 +1,19 @@
 ### INIT → INTENT_CAPTURED
 - **Resume check FIRST.** Before starting fresh, discover any interrupted run to continue instead:
   ```
-  python3 - "$ATLAS_SESSION_ID" <<'PY'
-  import sys
-  if not getattr(sys.flags, "safe_path", False):
-      print("ATLAS-PRECONDITION-FAILED: import isolation is not active (interpreter "
-            "%d.%d; PYTHONSAFEPATH missing, ignored below 3.11, or discarded by -E) "
-            "-- an untrusted target repo can replace atlas's own modules."
-            % sys.version_info[:2])
-      raise SystemExit(2)
-  # FAIL CLOSED on a missing run id. `hooks/init-env.sh` leaves ATLAS_SESSION_ID
-  # unset whenever stdin carried no session_id, the payload was unparsable, the
-  # allowlist rejected it, or its own python3 could not start at all (which a host
-  # that legitimately sets $PYTHONHOME can cause, since the hook unsets it). The
-  # cost is NOT merely a less stable run id: the handle keys every ledger call and
-  # every run-keyed scratch path below, so an empty one addresses no run at all and
-  # nothing could be started, resumed or read back under it. Passed in argv
-  # rather than interpolated: the heredoc is quoted, and an id is untrusted payload.
-  if len(sys.argv) < 2 or not sys.argv[1]:
-      print("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty -- the "
-            "SessionStart hook did not export a run id, so no run can be started, "
-            "addressed or resumed under it and no scratch path can be keyed "
-            "to a run.")
-      raise SystemExit(2)
-  import json
-  from scripts import resume
-  # Every unfinished root run, in run-id order (A2, #30: modification time is never
-  # used to pick one). Informational only: this request starts its own run below.
-  runs = [r for r in resume.scan_runs(".atlas")
-          if r.get("state") not in resume.TERMINAL_RUN_STATES]
-  print(json.dumps(runs, sort_keys=True) if runs else "NONE")
-  PY
+  python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID"
   ```
+  It prints `NONE`, or ONE JSON list of this target's unfinished root runs in run-id order
+  (never picked by modification time; A2, #30) — informational only.
+  **This one step is launched BY PATH, not with `-m`.** Its two guards must run before anything
+  is resolved through `sys.path`: without import isolation, `-m scripts.atlasrun` would import
+  whichever `scripts` package the working directory — the untrusted target — offers first, and
+  the guard itself would be the target's code. By path the interpreter opens the plugin's own
+  driver and nothing else, and the guards are the first thing it executes. Every later step
+  runs with `-m`, under the isolation this step has just confirmed. **Any non-zero exit of this
+  command is the abort below** — also when it prints no token because the interpreter could not
+  open the driver at all (an unset `$ATLAS_PLUGIN_ROOT`: the session environment was never
+  exported). Never retry it with `-m`, and never substitute a path.
   **A new `/atlas` request always starts a NEW run** (A1, #29): never absorb it into a run found
   above. If the scan lists non-terminal runs, tell the user once that they remain intact and that
   `/atlas-resume` continues them, then start fresh below. Continuing an interrupted run is
@@ -80,22 +62,7 @@
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
   ```
-  python3 - <<'PY'
-  import subprocess, pathlib
-  try:
-      sha = subprocess.run(["git","rev-parse","HEAD"], capture_output=True, text=True).stdout.strip()
-  except Exception:
-      sha = ""
-  ex = pathlib.Path(".git/info/exclude")
-  if ex.parent.is_dir():                                   # a git repo
-      existing = ex.read_text(errors="replace") if ex.exists() else ""
-      if ".atlas/" not in existing:
-          try:
-              with ex.open("a") as f: f.write("\n.atlas/\n")
-          except Exception:
-              pass
-  print("BASELINE_SHA=" + sha)
-  PY
+  python3 -m scripts.atlasrun baseline
   ```
 - **Freeze the packet (DS-7).** `success_criteria[]` is an **ordered, immutable** list captured
   here; downstream lenses read the frozen list and **never re-derive it**. The packet carries the
@@ -125,33 +92,10 @@
   string or a number outside the bounds is refused below.
   Then freeze the run **from that path** — the path is an argument, nothing is interpolated:
   ```
-  python3 - "<packet path>" <<'PY'
-  import json, pathlib, sys
-  from scripts import ctxstore, runlimits
-  try:
-      packet = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-  except (OSError, ValueError, TypeError) as exc:
-      print("PACKET_INVALID: %s" % exc)
-      raise SystemExit(2)
-  try:
-      run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
-  except runlimits.LimitError as exc:
-      print("PACKET_LIMITS_INVALID: %s" % exc)
-      raise SystemExit(6)
-  except ctxstore.SessionPointerError as exc:
-      print("SESSION_POINTER_UNSAFE: %s" % exc)
-      raise SystemExit(4)
-  except ValueError as exc:
-      print("SESSION_ID_UNSAFE: %s" % exc)
-      raise SystemExit(3)
-  except OSError as exc:
-      print("RUN_START_FAILED: %s" % exc)
-      raise SystemExit(5)
-  print("PACKET_FROZEN run_id=" + run_id)
-  PY
+  python3 -m scripts.atlasrun freeze "$ATLAS_SESSION_ID" "<packet path>"
   ```
   On `PACKET_INVALID` the fault is **your** JSON encoding, never the user's text: re-`Write` the
-  file and run the block again. **Never** fall back to inlining the request into the block.
+  file and run the step again. **Never** fall back to inlining the request into a command.
 
   **One request, one run** (A1, #29). `start_run` mints a fresh `run_id`, records
   `owner_session_id`, and points this session's handle at it, so every
@@ -171,7 +115,7 @@
   nothing was created. The number is the user's: report the line verbatim and ask for a value
   inside the range (headless: stop and report it). **Never** clamp it, pick a value yourself, or
   drop the field to get past the check. Only if the fault is your own encoding of a number the
-  user did give inside the range (a string, a `null`) re-write the packet and run the block again.
+  user did give inside the range (a string, a `null`) re-write the packet and run the step again.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
 - **`start_run` records `INIT` and then `INTENT_CAPTURED` itself** (B10): on `PACKET_FROZEN` the
