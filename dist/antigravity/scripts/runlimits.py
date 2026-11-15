@@ -33,9 +33,10 @@ INVARIANTS.
 
 THE BOUNDS, and why these numbers.
 
-* ``mem_limit_mb`` 256-8192. The ceiling is four times the default: with three weave
-  nodes verifying at once that is 24 GB at most, and a cap far above the host's RAM is
-  no cap at all. The floor keeps a typo (``2`` meant as GB) from turning every run
+* ``mem_limit_mb`` 256-8192. The ceiling is four times the default: a weave runs up to
+  three nodes at once (``scheduler.W_MAX``), so that is 24 GB at most, and a cap far
+  above the host's RAM is no cap at all. A raised cap is reserved once per node that
+  may verify at the same time (``scheduler.plan_wave``). The floor keeps a typo (``2`` meant as GB) from turning every run
   into a cap kill that looks like the suite's fault.
 * ``timeout_s`` 60-3600. Each host waits on lens 5 from outside (a poll loop, a tool
   ceiling, a weave node lease); one hour is the longest budget those waits are
@@ -131,6 +132,22 @@ def require(packet: object) -> dict:
     if not isinstance(packet, dict):
         return {}
     return {field: packet[field] for field in FIELDS if field in packet}
+
+
+def require_value(field: str, value: object) -> int:
+    """Return ``value`` when it is acceptable for the limit ``field``, else raise.
+
+    The same rule as :func:`check`, for a consumer that is handed ONE limit as an
+    argument (the suite runner's cap, the scheduler's admission cap, the lease clock's
+    budget) rather than a packet: there is one rule, and a consumer never keeps a
+    looser copy of it. Raises :class:`LimitError` (a ``ValueError``) with the message
+    :func:`check` would list. A ``field`` that is not one of :data:`FIELDS` is a caller
+    bug and raises ``KeyError``.
+    """
+    fault = _fault(field, value)
+    if fault is not None:
+        raise LimitError(fault)
+    return value  # type: ignore[return-value]
 
 
 def resolve(state: object) -> dict:

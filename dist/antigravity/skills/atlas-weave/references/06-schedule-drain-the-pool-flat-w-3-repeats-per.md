@@ -3,18 +3,25 @@
 Loop until `scheduler.is_terminated(dag)` is true:
 
 1. **Sample memory.** `avail=$(free -m | awk '/^Mem:/{print $7}')` (MB). This is the live admission
-   input — re-sample before **every** wave.
-2. **Plan the wave.** `wave = scheduler.plan_wave(dag, free_mb=avail)` — the ready, memory-admissible
-   frontier (≤3, gas-capped, with a progress floor). An **empty wave while jobs are still RUNNING is
+   input — re-sample before **every** wave. Read the run's `verify_cmd` limits from the root ledger
+   once, before the first wave (and again after a resume):
+   `lim = runlimits.resolve(ctxstore.get_state(".atlas", "${SESSION}"))` — the defaults for a root
+   that set none, never a value outside the bounds.
+2. **Plan the wave.**
+   `wave = scheduler.plan_wave(dag, free_mb=avail, mem_limit_mb=lim["mem_limit_mb"])` — the ready,
+   memory-admissible frontier (≤3, gas-capped, with a progress floor). Pass `avail` exactly as
+   sampled: the scheduler itself reserves a raised cap's extra memory for every node that may
+   verify at the same time, so subtract nothing from it. An **empty wave while jobs are still RUNNING is
    the normal in-flight/memory-blocked wait** — do NOT exit; keep iterating (the loop guard is
    `scheduler.is_terminated`, and steps 3–7 are harmless no-ops on an empty wave). A genuinely blocked
    frontier (every remaining node's deps FAILED) drains to the fixpoint and folds to UNVERIFIED. (A
    cycle cannot occur here — `coerce_dag` rejected it at DECOMPOSED via `plandag.is_dag`.)
 3. **Charge + dispatch.** `dag = scheduler.dispatch_wave(dag, wave)` (charges 1 gas + marks RUNNING +
    stamps the fence lease per job). For each RUNNING job, record a real deadline:
-   `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`. When the root packet set a `timeout_s`
-   above 1500, a node's own lens 5 may run that long, so stamp `ttl_s = 300 + timeout_s` instead
-   (at most 3900): a lease shorter than the budget would reap a node that is still verifying.
+   `leaseclock.stamp(job_id, attempts, now, ttl_s=leaseclock.ttl_for(lim["timeout_s"]))`. That is
+   the default lease for a run that set no budget, and a longer one when the root packet's
+   `timeout_s` is longer: a node's own lens 5 may run that long, and a lease shorter than the
+   budget would reap a node that is still verifying.
 4. **Spawn the node runs (≤3, in parallel).** **Build each node's base first (#69 b).** A node with
    `deps` must start from a tree that already holds its dependencies' output. Before dispatching
    such a node, run (every value is an argv token, never source)

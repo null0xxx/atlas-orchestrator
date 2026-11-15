@@ -298,5 +298,91 @@ class TestTheSchemaCarriesTheSameBounds(unittest.TestCase):
                     self.assertEqual(ours, theirs)
 
 
+class TestRequireValue(unittest.TestCase):
+    """One limit handed to a consumer (the suite runner, the scheduler, the lease clock)
+    is judged by the same rule as a packet field: there is one rule, in one place."""
+
+    def test_a_value_inside_the_bounds_is_returned_as_it_is(self):
+        for field in runlimits.FIELDS:
+            low, high = runlimits.BOUNDS[field]
+            for value in (low, runlimits.DEFAULTS[field], high):
+                with self.subTest(field=field, value=value):
+                    self.assertEqual(runlimits.require_value(field, value), value)
+
+    def test_it_refuses_exactly_what_check_refuses(self):
+        probes = [255, 8193, 59, 3601, 0, -1, True, "4096", None, 4096.0, [], 10 ** 30]
+        for field in runlimits.FIELDS:
+            for value in probes:
+                if not runlimits.check({field: value}):
+                    continue
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(runlimits.LimitError) as caught:
+                        runlimits.require_value(field, value)
+                    self.assertIsInstance(caught.exception, ValueError)
+                    self.assertEqual(str(caught.exception),
+                                     runlimits.check({field: value})[0])
+
+    def test_a_field_that_is_not_a_limit_is_a_caller_bug(self):
+        with self.assertRaises(KeyError):
+            runlimits.require_value("verify_cmd", 2048)
+
+
+def _weave_skill_texts() -> dict:
+    """The weave SKILL as each host reads it, plus the template all of them render from."""
+    single = {
+        "template": "references/host-sources/skills/atlas-weave.md.tmpl",
+        "claude": "skills/atlas-weave/SKILL.md",
+        "codex": "runtimes/codex/skill/atlas-weave/SKILL.md",
+        "opencode": "runtimes/opencode/skill/atlas-weave/SKILL.md",
+    }
+    texts = {host: (_ROOT / rel).read_text(encoding="utf-8") for host, rel in single.items()}
+    package = _ROOT / "dist" / "antigravity" / "skills" / "atlas-weave"
+    texts["antigravity"] = "\n".join(
+        path.read_text(encoding="utf-8") for path in sorted(package.rglob("*.md")))
+    return texts
+
+
+class TestTheWeaveSkillComputesNoLimitByHand(unittest.TestCase):
+    """Every number that follows from a packet limit is derived in code, next to the
+    constant it depends on. The SKILL only hands the resolved limit to that code: a
+    formula retyped by the orchestrating model on each run cannot be pinned to anything."""
+
+    def setUp(self):
+        self.texts = _weave_skill_texts()
+
+    def _hosts(self):
+        return sorted(self.texts.items())
+
+    def test_the_wave_is_planned_from_the_resolved_memory_cap(self):
+        call = 'scheduler.plan_wave(dag, free_mb=avail, mem_limit_mb=lim["mem_limit_mb"])'
+        for host, text in self._hosts():
+            with self.subTest(host=host):
+                self.assertIn(call, text)
+                # the retired rule subtracted the raised cap once per wave, not per node
+                self.assertNotIn("avail - (mem_limit_mb", text)
+                self.assertNotIn("one build at a time", text)
+                self.assertNotIn("scheduler.plan_wave(dag, free_mb=avail)", text)
+
+    def test_a_node_lease_comes_from_the_lease_clock(self):
+        for host, text in self._hosts():
+            with self.subTest(host=host):
+                self.assertIn('ttl_s=leaseclock.ttl_for(lim["timeout_s"])', text)
+                self.assertNotIn("300 + timeout_s", text)
+                self.assertNotIn("ttl_s=1800", text)
+
+    def test_the_combined_suite_budget_comes_from_the_suite_runner(self):
+        for host, text in self._hosts():
+            with self.subTest(host=host):
+                self.assertIn('timeout_s=suiterun.suite_timeout_s(lim["timeout_s"])', text)
+                self.assertNotIn("max(1800", text)
+
+    def test_the_limits_are_resolved_from_the_root_run_before_the_first_wave(self):
+        resolve = 'lim = runlimits.resolve(ctxstore.get_state(".atlas", "${SESSION}"))'
+        for host, text in self._hosts():
+            with self.subTest(host=host):
+                self.assertIn(resolve, text)
+                self.assertLess(text.index(resolve), text.index("scheduler.plan_wave(dag,"))
+
+
 if __name__ == "__main__":
     unittest.main()

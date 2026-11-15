@@ -21,9 +21,10 @@
   **When the root packet set a `verify_cmd` limit**, every `run_suite` call here takes it, so the
   merged tree is judged under the cap and budget the nodes verified under:
   `lim = runlimits.resolve(ctxstore.get_state(".atlas", "${SESSION}"))`, then
-  `suiterun.run_suite(verify_cmd, <tree>, timeout_s=max(1800, lim["timeout_s"]), mem_limit_mb=lim["mem_limit_mb"])`.
-  `resolve` returns the defaults for a root that set nothing, which makes that call the same as
-  the two-argument one (2048 MB, 1800 s); it never returns a value outside the bounds.
+  `suiterun.run_suite(verify_cmd, <tree>, timeout_s=suiterun.suite_timeout_s(lim["timeout_s"]), mem_limit_mb=lim["mem_limit_mb"])`.
+  For a root that set nothing, `resolve` returns the defaults and `suite_timeout_s` the suite's own
+  default budget, which makes that call the same as the two-argument one; neither returns a value
+  outside the bounds.
 - **Fold apply-failures into the deterministic floor (the third disjointness net).**
   `apply_defects = integrate.apply_failures(u)` — a change the union `git apply` REJECTED (`u["failed"]`),
   or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a

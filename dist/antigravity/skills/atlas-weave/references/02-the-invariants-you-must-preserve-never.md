@@ -22,10 +22,13 @@ for them. `start_run` refuses a value outside its bounds (`runlimits.LimitError`
 ask for a value in range — never clamp, never pick one). **Every node packet carries the root's
 limits unchanged**: copy each field the root run's state holds into the node packet, and add
 none the root does not hold, so every node's lens 5 and the INTEGRATE suite run under one cap
-and one budget. The scheduler's admission model budgets a build at the default 2048 MB (one
-build at a time); when the root raised `mem_limit_mb` above 2048, hand `scheduler.plan_wave` the
-sampled free memory less that excess — `free_mb = avail - (mem_limit_mb - 2048)` — at SCHEDULE
-step 2, so a wave is admitted only where the raised cap fits.
+and one budget. **Compute nothing from these two numbers yourself.** SCHEDULE resolves them once
+(`runlimits.resolve`) and hands them to the code that owns each consequence. A raised cap is
+memory EVERY verifying node may use at the same time, and nodes verify side by side: the
+scheduler reserves the part above the default once per node that can verify concurrently, in
+flight or newly admitted — never once per wave (`scheduler.verify_excess_mb`, SCHEDULE step 2).
+A longer budget lengthens each node's lease (`leaseclock.ttl_for`, step 3) and the combined
+suite's budget (`suiterun.suite_timeout_s`, INTEGRATE).
 
 ---
 

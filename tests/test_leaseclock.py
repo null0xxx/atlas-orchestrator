@@ -1,6 +1,6 @@
 import unittest
 
-from scripts import leaseclock
+from scripts import leaseclock, runlimits
 
 
 class TestStamp(unittest.TestCase):
@@ -24,6 +24,49 @@ class TestStamp(unittest.TestCase):
         a = leaseclock.stamp("j", 2, now=1000.0)
         b = leaseclock.stamp("j", 2, now=9999.0)
         self.assertEqual(a["token"], b["token"])
+
+
+class TestTtlFor(unittest.TestCase):
+    """#67 (c): a node's lease must outlast the node's own lens-5 budget, or the reaper
+    requeues a node that is still verifying. The lease is derived here, from the two
+    defaults it depends on, never retyped as arithmetic in the SKILL."""
+
+    def test_no_budget_is_the_default_lease(self):
+        self.assertEqual(leaseclock.ttl_for(), leaseclock.DEFAULT_TTL_S)
+        self.assertEqual(leaseclock.ttl_for(None), leaseclock.DEFAULT_TTL_S)
+
+    def test_the_default_budget_is_the_default_lease(self):
+        self.assertEqual(leaseclock.ttl_for(runlimits.DEFAULT_TIMEOUT_S),
+                         leaseclock.DEFAULT_TTL_S)
+
+    def test_a_shorter_budget_never_shortens_the_lease(self):
+        low = runlimits.BOUNDS["timeout_s"][0]
+        self.assertEqual(leaseclock.ttl_for(low), leaseclock.DEFAULT_TTL_S)
+        self.assertEqual(leaseclock.ttl_for(runlimits.DEFAULT_TIMEOUT_S - 1),
+                         leaseclock.DEFAULT_TTL_S)
+
+    def test_a_longer_budget_lengthens_the_lease_by_the_same_margin(self):
+        margin = leaseclock.DEFAULT_TTL_S - runlimits.DEFAULT_TIMEOUT_S
+        self.assertEqual(margin, 300)
+        self.assertEqual(leaseclock.ttl_for(runlimits.DEFAULT_TIMEOUT_S + 1),
+                         leaseclock.DEFAULT_TTL_S + 1)
+        self.assertEqual(leaseclock.ttl_for(3600), 3900)
+
+    def test_the_lease_outlasts_every_budget_a_packet_can_set(self):
+        low, high = runlimits.BOUNDS["timeout_s"]
+        for budget in (low, 600, runlimits.DEFAULT_TIMEOUT_S, 1501, 2700, high):
+            with self.subTest(budget=budget):
+                self.assertGreater(leaseclock.ttl_for(budget), budget)
+
+    def test_a_budget_outside_the_packet_bounds_is_refused(self):
+        for bad in (0, -1, 59, 3601, True, "1800", 1800.0):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    leaseclock.ttl_for(bad)
+
+    def test_the_result_stamps_a_deadline(self):
+        lease = leaseclock.stamp("n", 0, now=1000.0, ttl_s=leaseclock.ttl_for(3600))
+        self.assertEqual(lease["deadline"], 4900.0)
 
 
 class TestExpired(unittest.TestCase):

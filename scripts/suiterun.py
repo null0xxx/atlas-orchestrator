@@ -33,13 +33,17 @@ import os
 import tempfile
 import xml.etree.ElementTree as ET
 
-from scripts import langfloor, proccap, runsignal
+from scripts import langfloor, proccap, runlimits, runsignal
 
-# The DEFAULT memory cap both launch paths run under (MB) — lens 5's default
-# (``runlimits.DEFAULT_MEM_LIMIT_MB``). ``run_suite(mem_limit_mb=...)`` replaces it
-# for a run whose packet set its own cap (#67 c). A mid-run OOM fails CLOSED (the
-# suite degrades to {} and reads as a regression, never a false green).
-_MEM_LIMIT_MB = 2048
+# The DEFAULT memory cap both launch paths run under (MB) — lens 5's default, READ
+# from its one source, never copied. ``run_suite(mem_limit_mb=...)`` replaces it for a
+# run whose packet set its own cap (#67 c). A mid-run OOM fails CLOSED (the suite
+# degrades to {} and reads as a regression, never a false green).
+_MEM_LIMIT_MB = runlimits.DEFAULT_MEM_LIMIT_MB
+
+#: The combined suite's long-standing wall-clock budget (30 min): the default of
+#: ``run_suite`` and the floor of :func:`suite_timeout_s`.
+DEFAULT_TIMEOUT_S = 1800
 
 # Reserved test-id representing "the whole suite" when a runner cannot emit per-test
 # JUnit. It uses characters no real test-id contains, so it never collides. The same
@@ -110,7 +114,21 @@ def parse_junit(xml_text: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def run_suite(cmd: str, cwd: str, timeout_s: int = 1800,
+def suite_timeout_s(timeout_s: int | None = None) -> int:
+    """The wall-clock budget (seconds) of the combined suite for a run's ``timeout_s`` (#67 c).
+
+    ``None`` — the run set no budget — is :data:`DEFAULT_TIMEOUT_S`. Otherwise
+    ``max(DEFAULT_TIMEOUT_S, timeout_s)``: the merged tree's suite is never given less
+    than it always had, and never less than the budget its nodes verified under.
+    ``timeout_s`` is judged by the packet's own rule (``runlimits.require_value``); a
+    value that is not a plain integer inside the bounds raises ``ValueError``.
+    """
+    if timeout_s is None:
+        return DEFAULT_TIMEOUT_S
+    return max(DEFAULT_TIMEOUT_S, runlimits.require_value("timeout_s", timeout_s))
+
+
+def run_suite(cmd: str, cwd: str, timeout_s: int = DEFAULT_TIMEOUT_S,
               mem_limit_mb: int | None = None) -> dict:
     """Run ``cmd`` and return ``{test_id: status}`` — runner-aware, fail-safe.
 
@@ -127,15 +145,16 @@ def run_suite(cmd: str, cwd: str, timeout_s: int = 1800,
     ``mem_limit_mb`` (#67 c) is the memory cap in MB; ``None`` means the default
     ``_MEM_LIMIT_MB``. The weave passes the root run's resolved cap
     (``runlimits.resolve``), so the combined suite runs under the cap its nodes
-    verified under. Anything else that is not a positive plain integer raises
-    ``ValueError`` before anything is launched: a bad argument is a caller bug, and
-    this runner never runs uncapped because of one.
+    verified under. Any other value is judged by the packet's own rule
+    (``runlimits.require_value`` — a plain integer inside ``runlimits.BOUNDS``) and a
+    refused one raises ``ValueError`` before anything is launched: a bad argument is a
+    caller bug, and this runner never runs uncapped, or under a cap no packet could
+    set, because of one.
     """
     if mem_limit_mb is None:
         mem_limit_mb = _MEM_LIMIT_MB
-    elif type(mem_limit_mb) is not int or mem_limit_mb <= 0:
-        raise ValueError("mem_limit_mb must be a positive integer (MB) or None, got %r"
-                         % (mem_limit_mb,))
+    else:
+        runlimits.require_value("mem_limit_mb", mem_limit_mb)
     tags = ()
     try:
         tags = langfloor.resolve_runner_tag(cmd, cwd)

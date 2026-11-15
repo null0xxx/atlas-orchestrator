@@ -9,11 +9,15 @@ failure also degrades to {}.
 """
 from __future__ import annotations
 
+import ast
+import pathlib
 import shlex
 import unittest
 from unittest import mock
 
-from scripts import differential, proccap, suiterun
+from scripts import differential, proccap, runlimits, suiterun
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class ParseJunitTests(unittest.TestCase):
@@ -134,17 +138,17 @@ class TestRunnerAware(unittest.TestCase):
         self.assertEqual(res, {"T::a": "pass"})
 
     def test_the_memory_cap_is_named_and_applied(self):
-        # 2048 MB — the same value runcheck.run receives from the SKILL.
+        # lens 5's default — ONE source, the value runcheck.run runs under too.
         record = {}
         with mock.patch("scripts.suiterun.proccap._launch_and_wait",
                         side_effect=self._fake_launch(self._ok(), record)), \
                 mock.patch("scripts.langfloor.resolve_runner_tag", return_value=("pytest",)):
             suiterun.run_suite("pytest", "/tmp")
-        self.assertEqual(suiterun._MEM_LIMIT_MB, 2048)
+        self.assertEqual(suiterun._MEM_LIMIT_MB, runlimits.DEFAULT_MEM_LIMIT_MB)
         joined = " ".join(record["argv"])
         backend = proccap._detect_mem_backend()
         if backend == proccap._BACKEND_CGROUP:
-            self.assertIn("MemoryMax=2048M", joined)
+            self.assertIn("MemoryMax=%dM" % runlimits.DEFAULT_MEM_LIMIT_MB, joined)
         elif backend == proccap._BACKEND_ULIMIT:
             self.assertIn("ulimit -v", joined)
 
@@ -243,7 +247,64 @@ class TestRunnerAware(unittest.TestCase):
             suiterun.run_suite("go test ./...", "/tmp", mem_limit_mb=3072)
             suiterun.run_suite("go test ./...", "/tmp")
             suiterun.run_suite("go test ./...", "/tmp", mem_limit_mb=None)
-        self.assertEqual(seen, [3072, 2048, 2048])
+        default = runlimits.DEFAULT_MEM_LIMIT_MB
+        self.assertEqual(seen, [3072, default, default])
+
+    def test_the_default_cap_is_read_from_the_one_default_not_copied(self):
+        # Equal values prove nothing (a literal 2048 is equal today): the SOURCE must
+        # name runlimits, so moving the default there moves it here.
+        tree = ast.parse((_ROOT / "scripts" / "suiterun.py").read_text(encoding="utf-8"))
+        assigned = [ast.unparse(node.value) for node in tree.body
+                    if isinstance(node, ast.Assign)
+                    and [ast.unparse(t) for t in node.targets] == ["_MEM_LIMIT_MB"]]
+        self.assertEqual(assigned, ["runlimits.DEFAULT_MEM_LIMIT_MB"])
+
+    def test_a_cap_is_judged_by_the_packet_rule(self):
+        # one validation rule (runlimits): both edges launch, one past either edge does not
+        low, high = runlimits.BOUNDS["mem_limit_mb"]
+        for good in (low, high):
+            with self.subTest(good=good):
+                with mock.patch("scripts.suiterun.proccap._launch_and_wait",
+                                side_effect=self._fake_launch(self._ok(), {})) as launch, \
+                        mock.patch("scripts.langfloor.resolve_runner_tag",
+                                   return_value=("go test",)):
+                    suiterun.run_suite("go test ./...", "/tmp", mem_limit_mb=good)
+                launch.assert_called()
+        for bad in (low - 1, high + 1, 1, 10 ** 6):
+            with self.subTest(bad=bad):
+                with mock.patch("scripts.suiterun.proccap._launch_and_wait") as launch:
+                    with self.assertRaises(ValueError) as caught:
+                        suiterun.run_suite("pytest", "/tmp", mem_limit_mb=bad)
+                launch.assert_not_called()
+                self.assertEqual(str(caught.exception),
+                                 runlimits.check({"mem_limit_mb": bad})[0])
+
+    def test_the_suite_budget_never_drops_below_its_default(self):
+        self.assertEqual(suiterun.DEFAULT_TIMEOUT_S, 1800)
+        self.assertEqual(suiterun.suite_timeout_s(), suiterun.DEFAULT_TIMEOUT_S)
+        self.assertEqual(suiterun.suite_timeout_s(None), suiterun.DEFAULT_TIMEOUT_S)
+        self.assertEqual(suiterun.suite_timeout_s(runlimits.DEFAULT_TIMEOUT_S),
+                         suiterun.DEFAULT_TIMEOUT_S)
+        self.assertEqual(suiterun.suite_timeout_s(runlimits.BOUNDS["timeout_s"][0]),
+                         suiterun.DEFAULT_TIMEOUT_S)
+
+    def test_the_suite_budget_follows_a_longer_run_budget(self):
+        self.assertEqual(suiterun.suite_timeout_s(1801), 1801)
+        self.assertEqual(suiterun.suite_timeout_s(3600), 3600)
+
+    def test_a_suite_budget_outside_the_packet_bounds_is_refused(self):
+        for bad in (0, -1, 59, 3601, True, "1800", 1800.0):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    suiterun.suite_timeout_s(bad)
+
+    def test_the_two_argument_call_runs_under_the_default_budget(self):
+        record = {}
+        with mock.patch("scripts.suiterun.proccap._launch_and_wait",
+                        side_effect=self._fake_launch(self._ok(), record)), \
+                mock.patch("scripts.langfloor.resolve_runner_tag", return_value=("go test",)):
+            suiterun.run_suite("go test ./...", "/tmp")
+        self.assertEqual(record["timeout_s"], suiterun.DEFAULT_TIMEOUT_S)
 
     def test_a_cap_that_is_not_a_positive_integer_is_refused(self):
         # the suite runner never runs uncapped because of a bad argument
