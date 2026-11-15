@@ -172,7 +172,7 @@ The spine is **ContextGraph** (`scripts/contextgraph.py`): `build()` is a pure, 
 | Cache validity / rebuild-wins | `contextgraph.py:load_or_rebuild` (246-265), `project` (234-243) |
 | Always-fresh GRAPH_LOOKUP | `contextgraph.py:graph_lookup` (268-282) |
 | SAFE-2 fence / neutralization | `safewrap.py:wrap_untrusted` (25-62) |
-| REFINE→CODED re-dispatch FIX-FEEDBACK fields | `safewrap.py:coder_redispatch_packet` / `refine_feedback_block` (79-155) |
+| REFINE→CODED re-dispatch FIX-FEEDBACK fields | `safewrap.py:coder_redispatch_packet` / `refine_feedback_block` (79-157) |
 | Legal stage transitions | `fsm.py:_DECLARED_EDGES` (23), `_derived_edges` (36-55); sequence: `ctxstore.py:STAGES` (35-46) |
 | Rollback sanction gate | `rollback_driver.py:sanctioned_rollback` (45-67) |
 | Git-reset seam | `rollback_driver.py:_git_reset` (70-85) |

@@ -246,37 +246,6 @@ class TestReproductionSeam(unittest.TestCase):
             self.assertIsNotNone(entry["details"]["evidence_gap"])
 
 
-class TestBaselineWorktreeLifecycle(unittest.TestCase):
-    """Verify disposable baseline worktree creation and cleanup."""
-
-    def test_create_and_cleanup_baseline_worktree(self):
-        with tempfile.TemporaryDirectory() as td:
-            repo = pathlib.Path(td) / "repo"
-            repo.mkdir()
-            subprocess.run(["git", "init", "-b", "main"], cwd=str(repo), check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.name", "test"], cwd=str(repo), check=True)
-            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=str(repo), check=True)
-            (repo / "f.txt").write_text("initial")
-            subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
-            subprocess.run(["git", "commit", "-m", "initial"], cwd=str(repo), check=True, capture_output=True)
-            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo), text=True).strip()
-
-            wt, err = reproduction.create_baseline_worktree(str(repo), "sess1", head_sha)
-            self.assertIsNone(err)
-            self.assertIsNotNone(wt)
-            self.assertTrue(os.path.isdir(wt))
-
-            # Cleanup
-            reproduction.cleanup_baseline_worktree(wt, str(repo), "sess1")
-            self.assertFalse(os.path.exists(wt))
-
-    def test_create_baseline_worktree_missing_sha_fails_cleanly(self):
-        with tempfile.TemporaryDirectory() as td:
-            wt, err = reproduction.create_baseline_worktree(td, "sess1", None)
-            self.assertIsNone(wt)
-            self.assertEqual(err, "missing baseline_sha")
-
-
 def _git_repo(parent: pathlib.Path) -> tuple[pathlib.Path, str]:
     """A one-commit git repository under ``parent``: ``(repo, head_sha)``."""
     repo = parent / "repo"
@@ -290,6 +259,34 @@ def _git_repo(parent: pathlib.Path) -> tuple[pathlib.Path, str]:
     subprocess.run(["git", "commit", "-m", "initial"], cwd=str(repo), check=True, capture_output=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo), text=True).strip()
     return repo, sha
+
+
+class TestBaselineWorktreeLifecycle(unittest.TestCase):
+    """Verify disposable baseline worktree creation and cleanup."""
+
+    def test_create_and_cleanup_baseline_worktree(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo, head_sha = _git_repo(pathlib.Path(td))
+            base = repo / ".atlas"
+
+            wt, err = reproduction.create_baseline_worktree(
+                str(repo), "sess1", head_sha, base_dir=str(base))
+            self.assertIsNone(err)
+            self.assertIsNotNone(wt)
+            self.assertEqual(pathlib.Path(wt), base.resolve() / "sess1" / "baseline-worktree")
+            self.assertTrue(os.path.isdir(wt))
+
+            # Cleanup
+            reproduction.cleanup_baseline_worktree(wt, str(repo), "sess1")
+            self.assertFalse(os.path.exists(wt))
+
+    def test_create_baseline_worktree_missing_sha_fails_cleanly(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td) / ".atlas"
+            wt, err = reproduction.create_baseline_worktree(td, "sess1", None, base_dir=str(base))
+            self.assertIsNone(wt)
+            self.assertEqual(err, "missing baseline_sha")
+            self.assertFalse(base.exists())
 
 
 class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
@@ -319,7 +316,8 @@ class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
 
     def test_a_session_handle_builds_the_worktree_under_the_run_id(self):
         run_id = self._start(self.base)
-        wt, err = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        wt, err = reproduction.create_baseline_worktree(
+            str(self.repo), self.SESSION, self.sha, base_dir=str(self.base))
         self.addCleanup(reproduction.cleanup_baseline_worktree, wt, str(self.repo))
         self.assertIsNone(err)
         self.assertEqual(pathlib.Path(wt), self.base / run_id / "baseline-worktree")
@@ -329,7 +327,8 @@ class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
 
     def test_cleanup_removes_the_worktree_from_the_run_directory(self):
         run_id = self._start(self.base)
-        wt, _ = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        wt, _ = reproduction.create_baseline_worktree(
+            str(self.repo), self.SESSION, self.sha, base_dir=str(self.base))
         reproduction.cleanup_baseline_worktree(wt, str(self.repo), self.SESSION)
         self.assertFalse((self.base / run_id / "baseline-worktree").exists())
         self.assertTrue((self.base / run_id / "state.json").is_file())  # the run itself survives
@@ -338,12 +337,14 @@ class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
 
     def test_each_run_of_a_session_gets_its_own_worktree_directory(self):
         first = self._start(self.base)
-        wt1, _ = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        wt1, _ = reproduction.create_baseline_worktree(
+            str(self.repo), self.SESSION, self.sha, base_dir=str(self.base))
         self.addCleanup(reproduction.cleanup_baseline_worktree, wt1, str(self.repo))
         second = self._start(self.base)
         self.assertNotEqual(first, second)
         # the first run's worktree is still registered; the second does not collide with it
-        wt2, err = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        wt2, err = reproduction.create_baseline_worktree(
+            str(self.repo), self.SESSION, self.sha, base_dir=str(self.base))
         self.addCleanup(reproduction.cleanup_baseline_worktree, wt2, str(self.repo))
         self.assertIsNone(err)
         self.assertEqual(pathlib.Path(wt1), self.base / first / "baseline-worktree")
@@ -351,7 +352,8 @@ class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
 
     def test_a_key_with_no_session_pointer_is_taken_literally(self):
         # legacy runs (run id == session id) and explicit run ids keep their directory
-        wt, err = reproduction.create_baseline_worktree(str(self.repo), "legacy-run", self.sha)
+        wt, err = reproduction.create_baseline_worktree(
+            str(self.repo), "legacy-run", self.sha, base_dir=str(self.base))
         self.addCleanup(reproduction.cleanup_baseline_worktree, wt, str(self.repo))
         self.assertIsNone(err)
         self.assertEqual(pathlib.Path(wt), self.base / "legacy-run" / "baseline-worktree")
@@ -370,13 +372,52 @@ class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
     def test_an_unsafe_key_is_refused_and_nothing_is_created(self):
         for bad in ("../escape", "a/b", "sessions", "", "s/tasks/../x", None):
             with self.subTest(bad=bad):
-                wt, err = reproduction.create_baseline_worktree(str(self.repo), bad, self.sha)
+                wt, err = reproduction.create_baseline_worktree(
+                    str(self.repo), bad, self.sha, base_dir=str(self.base))
                 self.assertIsNone(wt)
                 self.assertIn("unsafe run key", err)
         self.assertFalse(self.base.exists())
         self.assertFalse((self.repo / "escape").exists())
         listed = subprocess.check_output(["git", "worktree", "list"], cwd=str(self.repo), text=True)
         self.assertEqual(len(listed.strip().splitlines()), 1)
+
+    def test_the_ledger_base_has_no_second_default(self):
+        # The pipelines default ``base_dir`` to the cwd-relative ".atlas"; a helper default of
+        # ``<repo_root>/.atlas`` would be a second answer whenever cwd != repo_root, so the
+        # helpers take the base their caller resolved and have no default of their own.
+        with self.assertRaises(TypeError):
+            reproduction.create_baseline_worktree(str(self.repo), "legacy-run", self.sha)
+        with self.assertRaises(TypeError):
+            reproduction.baseline_worktree_path("legacy-run")
+        self.assertFalse(self.base.exists())
+        listed = subprocess.check_output(["git", "worktree", "list"], cwd=str(self.repo), text=True)
+        self.assertEqual(len(listed.strip().splitlines()), 1)
+
+    def test_the_path_is_resolved_from_the_key_and_the_base_alone(self):
+        # no repo root goes in: the base is the only directory the key is resolved in
+        run_id = self._start(self.base)
+        self.assertEqual(reproduction.baseline_worktree_path(self.SESSION, self.base),
+                         self.base / run_id / "baseline-worktree")
+        self.assertEqual(reproduction.baseline_worktree_path("legacy-run", str(self.base)),
+                         self.base / "legacy-run" / "baseline-worktree")
+        with self.assertRaises(ValueError):
+            reproduction.baseline_worktree_path("../escape", self.base)
+
+    def test_a_relative_base_dir_yields_an_absolute_path(self):
+        # the path is handed to ``git -C <repo> worktree add``, which would read a relative
+        # one against the REPO, not the cwd the base was given in -- so it is made absolute here
+        run_id = self._start(self.base)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(self.repo)
+        path = reproduction.baseline_worktree_path(self.SESSION, ".atlas")
+        self.assertTrue(path.is_absolute())
+        self.assertEqual(path, self.base / run_id / "baseline-worktree")
+        wt, err = reproduction.create_baseline_worktree(
+            str(self.repo), self.SESSION, self.sha, base_dir=".atlas")
+        self.addCleanup(reproduction.cleanup_baseline_worktree, wt, str(self.repo))
+        self.assertIsNone(err)
+        self.assertEqual(pathlib.Path(wt), path)
 
     def test_the_pipeline_reproduces_in_the_run_directory_worktree_and_removes_it(self):
         run_id = self._start(self.base)

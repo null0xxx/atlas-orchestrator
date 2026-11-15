@@ -111,7 +111,9 @@ def _fix_text(index: int, item: object) -> str:
 
 
 def coder_redispatch_packet(
-    frozen_packet: dict, fix_items: list[dict | str] | None, runcheck: dict
+    frozen_packet: dict,
+    fix_items: list[dict | str] | tuple[dict | str, ...] | None,
+    runcheck: dict,
 ) -> dict:
     """Assemble the FIX-FEEDBACK FIELDS of the REFINE->CODED re-dispatch (pure).
 

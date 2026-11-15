@@ -1,4 +1,5 @@
 """Unit tests for scripts/safewrap.py — the canonical SAFE-2 untrusted wrapper."""
+import typing
 import unittest
 
 from scripts import safewrap
@@ -93,6 +94,17 @@ class TestCoderRedispatchPacketFixItems(unittest.TestCase):
 
     def test_a_tuple_of_items_is_accepted_like_a_list(self):
         self.assertEqual(self._fixes(("a", {"fix": "b"})), ["a", "b"])
+
+    def test_the_annotation_names_every_container_the_guard_accepts(self):
+        # The signature is the contract a caller reads first: it must list what the
+        # isinstance guard lets through (list, tuple, None) and not a bare ``str``.
+        hint = typing.get_type_hints(safewrap.coder_redispatch_packet)["fix_items"]
+        containers = {typing.get_origin(a) or a for a in typing.get_args(hint)}
+        self.assertEqual(containers, {list, tuple, type(None)})
+        for accepted in ([], (), None):
+            self.assertEqual(self._fixes(accepted), [])
+        with self.assertRaises(TypeError):
+            self._fixes("a bare string")
 
     def test_no_fix_items_is_an_empty_list(self):
         self.assertEqual(self._fixes(None), [])
