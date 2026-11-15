@@ -197,6 +197,46 @@ class TestBaselineShaFormat(unittest.TestCase):
         self.assertEqual(validate.validate(_critic(), "critic"), [])
 
 
+class TestRanges(unittest.TestCase):
+    """#67 (c): the ``ranges`` block bounds the per-run ``verify_cmd`` limits."""
+
+    def test_an_absent_ranged_field_is_not_an_error(self):
+        self.assertEqual(validate.validate(_task_packet(), "task-packet"), [])
+        self.assertEqual(validate.validate(_context(), "context"), [])
+
+    def test_both_edges_are_accepted(self):
+        for field, edges in (("mem_limit_mb", (256, 8192)), ("timeout_s", (60, 3600))):
+            for value in edges:
+                with self.subTest(field=field, value=value):
+                    self.assertEqual(
+                        validate.validate(_task_packet(**{field: value}), "task-packet"), [])
+                    self.assertEqual(
+                        validate.validate(_context(**{field: value}), "context"), [])
+
+    def test_out_of_range_is_one_error_naming_the_range(self):
+        self.assertEqual(
+            validate.validate(_task_packet(mem_limit_mb=8193), "task-packet"),
+            ["field mem_limit_mb must be an integer from 256 to 8192"])
+        self.assertEqual(
+            validate.validate(_context(timeout_s=59), "context"),
+            ["field timeout_s must be an integer from 60 to 3600"])
+
+    def test_a_bool_is_not_an_integer_in_range(self):
+        # bool passes the "int" type check (it is an int subclass); the range must not
+        # read True as 1
+        self.assertEqual(
+            validate.validate(_task_packet(timeout_s=True), "task-packet"),
+            ["field timeout_s must be an integer from 60 to 3600"])
+
+    def test_wrong_type_reported_once_not_double_reported(self):
+        self.assertEqual(
+            validate.validate(_task_packet(mem_limit_mb="4096"), "task-packet"),
+            ["optional field mem_limit_mb must be int"])
+
+    def test_a_schema_without_a_ranges_block_is_unaffected(self):
+        self.assertEqual(validate.validate(_critic(), "critic"), [])
+
+
 class TestValidateCritic(unittest.TestCase):
     def test_valid(self):
         self.assertEqual(validate.validate(_critic(), "critic"), [])

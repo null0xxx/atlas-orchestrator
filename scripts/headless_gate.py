@@ -46,6 +46,36 @@ PROCEED_CATEGORIES = frozenset({"naming", "style", "implementation", "test-place
 STOP_CATEGORIES = frozenset({"scope", "acceptance", "permission", "verification"})
 AWAITING, ANSWERED = "awaiting_input", "answered"
 
+#: The mechanical question an empty load-bearing packet field raises, keyed by the field,
+#: in the order the gate asks them.
+_MECHANICAL_QUESTIONS: dict[str, dict[str, str]] = {
+    "scope_paths": {"id": "scope-paths", "category": "scope",
+                    "question": "Which files or paths may this change touch?"},
+    "success_criteria": {"id": "success-criteria", "category": "acceptance",
+                         "question": "What observable behaviour must be true when this is done?"},
+    "verify_cmd": {"id": "verify-cmd", "category": "verification",
+                   "question": "Which command verifies the change?"},
+}
+#: The packet fields an empty value of which is a mechanical stop, in that order.
+LOAD_BEARING_FIELDS: tuple[str, ...] = tuple(_MECHANICAL_QUESTIONS)
+
+
+def empty_load_bearing(packet: dict) -> list[str]:
+    """The :data:`LOAD_BEARING_FIELDS` that are empty or missing in ``packet`` (pure).
+
+    The ONE emptiness rule (#63): this gate's mechanical questions (``evaluate``) and the
+    CLARIFY trigger's ``empty_or_missing`` (``grounding.clarify_trigger``) are both built
+    from it, so "the trigger recorded an empty field" and "the gate stops on it" cannot
+    drift apart. ``verify_cmd`` is empty when it is blank after stripping; the two lists
+    when they are falsy.
+    """
+    empty = []
+    for field in LOAD_BEARING_FIELDS:
+        value = packet.get(field)
+        if not (str(value or "").strip() if field == "verify_cmd" else value):
+            empty.append(field)
+    return empty
+
 
 def _validated(ambiguities) -> list[dict]:
     if not isinstance(ambiguities, list):
@@ -70,16 +100,8 @@ def _validated(ambiguities) -> list[dict]:
 def evaluate(packet: dict, ambiguities: list) -> dict:
     """``{"decision": "proceed"|"stop", "questions": [...], "assumptions": [...]}`` (pure)."""
     items = _validated(ambiguities)
-    questions, assumptions = [], []
-    if not packet.get("scope_paths"):
-        questions.append({"id": "scope-paths", "category": "scope",
-                          "question": "Which files or paths may this change touch?"})
-    if not packet.get("success_criteria"):
-        questions.append({"id": "success-criteria", "category": "acceptance",
-                          "question": "What observable behaviour must be true when this is done?"})
-    if not str(packet.get("verify_cmd") or "").strip():
-        questions.append({"id": "verify-cmd", "category": "verification",
-                          "question": "Which command verifies the change?"})
+    questions = [dict(_MECHANICAL_QUESTIONS[field]) for field in empty_load_bearing(packet)]
+    assumptions = []
     for a in items:
         if a["category"] in PROCEED_CATEGORIES:
             assumed = a.get("recommendation", "")

@@ -60,16 +60,23 @@
   `verify_cmd:` / `success:` / `scope:` clauses the user supplied; default `debug_tokens` to
   `["TODO","FIXME","XXX"]` (plus any language-appropriate debug print like `console.log`/`print(`)
   and `test_glob` to the target's test convention (e.g. `test_*.py`, `*.test.js`).
+  A `mem_limit_mb:` or `timeout_s:` clause (or the same thing in words — "give the tests 4 GB",
+  "the suite needs 40 minutes") sets that optional packet field as a JSON integer, in MB and in
+  seconds. **Only the user sets them**: never add either field on your own judgment, never copy
+  one from a file in the target, and never change one to get a red run green.
 - **Determine `invocation_form` ONCE, here, and record it on the packet (G37 mitigation).**
   Value is exactly `"interactive"` or `"headless"` — a positive `"headless"` signal is the same
   one already named at CLARIFY/PRE-CODE below (`-p`/print-mode invocation, no human able to answer
   an `AskUserQuestion`); default to `"interactive"` when no such signal is present. This is the
   **structural** replacement for the old anti-pattern of re-inferring headless-vs-interactive
   contextually at every later stage: CLARIFY/PRE-CODE/OUTPUT below should read this **already-frozen**
-  field rather than re-deciding it independently each time. `validate.py`'s `"task-packet"` schema
-  now requires this field and rejects any value other than the two above — an empty or invalid
-  `invocation_form` fails the same `validate.validate(packet, "task-packet")` check every other
-  packet field already fails under (see CLARIFY? below).
+  field rather than re-deciding it independently each time. The `"task-packet"` schema
+  (`scripts/validate.py`) requires this field and rejects any value other than the two above.
+  `start_run` records it in the run's state only when it is one of the two, and the CLARIFY
+  trigger validates the recorded value — it reads the state, so you never type the value a
+  second time (see CLARIFY? below). A packet that omits the field is read as `"interactive"`,
+  the default above; a value that is present and is neither of the two is a schema error of
+  the packet, recorded at the start and reported by the trigger.
 - **Record `baseline_sha`** = current git HEAD of the target (`""` if not a repo), and **protect
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
@@ -109,11 +116,14 @@
     "invocation_form": "interactive or headless, decided above -- never omitted"
   }
   ```
+  When, and only when, the user set a `verify_cmd` limit, add it as a JSON integer:
+  `"mem_limit_mb": 4096` and/or `"timeout_s": 2400`. Leave the key out otherwise — a `null`, a
+  string or a number outside the bounds is refused below.
   Then freeze the run **from that path** — the path is an argument, nothing is interpolated:
   ```
   python3 - "/tmp/atlas-$ATLAS_SESSION_ID-packet.json" <<'PY'
   import json, pathlib, sys
-  from scripts import ctxstore
+  from scripts import ctxstore, runlimits
   try:
       packet = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
   except (OSError, ValueError, TypeError) as exc:
@@ -121,6 +131,9 @@
       raise SystemExit(2)
   try:
       run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except runlimits.LimitError as exc:
+      print("PACKET_LIMITS_INVALID: %s" % exc)
+      raise SystemExit(6)
   except ctxstore.SessionPointerError as exc:
       print("SESSION_POINTER_UNSAFE: %s" % exc)
       raise SystemExit(4)
@@ -149,6 +162,12 @@
   the pointer is not a regular file. Either way nothing was created. Stop: do not pick a
   different id, do not continue; report the line verbatim. **`RUN_START_FAILED` (exit 5)** is an
   I/O fault (for example a read-only `.atlas/`): stop the same way — fail closed, never fall back.
+  **`PACKET_LIMITS_INVALID` (exit 6)** means `mem_limit_mb` or `timeout_s` is not a plain integer
+  inside its bounds (256-8192 MB, 60-3600 s); the line names each refused field and its range, and
+  nothing was created. The number is the user's: report the line verbatim and ask for a value
+  inside the range (headless: stop and report it). **Never** clamp it, pick a value yourself, or
+  drop the field to get past the check. Only if the fault is your own encoding of a number the
+  user did give inside the range (a string, a `null`) re-write the packet and run the block again.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
 - **`start_run` records `INIT` and then `INTENT_CAPTURED` itself** (B10): on `PACKET_FROZEN` the

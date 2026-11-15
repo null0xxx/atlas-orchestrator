@@ -614,6 +614,28 @@ class TestContradictionsResolved(unittest.TestCase):
         self.assertNotIn("and every critic packet", self.text)
         self.assertIn("CODED (elite-coder packet) only", self.text)
 
+    def test_the_redispatch_assembler_names_the_shape_of_its_fix_items(self):
+        """#58: the prose said to re-dispatch "each `fix`", which reads as strings, while
+        the assembler took only defect dicts and crashed on a string. It now takes both;
+        the SKILL must say so, and say that any other item is refused, not dropped."""
+        import inspect
+
+        from scripts import safewrap
+        flat = " ".join(self.text.split())  # the prose is hard-wrapped
+        self.assertIn("`fix_items` is a list", flat)
+        self.assertIn("defect dicts as `.atlas/<run_id>/merged_critic.json` holds them", flat)
+        self.assertIn("or the `fix` strings themselves", flat)
+        self.assertIn("raises `TypeError` and no packet is built", flat)
+        # `fix_items` in the prose is the assembler's real second parameter
+        self.assertEqual(
+            list(inspect.signature(safewrap.coder_redispatch_packet).parameters)[1], "fix_items")
+        # and the prose's claim is the assembler's behaviour
+        self.assertEqual(
+            safewrap.coder_redispatch_packet({}, [{"fix": "a"}, "b"], {})["fix_instructions"],
+            ["a", "b"])
+        with self.assertRaises(TypeError):
+            safewrap.coder_redispatch_packet({}, [None], {})
+
     def test_e2_refine_re_enters_coded_in_full(self):
         """E2: safewrap.coder_redispatch_packet returns NO skill body, NO graph and NO
         role body, so it was never 'equivalent' to re-entering CODED. Scoped to the E2

@@ -141,12 +141,13 @@ PY
 also receive.
 
 > **Why this must never be one synchronous `Bash` call.** `runcheck.run` (inside `doesitrun.run_lens5` below) is invoked with
-> `timeout_s=1500` (25 minutes) — its OWN internal wall-clock budget for the target's `verify_cmd`,
+> the run's wall-clock budget — `timeout_s=1500` (25 minutes) unless the packet set its own
+> `timeout_s` (60-3600 s) — its OWN internal wall-clock budget for the target's `verify_cmd`,
 > enforced by `runcheck`'s own process-group kill. The `Bash` tool's per-call ceiling (2 minutes
-> default, 10 minutes max) is strictly BELOW that 1500s budget. Run this block as one plain
+> default, 10 minutes max) is strictly BELOW the default 1500s budget. Run this block as one plain
 > synchronous `Bash` call and any legitimately slow `verify_cmd` gets killed by the OUTER tool
 > timeout — silently, with no chance for `runcheck`'s own inner timeout logic to ever fire — long
-> before 1500s elapses. That outer kill is a false RED **indistinguishable from a real `verify_cmd`
+> before the budget elapses. That outer kill is a false RED **indistinguishable from a real `verify_cmd`
 > failure**: no `runcheck.json`/`det_evidence.json` is ever written, and a later step would either
 > hang re-reading a file that never appears or misread the silence as a genuine failed build. The
 > fix is procedural, not a code change to `runcheck.py` itself: launch this block backgrounded
@@ -239,8 +240,10 @@ except Exception as _e:
 # differential (advisory: its failure never blocks the gate or changes rc). Never split
 # it back into runcheck + redgreen: a condensed Step 2a that kept only runcheck is the
 # measured way redgreen.json and the tdd observed record went missing.
-_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".",
-                             timeout_s=1500, mem_limit_mb=2048)
+# The memory cap and the wall-clock budget are NOT arguments here: run_lens5 resolves them
+# from `st` (the packet's `mem_limit_mb` / `timeout_s` inside their bounds, else the defaults
+# 2048 MB / 1500 s) and returns what it used under "limits". Never pass a number yourself.
+_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".")
 cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
 
 # Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
@@ -313,14 +316,19 @@ print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": do
                   "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
                   "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
                   "astlens": len(astlens_defects), "syntaxlens": len(syntaxlens_defects),
-                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"]}))
+                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"],
+                  "limits": _lens5["limits"]}))
 PY
 ```
 Note the shell/task id the `Bash` tool returns for this backgrounded call — 2b polls it.
 
-**Step 2b — Poll; never wait synchronously.** `runcheck`'s own hard bound is 1500s; the other
+**Step 2b — Poll; never wait synchronously.** `runcheck`'s own hard bound is the run's wall-clock
+budget — 1500s, or the packet's `timeout_s` when it set one (the `VERIFY_LIMITS` line of the
+coder packet states it); the other
 lenses in the same process add at most low tens of seconds on top. Budget the poll loop generously
-above that ceiling — e.g. up to 40 polls, ~45s apart (≈30 minutes) — before treating silence as a
+above that ceiling — e.g. up to 40 polls, ~45s apart (≈30 minutes) for the default budget, and
+for a raised one enough polls to cover the budget plus 5 minutes (a 3600s budget: 87 polls) —
+before treating silence as a
 genuine stall rather than a still-running build:
 - **Preferred:** call **`BashOutput`** on 2a's shell/task id. Its `status` field turns `completed`
   (or `failed`) when the launched command has exited; its captured stdout then carries the `Step 2`
@@ -350,15 +358,31 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    a critic reads **only its own** lens file because it was dispatched by its own distinct
    `subagent_type`, never any other lens's; invariant 9 (critic isolation) is enforced by dispatch
    identity, not by a prompt reference.
-2. Then the **isolated packet — ONLY** (built via `scripts/review_axis.py` for Spec and Standards axes, #28, #42):
-   - **correctness (Spec axis)**: `{frozen intent + success_criteria, originating_issue (if present), captured diff.patch, CORRECTNESS lens 1 from rubric.md, spec evidence slice}`. Built via `review_axis.build_spec_packet`. Strictly isolated: never contains standards documents or Fowler smells. The per-lens evidence slice:
+2. Then the **isolated packet — ONLY** (built via `scripts/review_axis.py`, #28, #42, #57):
+   - **correctness (Spec axis)**: `{frozen intent + success_criteria, originating_issue (if present), captured diff.patch, CORRECTNESS lens 1 from rubric.md, spec evidence slice, absolute `review_root`}`. Built via `review_axis.build_spec_packet`. Strictly isolated: never contains standards documents or Fowler smells. The per-lens evidence slice:
      - **correctness** ← `runcheck` (`ok`/`test_count`/`new_tests_collected`/tails) + `reqcoverage_defects` + the `TEST-ADEQUACY` `lint_defects`,
-   - **code-quality (Standards axis)**: `{root-computed standards sources + Fowler code smells baseline (or baseline_only if no repo standards), captured diff.patch, CODE-QUALITY lens 2 from rubric.md, lint evidence slice}`. Built via `review_axis.build_standards_packet`. Strictly isolated: never contains frozen intent, success_criteria, or originating issue. The per-lens evidence slice:
+   - **code-quality (Standards axis)**: `{root-computed standards sources + Fowler code smells baseline (or baseline_only if no repo standards), captured diff.patch, CODE-QUALITY lens 2 from rubric.md, lint evidence slice, absolute `review_root`}`. Built via `review_axis.build_standards_packet`. Strictly isolated: never contains frozen intent, success_criteria, or originating issue. The per-lens evidence slice:
      - **code-quality** ← the full `lint_defects`,
-   - **security**: `{captured diff.patch, SECURITY lens 3 from rubric.md, sast_defects from semgrep SAST floor (Step 2)}`. The per-lens evidence slice:
+   - **security**: `{captured diff.patch, SECURITY lens 3 from rubric.md, sast_defects from semgrep SAST floor (Step 2), absolute `review_root`}`. Built via `review_axis.build_security_packet`. It has no `axis`: the security critic has no review axis. The per-lens evidence slice:
      - **security** ← the `sast_defects` from the semgrep SAST floor (Step 2). If it is **non-empty**, hand the critic each finding (id/severity/location/fix) as confirmed static evidence to corroborate and extend. If it is **empty** (semgrep found nothing, or is absent/failed — the floor is fail-open), say so explicitly so the critic knows the deterministic floor caught nothing and this lens rests on its own reading. Either way the SECURITY critic **still runs** — SAST augments the judgment eye, it never replaces it.
+   **Every packet carries `review_root`** (#57) — the ABSOLUTE path of the tree the coder wrote
+   to, the one Steps 1–2 captured the diff from and ran the build in. A critic that runs in the
+   session cwd is, on an isolated run, sitting in the main tree, which does **not** hold the
+   change: with no root (or with `.`) it reads stale files and misses or invents defects. Compute
+   the value ONCE for the wave from the persisted artifact, never from memory:
+   ```
+   python3 -m scripts.review_axis review-root .atlas "$ATLAS_SESSION_ID"
+   ```
+   The one line it prints goes into all three packets as `review_root`: the isolated worktree
+   (`.atlas/<run_id>/worktree`, made absolute) on an isolated run, the session tree's own absolute
+   path on an interactive one — never `.` and never a relative path (each builder refuses a value
+   that is not absolute). Exit 2 prints nothing on stdout: the run has no readable `review_root`
+   artifact, or the run key is wrong. Never dispatch a critic with a guessed root, and never
+   rewrite the artifact here — it was set once at the pre-CODE gate. Each critic's role tells it
+   that every path it opens or searches must be under `review_root`; a defect `location` stays
+   repo-relative (next paragraph).
    Every packet, the security one included, also carries the location rule
-   `review_axis.LOCATION_RULE` (the two axis builders put it in `location_rule`): each defect
+   `review_axis.LOCATION_RULE` (all three builders put it in `location_rule`): each defect
    `location` opens with the repo-relative path of a changed file, because Step 3.4 rejects any
    other location. That includes a confirmed `reqcoverage_defects` entry, which the floor locates
    at `success_criteria[i]`: a requirements-coverage or missing-behaviour defect opens with the

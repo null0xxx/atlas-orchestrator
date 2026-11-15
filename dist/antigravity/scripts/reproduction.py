@@ -38,27 +38,65 @@ _MAX_OUTPUT_CHARS = 32 * 1024  # 32KB cap for captured failure output
 
 
 # --------------------------------------------------------------------------- Seam 1: Baseline Worktree Lifecycle
+def baseline_worktree_path(
+    session: str,
+    base_dir: str | pathlib.Path,
+) -> pathlib.Path:
+    """Where the baseline worktree of the run ``session`` names lives (no I/O beyond
+    reading the session pointer): ``<base>/<run_id>/baseline-worktree``, absolute.
+
+    ``session`` is a run KEY -- a run id, or the session HANDLE the SKILL passes
+    (``$ATLAS_SESSION_ID``). Since A1 (#29) a handle is not a directory: it resolves
+    through ``<base>/sessions/<session>.json`` to the run the request started, and
+    ``ctxstore.run_dir`` is the one resolver every other write of this module already
+    goes through. Joining the raw handle instead put the worktree in
+    ``<base>/<session>/`` -- outside the run, shared by every run of the session (#61).
+    A key with no pointer is taken literally (legacy runs, explicit run ids).
+
+    ``base_dir`` is the ledger base the key is resolved in -- the one the calling
+    pipeline writes its artifacts to. It is required: the pipelines own the only default
+    (``.atlas``, relative to the cwd), so a second one here could name a different
+    directory. It is made absolute HERE, once, because the result is handed to
+    ``git -C <repo> worktree add``, which reads a relative path against the repo rather
+    than the cwd the base was given in. ``ValueError`` when ``session`` is not a
+    ``ctxstore.valid_run_key``: a traversal is refused, not joined.
+    """
+    if not ctxstore.valid_run_key(session):
+        raise ValueError("unsafe run key: %r" % (session,))
+    base = pathlib.Path(base_dir).resolve()
+    return pathlib.Path(ctxstore.run_dir(str(base), session)) / "baseline-worktree"
+
+
 def create_baseline_worktree(
     repo_root: str | pathlib.Path,
     session: str,
     baseline_sha: str | None = None,
+    *,
+    base_dir: str | pathlib.Path,
 ) -> tuple[str | None, str | None]:
     """Create a disposable detached worktree at baseline_sha for bug reproduction.
 
+    The worktree is built inside the run directory ``session`` resolves to in the
+    ledger base ``base_dir`` (:func:`baseline_worktree_path`; required, keyword-only),
+    never under the raw session handle (#61).
+
     Returns (worktree_path, error_message). On success, error_message is None.
-    On failure or when baseline_sha is missing, worktree_path is None and
-    error_message describes the cause.
+    On failure, when baseline_sha is missing, or when ``session`` is not a valid run
+    key, worktree_path is None and error_message describes the cause.
     """
-    root = pathlib.Path(repo_root).resolve()
     if not baseline_sha:
         return None, "missing baseline_sha"
 
-    wt_path = root / ".atlas" / session / "baseline-worktree"
+    try:
+        wt_path = baseline_worktree_path(session, base_dir)
+    except ValueError as e:
+        return None, str(e)
     try:
         wt_path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         return None, f"mkdir failed: {e}"
 
+    root = pathlib.Path(repo_root).resolve()
     cmd = ["git", "-C", str(root), "worktree", "add", "--detach", str(wt_path), str(baseline_sha)]
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
@@ -74,7 +112,11 @@ def cleanup_baseline_worktree(
     repo_root: str | pathlib.Path,
     _session: str = "",
 ) -> None:
-    """Remove disposable baseline worktree and prune worktree registrations. Never raises."""
+    """Remove disposable baseline worktree and prune worktree registrations. Never raises.
+
+    ``worktree`` is the path :func:`create_baseline_worktree` returned -- already inside
+    the run directory -- so nothing is resolved again here and ``_session`` stays unused.
+    """
     if not worktree:
         return
     root = pathlib.Path(repo_root).resolve()
@@ -226,7 +268,8 @@ def execute_reproduction_pipeline(
     try:
         if runner == "root":
             if baseline_sha:
-                wt_path, _wt_err = create_baseline_worktree(root, session_id, baseline_sha)
+                wt_path, _wt_err = create_baseline_worktree(
+                    root, session_id, baseline_sha, base_dir=base)
             run_cwd = wt_path if wt_path else str(coder_worktree or root)
             try:
                 repro_res = run_reproduction(cmd_to_run, cwd=run_cwd, runner_type="root",

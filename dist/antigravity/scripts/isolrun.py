@@ -140,6 +140,26 @@ WHAT A ``proved`` COVERS (and, rule 1.3, what it does not)
   probe shows it held. Proof is per invocation and per host. A run killed with
   SIGKILL can leave its empty canary directory (``.isolrun-canary-<pid>-*``); the
   next run in the same parent removes empty canaries whose pid is gone.
+
+CONCURRENT RUNS (the probe lock)
+
+The canaries are host FIFOs and directories, so a second run's probe would report
+them exactly as it reports any other host FIFO — and it must: the scan does not
+exempt a path because of its name, a name is not proof of origin. Instead the
+probe phases are serialised. From before host discovery until the canaries are
+removed, and again around the post-run socket scan, a run holds an exclusive
+``flock`` on ``.isolrun-probe-lock-<euid>`` in EVERY canary candidate directory
+(home and the temp dir, in sorted order; another run's canary may sit in either).
+The canaries and their FIFO readers are removed before the lock is released, and
+the lock is never held while the command runs. The lock file is opened with
+``O_NOFOLLOW | O_CLOEXEC`` and must be a regular, singly-linked file owned by this
+user with no group/other permission bits (created 0600); it is never unlinked. A
+lock that cannot be opened, or is not obtained within :data:`_LOCK_TIMEOUT_S`
+seconds, fails closed: no canary is created, no probe runs, and every restriction
+that had a primitive is a ``gap`` naming the lock (``isolated`` false) — the same
+outcome as a probe that could not run; the command still runs under the wrapper,
+never unwrapped. The lock is advisory: it orders runs of this module only, so a
+foreign FIFO, or a canary made by a version without the lock, is still reported.
 """
 from __future__ import annotations
 
@@ -158,6 +178,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
@@ -180,6 +201,9 @@ _DEPTH_RUNTIME = 8
 _DEPTH_HOME = 4
 _SCAN_MAX_ENTRIES = 500_000
 _HARDLINK_MAX_ENTRIES = 200_000
+_LOCK_PREFIX = ".isolrun-probe-lock-"
+_LOCK_TIMEOUT_S = 300.0  # > one probe phase (_PROBE_TIMEOUT_S) per waiting weave node
+_LOCK_POLL_S = 0.05
 _DENIAL_ERRORS = frozenset({"EROFS", "EACCES", "EPERM"})
 _LANDLOCK_EXIT = 125
 
@@ -1162,6 +1186,97 @@ def _canary_parent(allowed: list, candidates: list | None = None) -> str | None:
     return None
 
 
+def _lock_dirs(candidates: list | None = None) -> list:
+    """Every existing canary candidate directory, realpath'd, unique, sorted.
+
+    All of them are locked, not only the one this run plants its canary in: which
+    candidate a run uses depends on its allowed paths, and its canary is visible to
+    a run that chose the other. The fixed order rules out a lock-order deadlock.
+    """
+    out = set()
+    for cand in candidates if candidates is not None else _canary_candidates():
+        real = os.path.realpath(cand)
+        if os.path.isdir(real):
+            out.add(real)
+    return sorted(out)
+
+
+def _open_lock_file(parent: str) -> int:
+    """Open (creating 0600) this user's probe-lock file in ``parent``; return the fd.
+
+    Raises ``OSError`` unless the result is a regular, singly-linked file owned by
+    this user with no group/other bits: a symlink (``O_NOFOLLOW``), FIFO, directory
+    or someone else's file is refused, never locked.
+    """
+    import stat
+    path = os.path.join(parent, f"{_LOCK_PREFIX}{os.geteuid()}")
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+                 | os.O_NOCTTY | os.O_NONBLOCK, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"{path} is not a regular file")
+        if st.st_uid != os.geteuid():
+            raise OSError(f"{path} is owned by uid {st.st_uid}")
+        if st.st_nlink != 1:
+            raise OSError(f"{path} has {st.st_nlink} links")
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            raise OSError(f"{path} has mode {stat.S_IMODE(st.st_mode):04o}, want 0600")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _acquire_probe_lock(dirs: list, timeout_s: float | None = None) -> tuple[list, str]:
+    """Exclusive ``flock`` in every one of ``dirs``, bounded by one shared deadline.
+
+    Returns ``(fds, "")`` when all are held, else ``([], reason)`` with nothing held.
+    Never raises ``OSError``; never blocks past the deadline (non-blocking attempts,
+    polled every :data:`_LOCK_POLL_S` seconds).
+    """
+    import fcntl
+    timeout_s = _LOCK_TIMEOUT_S if timeout_s is None else timeout_s
+    deadline = time.monotonic() + timeout_s
+    fds: list = []
+    try:
+        if not dirs:
+            return [], "no canary candidate directory to hold the probe lock"
+        for d in dirs:
+            try:
+                fd = _open_lock_file(d)
+            except OSError as exc:
+                _release_probe_lock(fds)
+                return [], f"probe lock in {d} could not be opened: {exc}"
+            fds.append(fd)
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        _release_probe_lock(fds)
+                        return [], (f"probe lock in {d} timed out after {timeout_s:g}s "
+                                    "(another run's probe phase holds it)")
+                    time.sleep(_LOCK_POLL_S)
+                except OSError as exc:
+                    _release_probe_lock(fds)
+                    return [], f"probe lock in {d} could not be taken: {exc}"
+    except BaseException:
+        _release_probe_lock(fds)
+        raise
+    return fds, ""
+
+
+def _release_probe_lock(fds: list) -> None:
+    """Close (and so unlock) every held lock fd; idempotent, empties ``fds``."""
+    while fds:
+        try:
+            os.close(fds.pop())
+        except OSError:
+            pass
+
+
 def _missing_reason(name: str, prims: dict) -> str:
     if name == "writes":
         return (f"writes: no filesystem-restriction primitive on this host "
@@ -1209,8 +1324,8 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                 r["reason"] = _missing_reason(name, prims)
 
     roots = _scan_roots(allowed, cwd) if netns else []
-    host = _discover_host_sockets(roots) if netns else \
-        {"sockets": [], "complete": True, "entries": 0}
+    host = {"sockets": [], "complete": True, "entries": 0}
+    locks, lock_err = [], ""
 
     canary, outside, hardlinks, sec_fd = None, [], None, None
     fifo_dir, fifo_fds, fifo_recs, received = None, {}, None, {}
@@ -1227,9 +1342,16 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
     sockets, net_rec, post = None, None, None
     ipc_plan, ipc_host, ipc_rec = None, {}, None
     # Everything from canary creation on is inside one try, so no exception can
-    # leave the canary (or the seccomp memfd) behind.
+    # leave the canary (or the seccomp memfd) behind, or the probe lock held.
     try:
-        if wr["primitive"] is not None:
+        if netns:
+            # Held from before host discovery until the canaries are gone, so no
+            # other run's canary appears or vanishes inside this probe phase.
+            locks, lock_err = _acquire_probe_lock(_lock_dirs())
+            host = _discover_host_sockets(roots)
+        if lock_err:
+            notes.append(f"{lock_err}; no probe ran, so no restriction is proved")
+        elif wr["primitive"] is not None:
             parent = _canary_parent(allowed)
             if parent is None:
                 wr["primitive"] = None
@@ -1274,7 +1396,12 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                        landlock=ll_cfg)
         ipc_plan = _ipc_plan() if canary is not None else None
         try:
-            if net["primitive"] is not None or canary is not None:
+            if lock_err:
+                for name, r in restrictions.items():
+                    if r["primitive"] is not None:
+                        r["status"] = "gap"
+                        r["reason"] = f"{name}: not proved, {lock_err}"
+            elif net["primitive"] is not None or canary is not None:
                 probe = _run_probe(prefix, network=netns,
                                    inside=allowed if canary else [], outside=outside,
                                    cwd=cwd, scan_roots=roots, known=host["sockets"],
@@ -1330,8 +1457,16 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
                             sock_finding, ipc_finding, ll_finding,
                             _judge_hardlinks(hardlinks)])
         finally:
-            if canary is not None:
-                shutil.rmtree(canary, ignore_errors=True)
+            # The probe phase ends here: readers closed, both canaries removed, and
+            # only then the lock released -- never held while the command runs.
+            try:
+                while fifo_fds:
+                    os.close(fifo_fds.popitem()[1])
+                for d in (canary, fifo_dir):
+                    if d is not None:
+                        shutil.rmtree(d, ignore_errors=True)
+            finally:
+                _release_probe_lock(locks)
 
         violated = [n for n, r in restrictions.items() if r["status"] == "violated"]
         if argv and not violated:
@@ -1346,26 +1481,40 @@ def run_restricted(argv: list, *, path: str, cwd: str, deny_network: bool = Fals
         # Without the seccomp filter the socket claim is bounded by the scan window:
         # scan again after the command and downgrade on any newly reachable socket.
         if command["ran"] and netns and not (sockets or {}).get("unix_denied"):
-            # Re-read the HOST socket table: inside, /proc/net/unix is the private netns.
-            host_after = _discover_host_sockets(roots)
-            post = _run_probe(prefix, network=False, inside=[], outside=[], cwd=cwd,
-                              scan_roots=roots, known=host_after["sockets"], env=env,
-                              pass_fds=fds)
-            post_status, post_reason = _judge_sockets(post.get("sockets")) if post["ok"] \
-                else ("gap", f"post-run socket scan could not run: {post['error']}")
-            if post_status == "gap" and post["ok"] and post["sockets"].get("complete"):
-                post_status = None  # the pre-run verdict already records the no-filter gap
+            # The scan reports FIFOs too, so it is a probe phase: same lock.
+            locks, post_lock_err = _acquire_probe_lock(_lock_dirs())
+            try:
+                if post_lock_err:
+                    post_status = "gap"
+                    post_reason = f"post-run socket scan could not run: {post_lock_err}"
+                else:
+                    # Re-read the HOST socket table: inside, /proc/net/unix is the
+                    # private netns.
+                    host_after = _discover_host_sockets(roots)
+                    post = _run_probe(prefix, network=False, inside=[], outside=[],
+                                      cwd=cwd, scan_roots=roots,
+                                      known=host_after["sockets"], env=env, pass_fds=fds)
+                    post_status, post_reason = _judge_sockets(post.get("sockets")) \
+                        if post["ok"] else \
+                        ("gap", f"post-run socket scan could not run: {post['error']}")
+                    if post_status == "gap" and post["ok"] and post["sockets"].get("complete"):
+                        post_status = None  # the pre-run verdict already records the no-filter gap
+            finally:
+                _release_probe_lock(locks)
             if post_status is not None:
                 for name, r in restrictions.items():
                     if r["primitive"] is not None and r["status"] != "violated":
                         r["status"] = _combine(r["status"], post_status)
                         r["reason"] = f"{name}: after the command, {post_reason}"
     finally:
-        for rfd in fifo_fds.values():
-            os.close(rfd)
-        for d in (canary, fifo_dir):
-            if d is not None:
-                shutil.rmtree(d, ignore_errors=True)
+        try:
+            for rfd in fifo_fds.values():
+                os.close(rfd)
+            for d in (canary, fifo_dir):
+                if d is not None:
+                    shutil.rmtree(d, ignore_errors=True)
+        finally:
+            _release_probe_lock(locks)
         if sec_fd is not None:
             os.close(sec_fd)
     command["argv"] = prefix + list(argv)

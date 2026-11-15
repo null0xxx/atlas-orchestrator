@@ -35,7 +35,8 @@
   already auto-loaded `${ATLAS_PLUGIN_ROOT}/agents/elite-coder.md` as this subagent's role, so the prompt carries
   **only**
   the **full task packet** (frozen intent, `success_criteria`, `scope_paths`, `verify_cmd`,
-  `debug_tokens`, `test_glob`, and the persisted **`review_root`** — the coder's **only** writable
+  `debug_tokens`, `test_glob`, the **`VERIFY_LIMITS` line** printed by **VERIFY_LIMITS** below,
+  and the persisted **`review_root`** — the coder's **only** writable
   root, which it must stay strictly inside: `.` interactive, the isolated worktree/sandbox headless.
   Read it back with `ctxstore.read_artifact(".atlas","$ATLAS_SESSION_ID","review_root")`). **Cap the
   coder's scope** so one dispatch is unlikely to exceed the working timeout estimate (see Timeout
@@ -92,6 +93,20 @@
   ```
   python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role elite-coder --host "${ATLAS_HOST:-claude}" --assign
   ```
+- **VERIFY_LIMITS — state this run's lens-5 limits in the coder packet, before every dispatch.**
+  The memory cap and the wall-clock budget `verify_cmd` runs under are the run's own (the
+  packet's `mem_limit_mb` / `timeout_s`, else the defaults), so the coder is told the numbers
+  of THIS run, not the role file's defaults. Before the dispatch, on every CODED and REFINE pass:
+  ```
+  python3 -c \
+    "import sys; from scripts import ctxstore, runlimits; sys.stdout.write(runlimits.coder_line(ctxstore.get_state('.atlas', '$ATLAS_SESSION_ID')) + '\n')"
+  ```
+  It prints ONE line that starts with `VERIFY_LIMITS`. Put that line in the coder packet
+  **verbatim**, also when it states the defaults. It is built only from limits that passed the
+  bounds (`scripts/runlimits.py`), and it carries the capped self-check with the same two
+  numbers `doesitrun.run_lens5` will use at Step 2a. Never write the numbers yourself and never
+  edit the line. If the command fails, the run state is unreadable: stop and report it — do not
+  dispatch a coder with a guessed line.
 - **GRAPH_LOOKUP — inject the current run-state graph as architectural-state DATA (HINT, never a gate).**
   Also assemble into the elite-coder packet the run's *current architectural state* — the
   **"current run state graph"** — by calling `contextgraph.graph_lookup(".atlas", "$ATLAS_SESSION_ID")`

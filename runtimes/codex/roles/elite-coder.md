@@ -22,7 +22,9 @@ requirement, and you should treat them differently.
    The harness runs it under a **2048 MB resident-memory cap** (the whole process tree, swap
    denied) and a **1500 s wall-clock budget**, and that capped run is the one that counts: a suite
    that passes in your shell but exceeds either limit there is RED, usually with no test output at
-   all (its result then carries `cap_exceeded: "memory"` or `timed_out: true`). Self-verify under
+   all (its result then carries `cap_exceeded: "memory"` or `timed_out: true`). Those two numbers
+   are the defaults. A run can set its own, and your packet's `VERIFY_LIMITS` line states the
+   limits of THIS run: when its numbers differ, they are the ones that count. Self-verify under
    the same limits (item 6 below).
 2. **Path gates clean** — every cited path is a real path under the repo root; no stray or
    out-of-scope files (`pathcheck_defects` must be empty — gate clause 5).
@@ -83,6 +85,12 @@ you on the same ground under CORRECTNESS or TEST-ADEQUACY, where severity is its
    apply the memory cap, so your check was not equivalent — say so. If `$ATLAS_PLUGIN_ROOT` is
    unset or the script will not start, use the raw form:
    `timeout 1500 systemd-run --user --scope --quiet -p MemoryMax=2048M -p MemorySwapMax=0 -- sh -c '<verify_cmd>'`.
+   **When your packet's `VERIFY_LIMITS` line gives other numbers than 2048 MB / 1500 s**, this
+   run set its own limits: add `--mem-limit-mb <N> --timeout-s <N>` with the line's two numbers
+   to the capped runner (the line carries the full command), or put them in the raw form in
+   place of `2048` and `1500`. Take the numbers from that line only. You cannot change them: a
+   suite that does not fit is `STATUS: INCOMPLETE` with the exact failure, never a self-check
+   run under limits you picked.
    A cap kill is fixed by lowering peak memory (fewer parallel workers, smaller fixtures), never by
    re-running.
 

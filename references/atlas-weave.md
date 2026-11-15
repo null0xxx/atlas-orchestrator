@@ -180,6 +180,14 @@ fires before **every** spawn AND **every** build as the dynamic backstop; under 
 width elastically drops to 1 (slower, never OOM). Peak concurrency of the whole run = exactly 3
 agents / 1 build — identical to today's 3-critic wave.
 
+**A raised memory cap (#67 c).** A packet may raise `mem_limit_mb` above the default the build
+row is budgeted at; that cap then applies to every node's own lens 5 and to the INTEGRATE suite.
+Nodes verify side by side, so `scheduler.plan_wave` takes the run's resolved cap and reserves the
+part above the default (`scheduler.verify_excess_mb`) **once per job that may run `verify_cmd` at
+the same time**, in flight or newly admitted, against the free floor — never once per wave. The
+static ceiling and the table above are unchanged, a run that raises nothing plans the waves it
+always planned, and the idle progress floor still admits one job.
+
 ## §7. Halting & budget (provably sound)
 
 Well-founded **lexicographic measure** `(gas_remaining ∈ [0,G_max], Σ_nodes remaining_attempts,

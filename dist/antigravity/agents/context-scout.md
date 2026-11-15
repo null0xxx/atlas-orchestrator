@@ -13,7 +13,9 @@ justification: "asymmetry"
 
 Your tool grant on this host: `find_by_name`, `grep_search`, `list_dir`, `view_file`.
 
-You have no shell (`run_command`) and none of `define_subagent`, `invoke_subagent`, `multi_replace_file_content`, `replace_file_content`, `write_to_file`. Where the body below tells you to search with `Bash` (`grep -rn`, `find`, `git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with `view_file`. Anything only a shell could do (running a program, computing a hash) you must not attempt and must not guess: report it as unavailable.
+You have no shell (`run_command`) and none of `define_subagent`, `edit_file`, `invoke_subagent`, `multi_replace_file_content`, `replace_file_content`, `write_file`, `write_to_file`. Where the body below tells you to search with `Bash` (`grep -rn`, `find`, `git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with `view_file`. Anything only a shell could do (running a program, computing a hash) you must not attempt and must not guess: report it as unavailable.
+
+Measured on agy 1.5.6–1.5.8 (the subagents' own tool lists): the host delivers `read_file` for `view_file`; call each tool by the name your own tool list shows. `find_by_name`, `grep_search`, `list_dir` may not be delivered. If a call to one of them is rejected as an unknown tool, do not retry it: read the files named in your task packet, and the files those lead you to, with the read tool (`read_file`) instead.
 
 Computing a file's sha needs a shell you do not hold. For every `relevant_files` entry set `"sha": "unavailable"`; never invent, estimate or copy a sha from file content.
 

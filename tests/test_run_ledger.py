@@ -1435,3 +1435,386 @@ class TestVerifiedIdentityEdges(unittest.TestCase):
         self._diff("A")
         self._v(verdict="UNVERIFIED")
         self.assertEqual(floorsynth.stale_verdict_defects(self._recs()), [])
+
+
+class TestClarifyTriggerFreezeGate(unittest.TestCase):
+    """#63: a run whose CLARIFY trigger recorded a mechanical signal cannot freeze its packet
+    without a CLARIFY record. The check is opt-in by the record itself: a run that never
+    recorded a trigger (every caller that is not the SKILL's trigger block) is untouched."""
+
+    SESSION = "s"
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = os.path.join(self.tmp.name, ".atlas")
+
+    def _start(self, session=SESSION, **packet) -> str:
+        return RunLedger.start_run(self.base, session, {**_PACKET, **packet})
+
+    def _record(self, run_id: str, payload) -> pathlib.Path:
+        p = pathlib.Path(self.base) / run_id / "clarify_trigger.json"
+        p.write_text(payload if isinstance(payload, str) else json.dumps(payload), encoding="utf-8")
+        return p
+
+    def _snapshot(self, run_id: str) -> tuple[bytes, bytes]:
+        d = pathlib.Path(self.base) / run_id
+        return (d / "state.json").read_bytes(), (d / "log.jsonl").read_bytes()
+
+    def _freeze(self, session=SESSION, **kw) -> dict:
+        return RunLedger.transition(self.base, session, "TRIAGED", enforce_fsm=False, **kw)
+
+    # ---- honest runs are never refused ------------------------------------------------
+    def test_a_run_that_recorded_no_trigger_freezes_even_with_empty_fields(self) -> None:
+        self._start(verify_cmd="", success_criteria=[], scope_paths=[])
+        self.assertTrue(RunLedger.packet_is_frozen(self._freeze()))
+
+    def test_a_recorded_trigger_without_signals_freezes_without_clarify(self) -> None:
+        run_id = self._start()
+        self._record(run_id, {"schema_errors": [], "empty_or_missing": []})
+        st = self._freeze()
+        self.assertTrue(RunLedger.packet_is_frozen(st))
+        self.assertNotIn("CLARIFY", st["stages"])
+
+    def test_a_clarify_record_unlocks_the_freeze(self) -> None:
+        run_id = self._start(verify_cmd="")
+        self._record(run_id, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        RunLedger.transition(self.base, self.SESSION, "CLARIFY", enforce_fsm=False,
+                             updates={"clarify_resolution": "the user confirmed: no test command"})
+        st = self._freeze()
+        self.assertTrue(RunLedger.packet_is_frozen(st))
+        self.assertEqual(st["verify_cmd"], "")  # CLARIFY happened; an empty answer is the user's
+
+    def test_a_strict_fsm_caller_is_held_to_the_same_rule(self) -> None:
+        run_id = self._start(verify_cmd="")
+        self._record(run_id, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        with self.assertRaisesRegex(ValueError, "no CLARIFY record"):
+            RunLedger.transition(self.base, self.SESSION, "TRIAGED")
+        RunLedger.transition(self.base, self.SESSION, "CLARIFY", updates={"clarify_resolution": "x"})
+        self.assertTrue(RunLedger.packet_is_frozen(RunLedger.transition(self.base, self.SESSION, "TRIAGED")))
+
+    # ---- the refusal ------------------------------------------------------------------
+    def test_recorded_signals_without_a_clarify_record_refuse_the_freeze(self) -> None:
+        for n, (payload, named) in enumerate((
+            ({"schema_errors": [], "empty_or_missing": ["verify_cmd"]}, "verify_cmd"),
+            ({"schema_errors": ["field baseline_sha must match X"], "empty_or_missing": []},
+             "baseline_sha"),
+            ({"schema_errors": ["missing field: scope_paths"], "empty_or_missing": ["scope_paths"]},
+             "scope_paths"),
+        )):
+            with self.subTest(payload=payload):
+                session = "s-%d" % n
+                run_id = self._start(session=session)
+                self._record(run_id, payload)
+                before = self._snapshot(run_id)
+                with self.assertRaises(ValueError) as cm:
+                    self._freeze(session=session)
+                self.assertIn("no CLARIFY record", str(cm.exception))
+                self.assertIn(named, str(cm.exception))
+                self.assertIn("headless_gate check", str(cm.exception))  # the remedy is named
+                self.assertEqual(self._snapshot(run_id), before)  # nothing written
+                self.assertFalse(RunLedger.packet_is_frozen(RunLedger.get_state(self.base, session)))
+
+    def test_the_refusal_cannot_be_bypassed_by_filling_the_field_in_the_freeze_call(self) -> None:
+        """Killed by: judging the packet AFTER the TRIAGED call's own updates -- a guessed
+        verify_cmd slipped into the freeze is exactly the skipped question."""
+        run_id = self._start(verify_cmd="")
+        self._record(run_id, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        before = self._snapshot(run_id)
+        with self.assertRaisesRegex(ValueError, "no CLARIFY record"):
+            self._freeze(updates={"verify_cmd": "true"})
+        self.assertEqual(self._snapshot(run_id), before)
+
+    def test_an_unreadable_record_fails_closed_until_clarify_or_a_new_record(self) -> None:
+        for n, bad in enumerate(("{broken", "[]", '{"schema_errors": []}',
+                                 '{"schema_errors": "x", "empty_or_missing": []}',
+                                 '{"schema_errors": [], "empty_or_missing": null}')):
+            with self.subTest(bad=bad):
+                session = "s-%d" % n
+                run_id = self._start(session=session)
+                self._record(run_id, bad)
+                before = self._snapshot(run_id)
+                with self.assertRaisesRegex(ValueError, "unreadable or malformed"):
+                    self._freeze(session=session)
+                self.assertEqual(self._snapshot(run_id), before)
+                # re-running the trigger block replaces the record: the remedy the message names
+                self._record(run_id, {"schema_errors": [], "empty_or_missing": []})
+                self.assertTrue(RunLedger.packet_is_frozen(self._freeze(session=session)))
+
+    def _headless_with_clarify(self, session: str, record: dict) -> str:
+        run_id = self._start(session=session, invocation_form="headless")
+        (pathlib.Path(self.base) / run_id / "headless_gate.json").write_text(
+            json.dumps({"decision": "proceed"}), encoding="utf-8")
+        self._record(run_id, record)
+        RunLedger.transition(self.base, session, "CLARIFY", enforce_fsm=False)
+        return run_id
+
+    def test_a_headless_run_is_refused_on_a_recorded_schema_error_whatever_it_recorded(self) -> None:
+        """No headless CLARIFY record repairs a packet: the gate's answers fold three fields
+        and none of them is a schema error. Killed by: any CLARIFY record unlocking it."""
+        run_id = self._headless_with_clarify(
+            "h", {"schema_errors": ["field baseline_sha must match X"], "empty_or_missing": []})
+        before = self._snapshot(run_id)
+        with self.assertRaises(ValueError) as cm:
+            self._freeze(session="h")
+        for needle in ("headless", "schema_errors", "baseline_sha", "new run"):
+            self.assertIn(needle, str(cm.exception))
+        self.assertNotIn("no CLARIFY record", str(cm.exception))
+        self.assertEqual(self._snapshot(run_id), before)
+
+    def test_a_headless_clarify_record_still_unlocks_an_empty_field(self) -> None:
+        """Empty fields are what the gate's answers DO fold: the headless rule is for schema
+        errors only (and an unreadable record is not one)."""
+        for n, record in enumerate(({"schema_errors": [], "empty_or_missing": ["verify_cmd"]},
+                                    "{broken")):
+            with self.subTest(record=record):
+                self._headless_with_clarify("h-%d" % n, record)
+                self.assertTrue(RunLedger.packet_is_frozen(self._freeze(session="h-%d" % n)))
+
+    def test_a_clarify_line_in_the_log_counts_when_state_lags_it(self) -> None:
+        """transition appends the log line before it writes state; a kill in between leaves
+        the CLARIFY record in the log only. Killed by: reading state alone."""
+        run_id = self._start(verify_cmd="")
+        self._record(run_id, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        log = pathlib.Path(self.base) / run_id / "log.jsonl"
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"run_id": run_id, "stage": "CLARIFY", "ts": "t"}) + "\n")
+        self.assertNotIn("CLARIFY", RunLedger.get_state(self.base, self.SESSION)["stages"])
+        self.assertTrue(RunLedger.packet_is_frozen(self._freeze()))
+
+    def test_a_frozen_run_is_not_judged_again_by_a_later_record(self) -> None:
+        run_id = self._start()
+        self._freeze()
+        self._record(run_id, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        RunLedger.transition(self.base, self.SESSION, "TRIAGED", enforce_fsm=False)  # no raise
+
+    def test_a_weave_node_is_judged_by_its_own_record_never_its_roots(self) -> None:
+        root = RunLedger.start_run(self.base, "w", dict(_PACKET), machine="weave")
+        self._record(root, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        RunLedger.start_run(self.base, "w/tasks/n1", dict(_PACKET))
+        RunLedger.start_run(self.base, "w/tasks/n2", dict(_PACKET))
+        self._record(root + "/tasks/n2", {"schema_errors": [], "empty_or_missing": ["scope_paths"]})
+        self.assertTrue(RunLedger.packet_is_frozen(
+            RunLedger.transition(self.base, "w/tasks/n1", "TRIAGED", enforce_fsm=False)))
+        with self.assertRaisesRegex(ValueError, "no CLARIFY record"):
+            RunLedger.transition(self.base, "w/tasks/n2", "TRIAGED", enforce_fsm=False)
+
+
+class TestClarifyTriggerEndToEnd(unittest.TestCase):
+    """#63, through the real writer: the trigger block's record and the two CLARIFY paths."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = os.path.join(self.tmp.name, ".atlas")
+
+    def test_an_interactive_run_must_interview_before_it_freezes(self) -> None:
+        from scripts import ctxstore, grilling_state, grounding
+        ctxstore.start_run(self.base, "i", {**_PACKET, "verify_cmd": "", "invocation_form": "interactive"})
+        self.assertEqual(grounding.record_clarify_trigger(self.base, "i")["empty_or_missing"], ["verify_cmd"])
+        with self.assertRaisesRegex(ValueError, "no CLARIFY record"):
+            ctxstore.advance(self.base, "i", "TRIAGED", archetype="feature")
+        state = grilling_state.set_tree(grilling_state.begin(), {"a": {
+            "question": "Which command verifies it?", "recommendation": "python3 -m unittest",
+            "prerequisites": [], "kind": "decision"}})
+        ctxstore.advance(self.base, "i", "CLARIFY",
+                         updates={"clarify_resolution": grilling_state.dump(state)})
+        with self.assertRaisesRegex(ValueError, "explicit grilling confirmation"):
+            ctxstore.advance(self.base, "i", "TRIAGED", archetype="feature")  # asked, not answered
+        state = grilling_state.record_round(state, ["a"], ["python3 -m unittest"])
+        state = grilling_state.confirm(state, user_confirmed=True)
+        ctxstore.advance(self.base, "i", "CLARIFY", updates={
+            "clarify_resolution": grilling_state.dump(state), "verify_cmd": "python3 -m unittest"})
+        self.assertEqual(grounding.record_clarify_trigger(self.base, "i"),
+                         {"schema_errors": [], "empty_or_missing": []})
+        st = ctxstore.advance(self.base, "i", "TRIAGED", archetype="feature")
+        self.assertEqual(st["verify_cmd"], "python3 -m unittest")
+
+    def test_a_headless_run_with_an_empty_field_stops_and_freezes_after_its_answer(self) -> None:
+        from scripts import ctxstore, grounding, headless_gate
+        run_id = ctxstore.start_run(self.base, "h", {**_PACKET, "verify_cmd": "",
+                                                     "invocation_form": "headless"})
+        grounding.record_clarify_trigger(self.base, "h")
+        decision = headless_gate.evaluate(ctxstore.get_state(self.base, "h"), [])
+        self.assertEqual(decision["decision"], "stop")
+        headless_gate.stop(self.base, "h", decision)
+        with self.assertRaises(ValueError):
+            ctxstore.advance(self.base, "h", "TRIAGED")  # awaiting input
+        headless_gate.answer(self.base, run_id, {"verify-cmd": "python3 -m unittest"})
+        self.assertTrue(ctxstore.packet_is_frozen(ctxstore.advance(self.base, "h", "TRIAGED")))
+
+    def test_a_type_error_in_the_packet_is_a_signal_the_coerced_state_cannot_hide(self) -> None:
+        """``start_run`` coerces ``success_criteria="x"`` to ``["x"]``: the state type-checks,
+        the packet did not. Killed by: computing the trigger from the coerced state alone."""
+        from scripts import ctxstore, grounding
+        ctxstore.start_run(self.base, "i", {**_PACKET, "success_criteria": "x",
+                                            "invocation_form": "interactive"})
+        self.assertEqual(ctxstore.get_state(self.base, "i")["success_criteria"], ["x"])
+        res = grounding.record_clarify_trigger(self.base, "i")
+        self.assertEqual(res["empty_or_missing"], [])
+        self.assertEqual(res["schema_errors"],
+                         [grounding.PACKET_AS_STARTED + "field success_criteria must be list"])
+        with self.assertRaisesRegex(ValueError, "no CLARIFY record") as cm:
+            ctxstore.advance(self.base, "i", "TRIAGED", archetype="feature")
+        self.assertIn("success_criteria", str(cm.exception))
+        # the interview answers it; the start-time fact stays on the record and no longer blocks
+        ctxstore.advance(self.base, "i", "CLARIFY", updates={
+            "clarify_resolution": "the user listed the criteria", "success_criteria": ["returns a + b"]})
+        self.assertEqual(grounding.record_clarify_trigger(self.base, "i"), res)
+        st = ctxstore.advance(self.base, "i", "TRIAGED", archetype="feature")
+        self.assertEqual(st["success_criteria"], ["returns a + b"])
+
+    def _headless_schema_stop(self, session="h", **packet):
+        """A headless run whose packet has a schema error, stopped by the gate and answered."""
+        import contextlib
+        import io
+        from scripts import ctxstore, grounding, headless_gate
+        run_id = ctxstore.start_run(self.base, session,
+                                    {**_PACKET, "invocation_form": "headless", **packet})
+        self.assertTrue(grounding.record_clarify_trigger(self.base, session)["schema_errors"])
+        amb = pathlib.Path(self.tmp.name) / "amb.json"
+
+        def check(items) -> int:
+            amb.write_text(json.dumps(items), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return headless_gate.main(["check", self.base, session, str(amb)])
+
+        # the gate checks emptiness only, so with every field filled it proceeds...
+        self.assertEqual(check([]), 0)
+        with self.assertRaisesRegex(ValueError, "no CLARIFY record"):
+            ctxstore.advance(self.base, session, "TRIAGED")
+        # ...and a schema question it is handed stops the run, but its answer folds nothing
+        self.assertEqual(check([{"id": "packet-schema", "category": "acceptance",
+                                 "question": "the packet has a schema error; which value?"}]), 3)
+        headless_gate.answer(self.base, run_id, {"packet-schema": "abc1234"})
+        self.assertEqual(ctxstore.get_state(self.base, session)["clarify_status"], "answered")
+        return run_id
+
+    def _snapshot(self, run_id: str) -> tuple[bytes, bytes]:
+        d = pathlib.Path(self.base) / run_id
+        return (d / "state.json").read_bytes(), (d / "log.jsonl").read_bytes()
+
+    def test_a_headless_answer_never_unlocks_a_schema_error_it_did_not_repair(self) -> None:
+        """The gate's answers fold only the three mechanical fields, so the answer to a schema
+        question changes nothing. Killed by: accepting the CLARIFY record that answer wrote as
+        the resolution -- the packet froze with ``baseline_sha="HEAD~1"``."""
+        from scripts import ctxstore
+        for n, packet in enumerate(({"baseline_sha": "HEAD~1"}, {"scope_paths": "src/a.py"})):
+            with self.subTest(packet=packet):
+                session = "h-%d" % n
+                run_id = self._headless_schema_stop(session, **packet)
+                before = self._snapshot(run_id)
+                with self.assertRaises(ValueError) as cm:
+                    ctxstore.advance(self.base, session, "TRIAGED")
+                self.assertIn("headless", str(cm.exception))
+                self.assertIn("schema_errors", str(cm.exception))
+                self.assertIn(next(iter(packet)), str(cm.exception))
+                self.assertIn("new run", str(cm.exception))  # the remedy is named
+                self.assertEqual(self._snapshot(run_id), before)  # nothing written
+                self.assertFalse(ctxstore.packet_is_frozen(ctxstore.get_state(self.base, session)))
+
+    def test_a_headless_run_with_a_schema_error_ends_by_the_sanctioned_early_exit(self) -> None:
+        """What the SKILL prescribes instead of an unanswerable question: the run ends
+        cancelled/UNVERIFIED, straight from INTENT_CAPTURED, with a ledger nothing flags."""
+        from scripts import ctxstore, floorsynth, grounding
+        run_id = ctxstore.start_run(self.base, "h", {**_PACKET, "baseline_sha": "HEAD~1",
+                                                     "invocation_form": "headless"})
+        self.assertTrue(grounding.record_clarify_trigger(self.base, "h")["schema_errors"])
+        st = ctxstore.advance(self.base, "h", "OUTPUT", verdict="UNVERIFIED", cancelled=True)
+        self.assertEqual((st["current_state"], st["final_status"]), ("OUTPUT", "UNVERIFIED"))
+        self.assertFalse(ctxstore.packet_is_frozen(st))
+        records = [json.loads(line) for line in
+                   (pathlib.Path(self.base) / run_id / "log.jsonl").read_text().splitlines()]
+        self.assertEqual([r["stage"] for r in records], ["INIT", "INTENT_CAPTURED", "OUTPUT"])
+        self.assertEqual(floorsynth.stale_verdict_defects(records), [])
+
+    def test_a_headless_schema_error_the_state_shows_clears_when_the_state_is_repaired(self) -> None:
+        """The refusal follows the record, and the record follows the state: a bad
+        ``baseline_sha`` corrected before the freeze, with the trigger run again, freezes."""
+        from scripts import ctxstore, grounding
+        self._headless_schema_stop(baseline_sha="HEAD~1")
+        ctxstore.advance(self.base, "h", "CLARIFY", updates={"baseline_sha": "abc1234"})
+        self.assertEqual(grounding.record_clarify_trigger(self.base, "h"),
+                         {"schema_errors": [], "empty_or_missing": []})
+        st = ctxstore.advance(self.base, "h", "TRIAGED")
+        self.assertTrue(ctxstore.packet_is_frozen(st))
+        self.assertEqual(st["baseline_sha"], "abc1234")
+
+    def test_an_interactive_interview_still_unlocks_a_schema_error(self) -> None:
+        """The headless rule is about the gate's answers, never about a human's."""
+        from scripts import ctxstore, grounding
+        ctxstore.start_run(self.base, "i", {**_PACKET, "baseline_sha": "HEAD~1",
+                                            "invocation_form": "interactive"})
+        self.assertTrue(grounding.record_clarify_trigger(self.base, "i")["schema_errors"])
+        ctxstore.advance(self.base, "i", "CLARIFY", updates={"clarify_resolution": "asked"})
+        self.assertTrue(ctxstore.packet_is_frozen(ctxstore.advance(self.base, "i", "TRIAGED")))
+
+
+class TestPacketSchemaErrorsAtStart(unittest.TestCase):
+    """#63: ``start_run`` coerces the packet's types into state, so it records, once, the
+    schema errors that coercion would otherwise hide. An honest packet records nothing."""
+
+    FULL = {**_PACKET, "invocation_form": "interactive"}
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = os.path.join(self.tmp.name, ".atlas")
+
+    def _state(self, packet, session="s") -> dict:
+        RunLedger.start_run(self.base, session, packet)
+        return RunLedger.get_state(self.base, session)
+
+    def test_an_honest_packet_records_nothing(self) -> None:
+        for n, packet in enumerate((self.FULL, _PACKET, {"intent": "only an intent"}, {},
+                                    {**self.FULL, "invocation_form": "headless"},
+                                    {**self.FULL, "baseline_sha": ""})):
+            with self.subTest(packet=packet):
+                self.assertNotIn("packet_schema_errors", self._state(packet, "s-%d" % n))
+
+    def test_each_wrong_type_is_recorded_in_schema_order(self) -> None:
+        cases = (
+            ({"success_criteria": "tests pass"}, ["field success_criteria must be list"]),
+            ({"scope_paths": "src/a.py"}, ["field scope_paths must be list"]),
+            ({"verify_cmd": ["make", "test"]}, ["field verify_cmd must be str"]),
+            ({"verify_cmd": None}, ["field verify_cmd must be str"]),
+            ({"intent": 7}, ["field intent must be str"]),
+            ({"baseline_sha": 1234567}, ["field baseline_sha must be str"]),
+            ({"debug_tokens": "TODO"}, ["field debug_tokens must be list"]),
+            ({"test_glob": 3}, ["field test_glob must be str"]),
+            ({"invocation_form": None}, ["field invocation_form must be str"]),
+            ({"success_criteria": "a", "scope_paths": "b", "verify_cmd": 1},
+             ["field success_criteria must be list", "field scope_paths must be list",
+              "field verify_cmd must be str"]),
+        )
+        for n, (bad, expected) in enumerate(cases):
+            with self.subTest(bad=bad):
+                st = self._state({**self.FULL, **bad}, "s-%d" % n)
+                self.assertEqual(st["packet_schema_errors"], expected)
+
+    def test_an_invocation_form_outside_the_two_values_is_recorded(self) -> None:
+        st = self._state({**self.FULL, "invocation_form": "batch"})
+        self.assertNotIn("invocation_form", st)  # dropped from state, as before
+        self.assertEqual(len(st["packet_schema_errors"]), 1)
+        self.assertIn("invocation_form must be one of", st["packet_schema_errors"][0])
+
+    def test_an_error_the_state_itself_shows_is_not_recorded_twice(self) -> None:
+        """A malformed ``baseline_sha`` string is stored as given, so the trigger reads it
+        from the state -- and stops reading it once the state is corrected."""
+        st = self._state({**self.FULL, "baseline_sha": "HEAD~1"})
+        self.assertEqual(st["baseline_sha"], "HEAD~1")
+        self.assertNotIn("packet_schema_errors", st)
+
+    def test_a_weave_node_and_a_legacy_init_record_theirs_too(self) -> None:
+        RunLedger.start_run(self.base, "w", dict(self.FULL), machine="weave")
+        RunLedger.start_run(self.base, "w/tasks/n1", {**self.FULL, "scope_paths": "a.py"})
+        self.assertEqual(RunLedger.get_state(self.base, "w/tasks/n1")["packet_schema_errors"],
+                         ["field scope_paths must be list"])
+        st = RunLedger.init_run(self.base, "legacy-run", {**_PACKET, "success_criteria": "x"})
+        self.assertEqual(st["packet_schema_errors"], ["field success_criteria must be list"])
+
+    def test_the_packet_handed_in_is_never_mutated(self) -> None:
+        packet = {**self.FULL, "success_criteria": "x"}
+        before = json.dumps(packet, sort_keys=True)
+        self._state(packet)
+        self.assertEqual(json.dumps(packet, sort_keys=True), before)

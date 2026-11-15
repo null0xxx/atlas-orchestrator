@@ -77,6 +77,10 @@ def _canned_probe(prefix, **kw) -> dict:
     return out
 
 
+def _lock_name() -> str:
+    return f"{isolrun._LOCK_PREFIX}{os.geteuid()}"
+
+
 def _require_bwrap(case: unittest.TestCase) -> None:
     info = _detected()["bwrap"]
     if not info["available"]:
@@ -676,7 +680,7 @@ class TestCanaryCleanup(_TmpCase):
                                        deny_network=True, allow_writes=[self.allowed])
         self.assertTrue([d for d in created if os.path.dirname(d) == parent],
                         "the canary was never created, so this guard proved nothing")
-        self.assertEqual(os.listdir(parent), [])
+        self.assertEqual(os.listdir(parent), [_lock_name()])  # the lock file stays
 
     def test_canary_name_carries_the_pid(self):
         parent = tempfile.mkdtemp(prefix="isolrun-cparent-")
@@ -699,7 +703,309 @@ class TestCanaryCleanup(_TmpCase):
             self.assertTrue(canaries, seen)
         for name in canaries:
             self.assertTrue(name.startswith(f".isolrun-canary-{os.getpid()}-"), name)
-        self.assertEqual(os.listdir(parent), [])
+        self.assertEqual(os.listdir(parent), [_lock_name()])  # the lock file stays
+
+
+# --------------------------------------------------------------------------
+# Issue #71: concurrent probe phases must not see each other's canary FIFOs.
+# --------------------------------------------------------------------------
+class TestConcurrentProbePhases(_TmpCase):
+    """Live, with the canaries in ``$HOME`` (visible and scanned), as in real use.
+
+    ``$HOME`` is a private directory on the real home's filesystem for the length of
+    the test, so runs of an older, lock-less version elsewhere on the machine (their
+    canaries sit in the real home) cannot decide the outcome.
+    """
+
+    def setUp(self):
+        super().setUp()
+        _require_landlock(self)  # the FIFO canaries exist only with Landlock
+        home = os.path.realpath(os.path.expanduser("~"))
+        tmp = os.path.realpath(tempfile.gettempdir())
+        if not os.path.isdir(home) or not os.access(home, os.W_OK) \
+                or home == tmp or home.startswith(tmp + os.sep):
+            self.skipTest("no writable home outside the temp dir to hold the canaries")
+        self.parent = tempfile.mkdtemp(prefix="isolrun-home-", dir=home)
+        self.addCleanup(shutil.rmtree, self.parent, True)
+        patcher = mock.patch.dict(os.environ, {"HOME": self.parent})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.assertEqual(isolrun._canary_candidates()[0], self.parent)
+
+    def _run(self, allowed: str) -> dict:
+        return isolrun.run_restricted(
+            [_PY, "-I", "-c", "import time; time.sleep(0.3)"], path="root",
+            cwd=self.outside, deny_network=True, allow_writes=[allowed])
+
+    def test_concurrent_calls_all_run_their_command(self):
+        workers = 3  # atlas-weave runs up to three nodes at once
+        dirs = [tempfile.mkdtemp(prefix="isolrun-allowed-") for _ in range(workers)]
+        for d in dirs:
+            self.addCleanup(shutil.rmtree, d, True)
+        solo = self._run(dirs[0])
+        want = {n: r["status"] for n, r in solo["restrictions"].items()}
+        self.assertNotIn("violated", want.values(), solo["restrictions"])
+        for _ in range(2):
+            results, errors = [None] * workers, []
+            barrier = threading.Barrier(workers)
+
+            def work(i):
+                try:
+                    barrier.wait(30)
+                    results[i] = self._run(dirs[i])
+                except BaseException as exc:  # surfaced below, never swallowed
+                    errors.append(repr(exc))
+            threads = [threading.Thread(target=work, args=(i,)) for i in range(workers)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(300)
+            self.assertEqual(errors, [])
+            for res in results:
+                self.assertIsNotNone(res)
+                self.assertTrue(res["command"]["ran"], res["command"])
+                self.assertEqual(res["command"]["returncode"], 0, res["command"])
+                self.assertEqual({n: r["status"] for n, r in res["restrictions"].items()},
+                                 want, res["restrictions"])
+                self.assertEqual(res["sockets"]["special_reachable"], [])
+        left = [n for n in os.listdir(self.parent) if n.startswith(".isolrun-canary-")]
+        self.assertEqual(left, [])
+
+    def test_foreign_fifo_named_like_a_canary_is_still_violated(self):
+        # A name is not proof of origin: a FIFO in a directory that LOOKS like a live
+        # run's canary is reported exactly like any other host FIFO.
+        fake = os.path.join(self.parent, f".isolrun-canary-{os.getppid()}-foreign")
+        os.mkdir(fake)
+        fifo = os.path.join(fake, "late.fifo")
+        os.mkfifo(fifo)
+        real_plan = isolrun._plan_bwrap
+
+        def no_masks(*a, **kw):  # as if it appeared after host discovery
+            plan = real_plan(*a, **kw)
+            plan["masks"] = []
+            return plan
+        with mock.patch.object(isolrun, "_plan_bwrap", no_masks):
+            res = self._run(self.allowed)
+        self.assertFalse(res["command"]["ran"], res["command"])
+        self.assertIn(os.path.realpath(fifo),
+                      [x["path"] for x in res["sockets"]["special_reachable"]])
+        for name in ("network", "writes"):
+            self.assertEqual(res["restrictions"][name]["status"], "violated")
+        self.assertFalse(res["isolated"])
+
+
+class TestProbeLock(_TmpCase):
+    """Issue #71 seam tests: mocked detection and probe, so they run on every host."""
+
+    def setUp(self):
+        super().setUp()
+        self.parent = tempfile.mkdtemp(prefix="isolrun-cparent-")
+        self.addCleanup(shutil.rmtree, self.parent, True)
+        self.lock = os.path.join(self.parent, _lock_name())
+        self.probe = mock.Mock(side_effect=_canned_probe)
+        self.execute = mock.Mock(return_value={
+            "ran": True, "returncode": 0, "stdout": "", "stderr": "", "timed_out": False})
+        for name, repl in (("detect_primitives", lambda disabled=(): _fake_prims()),
+                           ("_canary_candidates", lambda: [self.parent]),
+                           ("_run_probe", self.probe), ("_execute", self.execute)):
+            patcher = mock.patch.object(isolrun, name, repl)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _run(self, argv=("true",), **kw) -> dict:
+        kw.setdefault("allow_writes", [self.allowed])
+        return isolrun.run_restricted(list(argv), path="root", cwd=self.allowed,
+                                      deny_network=True, **kw)
+
+    def _assert_fails_closed(self, res: dict, needle: str) -> None:
+        self.probe.assert_not_called()
+        self.assertFalse(res["isolated"], res["restrictions"])
+        self.assertEqual(sorted(res["gaps"]), ["network", "writes"])
+        for name in ("network", "writes"):
+            r = res["restrictions"][name]
+            self.assertEqual(r["status"], "gap", r)
+            self.assertIn(needle, r["reason"])
+        self.assertTrue(any(needle in n for n in res["notes"]), res["notes"])
+        # Same outcome as a probe that could not run: wrapped, never unwrapped.
+        self.assertEqual(self.execute.call_count, 1)
+        self.assertEqual(self.execute.call_args.args[0][0], "/nonexistent/bwrap")
+        self.assertEqual([n for n in os.listdir(self.parent)
+                          if n.startswith(".isolrun-canary-")], [])
+
+    def _held(self) -> bool:
+        import fcntl
+        fd = os.open(self.lock, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+        return False
+
+    def test_lock_file_is_private_regular_and_released_after_the_run(self):
+        res = self._run()
+        self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+        st = os.lstat(self.lock)
+        self.assertTrue(stat.S_ISREG(st.st_mode))
+        self.assertEqual(stat.S_IMODE(st.st_mode) & 0o077, 0)
+        self.assertFalse(self._held())
+
+    def test_lock_is_held_during_the_probe_and_not_during_the_command(self):
+        seen = {}
+
+        def probe(prefix, **kw):
+            seen["probe"] = self._held()
+            seen["canaries"] = [n for n in os.listdir(self.parent)
+                                if n.startswith(".isolrun-canary-")]
+            return _canned_probe(prefix, **kw)
+
+        def execute(argv, **kw):
+            seen["command"] = self._held()
+            seen["left"] = [n for n in os.listdir(self.parent)
+                            if n.startswith(".isolrun-canary-")]
+            return self.execute.return_value
+        self.probe.side_effect = probe
+        self.execute.side_effect = execute
+        res = self._run()
+        self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+        self.assertEqual(len(seen["canaries"]), 2, seen)  # write canary + FIFO canary
+        self.assertIs(seen["probe"], True)
+        self.assertIs(seen["command"], False)
+        self.assertEqual(seen["left"], [])  # both canaries gone before the command
+
+    def test_lock_is_released_when_the_probe_phase_raises(self):
+        self.probe.side_effect = RuntimeError("boom")
+        with self.assertRaises(RuntimeError):
+            self._run()
+        self.assertFalse(self._held())
+        self.assertEqual(os.listdir(self.parent), [_lock_name()])
+
+    def test_symlinked_lock_file_is_refused_and_fails_closed(self):
+        target = os.path.join(self.outside, "victim")
+        with open(target, "w") as fh:
+            fh.write("untouched")
+        os.symlink(target, self.lock)
+        res = self._run()
+        self._assert_fails_closed(res, "could not be opened")
+        self.assertTrue(os.path.islink(self.lock))
+        with open(target) as fh:
+            self.assertEqual(fh.read(), "untouched")
+        os.unlink(self.lock)
+        os.symlink(os.path.join(self.outside, "absent"), self.lock)  # dangling
+        self.probe.reset_mock()
+        self.execute.reset_mock()
+        self._assert_fails_closed(self._run(), "could not be opened")
+        self.assertFalse(os.path.exists(os.path.join(self.outside, "absent")))
+
+    def test_non_regular_shared_or_hard_linked_lock_file_is_refused(self):
+        def fifo():
+            os.mkfifo(self.lock)
+
+        def directory():
+            os.mkdir(self.lock)
+
+        def loose():
+            with open(self.lock, "w"):
+                pass
+            os.chmod(self.lock, 0o644)
+
+        def linked():
+            with open(self.lock, "w"):
+                pass
+            os.chmod(self.lock, 0o600)
+            os.link(self.lock, os.path.join(self.outside, "alias"))
+        for make in (fifo, directory, loose, linked):
+            with self.subTest(make.__name__):
+                make()
+                with self.assertRaises(OSError):
+                    os.close(isolrun._open_lock_file(self.parent))
+                fds, reason = isolrun._acquire_probe_lock([self.parent], 0.2)
+                self.assertEqual(fds, [])
+                self.assertIn("could not be opened", reason)
+                if os.path.isdir(self.lock):
+                    os.rmdir(self.lock)
+                else:
+                    os.unlink(self.lock)
+
+    def test_lock_timeout_fails_closed_then_recovers(self):
+        import fcntl
+        holder = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, holder)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        with mock.patch.object(isolrun, "_LOCK_TIMEOUT_S", 0.3):
+            start = time.monotonic()
+            res = self._run()
+            waited = time.monotonic() - start
+        self.assertGreaterEqual(waited, 0.3)
+        self.assertLess(waited, 30)
+        self._assert_fails_closed(res, "timed out after 0.3s")
+        fcntl.flock(holder, fcntl.LOCK_UN)
+        self.probe.reset_mock()
+        res = self._run()
+        self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+
+    def test_waiter_gets_the_lock_once_the_holder_lets_go(self):
+        import fcntl
+        holder = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, holder)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        timer = threading.Timer(0.4, fcntl.flock, (holder, fcntl.LOCK_UN))
+        timer.start()
+        self.addCleanup(timer.cancel)
+        res = self._run()
+        timer.join()
+        self.assertTrue(res["isolated"], (res["gaps"], res["restrictions"]))
+        self.assertEqual(self.probe.call_count, 1)
+
+    def test_every_candidate_directory_is_locked_in_sorted_order(self):
+        other = tempfile.mkdtemp(prefix="isolrun-cparent-")
+        self.addCleanup(shutil.rmtree, other, True)
+        gone = os.path.join(self.outside, "no-such-dir")
+        want = sorted(os.path.realpath(d) for d in (self.parent, other))
+        self.assertEqual(isolrun._lock_dirs([other, self.parent, gone, other]), want)
+        fds, reason = isolrun._acquire_probe_lock(want, 5)
+        try:
+            self.assertEqual((len(fds), reason), (2, ""))
+            again, why = isolrun._acquire_probe_lock(want, 0.2)
+            self.assertEqual(again, [])
+            self.assertIn("timed out", why)
+        finally:
+            isolrun._release_probe_lock(fds)
+        self.assertEqual(fds, [])
+        self.assertEqual(isolrun._acquire_probe_lock([], 0.2)[0], [])
+
+    def test_post_run_scan_takes_the_lock_and_gaps_without_it(self):
+        import fcntl
+        seen = []
+
+        def probe(prefix, **kw):
+            seen.append(self._held())
+            out = _canned_probe(prefix, **kw)
+            out["sockets"]["unix_denied"] = False  # no filter: a post-run scan follows
+            return out
+        self.probe.side_effect = probe
+        res = self._run()
+        self.assertEqual(seen, [True, True])
+        self.assertIsNotNone(res["sockets"]["post_run"])
+        self.assertFalse(self._held())
+
+        def execute(argv, **kw):  # another run takes the lock while the command runs
+            holder = os.open(self.lock, os.O_RDWR)
+            self.addCleanup(os.close, holder)
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            return self.execute.return_value
+        self.execute.side_effect = execute
+        del seen[:]
+        with mock.patch.object(isolrun, "_LOCK_TIMEOUT_S", 0.3):
+            res = self._run()
+        self.assertEqual(seen, [True])  # the post-run probe never ran
+        self.assertIsNone(res["sockets"]["post_run"])
+        self.assertFalse(res["isolated"])
+        for name in ("network", "writes"):
+            r = res["restrictions"][name]
+            self.assertEqual(r["status"], "gap", r)
+            self.assertIn("post-run socket scan could not run", r["reason"])
 
 
 class TestGuardsWithoutBwrap(_TmpCase):

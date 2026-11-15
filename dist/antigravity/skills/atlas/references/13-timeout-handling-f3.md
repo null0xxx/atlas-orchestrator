@@ -14,13 +14,38 @@ under the project's subagents directory. So:
   degradation ladder's assumptions simple; revisit this default once resume has been exercised
   live. Never treat a timeout as silent success.
 
-**`verify_cmd` limits (lens 5).** `doesitrun.run_lens5` runs `verify_cmd` under two limits, both
-constants in `scripts/doesitrun.py`: a **2048 MB resident-memory cap** (`MEM_LIMIT_MB`; a
+**`verify_cmd` limits (lens 5).** `doesitrun.run_lens5` runs `verify_cmd` under two limits, whose
+defaults are constants in `scripts/doesitrun.py`: a **2048 MB resident-memory cap** (`MEM_LIMIT_MB`; a
 `systemd-run --user --scope -p MemoryMax=2048M -p MemorySwapMax=0` cgroup where the host has one,
 else a `ulimit -v` fallback, else none) and a **1500 s wall-clock budget** (`TIMEOUT_S`), at which
 the whole process tree is killed. The coder's role file states both and gives it the capped
 self-check, `python3 -m scripts.runcheck --cmd <verify_cmd>` (the command as one shell argument),
 which prints the same result JSON.
+
+**Per-run limits.** A run may set either limit in its task packet, as an optional JSON integer:
+`mem_limit_mb` (256-8192 MB) and `timeout_s` (60-3600 s). A packet that sets neither runs under
+the defaults above, exactly as before. The rules live in `scripts/runlimits.py`:
+- **Only the user sets them** (a `mem_limit_mb:` / `timeout_s:` clause, or the same request in
+  words). Never add or raise one yourself to turn a cap kill or a wall-clock kill green: that
+  kill is a finding about the suite, fixed in the suite or by the user choosing a new limit in a
+  NEW run.
+- **Refused, never clamped.** A value that is not a plain integer inside its range is refused when
+  the run starts (`PACKET_LIMITS_INVALID`, nothing created) and when CLARIFY folds one in
+  (`runlimits.LimitError` from `ctxstore.advance`). The lower bounds are above zero: a packet can
+  lower a limit but never switch one off.
+- **Frozen with the packet.** Both fields are frozen packet fields from TRIAGED on; a later
+  `advance` that carries one raises `FrozenPacketError`.
+- **Re-checked where they are used.** `run_lens5` resolves them from the run state at Step 2a. A
+  stored value outside the bounds is not used: the default is, and Step 2's summary line lists
+  the fault under `limits.errors` — report it at OUTPUT, since the run state was changed outside
+  the ledger. The limits it used are also in `.atlas/<run_id>/runcheck.json` (`mem_limit_mb`,
+  `timeout_s`) and, after a cap kill or a wall-clock kill, in the `runcheck` defect's fix text.
+- **The coder is told this run's numbers** by the `VERIFY_LIMITS` line in its packet (CODED), and
+  passes them to its capped self-check as `--mem-limit-mb <N> --timeout-s <N>`.
+- **What follows a raised limit.** A raised `timeout_s` lengthens Step 2b's wait on a host that
+  polls, and a weave node's lease; a raised `mem_limit_mb` needs that much free memory, so the
+  3 GB memory guard before Step 2a is the default's guard — with a raised cap, require the cap
+  plus 1 GB available, and serialize if it is not there.
 What each kill looks like in `.atlas/<run_id>/runcheck.json`:
 - **Cap kill:** `cap_exceeded: "memory"`, `ok: false`, a signal returncode (`-15` when systemd
   stops the scope after the kernel's OOM kill, `137` for a lone allocator) and usually EMPTY

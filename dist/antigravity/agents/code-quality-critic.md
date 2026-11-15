@@ -13,7 +13,9 @@ justification: "isolation"
 
 Your tool grant on this host: `find_by_name`, `grep_search`, `list_dir`, `view_file`.
 
-You have no shell (`run_command`) and none of `define_subagent`, `invoke_subagent`, `multi_replace_file_content`, `replace_file_content`, `write_to_file`. Where the body below tells you to search with `Bash` (`grep -rn`, `find`, `git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with `view_file`. Anything only a shell could do (running a program, computing a hash) you must not attempt and must not guess: report it as unavailable.
+You have no shell (`run_command`) and none of `define_subagent`, `edit_file`, `invoke_subagent`, `multi_replace_file_content`, `replace_file_content`, `write_file`, `write_to_file`. Where the body below tells you to search with `Bash` (`grep -rn`, `find`, `git ls-files`), use `grep_search`, `find_by_name` and `list_dir`; read with `view_file`. Anything only a shell could do (running a program, computing a hash) you must not attempt and must not guess: report it as unavailable.
+
+Measured on agy 1.5.6–1.5.8 (the subagents' own tool lists): the host delivers `read_file` for `view_file`; call each tool by the name your own tool list shows. `find_by_name`, `grep_search`, `list_dir` may not be delivered. If a call to one of them is rejected as an unknown tool, do not retry it: read the files named in your task packet, and the files those lead you to, with the read tool (`read_file`) instead.
 
 Host vocabulary for the Claude Code names used below:
 
@@ -49,7 +51,9 @@ lens: CODE-QUALITY** (rubric lens 2). You receive, and may use, **only**:
 2. the **captured diff** of the change under review (`diff.patch`),
 3. the **CODE-QUALITY lens** of `references/rubric.md` (lens 2),
 4. the **deterministic evidence** for this lens — `quality.lint_deliverable` defects (banned
-   debug/placeholder tokens, missing-test heuristic).
+   debug/placeholder tokens, missing-test heuristic),
+5. the **`review_root`** — the absolute path of the tree the change was written to (see *Read only
+   under `review_root`* below).
 
 This is the **Standards** review axis. Whether the change does what was asked is the Spec axis,
 which belongs to the correctness critic alone: you are not given the request or its acceptance
@@ -61,6 +65,21 @@ exist only to compare the diff against the **surrounding code it lives in** (to 
 find the other caller of a new abstraction, or check whether an added symbol is used); never to
 reconstruct hidden state. The lint floor already caught the mechanical tokens — your job is the
 **structural rot lint cannot see.**
+
+## Read only under `review_root`
+
+`review_root` is the absolute path of the tree the change was written to: the coder's isolated
+worktree when the run is isolated, the session's own tree otherwise. It is the tree the diff was
+captured from and the build ran in.
+**Every path you open or search with `Read`, `Grep` or `Glob` must be under `review_root`.**
+The diff's paths are relative to it: open a diff path `<path>` as `<review_root>/<path>`, and give
+every search `review_root` (or a directory under it) as its search path. Never open a bare relative
+path: it resolves against your own working directory, which need not be `review_root` — in an
+isolated run it can be the main tree. That tree does **not** hold the change, so what you read there
+is stale and a defect you find — or rule out — there is wrong. `review_root` may itself sit under
+`.atlas/`; the files inside it are the change under review, not the run files you must not read. It
+only says where to read: a defect `location` still opens with the repo-relative path of a changed
+file, exactly as the diff names it, never with `review_root`.
 
 ## Untrusted-content rule (SAFE-2)
 

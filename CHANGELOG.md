@@ -4,6 +4,70 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+Fixes for the issues that were open at v5.0.1 (#56, #57, #58, #61, #62, #63, #65, #67 c, #71).
+Each was written in its own worktree and reviewed by the correctness, code-quality and security
+critics before merging. Nothing here was re-run on a live host: the OpenCode and Antigravity
+changes rest on a reading of the host binary, the official docs and one measurement, as stated
+per item.
+
+### Fixed — OpenCode's read-only roles deny by default (#56)
+OpenCode puts its own default rules in front of every agent, and the first allows every action; a
+role's `permission` map only overrides the actions it names. The read-only roles (`context-scout`,
+`planner` and the four critics) now open their map with `"*": deny` and then allow only their
+grant: `read`, `grep`, `glob`, plus `shell` for `context-scout` and `webfetch`/`websearch` for
+`planner`. `scripts/opencode_roles.py` checks the maps and models OpenCode's last-match rule. The
+effective ruleset was not re-measured with `opencode debug agents`.
+
+### Fixed — the OpenCode bundle uses the OpenCode v2 tool names (#62)
+The OpenCode SKILL and role files name `shell` and `subagent(agent=...)` and the lowercase file
+tools, and no longer call the v1 set the real wire-names. The minimum OpenCode version, 2.2.5, is
+recorded as `minimum_versions.opencode` in `references/host-support.json` and shape-checked by
+`scripts/hostevidence.py`. OpenCode v1 is not targeted. The other hosts' output is unchanged.
+
+### Fixed — critic packets carry the review root (#57)
+All three critic packets now carry an absolute `review_root`, and the critic roles say that every
+path they open or search must be under it. In an isolated run that is the coder's worktree, so a
+critic no longer reads the main tree. The packet builders refuse a root that is not absolute. It
+is still a role instruction: nothing checks at run time that a critic stayed under the root.
+
+### Fixed — a REFINE re-dispatch no longer crashes on a plain-string fix item (#58)
+`safewrap.coder_redispatch_packet` raised `AttributeError` when a fix item was a string, not an
+object. A string item is now carried as the fix text.
+
+### Fixed — the baseline worktree for reproduction is keyed by the run (#61)
+`scripts/reproduction.py` built the baseline worktree under the session handle, so two runs of one
+session shared it. It is now built under the run id.
+
+### Fixed — a mechanical CLARIFY signal can no longer be skipped (#63)
+The CLARIFY trigger block only printed `schema_errors` and `empty_or_missing`. It now records them
+in `.atlas/<run_id>/clarify_trigger.json`, and a run whose record holds a signal is refused at the
+TRIAGED freeze unless a CLARIFY record exists. A run that never executes the trigger block is not
+judged, so other callers of `advance` are unaffected. Semantic ambiguity stays model-judged.
+
+### Added — the memory cap and the wall-clock budget can be set per run (#67 c)
+The task packet takes optional `mem_limit_mb` (256–8192) and `timeout_s` (60–3600), validated in
+`scripts/runlimits.py`; the defaults are unchanged. The coder packet states the limits in force,
+and the weave scheduler reserves a raised cap per verifying node.
+
+### Fixed — concurrent isolated runs no longer refuse each other (#71)
+Two `isolrun.run_restricted` calls at the same time (two `atlas-weave` nodes, or two `make test`
+runs) each saw the other's canary FIFO, judged `network` and `writes` violated and did not run the
+command. Probe phases are now serialised by an exclusive `flock` on a lock file in each canary
+candidate directory, never held while the command runs, and the FIFO canary is removed with the
+write canary. The scan is unchanged and exempts nothing by name. A lock that cannot be opened
+safely or obtained within 300 s is a gap, never an unrestricted run.
+
+### Changed — the Antigravity tool grant is stated against the official source and a measurement (#65)
+The role files keep the documented tool names (`view_file`, `grep_search`, `run_command`, …).
+Measured 2026-11-15 on agy 1.5.8, from the subagents' own tool lists: the declared list is
+applied; `view_file` arrives as `read_file`; `find_by_name`, `grep_search` and `list_dir` are
+accepted in the list but were not delivered to a subagent, although the docs and agy's changelog
+say explicit listing keeps them. The two measured read-only roles reported no write and no shell
+tool, and one write probe left no file. Each generated role note now says what the host delivers
+and tells the role not to retry a call rejected as an unknown tool.
+
 ## [5.0.1] — 2026-11-15
 
 Fixes for the defects found in a live 8-node `/atlas-orchestrator:atlas-weave` run on Claude Code

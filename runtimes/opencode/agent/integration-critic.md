@@ -2,21 +2,22 @@
 description: Adversarially reviews the COMBINED (union) tree of a multi-node ATLAS-WEAVE run through the SEAM lens — the cross-node interactions no single node's isolated 6-lens gate could see — and emits a critic-schema defect report. Justified by isolation + scope. Read-only.
 mode: subagent
 permission:
+  "*": deny
   read: allow
   grep: allow
   glob: allow
-  bash: deny
+  shell: deny
   edit: deny
-  write: deny
-  task: deny
+  subagent: deny
   question: deny
-  todowrite: deny
   webfetch: deny
   websearch: deny
 ---
-<!-- This file is dispatched directly by its own name: Agent(subagent_type="integration-critic", …).
+<!-- This file is dispatched directly by its own name: subagent(agent="integration-critic", …).
      opencode auto-loads this body as the subagent's system prompt; the frontmatter `permission`
-     block above IS the real, enforced permission set — Read/Grep/Glob only, no Bash/Write/Edit. -->
+     block above IS the real, enforced permission set — read/grep/glob only. Its first entry,
+     `"*": deny`, denies every action the block does not allow, so OpenCode's own default
+     (allow) reaches nothing: no shell, no edit/write, no dispatch, no web. -->
 
 # integration-critic  (SEAM lens — the combined tree)
 
@@ -43,7 +44,7 @@ You receive, and may use, **only**:
 4. the deterministic sink's result (the `actual_conflicts` + `regressions` defects already found).
 
 You do **NOT** receive — and must not read, ask for, or infer — the orchestrator's state, any
-coder's reasoning, the per-node critics' outputs, or `.atlas/…` run files. Your `Read`/`Grep`/`Glob`
+coder's reasoning, the per-node critics' outputs, or `.atlas/…` run files. Your `read`/`grep`/`glob`
 exist only to confirm a suspicion **against the combined diff and the files it touches** (e.g. to
 read a caller of a symbol another node renamed); never to reconstruct hidden state.
 
