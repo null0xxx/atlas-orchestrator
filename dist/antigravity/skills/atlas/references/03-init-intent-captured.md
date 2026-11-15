@@ -13,16 +13,15 @@
   # unset whenever stdin carried no session_id, the payload was unparsable, the
   # allowlist rejected it, or its own python3 could not start at all (which a host
   # that legitimately sets $PYTHONHOME can cause, since the hook unsets it). The
-  # cost is NOT merely a less stable run id: every /tmp/atlas-$ATLAS_SESSION_ID-<what>
-  # path below collapses onto the fixed, world-writable /tmp/atlas--<what>, which
-  # this run then writes and reads back to drive the frozen packet. Passed in argv
+  # cost is NOT merely a less stable run id: the handle keys every ledger call and
+  # every run-keyed scratch path below, so an empty one addresses no run at all and
+  # nothing could be started, resumed or read back under it. Passed in argv
   # rather than interpolated: the heredoc is quoted, and an id is untrusted payload.
   if len(sys.argv) < 2 or not sys.argv[1]:
       print("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty -- the "
-            "SessionStart hook did not export a run id, so every scratch path "
-            "this run names after it would collapse onto one fixed, "
-            "world-writable /tmp name that is written and read back to drive "
-            "the frozen packet.")
+            "SessionStart hook did not export a run id, so no run can be started, "
+            "addressed or resumed under it and no scratch path can be keyed "
+            "to a run.")
       raise SystemExit(2)
   import json
   from scripts import resume
@@ -53,8 +52,8 @@
   after it is diagnosis, so never match on equality), **abort the run** — this is a sanctioned terminal
   halt, not a pause — and report the line to the user verbatim. TWO conditions raise it, and both are
   the same class: the environment cannot give this run an integrity the gate depends on. Either the
-  import isolation is missing, or `$ATLAS_SESSION_ID` is empty and every scratch path this run drives
-  itself from would collapse onto a fixed world-writable `/tmp` name. Do not proceed to
+  import isolation is missing, or `$ATLAS_SESSION_ID` is empty and the run has no handle: nothing
+  could be started, addressed or resumed under it, and no scratch path keyed to a run. Do not proceed to
   `INTENT_CAPTURED`, and do not substitute an id of your own.
 - **Parse `$ARGUMENTS`** into the task packet: `intent` = the full request text; extract any
   `verify_cmd:` / `success:` / `scope:` clauses the user supplied; default `debug_tokens` to
@@ -102,7 +101,12 @@
   here; downstream lenses read the frozen list and **never re-derive it**. The packet carries the
   user's **raw request verbatim** and a user-supplied `verify_cmd` that may itself contain quotes
   (`pytest -k "not slow"`), so it reaches the interpreter as **data on disk, never as source**
-  (invariant 5). **`Write`** the packet as JSON to `/tmp/atlas-$ATLAS_SESSION_ID-packet.json`
+  (invariant 5). The run does not exist yet, so no run can name the packet's scratch file: take
+  a fresh path for it (**Scratch paths**) —
+  ```
+  python3 -m scripts.scratch --new packet.json
+  ```
+  — and **`Write`** the packet as JSON to the path it prints (`<packet path>` below)
   with the native `Write` tool, in exactly this shape:
   ```json
   {
@@ -121,7 +125,7 @@
   string or a number outside the bounds is refused below.
   Then freeze the run **from that path** — the path is an argument, nothing is interpolated:
   ```
-  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-packet.json" <<'PY'
+  python3 - "<packet path>" <<'PY'
   import json, pathlib, sys
   from scripts import ctxstore, runlimits
   try:

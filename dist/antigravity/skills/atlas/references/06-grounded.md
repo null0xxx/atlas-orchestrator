@@ -18,7 +18,8 @@
   The digest is a subagent's returned text and it carries `untrusted_excerpts` copied **verbatim
   out of the target repo**, so it needs no subversion of anyone's judgment — a docstring in the
   reviewed code is enough. It therefore goes to disk as data (invariant 5): **`Write`** the
-  scout's returned text verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-context.json` with the native
+  scout's returned text verbatim to this run's scratch path for the digest (**Scratch paths**;
+  the `$(...)` in the command below prints it) with the native
   `Write` tool, then persist it **from that path**.
   The second argument is the **scout dispatch id** — the dispatch whose digest this is:
   `scout-grounded-1`, or `scout-grounded-2` for the one retry. A host whose bootstrap section
@@ -28,7 +29,7 @@
   the block with the right id), never defaulted:
   ```
   # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
-  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" scout-grounded-1 <<'PY'
+  python3 - "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" context.json)" scout-grounded-1 <<'PY'
   import json, pathlib, sys
   from scripts import ctxstore, validate, grounding
   try:

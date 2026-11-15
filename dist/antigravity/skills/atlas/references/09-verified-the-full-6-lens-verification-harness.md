@@ -459,8 +459,9 @@ interpolated model text at all, so a critic quoting a `'''` docstring persists n
 critic attempting a break-out has nothing to break out of.
 
 - **(a) `Write` the critic's final message verbatim** with the native **`Write`** tool to
-  `/tmp/atlas-$ATLAS_SESSION_ID-<lens>.raw.json` (`<lens>` = `correctness` / `code_quality` /
-  `security`). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
+  this run's scratch path for that lens — **Scratch paths**, with `<lens>.raw.json` as its
+  `<what>` (`<lens>` = `correctness` / `code_quality` / `security`; the `$(...)` in the command
+  below prints the correctness one). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
   truncation, no "tidying". The `Write` tool is the **only** sanctioned writer here: never
   `cat <<'EOF'`, never `echo`, never a quoted shell heredoc — a critic body containing a line equal
   to the heredoc sentinel closes it early (verified: `rc=0`, a marker executed, and a silently
@@ -493,7 +494,7 @@ critic attempting a break-out has nothing to break out of.
     `LOCATION_CHECK_SKIPPED` and judges the shape only:
 
 ```
-python3 - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
+python3 - "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" correctness.raw.json)" <<'PY'
 import json, os, pathlib, sys
 from scripts import ctxstore, floorsynth, quality, review_axis
 run = "$ATLAS_SESSION_ID"

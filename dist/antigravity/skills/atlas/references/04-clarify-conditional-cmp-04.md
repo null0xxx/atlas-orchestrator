@@ -44,7 +44,8 @@
     headless run before TRIAGED — also when the task looked clear and CLARIFY would be skipped (a
     missing `verify_cmd` still stops it): write every
     open question you identified as a JSON list `[{"id", "category", "question", "recommendation"}]`
-    to `/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json` (an empty list `[]` when there is none), using
+    to this run's scratch path for the question list (**Scratch paths**; the `$(...)` in the
+    command below prints it) — an empty list `[]` when there is none — using
     category `scope`, `acceptance`, `permission`, `naming`, `style`, `implementation` or
     `test-placement`. An empty field the trigger block recorded needs no entry: the gate stops on
     it by itself and folds its answer into the packet. **A recorded `schema_errors` entry is
@@ -59,7 +60,7 @@
     `schema_errors` entries verbatim and stating that a new run with a valid packet is the whole
     remedy. Otherwise run:
     ```
-    python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" "/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json"
+    python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" ambiguities.json)"
     ```
     - **Exit 3 (stop):** the run is now at CLARIFY with `clarify_status: awaiting_input` and a
       `questions.json` artifact, and the gate itself has recorded the contract's CLARIFY row

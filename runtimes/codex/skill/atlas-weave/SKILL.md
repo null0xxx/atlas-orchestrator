@@ -200,8 +200,10 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
   as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
   CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
-  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
-  `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "/tmp/atlas-<run-id>-ambiguities.json"`.
+  none) to the root run's scratch path for the question list — the one rule of the `atlas`
+  skill's **Scratch paths**: the path is named after the run this `start_run` just minted, never
+  after the session handle, and the `$(...)` below prints it — and runs
+  `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" ambiguities.json)"`.
   Exit 3: print the questions and the root run id and END here — no planner, no child run, no
   worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
   continue. Any other exit: stop and report the line.

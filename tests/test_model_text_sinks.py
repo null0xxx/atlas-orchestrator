@@ -160,6 +160,11 @@ WAIVED = {
     '3. Call `Agent(subagent_type="atlas-orchestrator:<lens>-critic", prompt=<packet ONLY>)`':
         "Same by-name dispatch template, restated at the literal Agent() call site. "
         "<lens> is author-enumerated, never foreign text.",
+    'python3 - "<packet path>" <<\'PY\'':
+        "#59: the shell launch line of the packet freeze, not Python source. <packet path> is "
+        "the path `scripts.scratch --new` just printed for this request -- the packet is "
+        "written before its run exists, so no run key can name it. It reaches the block as "
+        "argv[1], which is the sanctioned route for foreign text.",
 }
 
 

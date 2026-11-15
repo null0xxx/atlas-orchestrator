@@ -110,6 +110,31 @@ Use native user interaction only where available and suitable; otherwise ask pla
 end the turn awaiting the answer. A missing user interaction tool is never implicit confirmation.
 Persistence base is always .atlas in the target, including non-git targets.
 
+**Scratch paths — one rule (#59).** Every file this skill has you write and read back — the
+packet, the headless question list, the scout digest, the plan preview, the coder report, each
+critic's raw output — takes its path from ONE helper (`scripts/scratch.py`), never from a name
+you compose:
+```
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <what>
+```
+It prints the absolute path of `<what>` for THIS run. The path is named after the run the key
+resolves to — the root run id, or the node key when you pass a weave node's key
+(`$ATLAS_SESSION_ID/tasks/<node_id>` in place of the handle) — never after the session handle, so two runs of one
+session, and the parallel node runs of one weave, never write or read each other's files. It
+lies in a directory only this user can write (`atlas-scratch-<uid>` under the system temporary
+directory, created `0700` and refused if it is a symlink or another user's), outside `.atlas/`
+— which is coder-writable in interactive mode — and outside the review root. Each time: run the
+helper, write the text to the path it prints, then run the step that reads it — its command line
+below names the same path as a `$(...)` around this helper, so there is no path to retype.
+Several `<what>` in one call print one path per line (the three critics' raw outputs, say).
+- **The packet is written before its run exists**, so no run can name it: INIT takes a fresh,
+  unguessable path from the helper's `--new` form (shown there) and passes the path it printed.
+- **A refusal is exit 2 with nothing on stdout** — no run has started under the key, an unsafe
+  name, or a scratch directory that is not this user's own. Stop and report its stderr line.
+  Never fall back to a path of your own, and never to a fixed name under `/tmp`.
+- Any other scratch file this run needs takes its path from the same helper, with a `<what>`
+  of your choosing (letters, digits, `.` and `_`).
+
 ---
 
 > ## ⛔ COMPLETION INVARIANT — read before you start
@@ -185,16 +210,15 @@ refine-pass counter).
   # FAIL CLOSED on a missing run id. ATLAS_SESSION_ID is unset in this shell whenever
   # the command was not begun with the ATLAS_ENV export line that
   # `codex_roles.py env` printed at INIT (see the Codex host bindings above).
-  # The cost is NOT merely a less stable run id: every /tmp/atlas-$ATLAS_SESSION_ID-<what>
-  # path below collapses onto the fixed, world-writable /tmp/atlas--<what>, which
-  # this run then writes and reads back to drive the frozen packet. Passed in argv
+  # The cost is NOT merely a less stable run id: the handle keys every ledger call and
+  # every run-keyed scratch path below, so an empty one addresses no run at all and
+  # nothing could be started, resumed or read back under it. Passed in argv
   # rather than interpolated: the heredoc is quoted, and an id is untrusted payload.
   if len(sys.argv) < 2 or not sys.argv[1]:
       print("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty -- the "
-            "INIT-stage export did not provide a run id, so every scratch path "
-            "this run names after it would collapse onto one fixed, "
-            "world-writable /tmp name that is written and read back to drive "
-            "the frozen packet.")
+            "INIT-stage export did not provide a run id, so no run can be started, "
+            "addressed or resumed under it and no scratch path can be keyed "
+            "to a run.")
       raise SystemExit(2)
   import json
   from scripts import resume
@@ -225,8 +249,8 @@ refine-pass counter).
   after it is diagnosis, so never match on equality), **abort the run** — this is a sanctioned terminal
   halt, not a pause — and report the line to the user verbatim. TWO conditions raise it, and both are
   the same class: the environment cannot give this run an integrity the gate depends on. Either the
-  import isolation is missing, or `$ATLAS_SESSION_ID` is empty and every scratch path this run drives
-  itself from would collapse onto a fixed world-writable `/tmp` name. Do not proceed to
+  import isolation is missing, or `$ATLAS_SESSION_ID` is empty and the run has no handle: nothing
+  could be started, addressed or resumed under it, and no scratch path keyed to a run. Do not proceed to
   `INTENT_CAPTURED`, and do not substitute an id of your own.
 - **Parse the triggering request text** into the task packet: `intent` = the full request text; extract any
   `verify_cmd:` / `success:` / `scope:` clauses the user supplied; default `debug_tokens` to
@@ -274,7 +298,12 @@ refine-pass counter).
   here; downstream lenses read the frozen list and **never re-derive it**. The packet carries the
   user's **raw request verbatim** and a user-supplied `verify_cmd` that may itself contain quotes
   (`pytest -k "not slow"`), so it reaches the interpreter as **data on disk, never as source**
-  (invariant 5). **`apply_patch`** the packet as JSON to `/tmp/atlas-$ATLAS_SESSION_ID-packet.json`
+  (invariant 5). The run does not exist yet, so no run can name the packet's scratch file: take
+  a fresh path for it (**Scratch paths**) —
+  ```
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch --new packet.json
+  ```
+  — and **`apply_patch`** the packet as JSON to the path it prints (`<packet path>` below)
   with the native `apply_patch` tool, in exactly this shape:
   ```json
   {
@@ -293,7 +322,7 @@ refine-pass counter).
   string or a number outside the bounds is refused below.
   Then freeze the run **from that path** — the path is an argument, nothing is interpolated:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-packet.json" <<'PY'
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "<packet path>" <<'PY'
   import json, pathlib, sys
   from scripts import ctxstore, runlimits
   try:
@@ -396,7 +425,8 @@ refine-pass counter).
     headless run before TRIAGED — also when the task looked clear and CLARIFY would be skipped (a
     missing `verify_cmd` still stops it): write every
     open question you identified as a JSON list `[{"id", "category", "question", "recommendation"}]`
-    to `/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json` (an empty list `[]` when there is none), using
+    to this run's scratch path for the question list (**Scratch paths**; the `$(...)` in the
+    command below prints it) — an empty list `[]` when there is none — using
     category `scope`, `acceptance`, `permission`, `naming`, `style`, `implementation` or
     `test-placement`. An empty field the trigger block recorded needs no entry: the gate stops on
     it by itself and folds its answer into the packet. **A recorded `schema_errors` entry is
@@ -411,7 +441,7 @@ refine-pass counter).
     `schema_errors` entries verbatim and stating that a new run with a valid packet is the whole
     remedy. Otherwise run:
     ```
-    python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "/tmp/atlas-<run-id>-ambiguities.json"
+    python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" ambiguities.json)"
     ```
     - **Exit 3 (stop):** the run is now at CLARIFY with `clarify_status: awaiting_input` and a
       `questions.json` artifact, and the gate itself has recorded the contract's CLARIFY row
@@ -459,7 +489,8 @@ refine-pass counter).
   The digest is a subagent's returned text and it carries `untrusted_excerpts` copied **verbatim
   out of the target repo**, so it needs no subversion of anyone's judgment — a docstring in the
   reviewed code is enough. It therefore goes to disk as data (invariant 5): **`apply_patch`** the
-  scout's returned text verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-context.json` with the native
+  scout's returned text verbatim to this run's scratch path for the digest (**Scratch paths**;
+  the `$(...)` in the command below prints it) with the native
   `apply_patch` tool, then persist it **from that path**.
   The second argument is the **scout dispatch id** — the dispatch whose digest this is:
   `scout-grounded-1`, or `scout-grounded-2` for the one retry. A host whose bootstrap section
@@ -469,7 +500,7 @@ refine-pass counter).
   the block with the right id), never defaulted:
   ```
   # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" scout-grounded-1 <<'PY'
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" context.json)" scout-grounded-1 <<'PY'
   import json, pathlib, sys
   from scripts import ctxstore, validate, grounding
   try:
@@ -560,10 +591,11 @@ inline from the frozen intent + `success_criteria` + the grounding digest: which
 run, the GROUNDED reproduction from `repro.json` (command, exit code and observed failure, or
 `repro-missing` / `deferred-to-coder`), so the change is approved against the failure it fixes. A preview is
 multi-line prose quoting file names and code, so it **cannot** live in a one-line Python literal
-(invariant 5): **`apply_patch`** it verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-plan.md` with the native
+(invariant 5): **`apply_patch`** it verbatim to this run's scratch path for the preview (**Scratch
+paths**; the `$(...)` in the command below prints it) with the native
 `apply_patch` tool, then persist it from that path:
 ```
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-plan.md" <<'PY'
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" plan.md)" <<'PY'
 import pathlib, sys
 from scripts import ctxstore
 ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "plan.md",
@@ -757,10 +789,11 @@ Then branch on the run mode:
   and never becomes source (invariant 5); a failure here is silent and cannot change `VERIFIED`,
   the verdict, or the REFINE decision.
   - **(a)** `Write` the coder's returned message **verbatim** with the native `Write` tool (no
-    re-quoting, no escaping, no truncation) to `/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt`.
+    re-quoting, no escaping, no truncation) to this run's scratch path for the coder report
+    (**Scratch paths**; the `$(...)` in the command below prints it).
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
-    python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
+    python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" coder.report.txt)" <<'PY'
     import os, sys
     from scripts import activation_contract, coder_telemetry, ctxstore
     run = os.environ.get("ATLAS_SESSION_ID", "")
@@ -1206,8 +1239,9 @@ interpolated model text at all, so a critic quoting a `'''` docstring persists n
 critic attempting a break-out has nothing to break out of.
 
 - **(a) `apply_patch` the critic's final message verbatim** with the native **`apply_patch`** tool to
-  `/tmp/atlas-$ATLAS_SESSION_ID-<lens>.raw.json` (`<lens>` = `correctness` / `code_quality` /
-  `security`). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
+  this run's scratch path for that lens — **Scratch paths**, with `<lens>.raw.json` as its
+  `<what>` (`<lens>` = `correctness` / `code_quality` / `security`; the `$(...)` in the command
+  below prints the correctness one). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
   truncation, no "tidying". The `apply_patch` tool is the **only** sanctioned writer here: never
   `cat <<'EOF'`, never `echo`, never a quoted shell heredoc — a critic body containing a line equal
   to the heredoc sentinel closes it early (verified: `rc=0`, a marker executed, and a silently
@@ -1240,7 +1274,7 @@ critic attempting a break-out has nothing to break out of.
     `LOCATION_CHECK_SKIPPED` and judges the shape only:
 
 ```
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" correctness.raw.json)" <<'PY'
 import json, os, pathlib, sys
 from scripts import ctxstore, floorsynth, quality, review_axis
 run = "$ATLAS_SESSION_ID"

@@ -5,10 +5,11 @@ inline from the frozen intent + `success_criteria` + the grounding digest: which
 run, the GROUNDED reproduction from `repro.json` (command, exit code and observed failure, or
 `repro-missing` / `deferred-to-coder`), so the change is approved against the failure it fixes. A preview is
 multi-line prose quoting file names and code, so it **cannot** live in a one-line Python literal
-(invariant 5): **`Write`** it verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-plan.md` with the native
+(invariant 5): **`Write`** it verbatim to this run's scratch path for the preview (**Scratch
+paths**; the `$(...)` in the command below prints it) with the native
 `Write` tool, then persist it from that path:
 ```
-python3 - "/tmp/atlas-$ATLAS_SESSION_ID-plan.md" <<'PY'
+python3 - "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" plan.md)" <<'PY'
 import pathlib, sys
 from scripts import ctxstore
 ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "plan.md",

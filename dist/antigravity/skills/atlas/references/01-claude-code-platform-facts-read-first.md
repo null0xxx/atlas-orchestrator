@@ -86,9 +86,9 @@ below:
    defeated**; pointed the honest way, an ordinary critic quoting a docstring (which the critic
    role files tell it to do) breaks the block on a **green** tree and burns the one sanctioned
    re-dispatch. The **only** sanctioned route is:
-   - **(a) `Write` the text verbatim** with the native **`Write`** tool to a scratch file
-     `/tmp/atlas-$ATLAS_SESSION_ID-<what>` — `content` is the text **byte-for-byte**, no
-     re-quoting, no escaping, no truncation.
+   - **(a) `Write` the text verbatim** with the native **`Write`** tool to a scratch file whose
+     path the scratch helper prints (**Scratch paths**, below) — `content` is the text
+     **byte-for-byte**, no re-quoting, no escaping, no truncation.
    - **(b) pass the PATH as an argument** — put it between the `-` and the heredoc redirection on the
      invocation line (inside the block the path is then `sys.argv[1]`; `sys.argv[0]` is `-`) —
      and read it back with `pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig")`,
@@ -152,11 +152,35 @@ python3 -c "from scripts import <mod>; ..."
   exactly as written in every `ctxstore` call below; where a shell command needs the run
   directory, resolve it with `python3 -m scripts.ctxstore run-dir`. A weave node uses its node key
   `$ATLAS_SESSION_ID/tasks/<node_id>` in place of the handle. It is **never optional**: an empty
-  `$ATLAS_SESSION_ID` collapses every `/tmp/atlas-$ATLAS_SESSION_ID-<what>` scratch path below onto the
-  fixed, world-writable `/tmp/atlas--<what>`, which this SKILL then **writes and reads back** to drive
-  the frozen packet — any local process can pre-create or replace those files. The INIT guard below
+  `$ATLAS_SESSION_ID` is no handle at all — no run can be started, addressed or resumed under it,
+  and no scratch path can be keyed to a run. The INIT guard below
   therefore aborts the run rather than degrading; do not work around it by inventing a substitute id,
   which would break DS-2 run-id stability across compaction.
+
+**Scratch paths — one rule (#59).** Every file this skill has you write and read back — the
+packet, the headless question list, the scout digest, the plan preview, the coder report, each
+critic's raw output — takes its path from ONE helper (`scripts/scratch.py`), never from a name
+you compose:
+```
+python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" <what>
+```
+It prints the absolute path of `<what>` for THIS run. The path is named after the run the key
+resolves to — the root run id, or the node key when you pass a weave node's key
+(`$ATLAS_SESSION_ID/tasks/<node_id>` in place of the handle) — never after the session handle, so two runs of one
+session, and the parallel node runs of one weave, never write or read each other's files. It
+lies in a directory only this user can write (`atlas-scratch-<uid>` under the system temporary
+directory, created `0700` and refused if it is a symlink or another user's), outside `.atlas/`
+— which is coder-writable in interactive mode — and outside the review root. Each time: run the
+helper, write the text to the path it prints, then run the step that reads it — its command line
+below names the same path as a `$(...)` around this helper, so there is no path to retype.
+Several `<what>` in one call print one path per line (the three critics' raw outputs, say).
+- **The packet is written before its run exists**, so no run can name it: INIT takes a fresh,
+  unguessable path from the helper's `--new` form (shown there) and passes the path it printed.
+- **A refusal is exit 2 with nothing on stdout** — no run has started under the key, an unsafe
+  name, or a scratch directory that is not this user's own. Stop and report its stderr line.
+  Never fall back to a path of your own, and never to a fixed name under `/tmp`.
+- Any other scratch file this run needs takes its path from the same helper, with a `<what>`
+  of your choosing (letters, digits, `.` and `_`).
 
 ---
 

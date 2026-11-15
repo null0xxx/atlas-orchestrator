@@ -1027,10 +1027,20 @@ class TestAntigravityBootstrap(_GeneratedBundle):
                                        "invocation_form": "headless"})
         for st in ("INIT", "INTENT_CAPTURED"):
             ctxstore.advance(base, sid, st)
-        (self.target / ".atlas" / f"ambiguities-{sid}.json").write_text(json.dumps(
+        # #59: the question list is a scratch file like any other -- its path comes from the
+        # one helper and is named after the RUN, never after the session id.
+        env = dict(self._env(), TMPDIR=str(self.data))
+        where = subprocess.run(["bash", "-c", envline + "\n" + hostbundle.HEADLESS_SCRATCH_CMD],
+                               cwd=self.target, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(where.returncode, 0, where.stderr)
+        questions = pathlib.Path(where.stdout.strip())
+        self.assertIn(ctxstore.active_run_id(base, sid), questions.name)
+        self.assertNotIn(sid, str(questions))
+        self.assertNotIn(str(self.target), str(questions))
+        questions.write_text(json.dumps(
             [{"id": "q1", "category": "scope", "question": "which file?", "recommendation": "a.py"}]))
         r = subprocess.run(["bash", "-c", envline + "\n" + hostbundle.HEADLESS_GATE_CMD], cwd=self.target,
-                           env=self._env(), capture_output=True, text=True, timeout=60)
+                           env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         st = ctxstore.get_state(base, sid)
         self.assertEqual((st["current_state"], st["clarify_status"]), ("CLARIFY", "awaiting_input"))

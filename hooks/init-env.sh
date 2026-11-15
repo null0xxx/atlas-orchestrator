@@ -163,9 +163,9 @@
 #     missing, unparsable OR REJECTED payload leaves ATLAS_SESSION_ID unset
 #     rather than failing this hook. When it is unset the consumer that needs it
 #     fails CLOSED rather than degrading: `skills/atlas/SKILL.md`'s INIT floor
-#     guard emits `ATLAS-PRECONDITION-FAILED` and the run aborts, because its
-#     `/tmp/atlas-$ATLAS_SESSION_ID-<what>` scratch paths would otherwise
-#     collapse onto a fixed world-writable `/tmp/atlas--<what>`.
+#     guard emits `ATLAS-PRECONDITION-FAILED` and the run aborts, because an
+#     empty handle addresses no run (before #59 its scratch paths were named
+#     after it too, and collapsed onto a fixed world-writable `/tmp` name).
 #
 # This hook reads the SessionStart event JSON from stdin (for session_id only)
 # and WRITES the env-file lines above; it never touches the target repo's

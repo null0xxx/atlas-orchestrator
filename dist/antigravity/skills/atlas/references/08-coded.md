@@ -141,10 +141,11 @@
   and never becomes source (invariant 5); a failure here is silent and cannot change `VERIFIED`,
   the verdict, or the REFINE decision.
   - **(a)** `Write` the coder's returned message **verbatim** with the native `Write` tool (no
-    re-quoting, no escaping, no truncation) to `/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt`.
+    re-quoting, no escaping, no truncation) to this run's scratch path for the coder report
+    (**Scratch paths**; the `$(...)` in the command below prints it).
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
-    python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
+    python3 - "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt)" <<'PY'
     import os, sys
     from scripts import activation_contract, coder_telemetry, ctxstore
     run = os.environ.get("ATLAS_SESSION_ID", "")

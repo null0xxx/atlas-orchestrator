@@ -308,9 +308,12 @@ def bootstrap_block(host: str, session_prefix: str) -> str:
     return f'python3 -I "<plugin root>/scripts/pluginroot.py" env {host}{prefix}'
 
 
+#: The question list is a scratch file like any other (#59): its path comes from the one
+#: helper, named after the RUN the handle resolves to, never after the session handle.
+HEADLESS_SCRATCH_CMD = 'python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" ambiguities.json'
 HEADLESS_GATE_CMD = (
     'python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" '
-    '".atlas/ambiguities-$ATLAS_SESSION_ID.json"'
+    '"$(' + HEADLESS_SCRATCH_CMD + ')"'
 )
 
 
@@ -361,9 +364,10 @@ def bootstrap_section(profile: dict) -> str:
         "   When it is `\"headless\"`, run the canonical **headless stop rule** (A4) before "
         "TRIAGED on EVERY run, also when the task looks clear and CLARIFY would be skipped: "
         "read the CLARIFY stage file's **Headless** bullet now, write every open question "
-        "(or `[]`) as that bullet specifies with the file-writing tool to "
-        "`.atlas/ambiguities-<session id>.json` in the target repository (in place of the "
-        "canonical `/tmp` path), then run, environment line first:\n\n"
+        "(or `[]`) as that bullet specifies with the file-writing tool to this run's scratch "
+        "path for it -- the path `" + HEADLESS_SCRATCH_CMD + "` prints (environment line "
+        "first), named after the run and never after the session id -- then run, environment "
+        "line first:\n\n"
         "```\n" + HEADLESS_GATE_CMD + "\n```\n\n"
         "   Exit 3: the run stops at CLARIFY awaiting input; print the questions and the run id "
         "and END the run, changing nothing. Exit 0: continue to TRIAGED. Any other exit: stop "
