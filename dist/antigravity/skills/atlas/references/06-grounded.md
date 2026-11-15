@@ -106,7 +106,7 @@
     absent/unreadable package file yields `loaded: MISSING` (the advisory gap note goes out) — the
     read must never block the machine.
   - **CODED (elite-coder packet) only:** a role receives strictly its own contract rows. They are
-    **not** handed to any critic: the critic packet is exactly the four items enumerated at Step 3,
+    **not** handed to any critic: the critic packet is exactly the items enumerated at Step 3,
     and that isolation (F6) is what buys anti-anchoring. The critics' own `code-review` row is
     recorded at VERIFIED Step 3 (`selected`/`loaded` at dispatch) and Step 3.4 (`claimed`, then
     `observed` by the axis verifier) without injecting its text.

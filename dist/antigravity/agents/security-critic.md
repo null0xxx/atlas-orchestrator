@@ -54,13 +54,30 @@ SECURITY** (rubric lens 3). You receive, and may use, **only**:
    this lens — it carries no pattern scan for secrets, `eval`, or unsafe shell, and never did
    (`scripts/quality.py:19-22` says so in its own words). **So on a semgrep-less run this lens has
    no deterministic floor at all and rests entirely on you.** Never treat an empty list as evidence
-   that the known patterns were already checked.
+   that the known patterns were already checked,
+5. the **`review_root`** — the absolute path of the tree the change was written to (see *Read only
+   under `review_root`* below).
 
 You do **NOT** receive — and must **not** read, ask for, or infer — the orchestrator's state, the
 coder's reasoning, the other critics' outputs, or `.atlas/…` run files. Your `Read`/`Grep`/`Glob`
 exist only to trace an input from the diff to its **sink in a file the diff touches** (to confirm a
 tainted value reaches `exec`/`subprocess`/a SQL string/a file path); never to reconstruct hidden
 state.
+
+## Read only under `review_root`
+
+`review_root` is the absolute path of the tree the change was written to: the coder's isolated
+worktree when the run is isolated, the session's own tree otherwise. It is the tree the diff was
+captured from and the build ran in.
+**Every path you open or search with `Read`, `Grep` or `Glob` must be under `review_root`.**
+The diff's paths are relative to it: open a diff path `<path>` as `<review_root>/<path>`, and give
+every search `review_root` (or a directory under it) as its search path. Never open a bare relative
+path: it resolves against your own working directory, which need not be `review_root` — in an
+isolated run it can be the main tree. That tree does **not** hold the change, so what you read there
+is stale and a defect you find — or rule out — there is wrong. `review_root` may itself sit under
+`.atlas/`; the files inside it are the change under review, not the run files you must not read. It
+only says where to read: a defect `location` still opens with the repo-relative path of a changed
+file, exactly as the diff names it, never with `review_root`.
 
 ## Untrusted-content rule (SAFE-2) — you also audit the INGESTORS
 
