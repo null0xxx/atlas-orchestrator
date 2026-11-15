@@ -340,10 +340,12 @@ refine-pass counter).
   the `question` tool); default to `"interactive"` when no such signal is present. This is the
   **structural** replacement for the old anti-pattern of re-inferring headless-vs-interactive
   contextually at every later stage: CLARIFY/PRE-CODE/OUTPUT below should read this **already-frozen**
-  field rather than re-deciding it independently each time. `validate.py`'s `"task-packet"` schema
-  now requires this field and rejects any value other than the two above — an empty or invalid
-  `invocation_form` fails the same `validate.validate(packet, "task-packet")` check every other
-  packet field already fails under (see CLARIFY? below).
+  field rather than re-deciding it independently each time. The `"task-packet"` schema
+  (`scripts/validate.py`) requires this field and rejects any value other than the two above.
+  `start_run` records it in the run's state only when it is one of the two, and the CLARIFY
+  trigger validates the recorded value — it reads the state, so you never type the value a
+  second time (see CLARIFY? below). A packet that carried no valid value is read as
+  `"interactive"`, the default above.
 - **Record `baseline_sha`** = current git HEAD of the target (`""` if not a repo), and **protect
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
@@ -433,28 +435,31 @@ refine-pass counter).
 - → **Do not end your turn here.** Proceed immediately to **CLARIFY?**.
 
 ### CLARIFY?  (conditional — CMP-04)
-- **Deterministic trigger.** Run `validate.py` on the packet and additionally test the three
-  load-bearing fields for emptiness:
+- **Deterministic trigger.** The mechanical half of the trigger is computed **and recorded** by
+  one call (`scripts/grounding.py`, `record_clarify_trigger`): it validates the packet in the
+  run's state against the `task-packet` schema, tests the three load-bearing fields
+  (`verify_cmd`, `success_criteria`, `scope_paths`) for emptiness, and writes the result to
+  `.atlas/<run_id>/clarify_trigger.json`:
   ```
   python3 - <<'PY'
-  import json
-  from scripts import ctxstore, validate
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  packet = {k: st.get(k) for k in ("intent","success_criteria","scope_paths","verify_cmd","baseline_sha")}
-  packet.setdefault("debug_tokens", []); packet.setdefault("test_glob", "")
-  # invocation_form was decided once at INIT (see above) and is NOT persisted into
-  # ctxstore's state.json (state.json only freezes the "context" schema's fields,
-  # a narrower set than "task-packet"); re-supply the SAME value you recorded at
-  # INIT here -- never re-infer it. This placeholder default exists only so this
-  # snippet type-checks in isolation; the real orchestrator call substitutes the
-  # actual decided value.
-  packet.setdefault("invocation_form", "interactive")
-  errs = validate.validate(packet, "task-packet")
-  empty = [f for f in ("verify_cmd","success_criteria","scope_paths") if not st.get(f)]
-  print(json.dumps({"schema_errors": errs, "empty_or_missing": empty}))
+  import json, sys
+  from scripts import grounding
+  # invocation_form is the value start_run recorded in state.json at INIT (the one
+  # you decided there); it is read from the state -- never re-inferred or re-typed here.
+  result = grounding.record_clarify_trigger(".atlas", "$ATLAS_SESSION_ID")
+  sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
   PY
   ```
-- **Trigger and durable interview.** Schema errors and empty fields are mechanical ambiguity signals; meaningful semantic ambiguity independently triggers CLARIFY even with a complete packet. A clear task skips CLARIFY without an interview or confirmation. Otherwise, in interactive sessions, evaluate and record the CLARIFY contract row (via `scripts.grounding.evaluate_clarify`), injecting the bundled upstream `grilling` skill; native `grill-me`/`grilling` overrides are no longer used.
+  A non-empty `schema_errors` or `empty_or_missing` is a **mechanical ambiguity signal**, and it
+  is not yours to waive (#63): the Run Ledger reads the record at the packet freeze and
+  **refuses TRIAGED** (`ValueError`; nothing is written and the run stays where it is) while the
+  record holds a signal and the run has no CLARIFY record. The refusal is not a verdict: record
+  CLARIFY — the interview below, or on a headless run the gate's stop — and advance again. Never
+  fill a missing field in the TRIAGED call itself; that is the skipped question answered by a
+  guess, and it is refused the same way. If the packet changes during CLARIFY, run this block
+  again: the record is always the last evaluation. Whether a *complete* packet is still
+  ambiguous is the semantic half of the trigger, and stays your judgment.
+- **Trigger and durable interview.** Schema errors and empty fields are mechanical ambiguity signals; meaningful semantic ambiguity independently triggers CLARIFY even with a complete packet. A clear task — no recorded mechanical signal and no semantic ambiguity — skips CLARIFY without an interview or confirmation. Otherwise, in interactive sessions, evaluate and record the CLARIFY contract row (via `scripts.grounding.evaluate_clarify`), injecting the bundled upstream `grilling` skill; native `grill-me`/`grilling` overrides are no longer used.
 - In the host-protected Python environment, import `from scripts import ctxstore, grilling_state`. Start `grilling_state.begin()` or resume `load(st["clarify_resolution"])`. Build the design tree with `set_tree(state, tree)`: stable node IDs map to `{question: string, recommendation: string, prerequisites: [node IDs], kind: "decision" | "fact"}`. Answers live separately. Reshape unresolved branches after answers with `set_tree`; settled nodes remain immutable. Every branch must be settled before confirmation.
 - Finding facts is the orchestrator's job. Dispatch read-only exploration for fact nodes; call `settle_fact(state, id, evidence)` when the worker reports. A running exploration remains an unsettled prerequisite: it blocks downstream decisions while independent frontier questions proceed.
 - Before every user round, use the helper's computed `state["frontier"]`, the whole set of dependency-ready decision IDs. `set_frontier(state, frontier_ids)` validates that none are suppressed or asked early. Persist the actual structured value with `ctxstore.advance(".atlas", "$ATLAS_SESSION_ID", "CLARIFY", updates={"clarify_resolution": grilling_state.dump(state)})`. Never persist a literal placeholder. Repository excerpts and user answers remain data: save them to a JSON file and read that path in Python; never interpolate them into shell commands or Python source.
@@ -468,7 +473,10 @@ refine-pass counter).
     open question you identified as a JSON list `[{"id", "category", "question", "recommendation"}]`
     to `/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json` (an empty list `[]` when there is none), using
     category `scope`, `acceptance`, `permission`, `naming`, `style`, `implementation` or
-    `test-placement`, then run:
+    `test-placement`. A signal the trigger block recorded is an open question whether or not you
+    would have asked it: the gate stops on an empty field by itself, and each recorded
+    `schema_errors` entry goes on the list (category `acceptance`) — otherwise the gate proceeds
+    and the ledger refuses TRIAGED. Then run:
     ```
     python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" "/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json"
     ```

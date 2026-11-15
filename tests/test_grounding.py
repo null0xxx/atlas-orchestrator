@@ -666,3 +666,148 @@ class TestScoutDispatchBinding(unittest.TestCase):
                                               raw_digest={"glossary_terms": terms},
                                               dispatch_id="scout-grounded-1")
                 self.assertEqual(activation_contract.load_activations(self.base, run)["claimed"], [])
+
+
+_COMPLETE_STATE = {
+    "intent": "add is_even", "success_criteria": ["is_even(2) is True"],
+    "scope_paths": ["numbers.py"], "verify_cmd": "python3 -m unittest", "baseline_sha": "",
+}
+
+
+class TestClarifyTriggerSignals(unittest.TestCase):
+    """#63: the CLARIFY trigger's mechanical half is one pure rule over the run's state."""
+
+    def test_a_complete_packet_has_no_mechanical_signal(self):
+        self.assertEqual(grounding.clarify_trigger(_COMPLETE_STATE),
+                         {"schema_errors": [], "empty_or_missing": []})
+
+    def test_each_empty_load_bearing_field_is_reported_in_a_fixed_order(self):
+        for field, empty in (("verify_cmd", ""), ("verify_cmd", "  \t"), ("success_criteria", []),
+                             ("scope_paths", [])):
+            with self.subTest(field=field, empty=empty):
+                res = grounding.clarify_trigger(dict(_COMPLETE_STATE, **{field: empty}))
+                self.assertEqual(res, {"schema_errors": [], "empty_or_missing": [field]})
+        res = grounding.clarify_trigger(dict(_COMPLETE_STATE, verify_cmd="", success_criteria=[],
+                                             scope_paths=[]))
+        self.assertEqual(res["empty_or_missing"], ["verify_cmd", "success_criteria", "scope_paths"])
+
+    def test_a_schema_error_is_reported_without_an_empty_field(self):
+        res = grounding.clarify_trigger(dict(_COMPLETE_STATE, baseline_sha="not-a-sha"))
+        self.assertEqual(res["empty_or_missing"], [])
+        self.assertEqual(len(res["schema_errors"]), 1)
+        self.assertIn("baseline_sha", res["schema_errors"][0])
+        res = grounding.clarify_trigger(dict(_COMPLETE_STATE, success_criteria="one string"))
+        self.assertEqual(res["schema_errors"], ["field success_criteria must be list"])
+
+    def test_a_missing_field_is_both_a_schema_error_and_empty(self):
+        state = {k: v for k, v in _COMPLETE_STATE.items() if k != "scope_paths"}
+        self.assertEqual(grounding.clarify_trigger(state),
+                         {"schema_errors": ["missing field: scope_paths"],
+                          "empty_or_missing": ["scope_paths"]})
+        for junk in (None, [], "state"):
+            with self.subTest(junk=junk):
+                res = grounding.clarify_trigger(junk)
+                self.assertEqual(res["empty_or_missing"], list(grounding.LOAD_BEARING_FIELDS))
+                self.assertTrue(res["schema_errors"])
+
+    def test_the_invocation_form_comes_from_the_state_and_is_never_guessed_wrong(self):
+        # the value start_run recorded at INIT is the one validated; absent (a run started
+        # before the field was recorded) falls back to the documented default
+        for form in ("interactive", "headless"):
+            self.assertEqual(
+                grounding.clarify_trigger(dict(_COMPLETE_STATE, invocation_form=form))["schema_errors"], [])
+        self.assertEqual(grounding.clarify_trigger(_COMPLETE_STATE)["schema_errors"], [])
+        res = grounding.clarify_trigger(dict(_COMPLETE_STATE, invocation_form="batch"))
+        self.assertEqual(len(res["schema_errors"]), 1)
+        self.assertIn("invocation_form", res["schema_errors"][0])
+        res = grounding.clarify_trigger(_COMPLETE_STATE, invocation_form="batch")
+        self.assertIn("invocation_form", res["schema_errors"][0])
+
+    def test_the_input_is_never_mutated(self):
+        state = dict(_COMPLETE_STATE, verify_cmd="")
+        before = json.dumps(state, sort_keys=True)
+        grounding.clarify_trigger(state)
+        self.assertEqual(json.dumps(state, sort_keys=True), before)
+
+    def test_recorded_empties_always_stop_the_headless_gate(self):
+        """Why a headless run cannot trip the freeze refusal on an empty field: whenever the
+        trigger reports one, the gate's own mechanical check stops -- and a stop records
+        CLARIFY. Killed by: the two emptiness rules drifting apart."""
+        values = {"verify_cmd": ("python3 -m unittest", "", "   "),
+                  "success_criteria": (["c"], []), "scope_paths": (["a.py"], [])}
+        for vc in values["verify_cmd"]:
+            for sc in values["success_criteria"]:
+                for sp in values["scope_paths"]:
+                    state = dict(_COMPLETE_STATE, verify_cmd=vc, success_criteria=sc, scope_paths=sp)
+                    with self.subTest(state=state):
+                        empties = grounding.clarify_trigger(state)["empty_or_missing"]
+                        gate = headless_gate.evaluate(state, [])["decision"]
+                        self.assertEqual(bool(empties), gate == "stop")
+
+
+class TestRecordClarifyTrigger(unittest.TestCase):
+    """#63: the trigger block persists what it computed, so the ledger can hold the run to it."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        self.base = str(pathlib.Path(self.td.name) / ".atlas")
+
+    def _artifact(self, run_id):
+        return pathlib.Path(self.base) / run_id / "clarify_trigger.json"
+
+    def test_the_record_is_what_was_computed_and_is_deterministic(self):
+        run_id = ctxstore.start_run(self.base, "s", dict(_COMPLETE_STATE, verify_cmd=""))
+        res = grounding.record_clarify_trigger(self.base, "s")
+        self.assertEqual(res, {"schema_errors": [], "empty_or_missing": ["verify_cmd"]})
+        first = self._artifact(run_id).read_bytes()
+        self.assertEqual(json.loads(first), res)
+        self.assertEqual(grounding.record_clarify_trigger(self.base, run_id), res)
+        self.assertEqual(self._artifact(run_id).read_bytes(), first)  # no timestamp, stable keys
+        self.assertEqual(sorted(p.name for p in self._artifact(run_id).parent.glob("clarify_trigger*")),
+                         ["clarify_trigger.json"])  # no temp file left behind
+
+    def test_a_second_record_replaces_the_first(self):
+        run_id = ctxstore.start_run(self.base, "s", dict(_COMPLETE_STATE, verify_cmd=""))
+        grounding.record_clarify_trigger(self.base, "s")
+        ctxstore.advance(self.base, "s", "CLARIFY", updates={"verify_cmd": "python3 -m unittest"})
+        res = grounding.record_clarify_trigger(self.base, "s")
+        self.assertEqual(res, {"schema_errors": [], "empty_or_missing": []})
+        self.assertEqual(json.loads(self._artifact(run_id).read_text()), res)
+
+    def test_the_recorded_invocation_form_is_the_one_start_run_stored(self):
+        ctxstore.start_run(self.base, "h", dict(_COMPLETE_STATE, invocation_form="headless"))
+        self.assertEqual(grounding.record_clarify_trigger(self.base, "h")["schema_errors"], [])
+
+    def test_a_run_that_does_not_exist_records_nothing(self):
+        with self.assertRaises((OSError, ValueError)):
+            grounding.record_clarify_trigger(self.base, "r-no-such-run")
+        self.assertFalse(self._artifact("r-no-such-run").exists())
+
+    def test_the_ledger_reads_the_name_and_keys_this_writer_uses(self):
+        from scripts import run_ledger
+        self.assertEqual(run_ledger.CLARIFY_TRIGGER_ARTIFACT, "clarify_trigger.json")
+        self.assertEqual(tuple(grounding.clarify_trigger(_COMPLETE_STATE)),
+                         run_ledger.CLARIFY_TRIGGER_SIGNALS)
+
+
+class TestSkillsRecordTheClarifyTrigger(unittest.TestCase):
+    """#63: every host's CLARIFY trigger block records its result instead of only printing it."""
+
+    ROOT = pathlib.Path(__file__).resolve().parent.parent
+    HOSTS = ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md",
+             "runtimes/opencode/skill/atlas/SKILL.md",
+             "dist/antigravity/skills/atlas/references/04-clarify-conditional-cmp-04.md")
+
+    def test_every_host_records_the_trigger_and_names_the_refusal(self):
+        for rel in self.HOSTS:
+            with self.subTest(rel=rel):
+                text = (self.ROOT / rel).read_text(encoding="utf-8")
+                section = text[text.index("**Deterministic trigger.**"):]
+                call = section.index('grounding.record_clarify_trigger(".atlas", ')
+                self.assertLess(call, section.index("**Trigger and durable interview.**"))
+                # the print-only block is gone: nothing recomputes the signals by hand
+                self.assertNotIn('print(json.dumps({"schema_errors": errs', text)
+                self.assertNotIn('packet.setdefault("invocation_form", "interactive")', text)
+                self.assertIn(".atlas/<run_id>/clarify_trigger.json", section)
+                self.assertIn("refuses TRIAGED", section)

@@ -59,6 +59,15 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
 
+#: The conditional stage a run records when it asked (interactive) or stopped (headless).
+CLARIFY_STAGE = "CLARIFY"
+#: Where the CLARIFY trigger block records its mechanical signals (#63), under the run
+#: directory. Written by ``grounding.record_clarify_trigger``; read at the freeze.
+CLARIFY_TRIGGER_ARTIFACT = "clarify_trigger.json"
+#: The two signal lists that record carries, in report order. A non-empty one is a
+#: mechanical ambiguity signal: the run may not freeze without a CLARIFY record.
+CLARIFY_TRIGGER_SIGNALS: tuple[str, ...] = ("schema_errors", "empty_or_missing")
+
 #: The stage the Step 4+5 block records itself; a same-pass repeat appends no line (B10).
 VERIFIED_STAGE = "VERIFIED"
 
@@ -316,6 +325,43 @@ class RunLedger:
         except (OSError, ValueError):
             return False
         return isinstance(stamp, dict) and stamp.get("decision") == "proceed"
+
+    @classmethod
+    def _has_clarify_record(cls, base: str, run_id: str, st: dict) -> bool:
+        """True when the run recorded CLARIFY: in state, or in the log state may lag.
+
+        ``transition`` appends the log line before it writes state, so a kill in between
+        leaves the record in ``log.jsonl`` only; the log is authoritative.
+        """
+        if ((st.get("stages") or {}).get(CLARIFY_STAGE) or {}).get("status") == "done":
+            return True
+        return any(rec.get("stage") == CLARIFY_STAGE
+                   for rec in cls._iter_log_records(base, run_id))
+
+    @classmethod
+    def _recorded_clarify_signals(cls, base: str, run_id: str) -> list[str] | None:
+        """The mechanical signals the run's CLARIFY trigger recorded (#63), as text.
+
+        ``None``: the run recorded no trigger, so nothing is claimed about it (a caller
+        that is not the SKILL's trigger block: a legacy run, a bench, a test). ``[]``: the
+        trigger ran and found none. Otherwise one ``name=[...]`` entry per non-empty
+        signal list. A record that exists but cannot be read as two lists is itself
+        reported as one entry -- fail closed: "the trigger ran and its result is unknown"
+        never reads as "it found nothing".
+        """
+        path = cls._run_dir(base, run_id) / CLARIFY_TRIGGER_ARTIFACT
+        if not os.path.lexists(path):
+            return None
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            record = None
+        if not isinstance(record, dict) or not all(
+                isinstance(record.get(name), list) for name in CLARIFY_TRIGGER_SIGNALS):
+            return ["the trigger record (%s) is unreadable or malformed; run the CLARIFY "
+                    "trigger block again to replace it" % CLARIFY_TRIGGER_ARTIFACT]
+        return ["%s=%s" % (name, json.dumps(record[name], sort_keys=True, default=str))
+                for name in CLARIFY_TRIGGER_SIGNALS if record[name]]
 
     @classmethod
     def new_run_id(cls) -> str:
@@ -909,6 +955,23 @@ class RunLedger:
             # A4 (#32): a headless run must have passed the headless gate.
             raise ValueError("cannot freeze a headless run that never ran the headless gate "
                              "(scripts.headless_gate check)")
+        if stage == PACKET_FREEZE_STAGE and not cls.packet_is_frozen(st) and \
+                not cls._has_clarify_record(base, run_id, st):
+            # #63: the mechanical half of the CLARIFY trigger is not the model's call. A
+            # run whose own trigger block recorded a schema error or an empty load-bearing
+            # field skipped CLARIFY if it reaches the freeze without a CLARIFY record. The
+            # record is judged as it was written, BEFORE this call's ``updates``: a field
+            # filled in the freeze call itself is the skipped question, answered by a guess.
+            # Opt-in by the record: no record, no claim (``_recorded_clarify_signals``).
+            signals = cls._recorded_clarify_signals(base, run_id)
+            if signals:
+                raise ValueError(
+                    "cannot freeze the packet: the CLARIFY trigger recorded mechanical "
+                    "ambiguity signals (%s) and this run has no CLARIFY record. A mechanical "
+                    "signal is never a clear task -- run CLARIFY before %s (interactive: the "
+                    "grilling interview, persisted with advance(..., 'CLARIFY'); headless: "
+                    "list each signal as an open question and run scripts.headless_gate check)"
+                    % ("; ".join(signals), PACKET_FREEZE_STAGE))
         if stage == PACKET_FREEZE_STAGE:
             resolution = (updates or {}).get(
                 "clarify_resolution", previous_resolution

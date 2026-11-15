@@ -32,6 +32,20 @@ were SELECTED: ``domain-modeling`` when it returned glossary terms, ``research``
 returned findings or an ``evidence_missing`` entry naming the selected question. A claim is
 never proof: ``observed`` is still the grounding verifier's own reading, and the digest's
 research findings are replaced by what the verifier allows (nothing, without web fetch).
+
+CLARIFY trigger (#63). Whether a run enters CLARIFY has two halves. The semantic half
+(is the request ambiguous?) is the orchestrator's judgment and stays so. The mechanical
+half is not: :func:`clarify_trigger` is a pure rule over the run's state -- task-packet
+schema errors, and the three load-bearing fields tested for emptiness -- and
+:func:`record_clarify_trigger` persists its result as the run artifact
+``.atlas/<run_id>/clarify_trigger.json``. The Run Ledger reads that record at the packet
+freeze (TRIAGED) and refuses a run whose record holds a signal and whose ledger holds no
+CLARIFY record, so "the trigger fired and CLARIFY was skipped" cannot freeze. Three
+properties keep an honest run from tripping it: the check is opt-in by the record (a run
+that never ran the trigger block is not judged); a recorded empty field always stops the
+headless gate (the same emptiness rule, pinned by test), and a stop records CLARIFY; and
+the refusal is a refusal to advance, not a verdict -- the run stays where it was, with
+nothing written, and continues once CLARIFY is recorded.
 """
 from __future__ import annotations
 
@@ -41,7 +55,8 @@ import pathlib
 import re
 from typing import Any
 
-from scripts import activation_contract, ctxstore, dispatchlog, headless_gate
+from scripts import activation_contract, ctxstore, dispatchlog, headless_gate, validate
+from scripts.run_ledger import CLARIFY_TRIGGER_ARTIFACT, CLARIFY_TRIGGER_SIGNALS
 
 _TERM_HEADER_RE = re.compile(r"^\*\*(.+?)\*\*:\s*(.*)$")
 _EXTERNAL_FACT_LABEL_RE = re.compile(r"external[- ]fact[ \t]+question[ \t]*:", re.IGNORECASE)
@@ -394,6 +409,61 @@ def _record_scout_claims(
             "details": {"research_findings": len(found) if isinstance(found, list) else 0,
                         "evidence_missing": bool(names_q)},
         })
+
+
+# --------------------------------------------------------------------------- Seam 3a: CLARIFY Mechanical Trigger
+#: The packet fields an empty value of which is a mechanical ambiguity signal, in report order.
+LOAD_BEARING_FIELDS: tuple[str, ...] = ("verify_cmd", "success_criteria", "scope_paths")
+#: The packet fields the run's state carries (``debug_tokens``/``test_glob`` are not persisted).
+_STATE_PACKET_FIELDS: tuple[str, ...] = (
+    "intent", "success_criteria", "scope_paths", "verify_cmd", "baseline_sha")
+#: INIT's documented default when no headless signal was present.
+_DEFAULT_INVOCATION_FORM = "interactive"
+
+
+def _is_empty(field: str, value) -> bool:
+    """Emptiness exactly as ``headless_gate.evaluate`` tests it (pinned by test)."""
+    if field == "verify_cmd":
+        return not str(value or "").strip()
+    return not value
+
+
+def clarify_trigger(state, invocation_form: str | None = None) -> dict[str, list[str]]:
+    """The CLARIFY trigger's mechanical signals for a run state (pure; never mutates it).
+
+    ``schema_errors``: ``validate.validate`` of the packet the state carries against the
+    ``task-packet`` schema. ``debug_tokens`` and ``test_glob`` are not persisted in state
+    and take their empty defaults; ``invocation_form`` is the value ``start_run`` recorded
+    at INIT (``invocation_form`` overrides it), or INIT's default when the state has none.
+    ``empty_or_missing``: the :data:`LOAD_BEARING_FIELDS` that are empty, in that order.
+    A state that is not an object reports every field missing.
+    """
+    st = state if isinstance(state, dict) else {}
+    packet: dict[str, Any] = {k: st[k] for k in _STATE_PACKET_FIELDS if k in st}
+    packet["debug_tokens"] = []
+    packet["test_glob"] = ""
+    packet["invocation_form"] = (invocation_form if invocation_form is not None
+                                 else st.get("invocation_form", _DEFAULT_INVOCATION_FORM))
+    result = {
+        "schema_errors": validate.validate(packet, "task-packet"),
+        "empty_or_missing": [f for f in LOAD_BEARING_FIELDS if _is_empty(f, st.get(f))],
+    }
+    return {name: result[name] for name in CLARIFY_TRIGGER_SIGNALS}
+
+
+def record_clarify_trigger(base: str, run_id: str,
+                           invocation_form: str | None = None) -> dict[str, list[str]]:
+    """Compute :func:`clarify_trigger` for a run and record it; returns what was recorded.
+
+    Writes ``.atlas/<run_id>/clarify_trigger.json`` atomically (sorted keys, no
+    timestamp: the same state always yields the same bytes) and replaces an earlier
+    record, so the record is always the LAST trigger evaluation. Raises (``OSError``,
+    ``ValueError``) and writes nothing when the run's state cannot be read.
+    """
+    result = clarify_trigger(ctxstore.get_state(base, run_id), invocation_form)
+    ctxstore.write_artifact_atomic(base, run_id, CLARIFY_TRIGGER_ARTIFACT,
+                                   json.dumps(result, sort_keys=True, indent=2) + "\n")
+    return result
 
 
 # --------------------------------------------------------------------------- Seam 3: CLARIFY Grilling Protocol

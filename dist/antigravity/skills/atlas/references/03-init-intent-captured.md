@@ -66,10 +66,12 @@
   an `AskUserQuestion`); default to `"interactive"` when no such signal is present. This is the
   **structural** replacement for the old anti-pattern of re-inferring headless-vs-interactive
   contextually at every later stage: CLARIFY/PRE-CODE/OUTPUT below should read this **already-frozen**
-  field rather than re-deciding it independently each time. `validate.py`'s `"task-packet"` schema
-  now requires this field and rejects any value other than the two above — an empty or invalid
-  `invocation_form` fails the same `validate.validate(packet, "task-packet")` check every other
-  packet field already fails under (see CLARIFY? below).
+  field rather than re-deciding it independently each time. The `"task-packet"` schema
+  (`scripts/validate.py`) requires this field and rejects any value other than the two above.
+  `start_run` records it in the run's state only when it is one of the two, and the CLARIFY
+  trigger validates the recorded value — it reads the state, so you never type the value a
+  second time (see CLARIFY? below). A packet that carried no valid value is read as
+  `"interactive"`, the default above.
 - **Record `baseline_sha`** = current git HEAD of the target (`""` if not a repo), and **protect
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
