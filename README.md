@@ -8,7 +8,7 @@
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)** — what it does and why, without the source.
 
-**Current release: v5.0.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.1), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup (a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
+**Current release: v5.1.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.1.0), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup (a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
 
 atlas-orchestrator turns a rough coding request into human-gated, *verified* implemented code. It publishes exactly three skills on every host (`atlas`, `atlas-weave`, `atlas-resume`) and applies a small, pinned set of engineering skills inside its own runs, by stage and role. It is five composable capabilities:
 
@@ -147,7 +147,7 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v5.0.1 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+git clone --branch v5.1.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
 # https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0
 ```
 
@@ -343,12 +343,9 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 
 ## Known issues
 
-Open in v5.0.0. B10 found them; each is also present in v4.10.0, and none fails a B10 or B11 acceptance criterion ([CHANGELOG](CHANGELOG.md)).
+Open in v5.1.0 ([CHANGELOG](CHANGELOG.md)).
 
-- **[#56](https://github.com/null0xxx/atlas-orchestrator/issues/56) — OpenCode's read-only roles are not as narrow as their role files say.** They deny shell, edit, write, subagent, web and question explicitly, but OpenCode's default `"*": allow` still applies to any permission they do not name.
-- **[#57](https://github.com/null0xxx/atlas-orchestrator/issues/57) — in an isolated run, the critics read the main tree, not the run's worktree.** The deterministic floor still runs on the right tree.
-- **[#59](https://github.com/null0xxx/atlas-orchestrator/issues/59) — `/tmp` scratch paths are keyed by the session, not the run.** Parallel `atlas-weave` nodes can read each other's critic output. Single `atlas` runs are unaffected.
-- Also open, none blocking: #58, #60, #61, #62, #63 and #64.
+- **[#73](https://github.com/null0xxx/atlas-orchestrator/issues/73) — one cell of the v5.0.0 acceptance matrix is unproven.** The Claude Code `unavailable capability` run restricted a plugin copy the session did not load; it awaits a re-run.
 
 ---
 

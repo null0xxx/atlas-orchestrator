@@ -4,13 +4,40 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [5.1.0] — 2026-11-15
 
-Fixes for the issues that were open at v5.0.1 (#56, #57, #58, #61, #62, #63, #65, #67 c, #71).
-Each was written in its own worktree and reviewed by the correctness, code-quality and security
-critics before merging. Nothing here was re-run on a live host: the OpenCode and Antigravity
-changes rest on a reading of the host binary, the official docs and one measurement, as stated
-per item.
+Fixes for the issues that were open at v5.0.1 (#56–#63, #65, #67 c, #71).
+A minor version, not a patch: the task packet gains two optional fields, and the OpenCode bundle
+now targets OpenCode 2.2.5 or later. The Antigravity release evidence is taken on this version's
+own commit; the four-host acceptance matrix was not re-run.
+
+Each fix was written in its own worktree and reviewed by the correctness, code-quality and
+security critics before merging. The OpenCode changes were not re-run on a live host: they rest
+on a reading of the OpenCode 2.2.5 binary.
+
+### Known issues — open for the next release
+- **S6 (plugin integrity):** the step driver added for #60 is a file under the plugin root, like
+  the gate modules it imports. No pre-execution copy or digest of the toolchain exists yet.
+- **#73:** the Claude Code `unavailable capability` cell of the v5.0.0 acceptance matrix is
+  unproven under the corrected kit judge and awaits a re-run.
+
+### Fixed — scratch files are keyed by the run, not the session (#59)
+Every scratch file a SKILL writes and reads back was named after the session handle, so two runs
+of one session, and parallel `atlas-weave` nodes, shared them: one node could read another's coder
+report or critic output. `scripts/scratch.py` now gives the path for a run key and a name. The
+name carries the root run id, or the root run id and node id for a weave node. The files live in a
+per-user directory under the temp directory, created 0700 and checked through an `O_NOFOLLOW`
+descriptor, outside `.atlas/` and the review root. A key with no started run is refused.
+
+### Changed — the SKILL's executable steps run from one tested driver (#60)
+The atlas and atlas-resume SKILLs carried their executable steps as heredoc blocks that the root
+orchestrator had to copy into a shell call, and it sometimes retyped them. They are now
+`scripts/atlasrun.py` subcommands (18 steps), so the SKILL names one short command per step. Each
+body is the heredoc moved, with the same output, exit codes and checkpoint carriers; untrusted
+text still arrives only as a path in `argv`. On Claude Code and OpenCode the INIT guard is started
+by path, so it still fails closed before any target code is imported. `coder-report` now takes the
+run key as an argument: read from the environment, a weave node's report was filed under the root
+run. One heredoc remains, OpenCode's plugin-root reader, because it decides which root is trusted.
 
 ### Fixed — OpenCode's read-only roles deny by default (#56)
 OpenCode puts its own default rules in front of every agent, and the first allows every action; a
