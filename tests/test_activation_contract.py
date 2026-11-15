@@ -874,24 +874,15 @@ def _skill_text(root: pathlib.Path, rel: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _heredocs(text: str) -> list[str]:
-    """Every ``<<'PY'`` body, dedented (the extractor `tests/test_model_text_sinks.py` uses)."""
-    import textwrap
-    bodies, cur = [], None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+def _skill_steps(text: str) -> list[str]:
+    """The ``scripts.atlasrun`` steps a SKILL text runs, in order (#60: each recording block
+    is a step of the one driver; the SKILL carries its one-line command)."""
+    from tests.test_atlasrun import step_commands
+    return [step for step, _line in step_commands(text)]
 
 
 class TestSkillBlocksRecordTheContract(unittest.TestCase):
-    """#28 gaps 1-3 at the CALL SITE: the shipped SKILL blocks themselves, executed, record
+    """#28 gaps 1-3 at the CALL SITE: the steps the shipped SKILLs run, executed, record
     the four layers bound to the dispatch ids they are given (and refuse a missing one)."""
 
     _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -903,12 +894,15 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from scripts import atlasrun
+        from tests.test_atlasrun import step_source
         cls.blocks = {}
         for host, rel in _SKILLS.items():
-            bodies = _heredocs(_skill_text(cls._ROOT, rel))
+            named = _skill_steps(_skill_text(cls._ROOT, rel))
             for key, needle in cls._NEEDLES.items():
-                found = [b for b in bodies if needle in b]
-                assert len(found) == 1, (host, key, len(found))
+                found = [name for name in atlasrun.STEPS if needle in step_source(name)]
+                assert len(found) == 1, (key, found)
+                assert named.count(found[0]) == 1, (host, key, named)
                 cls.blocks[(host, key)] = found[0]
 
     @classmethod
@@ -963,15 +957,12 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
     def tearDown(self):
         self.td.cleanup()
 
-    def _exec(self, key: str, *argv: str, replace: tuple[str, str] | None = None):
+    def _exec(self, key: str, *argv: str):
         import subprocess
         import sys
-        body = self.blocks[("claude", key)].replace("$ATLAS_SESSION_ID", self._SESSION)
-        if replace:
-            self.assertIn(replace[0], body)
-            body = body.replace(*replace)
         env = dict(os.environ, PYTHONPATH=str(self._ROOT), PYTHONSAFEPATH="1")
-        return subprocess.run([sys.executable, "-c", body, *argv], cwd=str(self.target),
+        return subprocess.run([sys.executable, "-m", "scripts.atlasrun", self.blocks[("claude", key)],
+                               self._SESSION, *argv], cwd=str(self.target),
                               capture_output=True, text=True, timeout=60, env=env)
 
     def _ledger(self) -> dict:
@@ -1095,10 +1086,11 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
         # CODED (pass 0) and one REFINE re-dispatch (pass 1)
         self._sh(sh["reproduction"][0], session)
         report = self._scratch("coder.report.txt", "x")
-        pathlib.Path(report).write_text(
-            "```activation-claim\nskill: diagnosing-bugs\napplied: fixed the cause\n```\nSTATUS: COMPLETE\n",
-            encoding="utf-8")
         for p in (0, 1):
+            # the root writes each pass's report afresh: the step consumes the file it reads
+            pathlib.Path(report).write_text(
+                "```activation-claim\nskill: diagnosing-bugs\napplied: fixed the cause\n```\nSTATUS: COMPLETE\n",
+                encoding="utf-8")
             if p:
                 ctxstore.advance(self.base, self.run, "REFINE")
             proc = self._exec("coder", "-")
@@ -1108,7 +1100,8 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
             ctxstore.advance(self.base, self.run, "CODED", agent="elite-coder")
             import subprocess, sys
             env = dict(os.environ, PYTHONPATH=str(self._ROOT), PYTHONSAFEPATH="1", ATLAS_SESSION_ID=session)
-            proc = subprocess.run([sys.executable, "-c", self.blocks[("claude", "claims")], report],
+            proc = subprocess.run([sys.executable, "-m", "scripts.atlasrun",
+                                   self.blocks[("claude", "claims")], session, report],
                                   cwd=str(self.target), capture_output=True, text=True, env=env, timeout=60)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             redgreen.execute_differential_pipeline({}, session_id=self.run, repo_root=self.target,

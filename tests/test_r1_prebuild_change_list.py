@@ -121,10 +121,19 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
     Every earlier pin in this repo that keyed on a token was satisfied at some point by the
     surrounding explanation. These locate non-comment code and compare positions.
+
+    #60: the two blocks are the ``det-lenses`` (Step 2) and ``gate`` (Step 4+5) steps of
+    ``scripts/atlasrun.py``; the SKILL runs them by name, in that order. The lines read
+    here are the driver's -- the same statements the heredocs held.
     """
 
     def setUp(self):
-        self.lines = _SKILL.read_text(encoding="utf-8").splitlines()
+        from tests.test_atlasrun import step_commands
+        self.lines = (_SKILL.parents[2] / "scripts" / "atlasrun.py").read_text(
+            encoding="utf-8").splitlines()
+        steps = [s for s, _line in step_commands(_SKILL.read_text(encoding="utf-8"))]
+        self.assertLess(steps.index("det-lenses"), steps.index("gate"),
+                        "the SKILL must take the list (Step 2) before it folds it (Step 4+5)")
 
     def _code_line(self, needle: str) -> int:
         hits = [n for n, l in enumerate(self.lines, 1)
@@ -132,10 +141,10 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         self.assertTrue(hits, "no executable line contains %r" % needle)
         return hits[0]
 
-    def _heredoc_of(self, line_no: int) -> tuple[int, int]:
-        opens = [n for n, l in enumerate(self.lines, 1) if l.rstrip().endswith("<<'PY'")]
-        closes = [n for n, l in enumerate(self.lines, 1) if l.strip() == "PY"]
-        return max(x for x in opens if x < line_no), min(x for x in closes if x > line_no)
+    def _heredoc_of(self, line_no: int) -> str:
+        """The step (one process) the driver line belongs to: its enclosing ``def step_``."""
+        defs = [(n, l) for n, l in enumerate(self.lines, 1) if l.startswith("def ")]
+        return max((n, l) for n, l in defs if n < line_no)[1]
 
     def test_the_list_is_taken_before_runcheck_runs(self):
         capture_at = self._code_line("difftool.change_paths(_baseline, review_root)")
@@ -150,11 +159,13 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         self.assertEqual(
             self._heredoc_of(self._code_line("difftool.change_paths(_baseline, review_root)")),
             self._heredoc_of(self._code_line("doesitrun.run_lens5(")),
-            "the pre-build capture and the build must share one heredoc process")
+            "the pre-build capture and the build must share one step, i.e. one process")
+        self.assertIn("def step_det_lenses(",
+                      self._heredoc_of(self._code_line("doesitrun.run_lens5(")))
 
     def test_the_fold_reads_the_artifact_rather_than_re_deriving(self):
         consume_at = self._code_line("floorsynth.out_of_scope_defects(full_paths")
-        read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
+        read_at = self._code_line('read_artifact(_BASE, run, "full_paths.json")')
         self.assertLess(read_at, consume_at,
                         "Step 4+5 must READ the pre-build list before folding it")
 
@@ -167,7 +178,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
         Killed by: replacing the fallback expression with ``[]``, or dropping the ``except``.
         """
-        read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
+        read_at = self._code_line('read_artifact(_BASE, run, "full_paths.json")')
         window = "\n".join(self.lines[read_at - 1:read_at + 12])
         self.assertIn("except", window, "the read must be guarded")
         self.assertIn("difftool.change_paths(", window,
@@ -176,7 +187,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
                          "falling back to an empty list disables the control silently")
 
     def test_the_pre_build_list_is_persisted_under_the_run_ledger(self):
-        write_at = self._code_line('write_artifact_confined(".atlas", run, "full_paths.json"')
+        write_at = self._code_line('write_artifact_confined(_BASE, run, "full_paths.json"')
         capture_at = self._code_line("difftool.change_paths(_baseline, review_root)")
         self.assertLess(capture_at, write_at, "capture, then persist")
 
@@ -191,10 +202,10 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         Killed by: changing the call back to ``ctxstore.write_artifact(``.
         """
         self.assertNotIn(
-            'ctxstore.write_artifact(".atlas", run, "full_paths.json"',
+            'ctxstore.write_artifact(_BASE, run, "full_paths.json"',
             "\n".join(self.lines),
             "the unconfined hand follows symlinks — see ctxstore.write_artifact_confined")
-        self._code_line('write_artifact_confined(".atlas", run, "full_paths.json"')
+        self._code_line('write_artifact_confined(_BASE, run, "full_paths.json"')
 
     def test_a_confinement_failure_degrades_and_never_aborts_the_run(self):
         """A new abort path in Step 2 would be a new way to manufacture a failure.
@@ -205,7 +216,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
         Killed by: removing the try/except around the confined write.
         """
-        write_at = self._code_line('write_artifact_confined(".atlas", run, "full_paths.json"')
+        write_at = self._code_line('write_artifact_confined(_BASE, run, "full_paths.json"')
         window = "\n".join(self.lines[write_at - 3:write_at + 4])
         self.assertIn("try:", window, "the confined write must be guarded")
         self.assertIn("except", window, "a confinement failure must not abort Step 2")
@@ -223,7 +234,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
         Killed by: dropping the baseline comparison, or accepting a non-dict artifact.
         """
-        read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
+        read_at = self._code_line('read_artifact(_BASE, run, "full_paths.json")')
         consume_at = self._code_line("floorsynth.out_of_scope_defects(full_paths")
         window = "\n".join(self.lines[read_at - 1:consume_at])
         self.assertIn("_pre_build_paths = difftool.pre_build_paths(_art, baseline)", window,

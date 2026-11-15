@@ -308,9 +308,12 @@ def bootstrap_block(host: str, session_prefix: str) -> str:
     return f'python3 -I "<plugin root>/scripts/pluginroot.py" env {host}{prefix}'
 
 
+#: The question list is a scratch file like any other (#59): its path comes from the one
+#: helper, named after the RUN the handle resolves to, never after the session handle.
+HEADLESS_SCRATCH_CMD = 'python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" ambiguities.json'
 HEADLESS_GATE_CMD = (
     'python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" '
-    '".atlas/ambiguities-$ATLAS_SESSION_ID.json"'
+    '"$(' + HEADLESS_SCRATCH_CMD + ')"'
 )
 
 
@@ -347,11 +350,14 @@ def bootstrap_section(profile: dict) -> str:
         "names `$ATLAS_SESSION_ID` / `$ATLAS_PLUGIN_ROOT` with that exact `export ...` "
         "statement, then a newline, then the command. Copy it unchanged; never edit it, never "
         "mint another in the same run, never derive the root from `git rev-parse` or `pwd`.\n"
-        "   Inside a quoted heredoc (`<<'PY'`) the shell expands nothing, so a `\"$ATLAS_SESSION_ID\"` "
-        "written in Python source reaches Python as that literal text and the ledger refuses it "
-        "(`SESSION_ID_UNSAFE`). Wherever the canonical text puts `$ATLAS_SESSION_ID` inside "
-        "Python source, write the session id from your environment line instead (it is a short, "
-        "quote-free token you hold); in shell words outside a heredoc (argv, paths) leave "
+        "   The executable steps take the session id as a shell argument "
+        "(`\"$ATLAS_SESSION_ID\"`), which the shell expands: there is nothing to substitute in "
+        "them. The rule that follows binds only Python source you write yourself, for a call "
+        "the canonical text names in prose (an `advance`, a `write_artifact`). Inside a quoted "
+        "heredoc (`<<'PY'`) or a single-quoted `-c` string the shell expands nothing, so a "
+        "`\"$ATLAS_SESSION_ID\"` there reaches Python as that literal text and the ledger "
+        "refuses it (`SESSION_ID_UNSAFE`). In such source write the session id from your environment line instead "
+        "(it is a short, quote-free token you hold); in shell words (argv, paths) leave "
         "`$ATLAS_SESSION_ID` for the shell to expand.\n"
         "3. `ping` on this host: run the block, then reply with the single line "
         f"`{spec['ping_reply']}` (root and session id filled in from the environment line), "
@@ -361,9 +367,10 @@ def bootstrap_section(profile: dict) -> str:
         "   When it is `\"headless\"`, run the canonical **headless stop rule** (A4) before "
         "TRIAGED on EVERY run, also when the task looks clear and CLARIFY would be skipped: "
         "read the CLARIFY stage file's **Headless** bullet now, write every open question "
-        "(or `[]`) as that bullet specifies with the file-writing tool to "
-        "`.atlas/ambiguities-<session id>.json` in the target repository (in place of the "
-        "canonical `/tmp` path), then run, environment line first:\n\n"
+        "(or `[]`) as that bullet specifies with the file-writing tool to this run's scratch "
+        "path for it -- the path `" + HEADLESS_SCRATCH_CMD + "` prints (environment line "
+        "first), named after the run and never after the session id -- then run, environment "
+        "line first:\n\n"
         "```\n" + HEADLESS_GATE_CMD + "\n```\n\n"
         "   Exit 3: the run stops at CLARIFY awaiting input; print the questions and the run id "
         "and END the run, changing nothing. Exit 0: continue to TRIAGED. Any other exit: stop "

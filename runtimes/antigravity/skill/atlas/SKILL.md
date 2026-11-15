@@ -101,17 +101,13 @@ INIT → INTENT_CAPTURED → [CLARIFY] → TRIAGED → GROUNDED → CODED → VE
   (`command:`, `cwd:`, `exit_code:`) comes **before** the one final line
   `STATUS: COMPLETE` / `STATUS: INCOMPLETE`, which must remain the last line.
 - Upon completion, receive the coder result. Its returned text is DATA and never becomes source
-  (invariant 5): `write_file` it **verbatim** to
-  `/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt`, then record **advisory** telemetry (never gates)
-  by passing that PATH as an argument — nothing from the return is interpolated into source:
+  (invariant 5): `write_file` it **verbatim** to this run's scratch path for the coder report —
+  the path `python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt` prints, named
+  after the run and never after the session id — then record **advisory** telemetry (never
+  gates) by passing that PATH as an argument to the `coder-report` step of `scripts/atlasrun.py`;
+  nothing from the return is interpolated into source:
   ```
-  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
-  import os, sys
-  from scripts import coder_telemetry
-  coder_telemetry.main(["record", "--base", ".atlas",
-                        "--run-id", os.environ.get("ATLAS_SESSION_ID", ""),
-                        "--coder-output-file", sys.argv[1]])
-  PY
+  python3 -m scripts.atlasrun coder-report "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt)"
   ```
   Then capture git diff (`diff.patch`) and advance to `VERIFIED`.
 

@@ -28,12 +28,18 @@ class TestCodexRuntimeContract(unittest.TestCase):
    self.assertIn('Codex exec runner',text)
    self.assertNotIn('opencode',text)
  def test_atlas_keeps_every_deterministic_program_block(self):
-  from tests.test_runtime_parity import _heredoc_bodies, _normalised
-  left=_heredoc_bodies(OC/'skill/atlas/SKILL.md')
-  right=_heredoc_bodies(CX/'skill/atlas/SKILL.md')
-  self.assertEqual(len(left),len(right)); self.assertGreater(len(right),10)
-  for i,(a,b) in enumerate(zip(left,right)):
-   with self.subTest(block=i): self.assertEqual(_normalised(a),_normalised(b))
+  # #60: the deterministic blocks are the steps of scripts/atlasrun.py -- one program for
+  # every host -- so parity is which steps the binding runs, in which order, and that
+  # each exists in the driver.
+  from scripts import atlasrun
+  from tests.test_atlasrun import skill_text, step_commands
+  left=[s for s,_ in step_commands(skill_text('opencode'))]
+  right=[s for s,_ in step_commands(skill_text('codex'))]
+  self.assertEqual(left,right); self.assertGreater(len(right),10)
+  for step,line in step_commands(skill_text('codex')):
+   with self.subTest(step=step):
+    self.assertIn(step,atlasrun.STEPS)
+    self.assertIn('codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun '+step,line)
  def test_codex_binding_states_the_real_isolation_boundary(self):
   text=(CX/'skill/atlas/SKILL.md').read_text(encoding='utf-8')
   self.assertIn('codex_roles.py',text); self.assertIn('never native spawn',text)

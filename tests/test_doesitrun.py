@@ -14,7 +14,6 @@ import pathlib
 import re
 import sys
 import tempfile
-import textwrap
 import unittest
 import unittest.mock
 
@@ -206,21 +205,16 @@ class TestLimitsComeFromTheRunState(_Run):
 
 
 def _heredoc_bodies(text):
-    bodies, cur = [], None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+    """The body of every ``scripts.atlasrun`` step a SKILL text runs, in order (#60: the
+    SKILL's heredocs are the steps of the one driver; the SKILL carries the command)."""
+    from tests.test_atlasrun import skill_step_bodies
+    return skill_step_bodies(text)
 
 
 class TestEveryStep2aCallsTheOneHelper(unittest.TestCase):
-    """Pin the call site: the shipped Step 2a block cannot keep runcheck and drop redgreen."""
+    """Pin the call site: the shipped Step 2a step cannot keep runcheck and drop redgreen.
+    Checked for every host: each must RUN the step (the unpacking fails if a host names
+    none, or two), and the step is the one program all of them run."""
 
     HOSTS = ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md",
              "runtimes/opencode/skill/atlas/SKILL.md")

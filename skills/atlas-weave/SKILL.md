@@ -174,8 +174,10 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
   as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
   CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
-  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
-  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "/tmp/atlas-${SESSION}-ambiguities.json"`.
+  none) to the root run's scratch path for the question list — the one rule of the `atlas`
+  skill's **Scratch paths**: the path is named after the run this `start_run` just minted, never
+  after the session handle, and the `$(...)` below prints it — and runs
+  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "$(python3 -m scripts.scratch .atlas "${SESSION}" ambiguities.json)"`.
   Exit 3: print the questions and the root run id and END here — no planner, no child run, no
   worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
   continue. Any other exit: stop and report the line.
@@ -261,14 +263,13 @@ Loop until `scheduler.is_terminated(dag)` is true:
    **A headless node run passes the headless gate under its own key** before its TRIAGED — the
    root's gate covers only the root, and the ledger refuses to freeze a node that never ran it. The
    node's INIT has already started its run (`ctxstore.start_run` under `${SESSION}/tasks/<node_id>`),
-   so its open questions live in that run's own directory, never in a shared temp path: no coder
-   exists yet and a node's coder is confined to its worktree, so the directory is root-owned state.
-   Resolve it with
-   `python3 -m scripts.ctxstore run-dir .atlas "${SESSION}/tasks/<node_id>"`,
-   write the node's open questions (same JSON list as the root's, `[]` when there is none) to the
-   file ambiguities.json in that directory (`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`), and
-   pass that path (`<node-run-dir>/ambiguities.json`) to
-   `python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" "<node-run-dir>/ambiguities.json"`.
+   so its open questions go to that node run's own scratch path — the one rule of the `atlas`
+   skill's **Scratch paths**, with the node key in place of the handle: a file named after the
+   node run, shared with neither the root nor a sibling node, in this user's private scratch
+   directory, outside `.atlas/` and outside every worktree. Write the node's open questions (same
+   JSON list as the root's, `[]` when there is none) to the path the `$(...)` below prints, and
+   run
+   `python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" "$(python3 -m scripts.scratch .atlas "${SESSION}/tasks/<node_id>" ambiguities.json)"`.
    Exit 3: that node stops awaiting input — dispatch none of its subagents and print its questions
    with its run id. The weave does not end here: the node's step-5 receipt carries `status`
    `"awaiting_input"`, never `"ok"`, so `apply_receipt` marks its job FAILED (terminal, no retry); a

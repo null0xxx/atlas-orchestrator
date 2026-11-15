@@ -207,8 +207,17 @@ a returned running session is not failure. The run's runcheck deadline (1500 sec
 or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
-save the packet verbatim to a scratch file outside review_root using native
-`apply_patch` (prefix each added line with +), then execute
+take the packet's path from the scratch helper (the `atlas` skill's **Scratch paths**) --
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <role>.packet.json`,
+with each `-` of the role's name written `_` in that file name (`elite_coder.packet.json`,
+`correctness_critic.packet.json`) -- so the file is named after THIS run and its role, in this
+user's private scratch directory, outside `.atlas/` and outside review_root, never under a name
+you compose. For a role of a node's inner run write the node key
+`"<run-id>/tasks/<node_id>"` in place of `"<run-id>"`, both times, so parallel nodes never
+share a packet file. Save the packet verbatim to the path it printed (`<packet-path>`) using native
+`apply_patch` (prefix each added line with +), replacing an earlier packet of that role; a
+helper refusal (exit 2, nothing on stdout) is a stop, never a reason to pick a path yourself.
+Then execute
 `python3 -I "<plugin-root>/scripts/codex_roles.py" <role> --review-root "<review-root>" --packet "<packet-path>" --role-config "<plugin-root>/runtimes/codex/economy.json"`.
 Capture stdout, which contains ONLY the final role message; a nonzero exit is a failed role.
 A role call that prints `ATLAS-PRECONDITION-FAILED` (exit 2: the role child could not
@@ -357,11 +366,13 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   human can answer — the same signal as atlas's INIT `invocation_form`) writes its open questions
   as a JSON list `[{"id", "category", "question", "recommendation"}]` (categories as in atlas's
   CLARIFY: scope, acceptance, permission, naming, style, implementation, test-placement; `[]` if
-  none) to `/tmp/atlas-${SESSION}-ambiguities.json` and runs
+  none) to the root run's scratch path for the question list — the one rule of the `atlas`
+  skill's **Scratch paths**: the path is named after the run this `start_run` just minted, never
+  after the session handle, and the `$(...)` below prints it — and runs
 <!-- atlas-host: claude opencode -->
-  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "/tmp/atlas-${SESSION}-ambiguities.json"`.
+  `python3 -m scripts.headless_gate check .atlas "${SESSION}" "$(python3 -m scripts.scratch .atlas "${SESSION}" ambiguities.json)"`.
 <!-- atlas-host: codex -->
-  `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "/tmp/atlas-<run-id>-ambiguities.json"`.
+  `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" ambiguities.json)"`.
 <!-- atlas-host-end -->
   Exit 3: print the questions and the root run id and END here — no planner, no child run, no
   worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
@@ -462,21 +473,16 @@ Loop until `scheduler.is_terminated(dag)` is true:
    **A headless node run passes the headless gate under its own key** before its TRIAGED — the
    root's gate covers only the root, and the ledger refuses to freeze a node that never ran it. The
    node's INIT has already started its run (`ctxstore.start_run` under `${SESSION}/tasks/<node_id>`),
-   so its open questions live in that run's own directory, never in a shared temp path: no coder
-   exists yet and a node's coder is confined to its worktree, so the directory is root-owned state.
-   Resolve it with
+   so its open questions go to that node run's own scratch path — the one rule of the `atlas`
+   skill's **Scratch paths**, with the node key in place of the handle: a file named after the
+   node run, shared with neither the root nor a sibling node, in this user's private scratch
+   directory, outside `.atlas/` and outside every worktree. Write the node's open questions (same
+   JSON list as the root's, `[]` when there is none) to the path the `$(...)` below prints, and
+   run
 <!-- atlas-host: claude opencode -->
-   `python3 -m scripts.ctxstore run-dir .atlas "${SESSION}/tasks/<node_id>"`,
+   `python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" "$(python3 -m scripts.scratch .atlas "${SESSION}/tasks/<node_id>" ambiguities.json)"`.
 <!-- atlas-host: codex -->
-   `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.ctxstore run-dir .atlas "<run-id>/tasks/<node_id>"`,
-<!-- atlas-host-end -->
-   write the node's open questions (same JSON list as the root's, `[]` when there is none) to the
-   file ambiguities.json in that directory (`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`), and
-   pass that path (`<node-run-dir>/ambiguities.json`) to
-<!-- atlas-host: claude opencode -->
-   `python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" "<node-run-dir>/ambiguities.json"`.
-<!-- atlas-host: codex -->
-   `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.headless_gate check .atlas "<run-id>/tasks/<node_id>" "<node-run-dir>/ambiguities.json"`.
+   `python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.headless_gate check .atlas "<run-id>/tasks/<node_id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.scratch .atlas "<run-id>/tasks/<node_id>" ambiguities.json)"`.
 <!-- atlas-host-end -->
    Exit 3: that node stops awaiting input — dispatch none of its subagents and print its questions
    with its run id. The weave does not end here: the node's step-5 receipt carries `status`

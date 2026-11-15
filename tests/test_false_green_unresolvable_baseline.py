@@ -134,7 +134,12 @@ class TestSkillGatesCaptureOnBaselineResolvability(unittest.TestCase):
     """
 
     def setUp(self):
-        self.text = _SKILL.read_text(encoding="utf-8")
+        # #60: the Step-1 block is the `capture-diff` step of scripts/atlasrun.py. The pins
+        # below compare executed statements with the prose route around them, so they read
+        # the SKILL as a run executes it -- each command line followed by its step's body.
+        from tests.test_atlasrun import expanded_skill
+        self.text = expanded_skill(_SKILL.read_text(encoding="utf-8"))
+        self.assertIn("difftool.capture(", self.text)
 
     def _line_of(self, pattern: str) -> int:
         for n, line in enumerate(self.text.splitlines(), start=1):

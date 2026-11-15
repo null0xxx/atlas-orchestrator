@@ -864,8 +864,13 @@ class TestSkillsRecordTheClarifyTrigger(unittest.TestCase):
             with self.subTest(rel=rel):
                 text = (self.ROOT / rel).read_text(encoding="utf-8")
                 section = text[text.index("**Deterministic trigger.**"):]
-                call = section.index('grounding.record_clarify_trigger(".atlas", ')
-                self.assertLess(call, section.index("**Trigger and durable interview.**"))
+                # #60: the block is the `clarify-trigger` step of scripts/atlasrun.py; the
+                # host runs it between the two headings, and the step makes the one call.
+                from tests.test_atlasrun import step_commands, step_source
+                trigger = section[:section.index("**Trigger and durable interview.**")]
+                self.assertEqual([s for s, _line in step_commands(trigger)], ["clarify-trigger"])
+                self.assertIn('grounding.record_clarify_trigger(_BASE, run)',
+                              step_source("clarify-trigger"))
                 # the print-only block is gone: nothing recomputes the signals by hand
                 self.assertNotIn('print(json.dumps({"schema_errors": errs', text)
                 self.assertNotIn('packet.setdefault("invocation_form", "interactive")', text)

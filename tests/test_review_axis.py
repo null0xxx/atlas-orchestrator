@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 from scripts import (activation_contract, ctxstore, dispatchlog, floorsynth, quality, review_axis,
@@ -1047,8 +1046,15 @@ class TestSkillsRecordTheRedispatch(unittest.TestCase):
             with self.subTest(host=rel):
                 self.assertIn("--assign --retry", text)
                 self.assertIn("critic-<axis>-pass-<n>-retry-1", text)
-                self.assertIn("review_axis.current_axis_dispatch_id(", text)
-                self.assertNotIn("review_axis.axis_dispatch_id(AXIS, p)", text)
+                # The SKILL names the rule; the Step-3.4 step it runs applies it. (#60: the
+                # call sat in a heredoc comment; the step verifies through
+                # `record_critic_axis`, whose id IS `current_axis_dispatch_id`.)
+                self.assertIn("`review_axis.current_axis_dispatch_id`", text)
+                (persist,) = [st for st in _skill_steps(text)
+                              if "review_axis.record_critic_axis(" in _step_source(st)]
+                self.assertIn("review_axis.current_axis_dispatch_id(", _step_source(persist))
+                for where in (text, _step_source(persist)):
+                    self.assertNotIn("review_axis.axis_dispatch_id(AXIS, p)", where)
                 self.assertIn("security critic has no axis", text)
                 self.assertIn("run only the record that is missing", text)
                 first = text.index("this `dispatchlog` record comes FIRST")
@@ -1060,19 +1066,16 @@ class TestSkillsRecordTheRedispatch(unittest.TestCase):
                     self.assertIn("sanctioned", text[i:i + 300], trigger)
 
 
-def _heredoc_bodies(text):
-    """Every ``<<'PY'`` heredoc body in a SKILL text, dedented (as the shell receives it)."""
-    bodies, cur = [], None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+def _skill_steps(text):
+    """The ``scripts.atlasrun`` steps a SKILL text runs, in order (#60: every executable
+    block of the SKILL is a step of the one driver; the SKILL carries its command line)."""
+    from tests.test_atlasrun import step_commands
+    return [step for step, _line in step_commands(text)]
+
+
+def _step_source(step):
+    from tests.test_atlasrun import step_source
+    return step_source(step)
 
 
 class TestPersistBlockHasOneLensToken(unittest.TestCase):
@@ -1082,7 +1085,9 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
     everywhere (security verified as ``critic-spec-pass-0``, a false ``AXIS_ABSENT``), and the
     reviewer changed only ``NAME`` (the correctness judgment stored as
     ``critic_security.json``). The block now derives the artifact from the path, so the path
-    is its one lens token. These tests run the SHIPPED block from every host render."""
+    is its one lens token. These tests run the SHIPPED step each host render names at Step
+    3.4 -- since #60 a subcommand of ``scripts/atlasrun.py``, so there is no body left for a
+    model to edit at all: the lens is one word of the command line."""
 
     ROOT = pathlib.Path(__file__).resolve().parents[1]
     HOSTS = ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md",
@@ -1092,12 +1097,13 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
               ("critic_security.json", "security", None))
 
     def _block(self, rel):
+        """The NAME of the validate-and-persist step this host's SKILL runs (run, not pasted)."""
         path = self.ROOT / rel
         files = sorted(path.rglob("*.md")) if path.is_dir() else [path]
-        bodies = [b for f in files for b in _heredoc_bodies(f.read_text(encoding="utf-8"))
-                  if "enforce_critic_schema" in b and "object_pairs_hook" in b]
-        self.assertEqual(len(bodies), 1, rel)
-        return bodies[0].replace("$ATLAS_SESSION_ID", "RUN")
+        steps = [st for f in files for st in _skill_steps(f.read_text(encoding="utf-8"))
+                 if "enforce_critic_schema" in _step_source(st) and "object_pairs_hook" in _step_source(st)]
+        self.assertEqual(len(steps), 1, rel)
+        return steps[0]
 
     def _critic(self, axis):
         obj = {"dimensions": {d: "yes" for d in rubric.DIMENSIONS}, "defects": [], "verdict": "OK"}
@@ -1119,22 +1125,22 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
         src = root / raw_name
         src.write_text(json.dumps(raw), encoding="utf-8")
         env = dict(os.environ, PYTHONPATH=str(self.ROOT), PYTHONSAFEPATH="1")
-        return subprocess.run([sys.executable, "-c", body, str(src)], cwd=root, env=env,
-                              capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-m", "scripts.atlasrun", body, "RUN", str(src)],
+                              cwd=root, env=env, capture_output=True, text=True)
 
     def _critic_files(self, base):
         return sorted(p.name for p in (pathlib.Path(base) / "RUN").glob("critic_*.json"))
 
     def test_the_scratch_path_alone_selects_each_lens(self):
         # "only the argv path changed": every lens persists as itself and binds its own axis.
-        # The body is ALSO substituted the way the model did it, to show body edits are inert.
+        # (The heredoc version also substituted the body the way the model did, to show body
+        # edits were inert; the step has no body to edit.)
         for rel in self.HOSTS:
             with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
                 root, base = self._fixture(td)
                 shipped = self._block(rel)
                 for name, lens, axis in self.LENSES:
-                    body = shipped.replace("critic_correctness.json", name).replace("correctness", lens)
-                    proc = self._run_block(root, body, self._critic(axis), "atlas-RUN-%s.raw.json" % lens)
+                    proc = self._run_block(root, shipped, self._critic(axis), "atlas-RUN-%s.raw.json" % lens)
                     self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                     self.assertIn("PERSISTED " + name, proc.stdout)
                 self.assertEqual(self._critic_files(base), sorted(n for n, _, _ in self.LENSES))
@@ -1153,8 +1159,8 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
             with self.subTest(host=rel), tempfile.TemporaryDirectory() as td:
                 root, base = self._fixture(td)
                 body = self._block(rel)
-                self.assertNotRegex(body, r"critic_\w+\.json")
-                self.assertNotIn('NAME = "', body)
+                self.assertNotRegex(_step_source(body), r"critic_\w+\.json")
+                self.assertNotIn('NAME = "', _step_source(body))
                 proc = self._run_block(root, body, self._critic("spec"), "atlas-RUN-correctness.raw.json")
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertEqual(self._critic_files(base), ["critic_correctness.json"])
@@ -1284,7 +1290,7 @@ class TestPersistBlockHasOneLensToken(unittest.TestCase):
     def test_the_block_derives_the_artifact_and_checks_the_lens(self):
         for rel in self.HOSTS:
             with self.subTest(host=rel):
-                body = self._block(rel)
+                body = _step_source(self._block(rel))
                 self.assertIn("NAME = review_axis.critic_artifact_from_raw(SRC)", body)
                 self.assertIn("review_axis.lens_axis_error(NAME, obj)", body)
                 self.assertIn("review_axis.record_critic_axis(", body)

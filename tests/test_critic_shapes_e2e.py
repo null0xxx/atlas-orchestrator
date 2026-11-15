@@ -1,8 +1,9 @@
 # tests/test_critic_shapes_e2e.py
 """End-to-end pins for S4 (Task 3 Step 1): the four critic shapes that printed
 ``✅ VERIFIED`` over a green deterministic evidence set at v1.5.1 must each end
-UNVERIFIED now — driven through the REAL Step-3.4 validate-and-persist block and
-the REAL Step-4+5 merge/gate block, both extracted verbatim from the SKILL text.
+UNVERIFIED now — driven through the REAL Step-3.4 validate-and-persist step and
+the REAL Step-4+5 merge/gate step: the ``scripts/atlasrun.py`` subcommands the SKILL
+runs there (#60 moved the two heredocs into the driver; the SKILL names the step).
 
 The two controls are the vacuity guards: one real CRITICAL must still block (the
 suite cannot pass by ignoring defects), and three clean critics must stay OK
@@ -16,38 +17,32 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SKILL = REPO / "skills" / "atlas" / "SKILL.md"
 
 
-def _heredoc_bodies(text):
-    """Same extractor as tests/test_skill_floor_contract.py (kept standalone)."""
-    bodies, cur = [], None
-    for line in text.splitlines():
-        if cur is None:
-            if line.rstrip().endswith("<<'PY'"):
-                cur = []
-        elif line.strip() == "PY":
-            bodies.append(textwrap.dedent("\n".join(cur)))
-            cur = None
-        else:
-            cur.append(line)
-    return bodies
+from scripts import atlasrun  # noqa: E402
+from tests.test_atlasrun import step_commands, step_source  # noqa: E402
 
-
-_BODIES = _heredoc_bodies(SKILL.read_text(encoding="utf-8"))
+_SKILL_STEPS = [step for step, _line in step_commands(SKILL.read_text(encoding="utf-8"))]
 
 
 def _one(pred, what):
-    matches = [b for b in _BODIES if pred(b)]
-    if len(matches) != 1:
+    """The ONE step whose source satisfies ``pred`` -- and the SKILL must run it once."""
+    matches = [name for name in atlasrun.STEPS if pred(step_source(name))]
+    if len(matches) != 1 or _SKILL_STEPS.count(matches[0]) != 1:
         raise AssertionError(
-            "expected exactly one %s heredoc in the SKILL, found %d — the block "
-            "this suite executes has been removed or duplicated" % (what, len(matches)))
+            "expected exactly one %s step, run once by the SKILL; found %r — the step "
+            "this suite executes has been removed or duplicated" % (what, matches))
     return matches[0]
+
+
+def _step(step, root, env, *argv):
+    """Run one driver step the way the SKILL does: the run key and paths in argv."""
+    return subprocess.run([sys.executable, "-m", "scripts.atlasrun", step, "RUN", *argv],
+                          cwd=root, env=env, capture_output=True, text=True)
 
 
 _VALIDATE_BLOCK = _one(
@@ -156,20 +151,16 @@ class _RunDirMixin:
         a fresh one. P1: the lens is the scratch path's ``<lens>`` token
         (``atlas-<run>-<lens>.raw.json``), from which the block derives ``name``.
         """
-        body = _VALIDATE_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
-        self.assertNotIn("<the critic's returned JSON text>", body,
+        self.assertNotIn("<the critic's returned JSON text>", step_source(_VALIDATE_BLOCK),
                          "the Step-3.4 block still interpolates model text (C1)")
         lens = name[len("critic_"):-len(".json")]
         src = pathlib.Path(root) / ("atlas-RUN-%s.raw.json" % lens)
         raw = _with_role_axis(name, raw)
         src.write_text(raw, encoding="utf-8")
-        return subprocess.run([sys.executable, "-c", body, str(src)],
-                              cwd=root, env=env, capture_output=True, text=True)
+        return _step(_VALIDATE_BLOCK, root, env, str(src))
 
     def _gate(self, root, env):
-        body = _STEP45_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
-        proc = subprocess.run([sys.executable, "-c", body], cwd=root, env=env,
-                              capture_output=True, text=True)
+        proc = _step(_STEP45_BLOCK, root, env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         last = proc.stdout.strip().splitlines()[-1]
         return json.loads(last)
@@ -182,9 +173,7 @@ class _RunDirMixin:
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def _output(self, root, env):
-        body = _OUTPUT_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
-        proc = subprocess.run([sys.executable, "-c", body], cwd=root, env=env,
-                              capture_output=True, text=True)
+        proc = _step(_OUTPUT_BLOCK, root, env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         last = proc.stdout.strip().splitlines()[-1]
         return json.loads(last)
@@ -267,9 +256,7 @@ class TestRefineSkipsOrchestratorDefects(_RunDirMixin, unittest.TestCase):
         proc = subprocess.run([sys.executable, "-c", init], cwd=root, env=env,
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        body = _REFINE_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
-        proc = subprocess.run([sys.executable, "-c", body], cwd=root, env=env,
-                              capture_output=True, text=True)
+        proc = _step(_REFINE_BLOCK, root, env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.strip()
 
@@ -484,9 +471,7 @@ class TestRefineSkippedE2E(_RunDirMixin, unittest.TestCase):
         return self._gate(root, env)
 
     def _refine_says(self, root, env):
-        body = _REFINE_BLOCK.replace("$ATLAS_SESSION_ID", "RUN")
-        proc = subprocess.run([sys.executable, "-c", body], cwd=root, env=env,
-                              capture_output=True, text=True)
+        proc = _step(_REFINE_BLOCK, root, env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout.strip()
 
@@ -611,7 +596,7 @@ class TestStep34PassesTheOrchestratorNamespace(unittest.TestCase):
 
     def _tree(self):
         import ast
-        return ast.parse(_VALIDATE_BLOCK.replace("$ATLAS_SESSION_ID", "SID"))
+        return ast.parse(step_source(_VALIDATE_BLOCK))
 
     def test_the_call_passes_reserved_ids_by_keyword(self):
         import ast

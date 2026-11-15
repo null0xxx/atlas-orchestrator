@@ -32,70 +32,14 @@ file maps lens 4 needs — from **`review_root`** (the tree the coder actually w
 the pre-CODE gate), **never** a hard-coded `.`, or a headless worktree diff is empty and every lens
 reviews nothing:
 ```
-python3 - <<'PY'
-import os, re, fnmatch
-from scripts import ctxstore, difftool, langfloor, runcheck
-run = "$ATLAS_SESSION_ID"
-st = ctxstore.get_state(".atlas", run)
-review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-# E-1 -- BASELINE RESOLVABILITY, established BEFORE the evidence is taken.
-# difftool.capture never raises: if the baseline does not resolve, every _tracked_at probe
-# returns False and the whole tracked-modification channel is silently DROPPED. The diff then
-# holds none of the coder's edits to tracked files -- yet stays NON-empty if it also created one
-# new file, so empty_diff_defect cannot see it, while runcheck still executes the modified tree.
-# Six lenses would review a diff containing none of the work and the run could print a green.
-# This adds NO new blocking predicate and NO new terminal.
-# THE CONDITION HAS THREE CLAUSES AND ALL THREE ARE LOAD-BEARING. capture degrades ONLY on the
-# git branch: on a NON-git review_root it walks the scope and renders every file as a full
-# new-file diff, i.e. COMPLETE evidence. But git_tree_has_baseline returns False on
-# `not _is_git_repo(cwd)` ALONE, so a two-clause guard fires on the SKILL's own documented
-# ":441 Not a git repo / throwaway task" lane -- a git TARGET (non-empty baseline_sha, recorded
-# at :200 from the session cwd) with a NON-git sandbox review_root. Both round-2 judges caught
-# that: the two-clause version manufactured a RED on a run whose evidence was whole, which this
-# project ranks as WORSE than the bug it closes. `_is_git_repo` is a private pure predicate and
-# is used deliberately -- adding a public alias to a runtime module mid-fix is more change for
-# the same answer. No path is echoed: the marker is a FIXED literal, because state.json sits in
-# the coder's writable root in the interactive lane and this line is read by the root.
-_baseline = (st.get("baseline_sha") or "").strip()
-if (_baseline and difftool._is_git_repo(review_root)
-        and not difftool.git_tree_has_baseline(review_root, _baseline)):
-    print("BASELINE_UNRESOLVABLE")
-    raise SystemExit(3)
-# scope_paths are relative to review_root; baseline_sha resolves inside a worktree
-# because it shares the parent repo's object DB.
-diff = difftool.capture(st["baseline_sha"], st["scope_paths"], review_root)
-ctxstore.write_artifact(".atlas", run, "diff.patch", diff)
-# The WHOLE-tree capture is persisted for the HUMAN at OUTPUT (R3): the scope-
-# restricted diff above is the lenses' evidence, but the coder's real blast
-# radius is review_root. Never put these bytes in a critic packet -- token cost
-# stays O(files), not O(bytes).
-full_diff = difftool.capture_full(st["baseline_sha"], review_root)
-ctxstore.write_artifact(".atlas", run, "diff.full.patch", full_diff)
-# Split the changed files into non-test vs test by the frozen test_glob, reading each
-# from review_root, so quality.lint_deliverable(changed_files, test_files, config) can run.
-# Language-aware default (C6). Explicit override wins; else derive from the runner
-# discovered from verify_cmd, rediscovered HERE (Step 2's `cmd` is a different process).
-_verify = runcheck.discover_verify_cmd(st.get("verify_cmd", ""), review_root)
-_tags = langfloor.resolve_runner_tag(_verify, review_root)
-test_glob = st.get("test_glob") or langfloor.test_glob_for_runner(_tags[0] if _tags else "")
-paths = [p.strip() for p in re.findall(r"^\+\+\+ (?:b/)?(.+)$", diff, re.M)]
-changed_files, test_files = {}, {}
-for rel in dict.fromkeys(p for p in paths if p and p != "/dev/null"):
-    full = os.path.join(review_root, rel)
-    if not os.path.isfile(full):
-        continue
-    try:
-        text = open(full, encoding="utf-8", errors="replace").read()
-    except OSError:
-        continue
-    (test_files if fnmatch.fnmatch(os.path.basename(rel), test_glob) else changed_files)[rel] = text
-ctxstore.write_artifact(".atlas", run, "changed_files.json", changed_files)
-ctxstore.write_artifact(".atlas", run, "test_files.json", test_files)
-print("DIFF_BYTES=%d CHANGED=%d TESTS=%d" % (len(diff), len(changed_files), len(test_files)))
-PY
+python3 -m scripts.atlasrun capture-diff "$ATLAS_SESSION_ID"
 ```
 
-> **If that block printed `BASELINE_UNRESOLVABLE` (exit 3), STOP VERIFIED HERE.** The review_root
+It prints `DIFF_BYTES=<n> CHANGED=<n> TESTS=<n>` and writes `.atlas/<run_id>/diff.patch`, the
+whole-tree `.atlas/<run_id>/diff.full.patch` (for the human at OUTPUT — never put those bytes in a
+critic packet) and the changed-file maps lens 4 reads.
+
+> **If that step printed `BASELINE_UNRESOLVABLE` (exit 3), STOP VERIFIED HERE.** The review_root
 > **is** a git tree and a baseline **was** recorded, but it does not resolve there — so **no diff
 > taken against it can be trusted to be complete**. `difftool.capture` degrades silently on that
 > branch, and a diff that is merely non-empty is not evidence that it is whole. Do **not** run the
@@ -153,173 +97,20 @@ also receive.
 > fix is procedural, not a code change to `runcheck.py` itself: launch this block backgrounded
 > (2a) and poll for its completion (2b) instead of waiting on it synchronously.
 
-**Step 2a — Launch.** Call the `Bash` tool with **`run_in_background:true`** and the block below,
-UNCHANGED except that the final `det_evidence.json` write now uses
-`ctxstore.write_artifact_atomic` (write-to-`.tmp`-then-`os.replace`) instead of plain
-`write_artifact`, so 2b's poll can never observe a torn/partially-written file as "done":
+**Step 2a — Launch.** Call the `Bash` tool with **`run_in_background:true`** and the block below.
+The step writes `det_evidence.json` last and atomically (`ctxstore.write_artifact_atomic`:
+write-to-`.tmp`-then-`os.replace`), so 2b's poll can never observe a torn/partially-written
+file as "done":
 ```
 # Memory guard: runcheck launches an arbitrary build (unbounded RSS) — require >=3 GB available.
 avail=$(free -m | awk '/^Mem:/ {print $7}')
 echo "AVAIL_MB=${avail}"; [ "${avail:-0}" -lt 3072 ] && echo "LOW_MEM — wait/serialize before launching runcheck"
-python3 - <<'PY'
-import json, pathlib
-from scripts import ctxstore, runcheck, astlens, syntaxlens, quality, reqcoverage, pathcheck, check_artifact_naming, sast, lintlens, presnap
-from scripts import difftool, doesitrun
-run = "$ATLAS_SESSION_ID"
-st = ctxstore.get_state(".atlas", run)
-review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-diff = ctxstore.read_artifact(".atlas", run, "diff.patch")
-changed_files = ctxstore.read_artifact(".atlas", run, "changed_files.json")
-test_files = ctxstore.read_artifact(".atlas", run, "test_files.json")
-try:
-    ctx = ctxstore.read_artifact(".atlas", run, "context.json")   # scout grounding digest (may be absent -> degraded)
-except Exception:
-    ctx = {}
-
-# R1 -- THE WHOLE-TREE CHANGE LIST IS TAKEN BEFORE THE BUILD, NOT AFTER.
-# runcheck below executes verify_cmd, which writes into review_root: a rewritten
-# package-lock.json, committed codegen, any artefact the project does not gitignore.
-# Step 4+5 used to re-derive this list AFTER that, so everything the BUILD wrote was
-# attributed to the CODER and fired a blocking HIGH out-of-scope defect the coder cannot
-# resolve -- it did not create those files, and the fix text (correctly) forbids touching
-# files it did not author. Taking the list here is not a workaround but the right moment:
-# the coder finished at CODED, so its blast radius is complete and nothing it does can
-# change this list, while the build has not run yet -- and note _RESIDUE_SEGMENTS was only
-# ever a 14-entry denylist standing in for this ordering.
-#
-# THE TRUST BOUNDARY IS REAL, and an earlier draft of this comment denied it. The capture
-# below shares a process with runcheck, but the CONSUMER is a different heredoc (Step 4+5),
-# reached only AFTER runcheck has executed the target's own build in review_root. So these
-# bytes -- a list of target-controlled filenames -- do cross from before-target-code to
-# after-target-code, and in interactive mode .atlas/ sits inside the coder's writable root.
-# Hence write_artifact_confined (O_NOFOLLOW, no symlinked component, no traversal) and a
-# baseline stamp the consumer must match. On ANY confinement failure we write nothing at
-# all: Step 4+5 then re-derives, which is exactly today's behaviour, so the degraded path is
-# never worse than before -- and this block never aborts a run over it.
-_baseline = (st.get("baseline_sha") or "").strip()
-# H2/R3: ask "what did the CODER change?", not "what differs from HEAD?". Those are
-# the same question only in a clean tree. In a tree the user was working in, every
-# file they had modified, staged or left untracked also differs from HEAD, and
-# out_of_scope_defects attributes all of it to the coder -- measured live, four
-# ordinary dirty paths produced 3 blocking HIGH on an honest run. presnap.changed
-# diffs the pre-coder snapshot against one taken NOW (post-coder, PRE-build, so the
-# build's own artifacts are never counted), and the user's dirt appears on both
-# sides and cancels. A DELETION by the coder still survives -- A6 proved losing that
-# is a false green. Any failure returns None and the original path below runs
-# unchanged, so this can only ever NARROW a finding set, never substitute for it.
-# P3: either record may be absent (a failed snapshot, a skipped CODED step); that is
-# "no evidence" and takes the original path below, never a FileNotFoundError.
-_snap_before, _fs_before = presnap.recorded_before(".atlas", run)
-_snap_after = presnap.snapshot(review_root) if _snap_before else None
-_snap_paths = (presnap.changed(_snap_before, _snap_after, review_root)
-               if _snap_after else None)
-if _snap_paths is None:
-    # R4's lane. `full_paths` decides out_of_scope_defects, and a NON-git
-    # review_root leaves it empty -- measured: scope=["src"], coder writes
-    # ./danger.py, and full_paths=[], out_of_scope=[], danger.py absent from the
-    # scope-restricted diff, while runcheck executes it. The digest walk restores
-    # the whole-tree view git cannot give here. Note this does NOT decouple
-    # scope-for-review from scope-for-writing, which R4 proposed and THE ONE
-    # GUARANTEE disqualifies: it closes the hole that made the proposal look
-    # attractive.
-    _snap_paths = (presnap.changed_files_between(
-                       _fs_before, presnap.snapshot_files(review_root))
-                   if isinstance(_fs_before, dict) else None)
-full_paths_pre_build = (_snap_paths if _snap_paths is not None
-                        else (difftool.change_paths(_baseline, review_root)
-                              if difftool.git_tree_has_baseline(review_root, _baseline) else []))
-try:
-    ctxstore.write_artifact_confined(".atlas", run, "full_paths.json",
-                                     {"baseline": _baseline, "paths": full_paths_pre_build})
-except Exception as _e:
-    print("R1_CAPTURE_UNCONFINED: %s -- Step 4+5 will re-derive" % _e)
-
-# Lens 5 DOES-IT-RUN -- fully deterministic, root Bash, mem-capped + hard timeout. cwd = review_root
-# so it exercises the coder's ACTUAL tree, not the untouched main checkout.
-# P4: ONE call writes runcheck.json and then ALWAYS attempts the B5 (#44) red-to-green
-# differential (advisory: its failure never blocks the gate or changes rc). Never split
-# it back into runcheck + redgreen: a condensed Step 2a that kept only runcheck is the
-# measured way redgreen.json and the tdd observed record went missing.
-# The memory cap and the wall-clock budget are NOT arguments here: run_lens5 resolves them
-# from `st` (the packet's `mem_limit_mb` / `timeout_s` inside their bounds, else the defaults
-# 2048 MB / 1500 s) and returns what it used under "limits". Never pass a number yourself.
-_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".")
-cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
-
-# Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
-config = {"debug_tokens": st.get("debug_tokens", []), "test_glob": st.get("test_glob", "")}
-lint_defects = quality.lint_deliverable(changed_files, test_files, config)
-
-# Lens 5b DOES-IT-RUN / CODE-QUALITY -- deterministic ast SYNTAX/PARSE floor (NOT a type-check):
-# ast.parse + compile() (py_compile) + a conservative unused-import/undefined-name pass over the
-# changed .py source. A syntax/parse or undefined-name hit is a HIGH DOES-IT-RUN defect (blocking).
-astlens_defects = astlens.lint(changed_files)
-
-# Lens 5c DOES-IT-RUN -- the universal SYNTAX floor for NON-Python source (astlens's non-.py peer):
-# syntaxlens.check dispatches each changed .rb/.php/.go/.sh/.bash file through a hermetic, argv-only,
-# parse-ONLY native checker (ruby -cw / php -l / gofmt -e / bash -n via nativefloor) and parses STRICT
-# config (package.json / composer.json / *.lock / pyproject.toml / Cargo.toml) in-process. A confirmed
-# syntax error is a HIGH DOES-IT-RUN defect (blocking). FAIL-OPEN: a tool that is absent/errors/times
-# out is a no-op (never a defect); non-strict .json/.toml (tsconfig.json / opaque *.lock / data) are
-# advisory-only (never blocked). JS (.js/.mjs/.cjs) and .jsx/.ts/.tsx are NOT dispatched -- node --check
-# cannot distinguish valid JSX/Flow from invalid JS, so it would false-block valid React/Flow .js; JS is
-# verified via the run-signal floor instead. cwd=review_root is currently UNUSED by syntaxlens.check
-# (node's nearest-package.json ESM/CJS resolution was removed with JS) but is kept for call-site stability.
-syntaxlens_defects = syntaxlens.check(changed_files, review_root)
-
-# Advisory linter (P3, spec Component 2) -- NON-BLOCKING. Stored under its OWN key;
-# NEVER added to script_defects/gate_results, so the pure gate cannot see or block on
-# it. safe-AUTO {ruff,shellcheck,gofmt} + GATED operator lint_cmd; never-raise.
-lintlens_advisory = lintlens.check(changed_files, review_root, st.get("lint_cmd"))
-
-# Lens 6 REQUIREMENTS-COVERAGE -- FROZEN success_criteria vs the diff + scope-creep; MEDIUM-capped (V6).
-reqcoverage_defects = reqcoverage.coverage(st.get("success_criteria", []), diff, st.get("scope_paths"))
-
-# Grounding backstop for lenses 1/6 -- a cited path that does not exist is a CRITICAL CORRECTNESS defect.
-pathcheck_defects = pathcheck.cross_check(diff, ctx, review_root)
-
-# Lens 3 SECURITY -- DETERMINISTIC FLOOR (semgrep SAST). FAIL-OPEN: if semgrep is
-# absent/errors/times out/the --config p/default rule-fetch fails, scan() returns [] and
-# the SECURITY lens silently degrades to judgment-only (exactly today's behavior).
-# A semgrep ERROR maps to a HIGH SECURITY defect (blocking); WARNING->MEDIUM, INFO->LOW.
-# Restricted to the change's scope_paths so only the diff is scanned. This AUGMENTS
-# the SECURITY critic (Step 3) -- it never replaces it; both run.
-sast_defects = sast.scan(st.get("scope_paths") or [], review_root)
-
-# PASS-bar item 5: naming/inventory clean for any DOCS touched (.md only -- check_file errors on non-.md).
-# R1: this naming convention is THIS repository's, so it may only BLOCK this
-# repository. Against a foreign target the same findings go to the advisory
-# channel, because `synth_docs`'s fix string reaches the coder as a TRUSTED
-# instruction and obeying it there renames the user's CONTRIBUTING.md /
-# SECURITY.md -- names GitHub recognises only exactly. 6-lens challenge:
-# docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md S10.
-_owns_convention = check_artifact_naming.convention_is_owned_by(review_root)
-docs_clean = True
-docs_naming_advisory = []
-for rel in list(changed_files) + list(test_files):
-    if rel.endswith(".md"):
-        errs, _ = check_artifact_naming.check_file(pathlib.Path(review_root), rel)
-        if errs:
-            if _owns_convention:
-                docs_clean = False
-            else:
-                docs_naming_advisory.extend(errs)
-evidence = {"verify_cmd": cmd, "runcheck": rc, "runcheck_green": runcheck.green(rc),
-            "lint_defects": lint_defects, "reqcoverage_defects": reqcoverage_defects,
-            "pathcheck_defects": pathcheck_defects, "sast_defects": sast_defects,
-            "astlens_defects": astlens_defects, "syntaxlens_defects": syntaxlens_defects,
-            "lintlens_advisory": lintlens_advisory,
-            "docs_naming_advisory": docs_naming_advisory,
-            "docs_clean": docs_clean}
-ctxstore.write_artifact_atomic(".atlas", run, "det_evidence.json", evidence)
-print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": docs_clean,
-                  "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
-                  "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
-                  "astlens": len(astlens_defects), "syntaxlens": len(syntaxlens_defects),
-                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"],
-                  "limits": _lens5["limits"]}))
-PY
+python3 -m scripts.atlasrun det-lenses "$ATLAS_SESSION_ID"
 ```
+Its last line is the Step 2 summary: one JSON object with `runcheck_green`, `docs_clean`, the
+defect count of each deterministic lens, `redgreen` and the `limits` it ran under. A line
+starting `R1_CAPTURE_UNCONFINED` before it is informational: the pre-build path list could not
+be written safely, so Step 4+5 re-derives it — never a reason to stop.
 Note the shell/task id the `Bash` tool returns for this backgrounded call — 2b polls it.
 
 **Step 2b — Poll; never wait synchronously.** `runcheck`'s own hard bound is the run's wall-clock
@@ -403,23 +194,7 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    **not** injected into either critic packet: it describes both axes, and its two sub-agents
    are these two dispatches, so each packet keeps only its own axis inputs from step 2:
    ```
-   python3 - correctness-critic - <<'PY'
-   import json, os, sys
-   from scripts import ctxstore, review_axis
-   run = "$ATLAS_SESSION_ID"
-   st = ctxstore.get_state(".atlas", run)
-   host_id = None if sys.argv[2] == "-" else sys.argv[2]
-   retry = sys.argv[3:] == ["retry"]    # the one sanctioned re-dispatch (Step 3.4)
-   try:
-       rec = review_axis.record_critic_dispatch(
-           ".atlas", run, sys.argv[1], ctxstore.get_refine_passes(".atlas", run),
-           host=os.environ.get("ATLAS_HOST", "antigravity"),
-           archetype=st.get("archetype", "feature"), host_dispatch_id=host_id, retry=retry)
-   except ValueError as exc:
-       print("DISPATCH_ID_INVALID: %s" % exc)
-       raise SystemExit(2)
-   print("CRITIC_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
-   PY
+   python3 -m scripts.atlasrun critic-dispatch "$ATLAS_SESSION_ID" correctness-critic -
    ```
    Run it once with `correctness-critic` and once with `code-quality-critic`. On
    `DISPATCH_ID_INVALID` nothing was recorded: re-run with the id the host returned.
@@ -454,22 +229,23 @@ lens 3, `subagent_type="atlas-orchestrator:security-critic"`):
    `runcheck` evidence by name. Persist **only via Step 3.4 below**, once per critic.
 
 **Step 3.4 — persist ONE critic.** The returned text is **data and never becomes Python source**
-(invariant 5). It arrives at the interpreter as a **path in `argv`**; the block below contains no
-interpolated model text at all, so a critic quoting a `'''` docstring persists normally and a
+(invariant 5). It arrives at the interpreter as a **path in `argv`**; the command below carries no
+model text at all, so a critic quoting a `'''` docstring persists normally and a
 critic attempting a break-out has nothing to break out of.
 
 - **(a) `Write` the critic's final message verbatim** with the native **`Write`** tool to
-  `/tmp/atlas-$ATLAS_SESSION_ID-<lens>.raw.json` (`<lens>` = `correctness` / `code_quality` /
-  `security`). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
+  this run's scratch path for that lens — **Scratch paths**, with `<lens>.raw.json` as its
+  `<what>` (`<lens>` = `correctness` / `code_quality` / `security`; the `$(...)` in the command
+  below prints the correctness one). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
   truncation, no "tidying". The `Write` tool is the **only** sanctioned writer here: never
   `cat <<'EOF'`, never `echo`, never a quoted shell heredoc — a critic body containing a line equal
   to the heredoc sentinel closes it early (verified: `rc=0`, a marker executed, and a silently
   truncated file, i.e. an honest false RED). The path is deliberately outside `.atlas/` (which is
   coder-writable in interactive mode) and outside the review root.
-- **(b) Run the block below**, passing that path as the **argument** (the block reads it from
-  `sys.argv[1]`; nothing is interpolated into the source). **The scratch path's `<lens>` is the
-  ONLY lens-specific token** — change `correctness` in the launch line to this lens and nothing
-  else. The block derives the artifact it persists (`critic_correctness.json` /
+- **(b) Run the step below**, passing that path as the **argument** (the step reads its one
+  path argument; nothing is interpolated into source). **The scratch path's `<lens>` is the
+  ONLY lens-specific token** — change `correctness` in the command line to this lens and nothing
+  else. The step derives the artifact it persists (`critic_correctness.json` /
   `critic_code_quality.json` / `critic_security.json`) from that path
   (`review_axis.critic_artifact_from_raw`) and the review axis from `review_axis.LENS_AXIS`, so
   the file it reads and the name it persists under cannot disagree. It refuses, persisting
@@ -489,96 +265,17 @@ critic attempting a break-out has nothing to break out of.
     headers of the captured `diff.patch` the critic was shown, plus the pre-build path list
     Step 2 wrote when its baseline stamp matches (`difftool.pre_build_paths`, the rule Step 4+5
     applies too). A failure prints the `CRITIC_SCHEMA_ERRORS` line naming the rejected path, so
-    it takes the same single re-dispatch. When the set cannot be established the block prints
-    `LOCATION_CHECK_SKIPPED` and judges the shape only:
+    it takes the same single re-dispatch. When the set cannot be established the step prints
+    `LOCATION_CHECK_SKIPPED` and judges the shape only. It validates **where the judgment is
+    produced, before persistence**: a duplicate-key-rejecting parse (`CRITIC_INVALID`), then
+    `quality.enforce_critic_schema` with the orchestrator id namespace reserved and the
+    location check (`CRITIC_SCHEMA_ERRORS`), then the lens check; only then does it stamp the
+    object with the current refine pass and persist it, printing `PERSISTED` and the artifact
+    name. It consumes the scratch file whatever the outcome, so a stale one is never re-read
+    as a fresh lens:
 
 ```
-python3 - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
-import json, os, pathlib, sys
-from scripts import ctxstore, floorsynth, quality, review_axis
-run = "$ATLAS_SESSION_ID"
-SRC = pathlib.Path(sys.argv[1])       # the critic's text arrives as a PATH, never as source
-try:
-    # P1: the artifact is the path's <lens>, never a second hand-edited literal
-    NAME = review_axis.critic_artifact_from_raw(SRC)
-except ValueError as exc:
-    print("CRITIC_PATH_INVALID: %s" % exc)
-    raise SystemExit(2)
-
-def _no_dupes(pairs):
-    seen, out = set(), {}
-    for k, v in pairs:
-        if k in seen:
-            raise ValueError("duplicate key: %s" % k)
-        seen.add(k)
-        out[k] = v
-    return out
-
-try:
-    # utf-8-sig: a BOM-prefixed body is honest JSON and must never manufacture a RED.
-    # The read is INSIDE the try, so a decode/IO failure lands on the documented
-    # CRITIC_INVALID line and the sanctioned re-dispatch -- never a bare traceback.
-    RAW = SRC.read_text(encoding="utf-8-sig")
-    obj = json.loads(RAW, object_pairs_hook=_no_dupes)
-except (OSError, ValueError, TypeError) as exc:
-    print("CRITIC_INVALID: %s" % exc)
-    raise SystemExit(2)
-finally:
-    try:
-        SRC.unlink()       # a stale scratch file must never be re-read as a fresh lens
-    except OSError:
-        pass
-# H4: a RAW critic may not claim an id the orchestrator synthesizes -- those ids
-# are fenced OUT of the coder re-dispatch, so claiming one would delete the
-# critic's own CRITICAL from the refine loop. ONLY the orchestrator namespace is
-# reserved: `runcheck`/`docs-naming`/`empty-diff`/`out-of-scope:*` stay legal,
-# because a critic is handed `runcheck` evidence BY NAME and reserving it would
-# burn the one sanctioned re-dispatch on an honest lens.
-errors = quality.enforce_critic_schema(
-    obj, reserved_ids=floorsynth.ORCHESTRATOR_DEFECT_IDS)
-if errors:
-    print("CRITIC_SCHEMA_ERRORS: " + json.dumps(errors))
-    raise SystemExit(2)
-# #69 (e): every defect must open with a file this run changed -- a path the captured
-# diff.patch names (the diff the critic was shown), plus the Step-2 pre-build list when
-# its baseline stamp matches (quality.changed_path_set). A set that cannot be
-# established SKIPS the check, said on its own line; a rejection names only the
-# rejected path, never the set.
-try:
-    _root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-except (OSError, ValueError):
-    _root = "."
-changed = quality.changed_path_set(".atlas", run)
-if changed is None:
-    print("LOCATION_CHECK_SKIPPED: the run's changed-path set could not be established")
-errors = quality.critic_location_errors(obj, changed, os.path.abspath(_root))
-if errors:
-    print("CRITIC_SCHEMA_ERRORS: " + json.dumps(errors))
-    raise SystemExit(2)
-# S5: stamp with the current refine pass AFTER validation (orchestrator
-# metadata, never part of the validated object -- CF-0). Step 4+5 requires
-# the stamp to match the then-current pass, so a clean artifact from an
-# earlier pass can never read as a fresh lens.
-p = ctxstore.get_refine_passes(".atlas", run)
-obj["pass"] = p
-# #28: claimed = the axis this critic itself reported, on the dispatch recorded at
-# selection; observed = the axis verifier's check against the axis the root assigned,
-# on review_axis.current_axis_dispatch_id(...) -- the retry id once a sanctioned
-# re-dispatch is recorded, else critic-<axis>-pass-<p>. P1: the lens -> axis map is
-# review_axis.LENS_AXIS, in code; the security lens records nothing. The record is
-# advisory, so its own refusal never blocks; the lens check below does.
-lens_error = review_axis.lens_axis_error(NAME, obj)
-try:
-    review_axis.record_critic_axis(".atlas", run, NAME, p, obj)
-except ValueError as exc:
-    print("AXIS_NOT_RECORDED: %s" % exc)
-if lens_error:
-    # an object whose own axis names another lens is never stored as this lens
-    print("CRITIC_LENS_MISMATCH: %s" % lens_error)
-    raise SystemExit(2)
-ctxstore.write_artifact(".atlas", run, NAME, obj)
-print("PERSISTED " + NAME)
-PY
+python3 -m scripts.atlasrun persist-critic "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" correctness.raw.json)"
 ```
 
 On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS`, re-dispatch that **one** critic **once**,
@@ -613,7 +310,9 @@ python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-qua
 **Order matters: this `dispatchlog` record comes FIRST.** Only then, for `correctness-critic` /
 `code-quality-critic`, run the `code-review` activation block of Step 3 with a third argument
 `retry` (e.g. `code-quality-critic - retry`, or the host id in place of `-`): it binds the retry's
-`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. For those two
+`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. The argument
+is the bare word `retry`, not `dispatchlog`'s `--retry` flag: any other third argument is a usage
+error (exit 2) that records nothing. For those two
 axis critics (spec, standards), Step 3.4 then claims and verifies the re-dispatched output under
 `review_axis.current_axis_dispatch_id` — the retry id only when both `dispatches.json` and the
 activation rows hold the retry, otherwise the original id. The security critic has no axis: it
@@ -632,122 +331,17 @@ is refused with "already recorded" and writes nothing — the safe direction, ne
 
 **Step 4 + 5 — Merge (PURE) → enforce schema on the merged shape → Gate (PURE)** the full PASS bar:
 ```
-python3 - <<'PY'
-import json
-from scripts import ctxstore, difftool, floorsynth, verdict
-run = "$ATLAS_SESSION_ID"
-st = ctxstore.get_state(".atlas", run)
-ev = ctxstore.read_artifact(".atlas", run, "det_evidence.json")
-try:
-    diff = ctxstore.read_artifact(".atlas", run, "diff.patch")
-except Exception:
-    diff = ""          # an unreadable diff == no diff == the blocking empty-diff CRITICAL
-
-# Load the three judgment critics. A missing artifact is NOT a clean lens:
-# floorsynth.critics_missing_defects synthesizes a BLOCKING defect for each one
-# that fails to load, so an undispatched critic can never read as "yes".
-critics, loaded_critics = [], []
-for name, _dim in floorsynth.CRITIC_ARTIFACTS:
-    try:
-        critics.append(ctxstore.read_artifact(".atlas", run, name))
-        loaded_critics.append(name)
-    except Exception:
-        pass
-loaded_map = dict(zip(loaded_critics, critics))
-
-# script_defects = every deterministic gate() failure condition, synthesized as a
-# blocking merged defect so should_refine()/final_status() (which read ONLY the
-# merged critic) stay in AGREEMENT with gate(). floorsynth owns this marshalling;
-# it is unit-tested over all twelve conditions, and lintlens_advisory is
-# DELIBERATELY excluded there (the P3 firewall) so advisory lint can never block.
-script_defects = floorsynth.script_defects_from(ev)
-script_defects += floorsynth.synth_runcheck(ev.get("runcheck", {}), ev.get("verify_cmd", ""))
-script_defects += floorsynth.synth_docs(ev.get("docs_clean", True))
-script_defects += floorsynth.empty_diff_defect(diff)
-script_defects += floorsynth.critics_missing_defects(loaded_critics)
-# S5: artifact currency. A critic artifact stamped for an earlier refine pass
-# is NOT a fresh lens (existence was never freshness); one blocking CRITICAL
-# per stale artifact. Unstamped == stale, except at pass 0 (upgrade-resume).
-current_pass = ctxstore.get_refine_passes(".atlas", run)
-script_defects += floorsynth.critics_stale_defects(loaded_map, current_pass)
-# S4: a critic's judgment reaches the gate ONLY through defects[]. One blocking
-# HIGH per critic that reports dimensions[d]=="no" or verdict=="FAIL" WITHOUT a
-# corresponding blocking defect -- a dissent in prose can never merge as "yes".
-script_defects += floorsynth.dimension_dissent_defects(loaded_map)
-# R3: the reviewed tree must equal the executed tree. One blocking HIGH per file
-# changed OUTSIDE scope_paths (machine-derived path list, never patch bytes), so a
-# change beyond the lenses' scope-restricted diff can no longer hide. Gated on a
-# git tree with a resolvable baseline -- elsewhere (non-git tarball, no baseline)
-# the fold contributes [] rather than flagging every pre-existing file. NOTE the
-# adjudicated honest-false-positive: an untracked-at-baseline file outside scope
-# fires too (git cannot timestamp untracked files) -- that is intended (it is
-# unreviewed executed surface; the human gate resolves it), and the fix forbids
-# deleting a pre-existing file.
-review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-baseline = (st.get("baseline_sha") or "").strip()
-# R1: READ the list Step 2 took BEFORE the build; never re-derive it here. Re-deriving at
-# this point attributes every file the build wrote to the coder. If the artifact is absent
-# (an older run, or a crash between Step 2 and here) fall back to re-deriving -- that is
-# exactly today's behaviour, so the degraded path is never WORSE than before. It must never
-# fall back to [], which would silently disable the S3(a) control and open a false green.
-#
-# THE STAMP IS THE LOAD-BEARING PART. These bytes were written before the target's build ran
-# and are read after it. A stale artifact lists FEWER paths than reality, so consuming one
-# would make out_of_scope_defects MISS a real out-of-scope change -- a FALSE GREEN, the one
-# direction this project never accepts. So the artifact is honoured only when it is the
-# expected shape AND its baseline is the baseline this fold is judging; anything else
-# re-derives.
-# The acceptance rule is difftool.pre_build_paths -- the one rule the Step-3.4 location
-# check applies to the same artifact.
-try:
-    _art = ctxstore.read_artifact(".atlas", run, "full_paths.json")
-except Exception:
-    _art = None
-_pre_build_paths = difftool.pre_build_paths(_art, baseline)
-if _pre_build_paths is None and _art is not None:
-    print("R1_STAMP_REJECTED: artifact does not match baseline %r -- re-deriving" % baseline)
-full_paths = _pre_build_paths if _pre_build_paths is not None \
-    else (difftool.change_paths(baseline, review_root)
-          if difftool.git_tree_has_baseline(review_root, baseline) else [])
-script_defects += floorsynth.out_of_scope_defects(full_paths, st["scope_paths"])
-
-merged, schema_errors = floorsynth.merge_and_validate(critics, script_defects)
-
-# gate() reads these EXACT keys (verdict.gate): runcheck, schema_errors, lint_defects,
-# reqcoverage_defects, pathcheck_defects, docs_clean. This is the full PASS bar.
-# lintlens_advisory is deliberately ABSENT -- the pure gate stays blind to it.
-gate_results = {"runcheck": ev.get("runcheck") or {}, "schema_errors": schema_errors,
-                "lint_defects": ev.get("lint_defects", []),
-                "reqcoverage_defects": ev.get("reqcoverage_defects", []),
-                "pathcheck_defects": ev.get("pathcheck_defects", []),
-                "docs_clean": ev.get("docs_clean", True)}
-status = verdict.gate(merged, gate_results)                 # PURE -- "OK" | "UNVERIFIED"
-ctxstore.write_artifact(".atlas", run, "merged_critic.json", merged)
-ctxstore.write_artifact(".atlas", run, "gate_results.json", gate_results)
-blocking = [d for d in merged["defects"] if d.get("severity") in ("CRITICAL", "HIGH")]
-
-# ATLAS-CHECKPOINT-CARRIER: VERIFIED
-# B10: VERIFIED is recorded HERE, in the process that just computed the gate, with exactly
-# that verdict -- never by a separate step a root can skip or reorder (measured on OpenCode:
-# CODED -> REFINE with no VERIFIED). Only a passing VERIFIED is a green checkpoint;
-# checkpoint.updates never raises and needs no git identity, and None is simply omitted.
-# Re-running this block for the same pass AND the same diff.patch (a sanctioned critic
-# re-dispatch) appends no second log line: state takes the new verdict's checkpoint (a
-# non-OK re-run drops the green ref it superseded) and hooks.jsonl a stage_repeat event;
-# the log line keeps the first run's verdict. A new diff appends (RunLedger.transition).
-from scripts import checkpoint
-upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
-ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
-print(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
-                  "critics_loaded": "%d/3" % len(loaded_critics), "blocking": blocking,
-                  "verified_recorded": True,
-                  "checkpoint": ((upd or {}).get("checkpoints") or {}).get("VERIFIED")}))
-PY
+python3 -m scripts.atlasrun gate "$ATLAS_SESSION_ID"
 ```
-This block **records VERIFIED itself** (its last lines) with the verdict it just computed, and
-the green checkpoint when that verdict is `OK` — there is no separate VERIFIED step to run. What
+This block **records VERIFIED itself** (the tail of the `gate` step) with the verdict it just computed, and
+the green checkpoint when that verdict is `OK` — there is no separate VERIFIED step to run. It
+prints one JSON line: `provisional_status`, `schema_errors`, `critics_loaded` (`3/3` when every
+critic artifact loaded), `blocking` (the CRITICAL/HIGH defects of the merged critic),
+`verified_recorded` and `checkpoint`. What
 it writes, in order: `.atlas/<run_id>/merged_critic.json` and `.atlas/<run_id>/gate_results.json`, then the VERIFIED advance
-(`.atlas/<run_id>/log.jsonl` line, then the `.atlas/<run_id>/hooks.jsonl` event, then `.atlas/<run_id>/state.json`). If it fails before the
+(`.atlas/<run_id>/log.jsonl` line, then the `.atlas/<run_id>/hooks.jsonl` event, then `.atlas/<run_id>/state.json`). A leading
+`R1_STAMP_REJECTED` line is informational: the pre-build path list did not carry this
+baseline's stamp, so the step re-derived it. If it fails before the
 advance, the two artifacts may be written but no VERIFIED is recorded; if it is killed inside the
 advance, the log line can exist without its state (the ledger's ordinary log-before-state
 window). Either way, fix the cause and re-run the block. Re-running it after any re-dispatch

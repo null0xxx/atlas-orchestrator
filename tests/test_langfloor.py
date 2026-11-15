@@ -426,9 +426,14 @@ class TestTestGlobForRunner(unittest.TestCase):
 class TestC6Wiring(unittest.TestCase):
     def test_skill_derives_test_glob_from_runner(self):
         import pathlib
-        text = pathlib.Path("skills/atlas/SKILL.md").read_text(encoding="utf-8")
-        # The Step-1 heredoc must rediscover verify_cmd locally and derive test_glob from
-        # the runner — never reference Step 2's `cmd`, never leave the bare hardcoded literal.
+        from tests.test_atlasrun import step_commands, step_source
+        skill = pathlib.Path("skills/atlas/SKILL.md").read_text(encoding="utf-8")
+        # The Step-1 block (#60: the `capture-diff` step the SKILL runs there) must
+        # rediscover verify_cmd locally and derive test_glob from the runner — never
+        # reference Step 2's `cmd`, never leave the bare hardcoded literal.
+        step1 = skill.split("**Step 1 —", 1)[1].split("**Step 2 —", 1)[0]
+        self.assertEqual([s for s, _line in step_commands(step1)], ["capture-diff"])
+        text = step_source("capture-diff")
         self.assertIn("langfloor.test_glob_for_runner(", text)
         self.assertIn("runcheck.discover_verify_cmd(", text)
 

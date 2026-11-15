@@ -33,7 +33,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -164,39 +163,29 @@ class TestC1ModelTextNeverBecomesSource(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = pathlib.Path(tmp.name)
-        run_dir = d / ".atlas" / "$ATLAS_SESSION_ID"
+        run_dir = d / ".atlas" / "RUN"
         run_dir.mkdir(parents=True)
         payload = d / "atlas-RUN-correctness.raw.json"   # P1: the path names the lens
         payload.write_bytes(payload_bytes)
         env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONSAFEPATH="1")
-        proc = subprocess.run([sys.executable, "-c", block, str(payload)],
+        proc = subprocess.run([sys.executable, "-m", "scripts.atlasrun", block, "RUN", str(payload)],
                               cwd=str(d), capture_output=True, text=True,
                               timeout=60, env=env)
         return proc, run_dir
 
     def _persistence_block(self):
-        """Extract the Step-3.4 critic-persistence block from the SKILL.
+        """The Step-3.4 critic-persistence step the SKILL runs (its NAME; it is run).
 
-        Uses the project's own heredoc extractor (the one
-        ``tests/test_skill_floor_contract.py`` and ``tests/test_critic_shapes_e2e.py``
-        already share), so what is driven here is byte-identical to what the
-        orchestrator actually executes: the ``<<'PY'`` body, without the shell
-        wrapper line and without the markdown indentation. A fence-level scan
-        would hand back the wrapper line too, which is shell, not Python.
+        #60: the block is no longer a heredoc in the SKILL but the ``persist-critic``
+        step of ``scripts/atlasrun.py``. What is driven here is still exactly what the
+        orchestrator executes: the step the SKILL's Step-3.4 command line names, found
+        by what its source does, never by a retyped name.
         """
-        bodies, cur = [], None
-        for line in self.text.splitlines():
-            if cur is None:
-                if line.rstrip().endswith("<<'PY'"):
-                    cur = []
-            elif line.strip() == "PY":
-                bodies.append(textwrap.dedent("\n".join(cur)))
-                cur = None
-            else:
-                cur.append(line)
-        for body in bodies:
+        from tests.test_atlasrun import step_commands, step_source
+        for step, _line in step_commands(self.text):
+            body = step_source(step)
             if "RAW" in body and "json.loads" in body and "enforce_critic_schema" in body:
-                return body
+                return step
         return None
 
 
@@ -302,6 +291,13 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
     # measured and REJECTED: it splices mutually exclusive branches and the
     # sanctioned-cancel OUTPUT, and `stale_verdict_defects` returns a defect on
     # that spliced sequence, i.e. a manufactured RED on the pristine repository.
+    #
+    # #60: the two anchors are now LINES OF THE DRIVER, not of the SKILL -- the VERIFIED
+    # advance is the tail of the `gate` step and the fold opens the `output` step. The
+    # window is therefore assembled from what a root actually executes and reads between
+    # them: the `gate` step from its VERIFIED advance on, the SKILL text between the
+    # `gate` and `output` command lines (every bullet a root could act on), the steps
+    # that text runs, and the `output` step up to the fold.
     REGION_START_RE = re.compile(r'ctxstore\.advance\([^)]*?"VERIFIED"[^)]*?verdict=')
     REGION_END_RE = re.compile(r"stale\s*=\s*floorsynth\.stale_verdict_defects\(")
     # Newline-tolerant: a call wrapped across two lines defeated the line-local form.
@@ -316,18 +312,21 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
     # f89a1aa: a raw `git commit` exited 128 and VERIFIED was lost). The VERIFIED carrier
     # is the TAIL of the Step 4+5 heredoc (B10, OpenCode 86fa525: a separate VERIFIED step
     # was skipped); the REFINE carrier is a heredoc of its own.
-    CARRIER_RE = re.compile(
-        r"<<'PY'\n((?:(?!\n\s*PY\n).)*?# ATLAS-CHECKPOINT-CARRIER: [A-Z]+.*?)\n\s*PY\n", re.S)
+    CARRIER_TAG = "# ATLAS-CHECKPOINT-CARRIER: "
 
     def _carrier_blocks(self):
-        """Each carrier as SOURCE -- from its marker line to the end of its heredoc --
-        dedented, in SKILL order."""
+        """Each carrier as SOURCE -- from its marker line to the end of its step --
+        dedented, in SKILL order. The step's closing ``return 0`` is dropped: the tests
+        below execute a carrier as a block, exactly as the heredoc it replaced ran."""
+        from tests.test_atlasrun import step_commands, step_source
         out = []
-        for m in self.CARRIER_RE.finditer(self._skill()):
-            body = m.group(1)
-            body = body[body.rindex("\n", 0, body.index("# ATLAS-CHECKPOINT-CARRIER")) + 1:] \
-                if "\n" in body[:body.index("# ATLAS-CHECKPOINT-CARRIER")] else body
-            lines = body.splitlines()
+        for step, _line in step_commands(self._skill()):
+            src = step_source(step)
+            if self.CARRIER_TAG not in src:
+                continue
+            lines = src[src.rindex("\n", 0, src.index(self.CARRIER_TAG)) + 1:].splitlines()
+            self.assertEqual(lines[-1].strip(), "return 0")
+            lines = lines[:-1]
             indent = min(len(x) - len(x.lstrip()) for x in lines if x.strip())
             out.append("\n".join(x[indent:] for x in lines))
         return out
@@ -343,13 +342,25 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         Returned as ONE string, not a line list, so a call wrapped across lines
         is still seen — that was the second of the two placements MUT-2 found.
         """
+        from scripts import atlasrun
+        from tests.test_atlasrun import step_commands, step_source
+        opens = [n for n in atlasrun.STEPS if self.REGION_START_RE.search(step_source(n))]
+        closes = [n for n in atlasrun.STEPS if self.REGION_END_RE.search(step_source(n))]
+        self.assertEqual(opens, ["gate"], "the VERIFIED advance that opens the window is gone")
+        self.assertEqual(closes, ["output"], "the stale_verdict_defects call site moved or duplicated")
+        gate, output = step_source("gate").splitlines(), step_source("output").splitlines()
+        start = [i for i, ln in enumerate(gate) if self.REGION_START_RE.search(ln)][0]
+        end = [i for i, ln in enumerate(output) if self.REGION_END_RE.search(ln)][0]
         lines = self._skill().splitlines()
-        starts = [i for i, ln in enumerate(lines) if self.REGION_START_RE.search(ln)]
-        ends = [i for i, ln in enumerate(lines) if self.REGION_END_RE.search(ln)]
-        self.assertTrue(starts, "the VERIFIED advance that opens the window is gone")
-        self.assertEqual(len(ends), 1, "the stale_verdict_defects call site moved or duplicated")
-        self.assertLess(starts[0], ends[0], "the VERIFIED advance no longer precedes the fold")
-        return "\n".join(lines[starts[0]:ends[0]])
+        at = {step: i for i, ln in enumerate(lines)
+              for step, _line in step_commands("```\n" + ln + "\n```") if step in ("gate", "output")}
+        self.assertEqual(sorted(at), ["gate", "output"])
+        self.assertLess(at["gate"], at["output"], "the gate no longer precedes OUTPUT")
+        between = lines[at["gate"]:at["output"]]
+        run_there = [step_source(step) for step, _line in step_commands("\n".join(
+            ["```"] + [ln for ln in between[1:] if "scripts.atlasrun" in ln] + ["```"]))]
+        self.assertTrue(run_there, "no step is run between the gate and OUTPUT")
+        return "\n".join(gate[start:] + between + run_there + output[:end])
 
     def _region_advance_stages(self):
         """Every stage named by a ``ctxstore.advance`` in the refine-loop window."""
@@ -383,11 +394,13 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         import json as _json
         from unittest import mock
         from scripts import checkpoint
-        src = (calls[stage].replace('".atlas"', repr(base))
-               .replace('"$ATLAS_SESSION_ID"', repr(rid)))
+        from scripts import atlasrun
+        src = calls[stage]          # the carrier names the driver's _BASE; this run's is `base`
+        self.assertNotIn("$ATLAS_SESSION_ID", src, "a session literal is back in a carrier")
         self.assertNotIn("<", src, "a placeholder survived substitution: %s" % src)
         scope = {"ctxstore": ctxstore, "json": _json, "run": rid, "status": status,
-                 "schema_errors": [], "loaded_critics": [], "blocking": []}
+                 "schema_errors": [], "loaded_critics": [], "blocking": [],
+                 "_emit": atlasrun._emit, "_BASE": base}
         with mock.patch.object(checkpoint, "create", return_value=sha), \
                 contextlib.redirect_stdout(io.StringIO()):
             exec(compile(src, "<SKILL.md checkpoint carrier>", "exec"), scope)
@@ -482,7 +495,7 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
             self.assertNotIn('"CODED",', ln,
                              "the CODED checkpoint rides CODED's own advance")
         refine = self._checkpoint_calls()["REFINE"]
-        self.assertIn('checkpoint.updates(".atlas", run, "CODED")', refine,
+        self.assertIn('checkpoint.updates(_BASE, run, "CODED")', refine,
                       "the CODED checkpoint must ride the REFINE advance")
 
     def test_checkpoint_updates_are_a_read_modify_write(self):
@@ -491,9 +504,10 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         ``tests/test_checkpoint.py``); no SKILL line hands ``advance`` a hand-built map."""
         for blk in self._carrier_blocks():
             self.assertIn("checkpoint.updates(", blk, blk)
-        self.assertEqual([ln for ln in self._skill().splitlines()
+        driver = (_ROOT / "scripts" / "atlasrun.py").read_text(encoding="utf-8")
+        self.assertEqual([ln for ln in self._skill().splitlines() + driver.splitlines()
                           if "ctxstore.advance(" in ln and '"checkpoints"' in ln], [],
-                         "a hand-built checkpoints map is back in the SKILL")
+                         "a hand-built checkpoints map is back in the SKILL or its driver")
 
     def test_the_v152_checkpoint_ledger_is_still_caught(self):
         """NEGATIVE control — and the reason the original fixture assertion could

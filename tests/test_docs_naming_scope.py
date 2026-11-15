@@ -121,6 +121,16 @@ class TestGitHubHealthFilesAreNeverAFinding(unittest.TestCase):
             self.assertNotEqual(errs, [])
 
 
+def _executed(skill):
+    """The Python a runtime EXECUTES for its atlas SKILL: the bodies of the
+    ``scripts/atlasrun.py`` steps the SKILL's command lines run, in order (#60 moved
+    the heredocs into the driver; each runtime's SKILL names the same steps)."""
+    from tests.test_atlasrun import skill_step_bodies
+    bodies = skill_step_bodies(skill.read_text(encoding="utf-8"))
+    assert len(bodies) >= 10, "the step scan lost its anchor: %d" % len(bodies)
+    return "\n".join(bodies)
+
+
 class TestTheSkillNeverBlocksOnAForeignTarget(unittest.TestCase):
     """Killed by: moving `docs_clean = False` out of the `_owns_convention`
     branch in either runtime — which is precisely how the defect was written."""
@@ -132,7 +142,7 @@ class TestTheSkillNeverBlocksOnAForeignTarget(unittest.TestCase):
     def test_docs_clean_is_only_falsified_under_the_ownership_branch(self):
         for skill in _SKILLS:
             with self.subTest(skill=skill.name, runtime=skill.parent.parent.parent.name):
-                text = skill.read_text(encoding="utf-8")
+                text = _executed(skill)
                 self.assertIn("_owns_convention = check_artifact_naming."
                               "convention_is_owned_by(review_root)", text)
                 region = self._step4_region(text)
@@ -151,7 +161,7 @@ class TestTheSkillNeverBlocksOnAForeignTarget(unittest.TestCase):
     def test_the_foreign_arm_reaches_the_advisory_channel_and_nothing_else(self):
         for skill in _SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
-                text = skill.read_text(encoding="utf-8")
+                text = _executed(skill)
                 self.assertIn("docs_naming_advisory.extend(errs)", text)
                 self.assertIn('"docs_naming_advisory": docs_naming_advisory', text)
                 # The P3 firewall: target-controlled paths are untrusted text and
@@ -163,7 +173,7 @@ class TestTheSkillNeverBlocksOnAForeignTarget(unittest.TestCase):
         must not read as that instruction wearing a softer word."""
         for skill in _SKILLS:
             with self.subTest(runtime=skill.parent.parent.parent.name):
-                text = skill.read_text(encoding="utf-8")
+                text = _executed(skill)
                 self.assertIn("do NOT rename anything on this", text)
 
 

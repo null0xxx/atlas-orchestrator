@@ -18,39 +18,20 @@
   The digest is a subagent's returned text and it carries `untrusted_excerpts` copied **verbatim
   out of the target repo**, so it needs no subversion of anyone's judgment — a docstring in the
   reviewed code is enough. It therefore goes to disk as data (invariant 5): **`Write`** the
-  scout's returned text verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-context.json` with the native
+  scout's returned text verbatim to this run's scratch path for the digest (**Scratch paths**;
+  the `$(...)` in the command below prints it) with the native
   `Write` tool, then persist it **from that path**.
   The second argument is the **scout dispatch id** — the dispatch whose digest this is:
   `scout-grounded-1`, or `scout-grounded-2` for the one retry. A host whose bootstrap section
   records host dispatch ids passes that recorded id instead. Every GROUNDED activation record
   (`selected` / `loaded` / `claimed` / `observed` for `domain-modeling` and `research`) is bound
   to it; a missing or placeholder id is refused (`DISPATCH_ID_INVALID`, nothing written — re-run
-  the block with the right id), never defaulted:
+  the step with the right id), never defaulted. `DIGEST_INVALID` (exit 2) counts as "not valid
+  JSON": retry the scout once. On success it prints `STATE_ERRORS=` and the run-state schema
+  errors (an empty list when the state is sound):
   ```
-  # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
-  python3 - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" scout-grounded-1 <<'PY'
-  import json, pathlib, sys
-  from scripts import ctxstore, validate, grounding
-  try:
-      raw_digest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-  except (OSError, ValueError, TypeError) as exc:
-      print("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
-      raise SystemExit(2)
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  # The scout is granted no web fetch on any shipped host, so a flagged external-fact
-  # question is recorded as evidence_missing naming it -- nothing is fabricated.
-  try:
-      digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st,
-                                             raw_digest=raw_digest, host_has_web=False,
-                                             dispatch_id=sys.argv[2] if len(sys.argv) > 2 else "")
-  except ValueError as exc:
-      print("DISPATCH_ID_INVALID: %s" % exc)
-      raise SystemExit(2)
-  ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json", digest)
-  # state-integrity backstop: the run STATE must still satisfy the `context` schema
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  print("STATE_ERRORS=" + json.dumps(validate.validate(st, "context")))
-  PY
+  # the digest reaches this step as a PATH in argv -- never as an inline source literal (C1)
+  python3 -m scripts.atlasrun ground "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" context.json)" scout-grounded-1
   ```
   > **Schema note (deliberate).** `references/schemas.json` defines two distinct things that both use
   > the word *context*: the **`context` JSON-schema** describes the **run state** (`state.json` —

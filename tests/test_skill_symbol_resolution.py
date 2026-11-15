@@ -154,6 +154,27 @@ def heredoc_blocks(path, text):
             body = None
         else:
             body.append(line)
+    return blocks + step_blocks(path, text)
+
+
+def step_blocks(path, text):
+    """Every ``scripts.atlasrun`` step ``text`` runs, as a block: the step's body.
+
+    #60 moved the SKILL's heredocs into the driver; a SKILL now carries one command line
+    per step. What the orchestrator executes there is the step's body, so that is the
+    block resolved here -- attributed to the SKILL line that runs it, with the step named.
+    """
+    from scripts import atlasrun
+    from tests.test_atlasrun import _STEP_CMD, step_body
+    blocks, inside = [], False
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if line.strip().startswith("```"):
+            inside = not inside
+        elif inside:
+            m = _STEP_CMD.search(line.strip())
+            if m and m.group(1) in atlasrun.STEPS:
+                blocks.append((_Block(path, "step:%s@%d" % (m.group(1), lineno), lineno),
+                               step_body(m.group(1))))
     return blocks
 
 
@@ -368,12 +389,17 @@ class TestCoverageIsNotVacuous(unittest.TestCase):
     """
 
     def test_the_atlas_skill_still_carries_its_thirteen_heredocs(self):
+        """#60: the heredocs are driver steps now; the floor counts the steps the SKILL
+        runs, and none of them may be an inline heredoc again."""
         path = SKILL_FILES[0]
-        blocks = heredoc_blocks(path, path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        blocks = heredoc_blocks(path, text)
         self.assertGreaterEqual(
             len(blocks), 13,
-            "atlas/SKILL.md is documented (plan §1) as carrying 13 heredocs; "
+            "atlas/SKILL.md is documented (plan §1) as carrying 13 executable blocks; "
             "the extractor found %d" % len(blocks))
+        self.assertEqual([b.label for b, _body in blocks if b.label.startswith("heredoc@")], [])
+        self.assertEqual(len(blocks), len(step_blocks(path, text)))
 
     def test_every_heredoc_body_parses(self):
         """The precondition for attribution: an unparseable block resolves nothing."""
@@ -397,9 +423,10 @@ class TestCoverageIsNotVacuous(unittest.TestCase):
                 self.assertGreaterEqual(len(call_sites(path)), floors[key])
 
     def test_the_prose_only_skills_are_covered_by_prose_extraction(self):
-        """Guards the mechanism, not just the total. atlas-weave has no heredoc; since A1
-        (#29) atlas-resume carries one (the run-activation block), which must itself be
-        seen by the heredoc scanner while its prose call sites are still extracted."""
+        """Guards the mechanism, not just the total. atlas-weave has no executable block;
+        since A1 (#29) atlas-resume carries one (the run-activation block, since #60 the
+        `activate` step), which must itself be seen by the block scanner while its prose
+        call sites are still extracted."""
         for path in SKILL_FILES[1:]:
             with self.subTest(skill=str(path.relative_to(REPO))):
                 text = path.read_text(encoding="utf-8")

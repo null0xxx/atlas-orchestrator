@@ -93,8 +93,15 @@ a returned running session is not failure. The run's runcheck deadline (1500 sec
 or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
-save the packet verbatim to a scratch file outside review_root using native
-`apply_patch` (prefix each added line with +), then execute
+take the packet's path from the scratch helper (the `atlas` skill's **Scratch paths**) --
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <role>.packet.json`,
+with each `-` of the role's name written `_` in that file name (`elite_coder.packet.json`,
+`correctness_critic.packet.json`) -- so the file is named after THIS run and its role, in this
+user's private scratch directory, outside `.atlas/` and outside review_root, never under a name
+you compose. Save the packet verbatim to the path it printed (`<packet-path>`) using native
+`apply_patch` (prefix each added line with +), replacing an earlier packet of that role; a
+helper refusal (exit 2, nothing on stdout) is a stop, never a reason to pick a path yourself.
+Then execute
 `python3 -I "<plugin-root>/scripts/codex_roles.py" <role> --review-root "<review-root>" --packet "<packet-path>"`.
 Capture stdout, which contains ONLY the final role message; a nonzero exit is a failed role.
 A role call that prints `ATLAS-PRECONDITION-FAILED` (exit 2: the role child could not
@@ -147,29 +154,13 @@ Persistence base is always .atlas in the target, including non-git targets.
     site resolves through the session's active-run pointer, which names the session's NEWEST run.
     Point it at the run you selected, or the stages below would read and write a different run:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "<selected run_id>" <<'PY'
-  import sys
-  from scripts import ctxstore
-  run_id = sys.argv[1]
-  try:
-      st = ctxstore.get_state(".atlas", run_id)
-      owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
-      adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"
-      ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
-  except PermissionError as exc:
-      print("RESUME_NEEDS_ADOPTION: %s" % exc)
-      raise SystemExit(4)
-  except Exception as exc:
-      print("RESUME_REFUSED: %s" % exc)
-      raise SystemExit(3)
-  print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun activate "<run-id>" "<selected run_id>"
   ```
     On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
     nothing else may be substituted. On `RESUME_NEEDS_ADOPTION` the run belongs to ANOTHER session,
     which may still be driving it: never adopt on your own. Interactive: ask the user, naming the
-    run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
-    as the second argument. Headless: stop and report the line.
+    run and its owning session; only on an explicit yes, re-run the step with `--adopt-confirmed`
+    appended after the run id. Headless: stop and report the line.
 
     **A weave root stopped for input** (A4, #32: `machine.json` says `weave` and `current_state` is
     `CLARIFY`): apply the same awaiting/answered check as in 3s below; once answered, continue this
@@ -207,29 +198,13 @@ Persistence base is always .atlas in the target, including non-git targets.
     site resolves through the session's active-run pointer, which names the session's NEWEST run.
     Point it at the run you selected, or the stages below would read and write a different run:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "<selected run_id>" <<'PY'
-  import sys
-  from scripts import ctxstore
-  run_id = sys.argv[1]
-  try:
-      st = ctxstore.get_state(".atlas", run_id)
-      owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
-      adopt = len(sys.argv) > 2 and sys.argv[2] == "--adopt-confirmed"
-      ctxstore.activate_run(".atlas", "$ATLAS_SESSION_ID", run_id, adopt=adopt)
-  except PermissionError as exc:
-      print("RESUME_NEEDS_ADOPTION: %s" % exc)
-      raise SystemExit(4)
-  except Exception as exc:
-      print("RESUME_REFUSED: %s" % exc)
-      raise SystemExit(3)
-  print("RESUMING run_id=%s%s" % (run_id, " (adopted from session %s)" % owner if adopt else ""))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun activate "<run-id>" "<selected run_id>"
   ```
     On `RESUME_REFUSED`, stop and report the line verbatim — a finished run cannot be resumed, and
     nothing else may be substituted. On `RESUME_NEEDS_ADOPTION` the run belongs to ANOTHER session,
     which may still be driving it: never adopt on your own. Interactive: ask the user, naming the
-    run and its owning session; only on an explicit yes, re-run the block with `--adopt-confirmed`
-    as the second argument. Headless: stop and report the line.
+    run and its owning session; only on an explicit yes, re-run the step with `--adopt-confirmed`
+    appended after the run id. Headless: stop and report the line.
 
     **A run stopped for input** (A4, #32: `current_state` is `CLARIFY`) — after activating it above, check:
     ```

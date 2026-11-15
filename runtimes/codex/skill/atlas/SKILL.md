@@ -89,8 +89,15 @@ a returned running session is not failure. The run's runcheck deadline (1500 sec
 or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
-save the packet verbatim to a scratch file outside review_root using native
-`apply_patch` (prefix each added line with +), then execute
+take the packet's path from the scratch helper (**Scratch paths**, below) --
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <role>.packet.json`,
+with each `-` of the role's name written `_` in that file name (`elite_coder.packet.json`,
+`correctness_critic.packet.json`) -- so the file is named after THIS run and its role, in this
+user's private scratch directory, outside `.atlas/` and outside review_root, never under a name
+you compose. Save the packet verbatim to the path it printed (`<packet-path>`) using native
+`apply_patch` (prefix each added line with +), replacing an earlier packet of that role; a
+helper refusal (exit 2, nothing on stdout) is a stop, never a reason to pick a path yourself.
+Then execute
 `python3 -I "<plugin-root>/scripts/codex_roles.py" <role> --review-root "<review-root>" --packet "<packet-path>" --role-config "<plugin-root>/runtimes/codex/economy.json"`.
 Capture stdout, which contains ONLY the final role message; a nonzero exit is a failed role.
 A role call that prints `ATLAS-PRECONDITION-FAILED` (exit 2: the role child could not
@@ -109,6 +116,50 @@ nested agents are disabled in every child. Root alone persists JSON via ctxstore
 Use native user interaction only where available and suitable; otherwise ask plainly and
 end the turn awaiting the answer. A missing user interaction tool is never implicit confirmation.
 Persistence base is always .atlas in the target, including non-git targets.
+
+**Scratch paths — one rule (#59).** Every file this skill has you write and read back — the
+packet, the headless question list, the scout digest, the plan preview, the coder report, each
+critic's raw output — takes its path from ONE helper (`scripts/scratch.py`), never from a name
+you compose:
+```
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <what>
+```
+It prints the absolute path of `<what>` for THIS run. The path is named after the run the key
+resolves to — the root run id, or the node key when you pass a weave node's key
+(`$ATLAS_SESSION_ID/tasks/<node_id>` in place of the handle) — never after the session handle, so two runs of one
+session, and the parallel node runs of one weave, never write or read each other's files. It
+lies in a directory only this user can write (`atlas-scratch-<uid>` under the system temporary
+directory, created `0700` and refused if it is a symlink or another user's), outside `.atlas/`
+— which is coder-writable in interactive mode — and outside the review root. Each time: run the
+helper, write the text to the path it prints, then run the step that reads it — its command line
+below names the same path as a `$(...)` around this helper, so there is no path to retype.
+Several `<what>` in one call print one path per line (the three critics' raw outputs, say).
+- **The packet is written before its run exists**, so no run can name it: INIT takes a fresh,
+  unguessable path from the helper's `--new` form (shown there) and passes the path it printed.
+- **A refusal is exit 2 with nothing on stdout** — no run has started under the key, an unsafe
+  name, or a scratch directory that is not this user's own. Stop and report its stderr line.
+  Never fall back to a path of your own, and never to a fixed name under `/tmp`.
+- Any other scratch file this run needs takes its path from the same helper, with a `<what>`
+  of your choosing (letters, digits, `.` and `_`).
+
+**Executable steps — one command each, never retyped (#60).** Every deterministic step of this
+machine — the INIT guards, the packet freeze, the evidence capture, the deterministic lenses,
+the critic persistence, the merge-and-gate, the REFINE record, the final status — is a
+subcommand of ONE tested driver, `scripts/atlasrun.py`, run as the single line shown at that
+step:
+```
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun <step> "<run-id>" [arguments]
+```
+- **Run the line exactly as written.** There is no Python block to copy, shorten or rebuild
+  from memory after a compaction: the program is the reviewed driver, identical on every host,
+  and the tokens it prints and the codes it exits with are the ones named at each step below.
+  Never re-implement a step inline, and never pipe a program into `python3 -` in its place.
+- **The run key is an argument.** It is the session handle as shown; a weave node passes its
+  node key `$ATLAS_SESSION_ID/tasks/<node_id>` in the same position, and nothing else changes.
+- **Foreign text reaches a step only as a PATH argument** (invariant 5, **Scratch paths**).
+- **A step that does not start is not a step that passed.** A usage error is exit 2 with the
+  reason on stderr; a traceback is a failure of that step. Fix the cause and run the same line
+  again — or stop and report it. Never do the step's work by hand.
 
 ---
 
@@ -174,37 +225,14 @@ refine-pass counter).
 ### INIT → INTENT_CAPTURED
 - **Resume check FIRST.** Before starting fresh, discover any interrupted run to continue instead:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "$ATLAS_SESSION_ID" <<'PY'
-  import sys
-  if not getattr(sys.flags, "safe_path", False):
-      print("ATLAS-PRECONDITION-FAILED: import isolation is not active (interpreter "
-            "%d.%d; PYTHONSAFEPATH missing, ignored below 3.11, or discarded by -E) "
-            "-- an untrusted target repo can replace atlas's own modules."
-            % sys.version_info[:2])
-      raise SystemExit(2)
-  # FAIL CLOSED on a missing run id. ATLAS_SESSION_ID is unset in this shell whenever
-  # the command was not begun with the ATLAS_ENV export line that
-  # `codex_roles.py env` printed at INIT (see the Codex host bindings above).
-  # The cost is NOT merely a less stable run id: every /tmp/atlas-$ATLAS_SESSION_ID-<what>
-  # path below collapses onto the fixed, world-writable /tmp/atlas--<what>, which
-  # this run then writes and reads back to drive the frozen packet. Passed in argv
-  # rather than interpolated: the heredoc is quoted, and an id is untrusted payload.
-  if len(sys.argv) < 2 or not sys.argv[1]:
-      print("ATLAS-PRECONDITION-FAILED: $ATLAS_SESSION_ID is empty -- the "
-            "INIT-stage export did not provide a run id, so every scratch path "
-            "this run names after it would collapse onto one fixed, "
-            "world-writable /tmp name that is written and read back to drive "
-            "the frozen packet.")
-      raise SystemExit(2)
-  import json
-  from scripts import resume
-  # Every unfinished root run, in run-id order (A2, #30: modification time is never
-  # used to pick one). Informational only: this request starts its own run below.
-  runs = [r for r in resume.scan_runs(".atlas")
-          if r.get("state") not in resume.TERMINAL_RUN_STATES]
-  print(json.dumps(runs, sort_keys=True) if runs else "NONE")
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun init-check "$ATLAS_SESSION_ID"
   ```
+  It prints `NONE`, or ONE JSON list of this target's unfinished root runs in run-id order
+  (never picked by modification time; A2, #30) — informational only.
+  The `core` wrapper pins the import isolation before the interpreter starts, so on Codex this
+  step runs with `-m` like every other; a non-zero exit is the abort below. An empty
+  `$ATLAS_SESSION_ID` here means the command was not begun with the `ATLAS_ENV` export line
+  that `codex_roles.py env` printed at INIT (see the Codex host bindings above).
   **A new `/atlas` request always starts a NEW run** (A1, #29): never absorb it into a run found
   above. If the scan lists non-terminal runs, tell the user once that they remain intact and that
   `/atlas-resume` continues them, then start fresh below. Continuing an interrupted run is
@@ -225,8 +253,8 @@ refine-pass counter).
   after it is diagnosis, so never match on equality), **abort the run** — this is a sanctioned terminal
   halt, not a pause — and report the line to the user verbatim. TWO conditions raise it, and both are
   the same class: the environment cannot give this run an integrity the gate depends on. Either the
-  import isolation is missing, or `$ATLAS_SESSION_ID` is empty and every scratch path this run drives
-  itself from would collapse onto a fixed world-writable `/tmp` name. Do not proceed to
+  import isolation is missing, or `$ATLAS_SESSION_ID` is empty and the run has no handle: nothing
+  could be started, addressed or resumed under it, and no scratch path keyed to a run. Do not proceed to
   `INTENT_CAPTURED`, and do not substitute an id of your own.
 - **Parse the triggering request text** into the task packet: `intent` = the full request text; extract any
   `verify_cmd:` / `success:` / `scope:` clauses the user supplied; default `debug_tokens` to
@@ -253,28 +281,18 @@ refine-pass counter).
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-  import subprocess, pathlib
-  try:
-      sha = subprocess.run(["git","rev-parse","HEAD"], capture_output=True, text=True).stdout.strip()
-  except Exception:
-      sha = ""
-  ex = pathlib.Path(".git/info/exclude")
-  if ex.parent.is_dir():                                   # a git repo
-      existing = ex.read_text(errors="replace") if ex.exists() else ""
-      if ".atlas/" not in existing:
-          try:
-              with ex.open("a") as f: f.write("\n.atlas/\n")
-          except Exception:
-              pass
-  print("BASELINE_SHA=" + sha)
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun baseline
   ```
 - **Freeze the packet (DS-7).** `success_criteria[]` is an **ordered, immutable** list captured
   here; downstream lenses read the frozen list and **never re-derive it**. The packet carries the
   user's **raw request verbatim** and a user-supplied `verify_cmd` that may itself contain quotes
   (`pytest -k "not slow"`), so it reaches the interpreter as **data on disk, never as source**
-  (invariant 5). **`apply_patch`** the packet as JSON to `/tmp/atlas-$ATLAS_SESSION_ID-packet.json`
+  (invariant 5). The run does not exist yet, so no run can name the packet's scratch file: take
+  a fresh path for it (**Scratch paths**) —
+  ```
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch --new packet.json
+  ```
+  — and **`apply_patch`** the packet as JSON to the path it prints (`<packet path>` below)
   with the native `apply_patch` tool, in exactly this shape:
   ```json
   {
@@ -293,33 +311,10 @@ refine-pass counter).
   string or a number outside the bounds is refused below.
   Then freeze the run **from that path** — the path is an argument, nothing is interpolated:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-packet.json" <<'PY'
-  import json, pathlib, sys
-  from scripts import ctxstore, runlimits
-  try:
-      packet = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-  except (OSError, ValueError, TypeError) as exc:
-      print("PACKET_INVALID: %s" % exc)
-      raise SystemExit(2)
-  try:
-      run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
-  except runlimits.LimitError as exc:
-      print("PACKET_LIMITS_INVALID: %s" % exc)
-      raise SystemExit(6)
-  except ctxstore.SessionPointerError as exc:
-      print("SESSION_POINTER_UNSAFE: %s" % exc)
-      raise SystemExit(4)
-  except ValueError as exc:
-      print("SESSION_ID_UNSAFE: %s" % exc)
-      raise SystemExit(3)
-  except OSError as exc:
-      print("RUN_START_FAILED: %s" % exc)
-      raise SystemExit(5)
-  print("PACKET_FROZEN run_id=" + run_id)
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun freeze "<run-id>" "<packet path>"
   ```
   On `PACKET_INVALID` the fault is **your** JSON encoding, never the user's text: re-`apply_patch` the
-  file and run the block again. **Never** fall back to inlining the request into the block.
+  file and run the step again. **Never** fall back to inlining the request into a command.
 
   **One request, one run** (A1, #29). `start_run` mints a fresh `run_id`, records
   `owner_session_id`, and points this session's handle at it, so every
@@ -339,7 +334,7 @@ refine-pass counter).
   nothing was created. The number is the user's: report the line verbatim and ask for a value
   inside the range (headless: stop and report it). **Never** clamp it, pick a value yourself, or
   drop the field to get past the check. Only if the fault is your own encoding of a number the
-  user did give inside the range (a string, a `null`) re-write the packet and run the block again.
+  user did give inside the range (a string, a `null`) re-write the packet and run the step again.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
 - **`start_run` records `INIT` and then `INTENT_CAPTURED` itself** (B10): on `PACKET_FROZEN` the
@@ -356,14 +351,7 @@ refine-pass counter).
   (`scope_paths`, `success_criteria`, `verify_cmd`) for emptiness, and writes the result to
   `.atlas/<run_id>/clarify_trigger.json`:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-  import json, sys
-  from scripts import grounding
-  # invocation_form is the value start_run recorded in state.json at INIT (the one
-  # you decided there); it is read from the state -- never re-inferred or re-typed here.
-  result = grounding.record_clarify_trigger(".atlas", "$ATLAS_SESSION_ID")
-  sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun clarify-trigger "<run-id>"
   ```
   A non-empty `schema_errors` or `empty_or_missing` is a **mechanical ambiguity signal**, and it
   is not yours to waive (#63): the Run Ledger reads the record at the packet freeze and
@@ -396,7 +384,8 @@ refine-pass counter).
     headless run before TRIAGED — also when the task looked clear and CLARIFY would be skipped (a
     missing `verify_cmd` still stops it): write every
     open question you identified as a JSON list `[{"id", "category", "question", "recommendation"}]`
-    to `/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json` (an empty list `[]` when there is none), using
+    to this run's scratch path for the question list (**Scratch paths**; the `$(...)` in the
+    command below prints it) — an empty list `[]` when there is none — using
     category `scope`, `acceptance`, `permission`, `naming`, `style`, `implementation` or
     `test-placement`. An empty field the trigger block recorded needs no entry: the gate stops on
     it by itself and folds its answer into the packet. **A recorded `schema_errors` entry is
@@ -411,7 +400,7 @@ refine-pass counter).
     `schema_errors` entries verbatim and stating that a new run with a valid packet is the whole
     remedy. Otherwise run:
     ```
-    python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "/tmp/atlas-<run-id>-ambiguities.json"
+    python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.headless_gate check .atlas "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" ambiguities.json)"
     ```
     - **Exit 3 (stop):** the run is now at CLARIFY with `clarify_status: awaiting_input` and a
       `questions.json` artifact, and the gate itself has recorded the contract's CLARIFY row
@@ -459,39 +448,20 @@ refine-pass counter).
   The digest is a subagent's returned text and it carries `untrusted_excerpts` copied **verbatim
   out of the target repo**, so it needs no subversion of anyone's judgment — a docstring in the
   reviewed code is enough. It therefore goes to disk as data (invariant 5): **`apply_patch`** the
-  scout's returned text verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-context.json` with the native
+  scout's returned text verbatim to this run's scratch path for the digest (**Scratch paths**;
+  the `$(...)` in the command below prints it) with the native
   `apply_patch` tool, then persist it **from that path**.
   The second argument is the **scout dispatch id** — the dispatch whose digest this is:
   `scout-grounded-1`, or `scout-grounded-2` for the one retry. A host whose bootstrap section
   records host dispatch ids passes that recorded id instead. Every GROUNDED activation record
   (`selected` / `loaded` / `claimed` / `observed` for `domain-modeling` and `research`) is bound
   to it; a missing or placeholder id is refused (`DISPATCH_ID_INVALID`, nothing written — re-run
-  the block with the right id), never defaulted:
+  the step with the right id), never defaulted. `DIGEST_INVALID` (exit 2) counts as "not valid
+  JSON": retry the scout once. On success it prints `STATE_ERRORS=` and the run-state schema
+  errors (an empty list when the state is sound):
   ```
-  # the digest reaches this block as a PATH in argv -- never as an inline source literal (C1)
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-context.json" scout-grounded-1 <<'PY'
-  import json, pathlib, sys
-  from scripts import ctxstore, validate, grounding
-  try:
-      raw_digest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-  except (OSError, ValueError, TypeError) as exc:
-      print("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
-      raise SystemExit(2)
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  # The scout is granted no web fetch on any shipped host, so a flagged external-fact
-  # question is recorded as evidence_missing naming it -- nothing is fabricated.
-  try:
-      digest = grounding.ground_scout_digest(".atlas", "$ATLAS_SESSION_ID", pathlib.Path.cwd(), st,
-                                             raw_digest=raw_digest, host_has_web=False,
-                                             dispatch_id=sys.argv[2] if len(sys.argv) > 2 else "")
-  except ValueError as exc:
-      print("DISPATCH_ID_INVALID: %s" % exc)
-      raise SystemExit(2)
-  ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "context.json", digest)
-  # state-integrity backstop: the run STATE must still satisfy the `context` schema
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  print("STATE_ERRORS=" + json.dumps(validate.validate(st, "context")))
-  PY
+  # the digest reaches this step as a PATH in argv -- never as an inline source literal (C1)
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun ground "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" context.json)" scout-grounded-1
   ```
   > **Schema note (deliberate).** `references/schemas.json` defines two distinct things that both use
   > the word *context*: the **`context` JSON-schema** describes the **run state** (`state.json` —
@@ -560,17 +530,14 @@ inline from the frozen intent + `success_criteria` + the grounding digest: which
 run, the GROUNDED reproduction from `repro.json` (command, exit code and observed failure, or
 `repro-missing` / `deferred-to-coder`), so the change is approved against the failure it fixes. A preview is
 multi-line prose quoting file names and code, so it **cannot** live in a one-line Python literal
-(invariant 5): **`apply_patch`** it verbatim to `/tmp/atlas-$ATLAS_SESSION_ID-plan.md` with the native
+(invariant 5): **`apply_patch`** it verbatim to this run's scratch path for the preview (**Scratch
+paths**; the `$(...)` in the command below prints it) with the native
 `apply_patch` tool, then persist it from that path:
 ```
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-plan.md" <<'PY'
-import pathlib, sys
-from scripts import ctxstore
-ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "plan.md",
-                        pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-print("PLAN_PERSISTED")
-PY
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun plan "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" plan.md)"
 ```
+It prints `PLAN_PERSISTED`. A missing or unreadable scratch file is a failed step, not a
+persisted plan: write the preview and run the step again.
 
 > **Set the `review_root` HERE, once — it is load-bearing.** The coder writes to exactly one tree,
 > and **VERIFIED must capture the diff *and* run `runcheck` against that same tree.** If VERIFIED
@@ -624,27 +591,10 @@ Then branch on the run mode:
   re-enters this step keeps the original rather than re-taking it. A non-git target, or any git
   failure, records `""` and VERIFIED silently uses the existing `difftool` path.
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-  from scripts import ctxstore, presnap
-  run = "$ATLAS_SESSION_ID"
-  root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-  # P3: a fresh run has written neither record yet; an absent one is "not taken", never a crash
-  kept, kept_files = presnap.recorded_before(".atlas", run)
-  if kept or isinstance(kept_files, dict):
-      print("PRESNAP_BEFORE KEPT")
-  else:
-      sha = presnap.snapshot(root) or ""
-      ctxstore.write_artifact(".atlas", run, "presnap_before", sha)
-      if not sha:
-          # R4: git could not answer. The digest walk can, and in THIS lane it is
-          # the only thing that can -- a non-git review_root switches
-          # out_of_scope_defects off entirely, so a file written outside scope is
-          # executed by runcheck and seen by nothing.
-          ctxstore.write_artifact(".atlas", run, "presnap_files_before.json",
-                                  presnap.snapshot_files(root) or {})
-      print("PRESNAP_BEFORE=%s NEW" % (sha or "digest-walk"))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun presnap "<run-id>"
   ```
+  It prints `PRESNAP_BEFORE=<sha> NEW` (`PRESNAP_BEFORE=digest-walk NEW` where git cannot
+  snapshot the tree), or `PRESNAP_BEFORE KEPT` when a resume re-enters this step.
 - **Memory guard:** before spawning, confirm ≥3 GB `available` (`free -m`); if tight, wait/serialize
   (never exceed 3 concurrent agents — here peak is orchestrator + 1 coder).
 - **Dispatch `elite-coder`** via `run_codex_role(role="elite-coder",
@@ -663,27 +613,12 @@ Then branch on the run mode:
 - **Record the coder's contract rows (#28) — before the dispatch, once per CODED or REFINE pass.**
   One coder dispatch per pass: its id is `coder-pass-<n>` (`n` = the ledger's refine-pass count:
   `0` at CODED, `1` on the first REFINE re-dispatch), or, on a host whose bootstrap section records
-  host dispatch ids, the id the host returned for this dispatch — then run the block right after
+  host dispatch ids, the id the host returned for this dispatch — then run the step right after
   the host returns it, passing it in place of `-`. It records `selected` and `loaded` (file
   hashes) for every row the contract selects for `elite-coder` at this pass (`CODED` rows at pass
   0, `REFINE` rows after), from the run's frozen `archetype`:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - - <<'PY'
-  import json, os, sys
-  from scripts import activation_contract, ctxstore
-  run = "$ATLAS_SESSION_ID"
-  st = ctxstore.get_state(".atlas", run)
-  try:
-      rec = activation_contract.record_coder_dispatch(
-          ".atlas", run, ctxstore.get_refine_passes(".atlas", run),
-          host=os.environ.get("ATLAS_HOST", "antigravity"),
-          archetype=activation_contract.run_archetype(st),
-          host_dispatch_id=None if sys.argv[1] == "-" else sys.argv[1])
-  except ValueError as exc:
-      print("DISPATCH_ID_INVALID: %s" % exc)
-      raise SystemExit(2)
-  print("CODER_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun coder-dispatch "<run-id>" -
   ```
   `skills` in the printed line are the ACTIVE skills to inject. On `DISPATCH_ID_INVALID` nothing
   was recorded: re-run with the id the host returned.
@@ -757,24 +692,13 @@ Then branch on the run mode:
   and never becomes source (invariant 5); a failure here is silent and cannot change `VERIFIED`,
   the verdict, or the REFINE decision.
   - **(a)** `Write` the coder's returned message **verbatim** with the native `Write` tool (no
-    re-quoting, no escaping, no truncation) to `/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt`.
+    re-quoting, no escaping, no truncation) to this run's scratch path for the coder report
+    (**Scratch paths**; the `$(...)` in the command below prints it). Write it on EVERY pass:
+    the path is the same on each, and the step below consumes the file it reads, so a pass
+    whose report you did not write records nothing instead of the previous pass's report.
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
-    python3 - "/tmp/atlas-$ATLAS_SESSION_ID-coder.report.txt" <<'PY'
-    import os, sys
-    from scripts import activation_contract, coder_telemetry, ctxstore
-    run = os.environ.get("ATLAS_SESSION_ID", "")
-    coder_telemetry.main(["record", "--base", ".atlas",
-                          "--run-id", run,
-                          "--coder-output-file", sys.argv[1]])
-    try:
-        content = open(sys.argv[1], encoding="utf-8").read()
-        # bound to the coder dispatch recorded for THIS pass; nothing if none was recorded
-        activation_contract.record_coder_claims(
-            ".atlas", run, ctxstore.get_refine_passes(".atlas", run), content)
-    except Exception:
-        pass
-    PY
+    python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun coder-report "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" coder.report.txt)"
     ```
 - **Record the CODED dispatch marker (REQUIRED — dispatch-integrity).** Immediately after that
   `agent="elite-coder"` advance returns, emit the **stage-tagged `tool_call`** cover for `CODED`
@@ -822,70 +746,14 @@ file maps lens 4 needs — from **`review_root`** (the tree the coder actually w
 the pre-CODE gate), **never** a hard-coded `.`, or a headless worktree diff is empty and every lens
 reviews nothing:
 ```
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-import os, re, fnmatch
-from scripts import ctxstore, difftool, langfloor, runcheck
-run = "$ATLAS_SESSION_ID"
-st = ctxstore.get_state(".atlas", run)
-review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-# E-1 -- BASELINE RESOLVABILITY, established BEFORE the evidence is taken.
-# difftool.capture never raises: if the baseline does not resolve, every _tracked_at probe
-# returns False and the whole tracked-modification channel is silently DROPPED. The diff then
-# holds none of the coder's edits to tracked files -- yet stays NON-empty if it also created one
-# new file, so empty_diff_defect cannot see it, while runcheck still executes the modified tree.
-# Six lenses would review a diff containing none of the work and the run could print a green.
-# This adds NO new blocking predicate and NO new terminal.
-# THE CONDITION HAS THREE CLAUSES AND ALL THREE ARE LOAD-BEARING. capture degrades ONLY on the
-# git branch: on a NON-git review_root it walks the scope and renders every file as a full
-# new-file diff, i.e. COMPLETE evidence. But git_tree_has_baseline returns False on
-# `not _is_git_repo(cwd)` ALONE, so a two-clause guard fires on the SKILL's own documented
-# ":441 Not a git repo / throwaway task" lane -- a git TARGET (non-empty baseline_sha, recorded
-# at :200 from the session cwd) with a NON-git sandbox review_root. Both round-2 judges caught
-# that: the two-clause version manufactured a RED on a run whose evidence was whole, which this
-# project ranks as WORSE than the bug it closes. `_is_git_repo` is a private pure predicate and
-# is used deliberately -- adding a public alias to a runtime module mid-fix is more change for
-# the same answer. No path is echoed: the marker is a FIXED literal, because state.json sits in
-# the coder's writable root in the interactive lane and this line is read by the root.
-_baseline = (st.get("baseline_sha") or "").strip()
-if (_baseline and difftool._is_git_repo(review_root)
-        and not difftool.git_tree_has_baseline(review_root, _baseline)):
-    print("BASELINE_UNRESOLVABLE")
-    raise SystemExit(3)
-# scope_paths are relative to review_root; baseline_sha resolves inside a worktree
-# because it shares the parent repo's object DB.
-diff = difftool.capture(st["baseline_sha"], st["scope_paths"], review_root)
-ctxstore.write_artifact(".atlas", run, "diff.patch", diff)
-# The WHOLE-tree capture is persisted for the HUMAN at OUTPUT (R3): the scope-
-# restricted diff above is the lenses' evidence, but the coder's real blast
-# radius is review_root. Never put these bytes in a critic packet -- token cost
-# stays O(files), not O(bytes).
-full_diff = difftool.capture_full(st["baseline_sha"], review_root)
-ctxstore.write_artifact(".atlas", run, "diff.full.patch", full_diff)
-# Split the changed files into non-test vs test by the frozen test_glob, reading each
-# from review_root, so quality.lint_deliverable(changed_files, test_files, config) can run.
-# Language-aware default (C6). Explicit override wins; else derive from the runner
-# discovered from verify_cmd, rediscovered HERE (Step 2's `cmd` is a different process).
-_verify = runcheck.discover_verify_cmd(st.get("verify_cmd", ""), review_root)
-_tags = langfloor.resolve_runner_tag(_verify, review_root)
-test_glob = st.get("test_glob") or langfloor.test_glob_for_runner(_tags[0] if _tags else "")
-paths = [p.strip() for p in re.findall(r"^\+\+\+ (?:b/)?(.+)$", diff, re.M)]
-changed_files, test_files = {}, {}
-for rel in dict.fromkeys(p for p in paths if p and p != "/dev/null"):
-    full = os.path.join(review_root, rel)
-    if not os.path.isfile(full):
-        continue
-    try:
-        text = open(full, encoding="utf-8", errors="replace").read()
-    except OSError:
-        continue
-    (test_files if fnmatch.fnmatch(os.path.basename(rel), test_glob) else changed_files)[rel] = text
-ctxstore.write_artifact(".atlas", run, "changed_files.json", changed_files)
-ctxstore.write_artifact(".atlas", run, "test_files.json", test_files)
-print("DIFF_BYTES=%d CHANGED=%d TESTS=%d" % (len(diff), len(changed_files), len(test_files)))
-PY
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun capture-diff "<run-id>"
 ```
 
-> **If that block printed `BASELINE_UNRESOLVABLE` (exit 3), STOP VERIFIED HERE.** The review_root
+It prints `DIFF_BYTES=<n> CHANGED=<n> TESTS=<n>` and writes `.atlas/<run_id>/diff.patch`, the
+whole-tree `.atlas/<run_id>/diff.full.patch` (for the human at OUTPUT — never put those bytes in a
+critic packet) and the changed-file maps lens 4 reads.
+
+> **If that step printed `BASELINE_UNRESOLVABLE` (exit 3), STOP VERIFIED HERE.** The review_root
 > **is** a git tree and a baseline **was** recorded, but it does not resolve there — so **no diff
 > taken against it can be trusted to be complete**. `difftool.capture` degrades silently on that
 > branch, and a diff that is merely non-empty is not evidence that it is whole. Do **not** run the
@@ -939,165 +807,12 @@ interpret a pending session as timeout or launch another copy.
 # Memory guard: runcheck launches an arbitrary build (unbounded RSS) — require >=3 GB available.
 avail=$(free -m | awk '/^Mem:/ {print $7}')
 echo "AVAIL_MB=${avail}"; [ "${avail:-0}" -lt 3072 ] && echo "LOW_MEM — wait/serialize before launching runcheck"
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-import json, pathlib
-from scripts import ctxstore, runcheck, astlens, syntaxlens, quality, reqcoverage, pathcheck, check_artifact_naming, sast, lintlens, presnap
-from scripts import difftool, doesitrun
-run = "$ATLAS_SESSION_ID"
-st = ctxstore.get_state(".atlas", run)
-review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-diff = ctxstore.read_artifact(".atlas", run, "diff.patch")
-changed_files = ctxstore.read_artifact(".atlas", run, "changed_files.json")
-test_files = ctxstore.read_artifact(".atlas", run, "test_files.json")
-try:
-    ctx = ctxstore.read_artifact(".atlas", run, "context.json")   # scout grounding digest (may be absent -> degraded)
-except Exception:
-    ctx = {}
-
-# R1 -- THE WHOLE-TREE CHANGE LIST IS TAKEN BEFORE THE BUILD, NOT AFTER.
-# runcheck below executes verify_cmd, which writes into review_root: a rewritten
-# package-lock.json, committed codegen, any artefact the project does not gitignore.
-# Step 4+5 used to re-derive this list AFTER that, so everything the BUILD wrote was
-# attributed to the CODER and fired a blocking HIGH out-of-scope defect the coder cannot
-# resolve -- it did not create those files, and the fix text (correctly) forbids touching
-# files it did not author. Taking the list here is not a workaround but the right moment:
-# the coder finished at CODED, so its blast radius is complete and nothing it does can
-# change this list, while the build has not run yet -- and note _RESIDUE_SEGMENTS was only
-# ever a 14-entry denylist standing in for this ordering.
-#
-# THE TRUST BOUNDARY IS REAL, and an earlier draft of this comment denied it. The capture
-# below shares a process with runcheck, but the CONSUMER is a different heredoc (Step 4+5),
-# reached only AFTER runcheck has executed the target's own build in review_root. So these
-# bytes -- a list of target-controlled filenames -- do cross from before-target-code to
-# after-target-code, and in interactive mode .atlas/ sits inside the coder's writable root.
-# Hence write_artifact_confined (O_NOFOLLOW, no symlinked component, no traversal) and a
-# baseline stamp the consumer must match. On ANY confinement failure we write nothing at
-# all: Step 4+5 then re-derives, which is exactly today's behaviour, so the degraded path is
-# never worse than before -- and this block never aborts a run over it.
-_baseline = (st.get("baseline_sha") or "").strip()
-# H2/R3: ask "what did the CODER change?", not "what differs from HEAD?". Those are
-# the same user interaction only in a clean tree. In a tree the user was working in, every
-# file they had modified, staged or left untracked also differs from HEAD, and
-# out_of_scope_defects attributes all of it to the coder -- measured live, four
-# ordinary dirty paths produced 3 blocking HIGH on an honest run. presnap.changed
-# diffs the pre-coder snapshot against one taken NOW (post-coder, PRE-build, so the
-# build's own artifacts are never counted), and the user's dirt appears on both
-# sides and cancels. A DELETION by the coder still survives -- A6 proved losing that
-# is a false green. Any failure returns None and the original path below runs
-# unchanged, so this can only ever NARROW a finding set, never substitute for it.
-# P3: either record may be absent (a failed snapshot, a skipped CODED step); that is
-# "no evidence" and takes the original path below, never a FileNotFoundError.
-_snap_before, _fs_before = presnap.recorded_before(".atlas", run)
-_snap_after = presnap.snapshot(review_root) if _snap_before else None
-_snap_paths = (presnap.changed(_snap_before, _snap_after, review_root)
-               if _snap_after else None)
-if _snap_paths is None:
-    # R4's lane. `full_paths` decides out_of_scope_defects, and a NON-git
-    # review_root leaves it empty -- measured: scope=["src"], coder writes
-    # ./danger.py, and full_paths=[], out_of_scope=[], danger.py absent from the
-    # scope-restricted diff, while runcheck executes it. The digest walk restores
-    # the whole-tree view git cannot give here. Note this does NOT decouple
-    # scope-for-review from scope-for-writing, which R4 proposed and THE ONE
-    # GUARANTEE disqualifies: it closes the hole that made the proposal look
-    # attractive.
-    _snap_paths = (presnap.changed_files_between(
-                       _fs_before, presnap.snapshot_files(review_root))
-                   if isinstance(_fs_before, dict) else None)
-full_paths_pre_build = (_snap_paths if _snap_paths is not None
-                        else (difftool.change_paths(_baseline, review_root)
-                              if difftool.git_tree_has_baseline(review_root, _baseline) else []))
-try:
-    ctxstore.write_artifact_confined(".atlas", run, "full_paths.json",
-                                     {"baseline": _baseline, "paths": full_paths_pre_build})
-except Exception as _e:
-    print("R1_CAPTURE_UNCONFINED: %s -- Step 4+5 will re-derive" % _e)
-
-# Lens 5 DOES-IT-RUN -- fully deterministic, root exec_command, mem-capped + hard timeout. cwd = review_root
-# so it exercises the coder's ACTUAL tree, not the untouched main checkout.
-# P4: ONE call writes runcheck.json and then ALWAYS attempts the B5 (#44) red-to-green
-# differential (advisory: its failure never blocks the gate or changes rc). Never split
-# it back into runcheck + redgreen: a condensed Step 2a that kept only runcheck is the
-# measured way redgreen.json and the tdd observed record went missing.
-# The memory cap and the wall-clock budget are NOT arguments here: run_lens5 resolves them
-# from `st` (the packet's `mem_limit_mb` / `timeout_s` inside their bounds, else the defaults
-# 2048 MB / 1500 s) and returns what it used under "limits". Never pass a number yourself.
-_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".")
-cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
-
-# Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
-config = {"debug_tokens": st.get("debug_tokens", []), "test_glob": st.get("test_glob", "")}
-lint_defects = quality.lint_deliverable(changed_files, test_files, config)
-
-# Lens 5b DOES-IT-RUN / CODE-QUALITY -- deterministic ast SYNTAX/PARSE floor (NOT a type-check):
-# ast.parse + compile() (py_compile) + a conservative unused-import/undefined-name pass over the
-# changed .py source. A syntax/parse or undefined-name hit is a HIGH DOES-IT-RUN defect (blocking).
-astlens_defects = astlens.lint(changed_files)
-
-# Lens 5c DOES-IT-RUN -- the universal SYNTAX floor for NON-Python source (astlens's non-.py peer):
-# syntaxlens.check dispatches each changed .rb/.php/.go/.sh/.bash file through a hermetic, argv-only,
-# parse-ONLY native checker (ruby -cw / php -l / gofmt -e / bash -n via nativefloor) and parses STRICT
-# config (package.json / composer.json / *.lock / pyproject.toml / Cargo.toml) in-process. A confirmed
-# syntax error is a HIGH DOES-IT-RUN defect (blocking). FAIL-OPEN: a tool that is absent/errors/times
-# out is a no-op (never a defect); non-strict .json/.toml (tsconfig.json / opaque *.lock / data) are
-# advisory-only (never blocked). JS (.js/.mjs/.cjs) and .jsx/.ts/.tsx are NOT dispatched -- node --check
-# cannot distinguish valid JSX/Flow from invalid JS, so it would false-block valid React/Flow .js; JS is
-# verified via the run-signal floor instead. cwd=review_root is currently UNUSED by syntaxlens.check
-# (node's nearest-package.json ESM/CJS resolution was removed with JS) but is kept for call-site stability.
-syntaxlens_defects = syntaxlens.check(changed_files, review_root)
-
-# Advisory linter (P3, spec Component 2) -- NON-BLOCKING. Stored under its OWN key;
-# NEVER added to script_defects/gate_results, so the pure gate cannot see or block on
-# it. safe-AUTO {ruff,shellcheck,gofmt} + GATED operator lint_cmd; never-raise.
-lintlens_advisory = lintlens.check(changed_files, review_root, st.get("lint_cmd"))
-
-# Lens 6 REQUIREMENTS-COVERAGE -- FROZEN success_criteria vs the diff + scope-creep; MEDIUM-capped (V6).
-reqcoverage_defects = reqcoverage.coverage(st.get("success_criteria", []), diff, st.get("scope_paths"))
-
-# Grounding backstop for lenses 1/6 -- a cited path that does not exist is a CRITICAL CORRECTNESS defect.
-pathcheck_defects = pathcheck.cross_check(diff, ctx, review_root)
-
-# Lens 3 SECURITY -- DETERMINISTIC FLOOR (semgrep SAST). FAIL-OPEN: if semgrep is
-# absent/errors/times out/the --config p/default rule-fetch fails, scan() returns [] and
-# the SECURITY lens silently degrades to judgment-only (exactly today's behavior).
-# A semgrep ERROR maps to a HIGH SECURITY defect (blocking); WARNING->MEDIUM, INFO->LOW.
-# Restricted to the change's scope_paths so only the diff is scanned. This AUGMENTS
-# the SECURITY critic (Step 3) -- it never replaces it; both run.
-sast_defects = sast.scan(st.get("scope_paths") or [], review_root)
-
-# PASS-bar item 5: naming/inventory clean for any DOCS touched (.md only -- check_file errors on non-.md).
-# R1: this naming convention is THIS repository's, so it may only BLOCK this
-# repository. Against a foreign target the same findings go to the advisory
-# channel, because `synth_docs`'s fix string reaches the coder as a TRUSTED
-# instruction and obeying it there renames the user's CONTRIBUTING.md /
-# SECURITY.md -- names GitHub recognises only exactly. 6-lens challenge:
-# docs/superpowers/plans/2026-09-12-defect-closure-and-gentle-ai-adoption.md S10.
-_owns_convention = check_artifact_naming.convention_is_owned_by(review_root)
-docs_clean = True
-docs_naming_advisory = []
-for rel in list(changed_files) + list(test_files):
-    if rel.endswith(".md"):
-        errs, _ = check_artifact_naming.check_file(pathlib.Path(review_root), rel)
-        if errs:
-            if _owns_convention:
-                docs_clean = False
-            else:
-                docs_naming_advisory.extend(errs)
-evidence = {"verify_cmd": cmd, "runcheck": rc, "runcheck_green": runcheck.green(rc),
-            "lint_defects": lint_defects, "reqcoverage_defects": reqcoverage_defects,
-            "pathcheck_defects": pathcheck_defects, "sast_defects": sast_defects,
-            "astlens_defects": astlens_defects, "syntaxlens_defects": syntaxlens_defects,
-            "lintlens_advisory": lintlens_advisory,
-            "docs_naming_advisory": docs_naming_advisory,
-            "docs_clean": docs_clean}
-ctxstore.write_artifact_atomic(".atlas", run, "det_evidence.json", evidence)
-print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": docs_clean,
-                  "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
-                  "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
-                  "astlens": len(astlens_defects), "syntaxlens": len(syntaxlens_defects),
-                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"],
-                  "limits": _lens5["limits"]}))
-PY
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun det-lenses "<run-id>"
 ```
+Its last line is the Step 2 summary: one JSON object with `runcheck_green`, `docs_clean`, the
+defect count of each deterministic lens, `redgreen` and the `limits` it ran under. A line
+starting `R1_CAPTURE_UNCONFINED` before it is informational: the pre-build path list could not
+be written safely, so Step 4+5 re-derives it — never a reason to stop.
 **Step 2b — Wait for completion, then read evidence.** Retain the exec_command
 session_id and poll write_stdin until the process exits; pending is not timeout.
 After exit require det_evidence.json, using its actual artifact path under the
@@ -1158,23 +873,7 @@ lens 3, `subagent_type="security-critic"`):
    **not** injected into either critic packet: it describes both axes, and its two sub-agents
    are these two dispatches, so each packet keeps only its own axis inputs from step 2:
    ```
-   python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - correctness-critic - <<'PY'
-   import json, os, sys
-   from scripts import ctxstore, review_axis
-   run = "$ATLAS_SESSION_ID"
-   st = ctxstore.get_state(".atlas", run)
-   host_id = None if sys.argv[2] == "-" else sys.argv[2]
-   retry = sys.argv[3:] == ["retry"]    # the one sanctioned re-dispatch (Step 3.4)
-   try:
-       rec = review_axis.record_critic_dispatch(
-           ".atlas", run, sys.argv[1], ctxstore.get_refine_passes(".atlas", run),
-           host=os.environ.get("ATLAS_HOST", "antigravity"),
-           archetype=st.get("archetype", "feature"), host_dispatch_id=host_id, retry=retry)
-   except ValueError as exc:
-       print("DISPATCH_ID_INVALID: %s" % exc)
-       raise SystemExit(2)
-   print("CRITIC_DISPATCH_RECORDED " + json.dumps(rec, sort_keys=True))
-   PY
+   python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun critic-dispatch "<run-id>" correctness-critic -
    ```
    Run it once with `correctness-critic` and once with `code-quality-critic`. On
    `DISPATCH_ID_INVALID` nothing was recorded: re-run with the id the host returned.
@@ -1201,22 +900,23 @@ lens 3, `subagent_type="security-critic"`):
    `runcheck` evidence by name. Persist **only via Step 3.4 below**, once per critic.
 
 **Step 3.4 — persist ONE critic.** The returned text is **data and never becomes Python source**
-(invariant 5). It arrives at the interpreter as a **path in `argv`**; the block below contains no
-interpolated model text at all, so a critic quoting a `'''` docstring persists normally and a
+(invariant 5). It arrives at the interpreter as a **path in `argv`**; the command below carries no
+model text at all, so a critic quoting a `'''` docstring persists normally and a
 critic attempting a break-out has nothing to break out of.
 
 - **(a) `apply_patch` the critic's final message verbatim** with the native **`apply_patch`** tool to
-  `/tmp/atlas-$ATLAS_SESSION_ID-<lens>.raw.json` (`<lens>` = `correctness` / `code_quality` /
-  `security`). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
+  this run's scratch path for that lens — **Scratch paths**, with `<lens>.raw.json` as its
+  `<what>` (`<lens>` = `correctness` / `code_quality` / `security`; the `$(...)` in the command
+  below prints the correctness one). `content` is the returned text **byte-for-byte** — no re-quoting, no escaping, no
   truncation, no "tidying". The `apply_patch` tool is the **only** sanctioned writer here: never
   `cat <<'EOF'`, never `echo`, never a quoted shell heredoc — a critic body containing a line equal
   to the heredoc sentinel closes it early (verified: `rc=0`, a marker executed, and a silently
   truncated file, i.e. an honest false RED). The path is deliberately outside `.atlas/` (which is
   coder-writable in interactive mode) and outside the review root.
-- **(b) Run the block below**, passing that path as the **argument** (the block reads it from
-  `sys.argv[1]`; nothing is interpolated into the source). **The scratch path's `<lens>` is the
-  ONLY lens-specific token** — change `correctness` in the launch line to this lens and nothing
-  else. The block derives the artifact it persists (`critic_correctness.json` /
+- **(b) Run the step below**, passing that path as the **argument** (the step reads its one
+  path argument; nothing is interpolated into source). **The scratch path's `<lens>` is the
+  ONLY lens-specific token** — change `correctness` in the command line to this lens and nothing
+  else. The step derives the artifact it persists (`critic_correctness.json` /
   `critic_code_quality.json` / `critic_security.json`) from that path
   (`review_axis.critic_artifact_from_raw`) and the review axis from `review_axis.LENS_AXIS`, so
   the file it reads and the name it persists under cannot disagree. It refuses, persisting
@@ -1236,96 +936,17 @@ critic attempting a break-out has nothing to break out of.
     headers of the captured `diff.patch` the critic was shown, plus the pre-build path list
     Step 2 wrote when its baseline stamp matches (`difftool.pre_build_paths`, the rule Step 4+5
     applies too). A failure prints the `CRITIC_SCHEMA_ERRORS` line naming the rejected path, so
-    it takes the same single re-dispatch. When the set cannot be established the block prints
-    `LOCATION_CHECK_SKIPPED` and judges the shape only:
+    it takes the same single re-dispatch. When the set cannot be established the step prints
+    `LOCATION_CHECK_SKIPPED` and judges the shape only. It validates **where the judgment is
+    produced, before persistence**: a duplicate-key-rejecting parse (`CRITIC_INVALID`), then
+    `quality.enforce_critic_schema` with the orchestrator id namespace reserved and the
+    location check (`CRITIC_SCHEMA_ERRORS`), then the lens check; only then does it stamp the
+    object with the current refine pass and persist it, printing `PERSISTED` and the artifact
+    name. It consumes the scratch file whatever the outcome, so a stale one is never re-read
+    as a fresh lens:
 
 ```
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-correctness.raw.json" <<'PY'
-import json, os, pathlib, sys
-from scripts import ctxstore, floorsynth, quality, review_axis
-run = "$ATLAS_SESSION_ID"
-SRC = pathlib.Path(sys.argv[1])       # the critic's text arrives as a PATH, never as source
-try:
-    # P1: the artifact is the path's <lens>, never a second hand-edited literal
-    NAME = review_axis.critic_artifact_from_raw(SRC)
-except ValueError as exc:
-    print("CRITIC_PATH_INVALID: %s" % exc)
-    raise SystemExit(2)
-
-def _no_dupes(pairs):
-    seen, out = set(), {}
-    for k, v in pairs:
-        if k in seen:
-            raise ValueError("duplicate key: %s" % k)
-        seen.add(k)
-        out[k] = v
-    return out
-
-try:
-    # utf-8-sig: a BOM-prefixed body is honest JSON and must never manufacture a RED.
-    # The read is INSIDE the try, so a decode/IO failure lands on the documented
-    # CRITIC_INVALID line and the sanctioned re-dispatch -- never a bare traceback.
-    RAW = SRC.read_text(encoding="utf-8-sig")
-    obj = json.loads(RAW, object_pairs_hook=_no_dupes)
-except (OSError, ValueError, TypeError) as exc:
-    print("CRITIC_INVALID: %s" % exc)
-    raise SystemExit(2)
-finally:
-    try:
-        SRC.unlink()       # a stale scratch file must never be re-read as a fresh lens
-    except OSError:
-        pass
-# H4: a RAW critic may not claim an id the orchestrator synthesizes -- those ids
-# are fenced OUT of the coder re-dispatch, so claiming one would delete the
-# critic's own CRITICAL from the refine loop. ONLY the orchestrator namespace is
-# reserved: `runcheck`/`docs-naming`/`empty-diff`/`out-of-scope:*` stay legal,
-# because a critic is handed `runcheck` evidence BY NAME and reserving it would
-# burn the one sanctioned re-dispatch on an honest lens.
-errors = quality.enforce_critic_schema(
-    obj, reserved_ids=floorsynth.ORCHESTRATOR_DEFECT_IDS)
-if errors:
-    print("CRITIC_SCHEMA_ERRORS: " + json.dumps(errors))
-    raise SystemExit(2)
-# #69 (e): every defect must open with a file this run changed -- a path the captured
-# diff.patch names (the diff the critic was shown), plus the Step-2 pre-build list when
-# its baseline stamp matches (quality.changed_path_set). A set that cannot be
-# established SKIPS the check, said on its own line; a rejection names only the
-# rejected path, never the set.
-try:
-    _root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-except (OSError, ValueError):
-    _root = "."
-changed = quality.changed_path_set(".atlas", run)
-if changed is None:
-    print("LOCATION_CHECK_SKIPPED: the run's changed-path set could not be established")
-errors = quality.critic_location_errors(obj, changed, os.path.abspath(_root))
-if errors:
-    print("CRITIC_SCHEMA_ERRORS: " + json.dumps(errors))
-    raise SystemExit(2)
-# S5: stamp with the current refine pass AFTER validation (orchestrator
-# metadata, never part of the validated object -- CF-0). Step 4+5 requires
-# the stamp to match the then-current pass, so a clean artifact from an
-# earlier pass can never read as a fresh lens.
-p = ctxstore.get_refine_passes(".atlas", run)
-obj["pass"] = p
-# #28: claimed = the axis this critic itself reported, on the dispatch recorded at
-# selection; observed = the axis verifier's check against the axis the root assigned,
-# on review_axis.current_axis_dispatch_id(...) -- the retry id once a sanctioned
-# re-dispatch is recorded, else critic-<axis>-pass-<p>. P1: the lens -> axis map is
-# review_axis.LENS_AXIS, in code; the security lens records nothing. The record is
-# advisory, so its own refusal never blocks; the lens check below does.
-lens_error = review_axis.lens_axis_error(NAME, obj)
-try:
-    review_axis.record_critic_axis(".atlas", run, NAME, p, obj)
-except ValueError as exc:
-    print("AXIS_NOT_RECORDED: %s" % exc)
-if lens_error:
-    # an object whose own axis names another lens is never stored as this lens
-    print("CRITIC_LENS_MISMATCH: %s" % lens_error)
-    raise SystemExit(2)
-ctxstore.write_artifact(".atlas", run, NAME, obj)
-print("PERSISTED " + NAME)
-PY
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun persist-critic "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" correctness.raw.json)"
 ```
 
 On `CRITIC_INVALID` / `CRITIC_SCHEMA_ERRORS`, re-dispatch that **one** critic **once**,
@@ -1360,7 +981,9 @@ python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m
 **Order matters: this `dispatchlog` record comes FIRST.** Only then, for `correctness-critic` /
 `code-quality-critic`, run the `code-review` activation block of Step 3 with a third argument
 `retry` (e.g. `code-quality-critic - retry`, or the host id in place of `-`): it binds the retry's
-`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. For those two
+`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. The argument
+is the bare word `retry`, not `dispatchlog`'s `--retry` flag: any other third argument is a usage
+error (exit 2) that records nothing. For those two
 axis critics (spec, standards), Step 3.4 then claims and verifies the re-dispatched output under
 `review_axis.current_axis_dispatch_id` — the retry id only when both `dispatches.json` and the
 activation rows hold the retry, otherwise the original id. The security critic has no axis: it
@@ -1379,122 +1002,17 @@ is refused with "already recorded" and writes nothing — the safe direction, ne
 
 **Step 4 + 5 — Merge (PURE) → enforce schema on the merged shape → Gate (PURE)** the full PASS bar:
 ```
-python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-import json
-from scripts import ctxstore, difftool, floorsynth, verdict
-run = "$ATLAS_SESSION_ID"
-st = ctxstore.get_state(".atlas", run)
-ev = ctxstore.read_artifact(".atlas", run, "det_evidence.json")
-try:
-    diff = ctxstore.read_artifact(".atlas", run, "diff.patch")
-except Exception:
-    diff = ""          # an unreadable diff == no diff == the blocking empty-diff CRITICAL
-
-# Load the three judgment critics. A missing artifact is NOT a clean lens:
-# floorsynth.critics_missing_defects synthesizes a BLOCKING defect for each one
-# that fails to load, so an undispatched critic can never read as "yes".
-critics, loaded_critics = [], []
-for name, _dim in floorsynth.CRITIC_ARTIFACTS:
-    try:
-        critics.append(ctxstore.read_artifact(".atlas", run, name))
-        loaded_critics.append(name)
-    except Exception:
-        pass
-loaded_map = dict(zip(loaded_critics, critics))
-
-# script_defects = every deterministic gate() failure condition, synthesized as a
-# blocking merged defect so should_refine()/final_status() (which read ONLY the
-# merged critic) stay in AGREEMENT with gate(). floorsynth owns this marshalling;
-# it is unit-tested over all twelve conditions, and lintlens_advisory is
-# DELIBERATELY excluded there (the P3 firewall) so advisory lint can never block.
-script_defects = floorsynth.script_defects_from(ev)
-script_defects += floorsynth.synth_runcheck(ev.get("runcheck", {}), ev.get("verify_cmd", ""))
-script_defects += floorsynth.synth_docs(ev.get("docs_clean", True))
-script_defects += floorsynth.empty_diff_defect(diff)
-script_defects += floorsynth.critics_missing_defects(loaded_critics)
-# S5: artifact currency. A critic artifact stamped for an earlier refine pass
-# is NOT a fresh lens (existence was never freshness); one blocking CRITICAL
-# per stale artifact. Unstamped == stale, except at pass 0 (upgrade-resume).
-current_pass = ctxstore.get_refine_passes(".atlas", run)
-script_defects += floorsynth.critics_stale_defects(loaded_map, current_pass)
-# S4: a critic's judgment reaches the gate ONLY through defects[]. One blocking
-# HIGH per critic that reports dimensions[d]=="no" or verdict=="FAIL" WITHOUT a
-# corresponding blocking defect -- a dissent in prose can never merge as "yes".
-script_defects += floorsynth.dimension_dissent_defects(loaded_map)
-# R3: the reviewed tree must equal the executed tree. One blocking HIGH per file
-# changed OUTSIDE scope_paths (machine-derived path list, never patch bytes), so a
-# change beyond the lenses' scope-restricted diff can no longer hide. Gated on a
-# git tree with a resolvable baseline -- elsewhere (non-git tarball, no baseline)
-# the fold contributes [] rather than flagging every pre-existing file. NOTE the
-# adjudicated honest-false-positive: an untracked-at-baseline file outside scope
-# fires too (git cannot timestamp untracked files) -- that is intended (it is
-# unreviewed executed surface; the human gate resolves it), and the fix forbids
-# deleting a pre-existing file.
-review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-baseline = (st.get("baseline_sha") or "").strip()
-# R1: READ the list Step 2 took BEFORE the build; never re-derive it here. Re-deriving at
-# this point attributes every file the build wrote to the coder. If the artifact is absent
-# (an older run, or a crash between Step 2 and here) fall back to re-deriving -- that is
-# exactly today's behaviour, so the degraded path is never WORSE than before. It must never
-# fall back to [], which would silently disable the S3(a) control and open a false green.
-#
-# THE STAMP IS THE LOAD-BEARING PART. These bytes were written before the target's build ran
-# and are read after it. A stale artifact lists FEWER paths than reality, so consuming one
-# would make out_of_scope_defects MISS a real out-of-scope change -- a FALSE GREEN, the one
-# direction this project never accepts. So the artifact is honoured only when it is the
-# expected shape AND its baseline is the baseline this fold is judging; anything else
-# re-derives.
-# The acceptance rule is difftool.pre_build_paths -- the one rule the Step-3.4 location
-# check applies to the same artifact.
-try:
-    _art = ctxstore.read_artifact(".atlas", run, "full_paths.json")
-except Exception:
-    _art = None
-_pre_build_paths = difftool.pre_build_paths(_art, baseline)
-if _pre_build_paths is None and _art is not None:
-    print("R1_STAMP_REJECTED: artifact does not match baseline %r -- re-deriving" % baseline)
-full_paths = _pre_build_paths if _pre_build_paths is not None \
-    else (difftool.change_paths(baseline, review_root)
-          if difftool.git_tree_has_baseline(review_root, baseline) else [])
-script_defects += floorsynth.out_of_scope_defects(full_paths, st["scope_paths"])
-
-merged, schema_errors = floorsynth.merge_and_validate(critics, script_defects)
-
-# gate() reads these EXACT keys (verdict.gate): runcheck, schema_errors, lint_defects,
-# reqcoverage_defects, pathcheck_defects, docs_clean. This is the full PASS bar.
-# lintlens_advisory is deliberately ABSENT -- the pure gate stays blind to it.
-gate_results = {"runcheck": ev.get("runcheck") or {}, "schema_errors": schema_errors,
-                "lint_defects": ev.get("lint_defects", []),
-                "reqcoverage_defects": ev.get("reqcoverage_defects", []),
-                "pathcheck_defects": ev.get("pathcheck_defects", []),
-                "docs_clean": ev.get("docs_clean", True)}
-status = verdict.gate(merged, gate_results)                 # PURE -- "OK" | "UNVERIFIED"
-ctxstore.write_artifact(".atlas", run, "merged_critic.json", merged)
-ctxstore.write_artifact(".atlas", run, "gate_results.json", gate_results)
-blocking = [d for d in merged["defects"] if d.get("severity") in ("CRITICAL", "HIGH")]
-
-# ATLAS-CHECKPOINT-CARRIER: VERIFIED
-# B10: VERIFIED is recorded HERE, in the process that just computed the gate, with exactly
-# that verdict -- never by a separate step a root can skip or reorder (measured on OpenCode:
-# CODED -> REFINE with no VERIFIED). Only a passing VERIFIED is a green checkpoint;
-# checkpoint.updates never raises and needs no git identity, and None is simply omitted.
-# Re-running this block for the same pass AND the same diff.patch (a sanctioned critic
-# re-dispatch) appends no second log line: state takes the new verdict's checkpoint (a
-# non-OK re-run drops the green ref it superseded) and hooks.jsonl a stage_repeat event;
-# the log line keeps the first run's verdict. A new diff appends (RunLedger.transition).
-from scripts import checkpoint
-upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
-ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
-print(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
-                  "critics_loaded": "%d/3" % len(loaded_critics), "blocking": blocking,
-                  "verified_recorded": True,
-                  "checkpoint": ((upd or {}).get("checkpoints") or {}).get("VERIFIED")}))
-PY
+python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun gate "<run-id>"
 ```
-This block **records VERIFIED itself** (its last lines) with the verdict it just computed, and
-the green checkpoint when that verdict is `OK` — there is no separate VERIFIED step to run. What
+This block **records VERIFIED itself** (the tail of the `gate` step) with the verdict it just computed, and
+the green checkpoint when that verdict is `OK` — there is no separate VERIFIED step to run. It
+prints one JSON line: `provisional_status`, `schema_errors`, `critics_loaded` (`3/3` when every
+critic artifact loaded), `blocking` (the CRITICAL/HIGH defects of the merged critic),
+`verified_recorded` and `checkpoint`. What
 it writes, in order: `.atlas/<run_id>/merged_critic.json` and `.atlas/<run_id>/gate_results.json`, then the VERIFIED advance
-(`.atlas/<run_id>/log.jsonl` line, then the `.atlas/<run_id>/hooks.jsonl` event, then `.atlas/<run_id>/state.json`). If it fails before the
+(`.atlas/<run_id>/log.jsonl` line, then the `.atlas/<run_id>/hooks.jsonl` event, then `.atlas/<run_id>/state.json`). A leading
+`R1_STAMP_REJECTED` line is informational: the pre-build path list did not carry this
+baseline's stamp, so the step re-derived it. If it fails before the
 advance, the two artifacts may be written but no VERIFIED is recorded; if it is killed inside the
 advance, the log line can exist without its state (the ledger's ordinary log-before-state
 window). Either way, fix the cause and re-run the block. Re-running it after any re-dispatch
@@ -1549,18 +1067,9 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
   from this decision — they never burn a coder pass, and the run still ends `⚠️ UNVERIFIED`
   because `final_status` reads the FULL merged critic at OUTPUT:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-  from scripts import ctxstore, floorsynth
-  passes = ctxstore.get_refine_passes(".atlas", "$ATLAS_SESSION_ID")
-  merged = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json")
-  # THE rule, in one pure function: verdict.should_refine (CRITICAL/HIGH + passes <
-  # MAX_PASSES=2) OR V7 (any CORRECTNESS/SECURITY defect at ANY severity, guarded by
-  # passes < 1), both over coder-actionable defects only -- ORCHESTRATOR_DEFECT_IDS have
-  # their own remediation paths and never burn a coder pass. final_status still reads the
-  # FULL merged critic, so the terminal label can never go green on that filter.
-  print("REFINE=" + str(floorsynth.refine_required(merged, passes)) + " PASSES=" + str(passes))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun refine-decision "<run-id>"
   ```
+  It prints `REFINE=True` or `REFINE=False`, then `PASSES=` and the pass count, on one line.
   **Never decide REFINE? by hand** (no self-written `refine_decision`, no reading the defects and
   judging): the OUTPUT fold re-takes this exact decision from `merged_critic.json` and the ledger
   (`floorsynth.refine_skipped_defects`), and a VERIFIED that the rule says must be followed by a
@@ -1590,22 +1099,10 @@ CRITICAL keeps `merged_critic.json` blocking and the run degrades to `⚠️ UNV
   with `REFINE_REFUSED` (exit 3, nothing written) unless the last recorded stage is VERIFIED:
   then run the Step 4+5 block first — it records VERIFIED — and take the REFINE? decision again:
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-  # ATLAS-CHECKPOINT-CARRIER: REFINE
-  from scripts import checkpoint, ctxstore
-  run = "$ATLAS_SESSION_ID"
-  # B10: a refine pass follows a RECORDED VERIFIED, never CODED. Refuse, writing nothing.
-  last = ctxstore.get_state(".atlas", run).get("current_state")
-  if last != "VERIFIED":
-      print("REFINE_REFUSED: the last recorded stage is %s, not VERIFIED -- run the "
-            "Step 4+5 block first (it records VERIFIED), then REFINE? again" % last)
-      raise SystemExit(3)
-  # checkpoint.updates never raises and needs no git identity; None is simply omitted.
-  upd = checkpoint.updates(".atlas", run, "CODED")
-  ctxstore.advance(".atlas", run, "REFINE", updates=upd)
-  print("REFINE_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("CODED") or "none"))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun refine-record "<run-id>"
   ```
+  On success it prints `REFINE_RECORDED checkpoint=` and the CODED checkpoint sha (`none` when
+  no ref could be made — the pass is still recorded).
   Because the re-dispatch re-enters CODED,
   its **GRAPH_LOOKUP** step re-runs and the run-state graph is **recomputed** from the now-updated
   ledger + `hooks.jsonl` (reflecting this pass's failure/error events), so the coder sees the refreshed
@@ -1629,13 +1126,15 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
   that fixed everything at ⚠️ UNVERIFIED. There are exactly two checkpoints, and each has one carrier:
   - **A *passing* VERIFIED** → ride the **VERIFIED** advance itself, which the Step 4+5 block
     makes as its last act once `provisional_status` is known, and only when that status is
-    `OK` (its `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` lines).
+    `OK` (the `# ATLAS-CHECKPOINT-CARRIER: VERIFIED` lines of the `gate` step in
+    `scripts/atlasrun.py`).
   - **CODED, just before a REFINE re-dispatch** → ride the **REFINE** advance (the REFINE? `True`
     branch). A re-dispatch is only *knowable* after `REFINE?=True`, so that transition is the first
-    point at which this checkpoint is even decidable: the `# ATLAS-CHECKPOINT-CARRIER: REFINE` block.
+    point at which this checkpoint is even decidable: the `# ATLAS-CHECKPOINT-CARRIER: REFINE`
+    lines of the `refine-record` step.
     **Never ride CODED's own advance:** it fires *before any lens has run*, so a checkpoint recorded
     there would make `last_green_stage` hand out a "last STABLE" ref for a tree nothing verified.
-  Both blocks get the ref AND the rebuilt map from `checkpoint.updates(".atlas", run, <stage>)`.
+  Both steps get the ref AND the rebuilt map from `checkpoint.updates(".atlas", run, <stage>)`.
   `updates` **replaces** the whole top-level key (`ctxstore.advance` does `st.update(updates)`), so
   the helper rebuilds the map from the persisted one — a bare one-entry map would **erase every
   checkpoint recorded earlier**, including a genuinely green VERIFIED ref. The ref is a
@@ -1679,70 +1178,14 @@ CODED/VERIFIED/REFINE loop uses; it is `git`/ledger plumbing, never a new stage 
 - **Compute final status, record OUTPUT first, then run the bookkeeping backstop** (recording
   OUTPUT *before* `missing_stages` prevents OUTPUT itself showing as "missing"):
   ```
-  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - <<'PY'
-  import json
-  from scripts import ctxstore, floorsynth, verdict
-  merged = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json")
-  # S10: the tree must not have mutated AFTER verification. Fold the stage-order
-  # check over the append-only ledger -- non-raising, single-change machine only
-  # (never the weave root ledger) -- and write the folded defect BACK so the STOP
-  # block's residual list (which reads merged_critic.json) can show it.
-  log_records = list(ctxstore._iter_log_records(".atlas", "$ATLAS_SESSION_ID"))
-  stale = floorsynth.stale_verdict_defects(log_records)
-  # B10: the REFINE? decision re-taken from the SAME critic and ledger. A VERIFIED the
-  # rule says must be followed by a REFINE, and is not, is a skipped pass -- under V7 a
-  # LOW/MEDIUM correctness defect would otherwise print a green.
-  stale += floorsynth.refine_skipped_defects(merged, log_records)
-  if stale:
-      merged["defects"] = list(merged.get("defects", [])) + stale
-      merged["verdict"] = "FAIL"
-      merged.setdefault("dimensions", {})["DOES-IT-RUN"] = "no"
-      ctxstore.write_artifact(".atlas", "$ATLAS_SESSION_ID", "merged_critic.json", merged)
-  # budget_exhausted is True ONLY in the degraded case where VERIFIED could not be
-  # re-run after the last refine (e.g. coder timeout), so no fresh critic exists to
-  # trust. DERIVED from the ledger, never a literal the model must remember to flip
-  # (H6): "no VERIFIED after the last REFINE" IS that condition, and a hard-coded
-  # False turned an honest crash-after-REFINE into a printed green. In the normal
-  # path a VERIFIED follows every REFINE, so this stays False and the blocking-ness
-  # of the final merged critic decides: a run fixed on its 2nd (last) refine pass is
-  # legitimately OK, and residual CRITICAL/HIGH already forces UNVERIFIED via
-  # final_status's _has_blocking.
-  _stages = [r.get("stage") for r in log_records]
-  def _last_index(stage):
-      return max((i for i, s in enumerate(_stages) if s == stage), default=-1)
-  budget_exhausted = _last_index("REFINE") > _last_index("VERIFIED")
-  status = verdict.final_status(merged, budget_exhausted)
-  # P3 advisory surface -- SAFE-2-wrapped, NON-BLOCKING. Load det_evidence ourselves
-  # (this heredoc otherwise reads only merged_critic.json); a missing artifact omits
-  # the note. lint messages are attacker-controllable -> wrap_untrusted (SAFE-2).
-  import sys
-  from scripts import safewrap
-  try:
-      _ev = ctxstore.read_artifact(".atlas", "$ATLAS_SESSION_ID", "det_evidence.json")
-  except Exception:
-      _ev = {}
-  adv = _ev.get("lintlens_advisory", [])
-  if adv:
-      lines = "\n".join("- [%s/%s] %s%s: %s" % (
-          a["lane"], a["tool"], a["path"] or "", (":%d" % a["line"]) if a["line"] else "",
-          a["message"]) for a in adv)
-      sys.stdout.write(safewrap.wrap_untrusted("lintlens-advisory",
-          "Advisory lint (NOT a gate -- informational only):\n" + lines) + "\n")
-  # R1. Same firewall, same reason: these are filenames from the TARGET repo, so
-  # they are untrusted text, and the convention behind them is not the target's.
-  # The wording is explicit that nothing should be renamed, because the blocking
-  # version of this message used to tell an autonomous coder exactly that.
-  docs_adv = _ev.get("docs_naming_advisory", [])
-  if docs_adv:
-      sys.stdout.write(safewrap.wrap_untrusted("docs-naming-advisory",
-          "Advisory doc naming (NOT a gate). This convention is atlas's own and "
-          "this repository never adopted it -- do NOT rename anything on this "
-          "basis:\n" + "\n".join("- " + str(d) for d in docs_adv)) + "\n")
-  ctxstore.advance(".atlas", "$ATLAS_SESSION_ID", "OUTPUT", verdict=status)
-  st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
-  print(json.dumps({"status": status, "missing": verdict.missing_stages(st)}))
-  PY
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun output "<run-id>"
   ```
+  It prints one JSON line, `status` (`OK` or `UNVERIFIED`) and `missing` (the mandatory stages
+  the state does not record), preceded by the SAFE-2-wrapped advisory notes when there are any.
+  Before it computes the status it folds the two ledger checks into `merged_critic.json`
+  (`floorsynth.stale_verdict_defects`, `floorsynth.refine_skipped_defects`) and derives
+  `budget_exhausted` from the ledger — "no VERIFIED after the last REFINE" — never from a value
+  you supply.
   If `missing` is non-empty, an earlier transition's `advance` was skipped (or its state write
   was lost after the ledger line). When the ledger itself lacks the stage, the fold above has
   already made the status ⚠️ UNVERIFIED (`stale-verdict` names the missing stage). **Record the missing

@@ -619,32 +619,38 @@ class TestSkillsWireTheGate(unittest.TestCase):
     def test_weave_runs_the_gate_for_every_headless_node_under_its_own_key(self):
         # #69 (c): the ledger refuses a headless node's TRIAGED until the gate ran for
         # "<session>/tasks/<node_id>", so the node-run step must say so on every host. The
-        # node's ambiguities file lives in the node's own run directory: a predictable path
-        # in world-writable /tmp would let another local user plant "[]" (or a symlink to
-        # it) and bypass the node's headless stop.
+        # node's ambiguities file is that node run's own scratch file (#59): the helper
+        # names it after the node run inside this user's private scratch directory, so
+        # another local user cannot plant "[]" (or a symlink to it) and bypass the node's
+        # headless stop -- the property the fixed /tmp name lacked -- and it is outside
+        # `.atlas/`, which the node's run directory was not.
         claude_like = (
-            'python3 -m scripts.ctxstore run-dir .atlas "${SESSION}/tasks/<node_id>"',
+            'python3 -m scripts.scratch .atlas "${SESSION}/tasks/<node_id>" ambiguities.json',
             'python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" '
-            '"<node-run-dir>/ambiguities.json"',
+            '"$(python3 -m scripts.scratch .atlas "${SESSION}/tasks/<node_id>" ambiguities.json)"',
         )
         wanted = {
             "skills/atlas-weave/SKILL.md": claude_like,
             "runtimes/opencode/skill/atlas-weave/SKILL.md": claude_like,
             "runtimes/codex/skill/atlas-weave/SKILL.md": (
-                'core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.ctxstore run-dir .atlas '
-                '"<run-id>/tasks/<node_id>"',
+                'core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.scratch .atlas '
+                '"<run-id>/tasks/<node_id>" ambiguities.json',
                 'core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.headless_gate check .atlas '
-                '"<run-id>/tasks/<node_id>" "<node-run-dir>/ambiguities.json"',
+                '"<run-id>/tasks/<node_id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" '
+                'core --run-id "<run-id>/tasks/<node_id>" -- -m scripts.scratch .atlas '
+                '"<run-id>/tasks/<node_id>" ambiguities.json)"',
             ),
         }
-        for rel, (run_dir, cmd) in wanted.items():
+        for rel, (helper, cmd) in wanted.items():
             with self.subTest(skill=rel):
                 text = (_ROOT / rel).read_text(encoding="utf-8")
                 step4 = text[text.index("4. **Spawn the node runs"):text.index("5. **Collect thin receipts")]
                 self.assertIn(cmd, step4)
-                self.assertLess(step4.index("ctxstore.start_run"), step4.index(run_dir))
-                self.assertLess(step4.index(run_dir), step4.index(cmd))
-                self.assertIn("`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`", step4)
+                self.assertIn(helper, cmd)
+                self.assertLess(step4.index("ctxstore.start_run"), step4.index(cmd),
+                                "the helper names only a STARTED run: the node's INIT comes first")
+                self.assertNotIn("<node-run-dir>", step4)
+                self.assertNotIn("`.atlas/<run_id>/tasks/<node_id>/ambiguities.json`", step4)
                 self.assertNotIn("/tmp/", step4)
                 self.assertIn("before its TRIAGED", step4)
                 after = " ".join(step4[step4.index(cmd):].split())
