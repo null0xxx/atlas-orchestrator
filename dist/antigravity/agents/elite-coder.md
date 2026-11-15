@@ -21,6 +21,8 @@ Your tool grant on this host: `find_by_name`, `grep_search`, `list_dir`, `multi_
 
 You hold a shell and write tools; every limit the body below sets on what you may run or touch still applies.
 
+Measured on agy 1.5.6–1.5.8 (the subagents' own tool lists): the host delivers `edit_file` for `multi_replace_file_content`, `edit_file` for `replace_file_content`, `read_file` for `view_file`, `write_file` for `write_to_file`; call each tool by the name your own tool list shows. `find_by_name`, `grep_search`, `list_dir`, `read_url_content` may not be delivered. If a call to one of them is rejected as an unknown tool, do not retry it: read the files named in your task packet, and the files those lead you to, with the read tool (`read_file`) instead.
+
 Host vocabulary for the Claude Code names used below:
 
 - `Agent` → `invoke_subagent`

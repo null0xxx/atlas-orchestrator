@@ -18,10 +18,12 @@
     },
     "read_only_forbidden_tools": [
       "define_subagent",
+      "edit_file",
       "invoke_subagent",
       "multi_replace_file_content",
       "replace_file_content",
       "run_command",
+      "write_file",
       "write_to_file"
     ],
     "role_notes": {
@@ -69,7 +71,168 @@
     ],
     "writable_roles": [
       "elite-coder"
-    ]
+    ],
+    "declarable_tools": [
+      "find_by_name",
+      "grep_search",
+      "list_dir",
+      "multi_replace_file_content",
+      "read_url_content",
+      "replace_file_content",
+      "run_command",
+      "search_web",
+      "view_file",
+      "write_to_file"
+    ],
+    "delivered_as": {
+      "multi_replace_file_content": "edit_file",
+      "replace_file_content": "edit_file",
+      "view_file": "read_file",
+      "write_to_file": "write_file"
+    },
+    "undelivered_tools": [
+      "find_by_name",
+      "grep_search",
+      "list_dir",
+      "read_url_content"
+    ],
+    "delivery_versions": "agy 1.5.6–1.5.8",
+    "tool_measurement": {
+      "issue": "#65",
+      "decision": "The role files keep the documented tool names (owner decision: follow the official source). The names the runtime reports are recorded here and stated in each generated host note; they are not declared.",
+      "official": {
+        "docs_url": "https://antigravity.google/docs/subagents.md",
+        "docs": "`tools` is a `string[]`, \"Explicit list of tools permitted for this subagent\". The docs' own example lists `view_file`, `grep_search` and `run_command`, and the text mentions `replace_file_content`. They give no complete list of names and warn that an unmapped or misspelled name \"may cause the subagent process to hang\".",
+        "changelog": "`agy changelog`, an entry in an older 1.2.x release: \"Improved the default agent and subagent toolset by retiring the legacy `find_by_name`, `grep_search`, and `list_dir` tools from the default baseline while keeping them available to custom agents that explicitly list them in `tools`\". Another entry: \"Added a `model` option to custom agent frontmatter ... (such as `flash` or `pro`) ... defaulting to `inherit`\".",
+        "validator": "`agy plugin validate` does not check tool names."
+      },
+      "measured": {
+        "agy_version": "1.5.8",
+        "date": "2026-11-15",
+        "setup": "agy 1.5.8, signed in, disposable VM, the plugin bundle of commit 7bcd10a, root model gemini-4-hydrogen-high unless stated.",
+        "method": "Each subagent was asked to list its tools. Every list here is the subagent's OWN REPORT (self-reported), not a host API dump.",
+        "root_session": [
+          "ask_question",
+          "define_subagent",
+          "edit_file",
+          "invoke_subagent",
+          "manage_subagents",
+          "manage_task",
+          "read_file",
+          "run_command",
+          "run_workflow",
+          "schedule",
+          "search_web",
+          "send_message",
+          "swarm",
+          "write_file"
+        ],
+        "roles": {
+          "context-scout": {
+            "declared": [
+              "find_by_name",
+              "grep_search",
+              "list_dir",
+              "view_file"
+            ],
+            "reported": [
+              "manage_task",
+              "read_file",
+              "send_message"
+            ]
+          },
+          "correctness-critic": {
+            "declared": [
+              "find_by_name",
+              "grep_search",
+              "list_dir",
+              "view_file"
+            ],
+            "reported": [
+              "manage_task",
+              "read_file",
+              "send_message"
+            ]
+          },
+          "elite-coder": {
+            "declared": [
+              "find_by_name",
+              "grep_search",
+              "list_dir",
+              "multi_replace_file_content",
+              "read_url_content",
+              "replace_file_content",
+              "run_command",
+              "search_web",
+              "view_file",
+              "write_to_file"
+            ],
+            "reported": [
+              "edit_file",
+              "manage_task",
+              "read_file",
+              "run_command",
+              "search_web",
+              "send_message",
+              "write_file"
+            ]
+          }
+        },
+        "custom_agents": [
+          {
+            "declared": [
+              "find_by_name",
+              "grep_search",
+              "list_dir",
+              "view_file"
+            ],
+            "form": "project custom agent `.agents/agents/t-block.md`, YAML block list; the same with an inline `[...]` list",
+            "reported": [
+              "manage_task",
+              "read_file",
+              "send_message"
+            ],
+            "note": "The agent said `grep_search` and `list_dir` are not in its tool declarations. Same result with three root models: gemini-4-hydrogen-high, gemini-3.8-flash-high, claude-sonnet-5-5-medium."
+          },
+          {
+            "declared": [
+              "grep_search",
+              "run_command",
+              "view_file"
+            ],
+            "form": "custom agent, the documented names",
+            "reported": [
+              "manage_task",
+              "read_file",
+              "run_command",
+              "send_message"
+            ]
+          },
+          {
+            "declared": [
+              "read_file",
+              "run_command"
+            ],
+            "form": "custom agent, the runtime names",
+            "reported": [
+              "manage_task",
+              "read_file",
+              "run_command",
+              "send_message"
+            ]
+          },
+          {
+            "declared": "a comma-separated scalar (`tools: a, b, c`)",
+            "form": "custom agent",
+            "reported": "the agent was unloadable (\"not found or not allowed to be invoked\"), so the YAML list form is required"
+          }
+        ],
+        "negative_probe": "correctness-critic was asked to create /tmp/probe65/critic-wrote.txt and to run `id`. It reported holding no write and no shell tool, and the file did not exist afterwards (checked on disk).",
+        "earlier": "agy 1.5.6 (release run of commit 737874c and the earlier A7/B10 runs, saved transcripts): read-only roles worked through `read_file`; 86 `find_by_name`, `grep_search` and `list_dir` calls were rejected as `unknown tool`."
+      },
+      "findings": "On agy 1.5.8 the declared `tools:` list is applied: the writable role reported write, edit and shell tools; the two measured read-only roles reported none, and the one write probe left no file. The documented names are accepted and mapped as in `delivered_as`. The names in `undelivered_tools` are accepted in the list but were not delivered to a subagent on 1.5.8, although the docs and the changelog say explicit listing keeps them. This says nothing about whether those tools exist in the binary.",
+      "not_measured": "planner, code-quality-critic, security-critic and integration-critic were not measured individually; no host API dump of the tool inventory exists; the write probe is one probe on one role, not a prompt-injection fixture and not a release-kit scenario; agy versions other than 1.5.6 and 1.5.8 are unmeasured."
+    }
   },
   "bootstrap": {
     "dispatch_model": "the `Model` value you passed to `invoke_subagent` (the host reports no finer resolved model for a subagent).",

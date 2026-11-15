@@ -54,7 +54,17 @@ _CLAUDE_TOOLS = (
 )
 _VOCAB_LINE = re.compile(r"^- `([A-Za-z]+)` → (.+)$", re.M)
 _NON_HOST_TOOLS = ("read_file", "write_file", "edit_file")
+#: The documented/legacy Antigravity vocabulary the role files declare (#65). The docs
+#: (https://antigravity.google/docs/subagents.md) use `view_file`, `grep_search`,
+#: `run_command` and `replace_file_content`; an oracle independent of the profile.
+_DOCUMENTED_TOOLS = {
+    "find_by_name", "grep_search", "list_dir", "view_file", "read_url_content", "search_web",
+    "run_command", "write_to_file", "replace_file_content", "multi_replace_file_content",
+}
+_READ_ONLY_GRANT = ["find_by_name", "grep_search", "list_dir", "view_file"]
 _WRITE_OR_SHELL = {
+    "write_file",
+    "edit_file",
     "run_command",
     "write_to_file",
     "replace_file_content",
@@ -365,6 +375,49 @@ class TestAgents(_GeneratedBundle):
             self.assertFalse(tools & _WRITE_OR_SHELL, f"{role}: {sorted(tools & _WRITE_OR_SHELL)}")
             self.assertIn("view_file", tools, role)
 
+    def test_role_tools_are_pinned_to_the_documented_names(self):
+        """#65, owner decision: the role files keep the documented names, never the runtime ones."""
+        profile = json.loads(_PROFILE.read_text(encoding="utf-8"))
+        self.assertEqual(set(profile["agents"]["declarable_tools"]), _DOCUMENTED_TOOLS)
+        self.assertLessEqual(_WRITE_OR_SHELL, set(profile["agents"]["read_only_forbidden_tools"]))
+        expected = {role: _READ_ONLY_GRANT for role in _ROLES}
+        expected["planner"] = sorted(_READ_ONLY_GRANT + ["read_url_content", "search_web"])
+        expected["elite-coder"] = sorted(_DOCUMENTED_TOOLS)
+        for role, text in self._agents().items():
+            tools = _tools_block(_frontmatter(text)[0])
+            self.assertEqual(tools, expected[role], role)
+            self.assertLessEqual(set(tools), _DOCUMENTED_TOOLS, role)
+            for runtime_name in _NON_HOST_TOOLS:
+                self.assertNotIn(runtime_name, tools, role)
+
+    def test_host_note_states_what_the_host_was_measured_to_deliver(self):
+        for role, text in self._agents().items():
+            note = text[text.index("host note (generated"):text.index("Host vocabulary for the Claude Code names")]
+            self.assertIn("Measured on agy 1.5.6–1.5.8 (the subagents' own tool lists)", note, role)
+            self.assertIn("`read_file` for `view_file`", note, role)
+            self.assertIn("`find_by_name`, `grep_search`, `list_dir`", note, role)
+            self.assertIn("may not be delivered", note, role)
+            self.assertIn("rejected as an unknown tool, do not retry it", note, role)
+            self.assertIn("with the read tool (`read_file`) instead", note, role)
+            if role == "elite-coder":
+                self.assertIn("`edit_file` for `replace_file_content`", note)
+                self.assertIn("`write_file` for `write_to_file`", note)
+            else:
+                self.assertNotIn("`write_file` for", note, role)
+                self.assertNotIn("`edit_file` for", note, role)
+
+    def test_measurement_record_names_its_sources_and_limits(self):
+        m = json.loads(_PROFILE.read_text(encoding="utf-8"))["agents"]["tool_measurement"]
+        self.assertEqual(m["official"]["docs_url"], "https://antigravity.google/docs/subagents.md")
+        self.assertIn("keeping them available to custom agents that explicitly list them", m["official"]["changelog"])
+        self.assertEqual((m["measured"]["agy_version"], m["measured"]["date"]), ("1.5.8", "2026-11-15"))
+        self.assertIn("self-reported", m["measured"]["method"])
+        self.assertIn("not a host API dump", m["measured"]["method"])
+        self.assertEqual(set(m["measured"]["roles"]), {"context-scout", "correctness-critic", "elite-coder"})
+        self.assertIn("nothing about whether those tools exist in the binary", m["findings"])
+        for unmeasured in ("planner", "code-quality-critic", "security-critic", "integration-critic"):
+            self.assertIn(unmeasured, m["not_measured"])
+
     def test_models_are_valid_host_tiers(self):
         for role, text in self._agents().items():
             models = [ln for ln in _frontmatter(text)[0] if ln.startswith("model:")]
@@ -397,6 +450,72 @@ class TestAgents(_GeneratedBundle):
         preamble = body[: len(body) - len(canonical)]
         self.assertIn("sha", preamble)
         self.assertIn('"unavailable"', preamble)
+
+
+class TestDeclarableToolValidation(unittest.TestCase):
+    """#65: a role tool outside the documented names fails validation BEFORE any write."""
+
+    def _build(self, mutate):
+        with tempfile.TemporaryDirectory() as td:
+            profile = json.loads(_PROFILE.read_text(encoding="utf-8"))
+            mutate(profile)
+            prof = pathlib.Path(td) / "p.json"
+            prof.write_text(json.dumps(profile), encoding="utf-8")
+            dest = pathlib.Path(td) / "bundle"
+            rc, _, err = _run(["--host", "antigravity", "--profile", str(prof), "--out", str(dest)])
+            return rc, err, dest.exists()
+
+    def test_runtime_name_in_a_role_grant_fails(self):
+        rc, err, wrote = self._build(lambda p: p["agents"]["base_tools"].append("read_file"))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("outside the host's documented names: ['read_file']", err)
+        self.assertFalse(wrote)
+
+    def test_runtime_write_name_never_reaches_a_read_only_role(self):
+        def mutate(p):
+            p["agents"]["declarable_tools"].append("write_file")
+            p["agents"]["base_tools"].append("write_file")
+            p["agents"]["read_only_forbidden_tools"].remove("write_file")
+        rc, err, wrote = self._build(mutate)
+        self.assertEqual(rc, 0, err)  # control: only the forbidden list keeps it from a critic
+        self.assertTrue(wrote)
+
+        def mutate_kept(p):
+            p["agents"]["declarable_tools"].append("write_file")
+            p["agents"]["base_tools"].append("write_file")
+        with tempfile.TemporaryDirectory() as td:
+            profile = json.loads(_PROFILE.read_text(encoding="utf-8"))
+            mutate_kept(profile)
+            prof = pathlib.Path(td) / "p.json"
+            prof.write_text(json.dumps(profile), encoding="utf-8")
+            dest = pathlib.Path(td) / "bundle"
+            self.assertEqual(_run(["--host", "antigravity", "--profile", str(prof), "--out", str(dest)])[0], 0)
+            critic = (dest / "agents" / "security-critic.md").read_text(encoding="utf-8")
+            coder = (dest / "agents" / "elite-coder.md").read_text(encoding="utf-8")
+            self.assertNotIn("write_file", _tools_block(_frontmatter(critic)[0]))
+            self.assertIn("write_file", _tools_block(_frontmatter(coder)[0]))
+
+    def test_profile_without_measurement_keys_renders_no_delivery_note(self):
+        self.assertEqual(hostbundle._delivery_note({"tool_map": {}}, ["view_file"]), "")
+
+
+class TestOtherHostsUnchanged(unittest.TestCase):
+    """#65 changes the Antigravity profile only: the three in-tree hosts still regenerate exactly."""
+
+    def test_in_tree_hosts_verify_against_the_tracked_tree(self):
+        for host in ("claude", "codex", "opencode"):
+            with self.subTest(host=host):
+                rc, out, err = _run(["--host", host, "--verify"])
+                self.assertEqual(rc, 0, out + err)
+
+    def test_in_tree_role_files_carry_no_antigravity_host_note(self):
+        for rel in ("agents", "runtimes/codex/roles", "runtimes/opencode/agent"):
+            files = [p for p in sorted((_ROOT / rel).glob("*")) if p.is_file()]
+            self.assertTrue(files, rel)
+            for path in files:
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("Antigravity host note", text, str(path))
+                self.assertNotIn("may not be delivered", text, str(path))
 
 
 class TestPluginRoot(_GeneratedBundle):

@@ -102,8 +102,15 @@ What it contains:
   `sonnet` to `flash`). Every role except `elite-coder` is read-only: it never
   holds `run_command`, `write_to_file`, `replace_file_content`,
   `multi_replace_file_content`, `invoke_subagent` or `define_subagent`, so the
-  scout gets no shell on this host. Each body is the canonical body behind a
-  generated host note stating the real grant, how to meet shell-only
+  scout gets no shell on this host (the runtime names `write_file` and
+  `edit_file` are forbidden to it as well). The declared names are the documented
+  ones (#65, owner decision: follow the official source); the generator refuses a
+  role tool outside the profile's `declarable_tools`. Each body is the canonical
+  body behind a generated host note stating the real grant, what agy 1.5.6–1.5.8
+  was measured to deliver for it (`read_file` for `view_file`; for the coder
+  `write_file` and `edit_file`; `find_by_name`, `grep_search` and `list_dir` may
+  not be delivered, and a call rejected as an unknown tool is not retried: see the
+  [evidence record](antigravity-native-run-evidence.md)), how to meet shell-only
   instructions without a shell (report unavailable, never guess; the scout
   reports every `sha` as `"unavailable"`), and the host vocabulary:
   [code-quality-critic](../dist/antigravity/agents/code-quality-critic.md),
