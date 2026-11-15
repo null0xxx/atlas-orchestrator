@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts import activation_contract, ctxstore, isolrun, reproduction, validate
 
@@ -274,6 +275,133 @@ class TestBaselineWorktreeLifecycle(unittest.TestCase):
             wt, err = reproduction.create_baseline_worktree(td, "sess1", None)
             self.assertIsNone(wt)
             self.assertEqual(err, "missing baseline_sha")
+
+
+def _git_repo(parent: pathlib.Path) -> tuple[pathlib.Path, str]:
+    """A one-commit git repository under ``parent``: ``(repo, head_sha)``."""
+    repo = parent / "repo"
+    repo.mkdir()
+    for cmd in (["git", "init", "-b", "main"],
+                ["git", "config", "user.name", "test"],
+                ["git", "config", "user.email", "test@example.com"]):
+        subprocess.run(cmd, cwd=str(repo), check=True, capture_output=True)
+    (repo / "f.txt").write_text("initial")
+    subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=str(repo), check=True, capture_output=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(repo), text=True).strip()
+    return repo, sha
+
+
+class TestBaselineWorktreeLivesInTheRunDirectory(unittest.TestCase):
+    """#61: the worktree is built under the RUN the key resolves to, not under the handle.
+
+    Since A1 (#29) ``$ATLAS_SESSION_ID`` is a session HANDLE: the run it names lives at
+    ``.atlas/<run_id>/`` and is found through the session's active pointer. The worktree
+    used to be joined onto the raw handle, landing in ``.atlas/<session>/`` -- outside the
+    run, shared by every run of the session.
+    """
+
+    SESSION = "session-abc"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.td = pathlib.Path(self._tmp.name).resolve()
+        self.repo, self.sha = _git_repo(self.td)
+        self.base = self.repo / ".atlas"
+
+    def _start(self, base: pathlib.Path) -> str:
+        run_id = ctxstore.start_run(str(base), self.SESSION, {
+            "intent": "fix bug", "success_criteria": ["a"], "scope_paths": ["."],
+            "verify_cmd": "true", "baseline_sha": self.sha})
+        self.assertNotEqual(run_id, self.SESSION)
+        return run_id
+
+    def test_a_session_handle_builds_the_worktree_under_the_run_id(self):
+        run_id = self._start(self.base)
+        wt, err = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        self.addCleanup(reproduction.cleanup_baseline_worktree, wt, str(self.repo))
+        self.assertIsNone(err)
+        self.assertEqual(pathlib.Path(wt), self.base / run_id / "baseline-worktree")
+        self.assertTrue((pathlib.Path(wt) / "f.txt").is_file())
+        # nothing is created under the handle: that directory is not the run
+        self.assertFalse((self.base / self.SESSION).exists())
+
+    def test_cleanup_removes_the_worktree_from_the_run_directory(self):
+        run_id = self._start(self.base)
+        wt, _ = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        reproduction.cleanup_baseline_worktree(wt, str(self.repo), self.SESSION)
+        self.assertFalse((self.base / run_id / "baseline-worktree").exists())
+        self.assertTrue((self.base / run_id / "state.json").is_file())  # the run itself survives
+        listed = subprocess.check_output(["git", "worktree", "list"], cwd=str(self.repo), text=True)
+        self.assertNotIn("baseline-worktree", listed)
+
+    def test_each_run_of_a_session_gets_its_own_worktree_directory(self):
+        first = self._start(self.base)
+        wt1, _ = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        self.addCleanup(reproduction.cleanup_baseline_worktree, wt1, str(self.repo))
+        second = self._start(self.base)
+        self.assertNotEqual(first, second)
+        # the first run's worktree is still registered; the second does not collide with it
+        wt2, err = reproduction.create_baseline_worktree(str(self.repo), self.SESSION, self.sha)
+        self.addCleanup(reproduction.cleanup_baseline_worktree, wt2, str(self.repo))
+        self.assertIsNone(err)
+        self.assertEqual(pathlib.Path(wt1), self.base / first / "baseline-worktree")
+        self.assertEqual(pathlib.Path(wt2), self.base / second / "baseline-worktree")
+
+    def test_a_key_with_no_session_pointer_is_taken_literally(self):
+        # legacy runs (run id == session id) and explicit run ids keep their directory
+        wt, err = reproduction.create_baseline_worktree(str(self.repo), "legacy-run", self.sha)
+        self.addCleanup(reproduction.cleanup_baseline_worktree, wt, str(self.repo))
+        self.assertIsNone(err)
+        self.assertEqual(pathlib.Path(wt), self.base / "legacy-run" / "baseline-worktree")
+
+    def test_an_explicit_base_dir_is_the_one_the_handle_is_resolved_in(self):
+        # the pointer lives in the ledger base, so that is where the run -- and the worktree -- is
+        other = self.td / "elsewhere" / ".atlas"
+        run_id = self._start(other)
+        wt, err = reproduction.create_baseline_worktree(
+            str(self.repo), self.SESSION, self.sha, base_dir=str(other))
+        self.addCleanup(reproduction.cleanup_baseline_worktree, wt, str(self.repo))
+        self.assertIsNone(err)
+        self.assertEqual(pathlib.Path(wt), other / run_id / "baseline-worktree")
+        self.assertFalse((self.repo / ".atlas").exists())
+
+    def test_an_unsafe_key_is_refused_and_nothing_is_created(self):
+        for bad in ("../escape", "a/b", "sessions", "", "s/tasks/../x", None):
+            with self.subTest(bad=bad):
+                wt, err = reproduction.create_baseline_worktree(str(self.repo), bad, self.sha)
+                self.assertIsNone(wt)
+                self.assertIn("unsafe run key", err)
+        self.assertFalse(self.base.exists())
+        self.assertFalse((self.repo / "escape").exists())
+        listed = subprocess.check_output(["git", "worktree", "list"], cwd=str(self.repo), text=True)
+        self.assertEqual(len(listed.strip().splitlines()), 1)
+
+    def test_the_pipeline_reproduces_in_the_run_directory_worktree_and_removes_it(self):
+        run_id = self._start(self.base)
+        seen: dict = {}
+
+        def fake_run(cmd, cwd, **_kw):
+            seen["cwd"] = pathlib.Path(cwd)
+            seen["existed"] = (pathlib.Path(cwd) / "f.txt").is_file()
+            return {"command": list(cmd), "ran": True, "timed_out": False, "exit_code": 1,
+                    "observed_failure": "AssertionError", "is_reproduced": True,
+                    "is_environmental_error": False, "isolated": True, "evidence_gap": None,
+                    "isolrun_result": {}}
+
+        with mock.patch.object(reproduction, "run_reproduction", side_effect=fake_run):
+            res = reproduction.execute_reproduction_pipeline(
+                {"archetype": "bugfix", "baseline_sha": self.sha}, session_id=self.SESSION,
+                repo_root=str(self.repo), base_dir=str(self.base), repro_cmd=["false"])
+
+        self.assertEqual(res["status"], "reproduced")
+        self.assertEqual(seen["cwd"], self.base / run_id / "baseline-worktree")
+        self.assertTrue(seen["existed"])
+        self.assertFalse(seen["cwd"].exists())                    # disposable: removed afterwards
+        self.assertFalse((self.base / self.SESSION).exists())     # never under the handle
+        # the artifact and the worktree were addressed through the same run directory
+        self.assertTrue((self.base / run_id / "repro.json").is_file())
 
 
 class TestReproductionCli(unittest.TestCase):

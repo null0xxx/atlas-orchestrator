@@ -91,8 +91,27 @@ def refine_feedback_block(runcheck: dict) -> str:
     )
 
 
+def _fix_text(index: int, item: object) -> str:
+    """The fix text ONE fix item contributes (pure); ``TypeError`` for any other shape.
+
+    A ``dict`` is a defect and contributes its ``fix`` (absent -> ``""``, so the arity of
+    ``fix_instructions`` always equals the number of fix items); a ``str`` IS the fix
+    text. Anything else -- ``None``, a number, a nested list, ``bytes`` -- is refused by
+    position, type and value rather than stringified or dropped: a fix that silently
+    vanishes from the coder's packet reads as a defect nobody has to resolve (#58).
+    """
+    if isinstance(item, dict):
+        return str(item.get("fix", ""))
+    if isinstance(item, str):
+        return item
+    raise TypeError(
+        "fix_items[%d] must be a defect dict (its 'fix' is used) or a fix string, "
+        "got %s: %r" % (index, type(item).__name__, item)
+    )
+
+
 def coder_redispatch_packet(
-    frozen_packet: dict, fix_items: list[dict], runcheck: dict
+    frozen_packet: dict, fix_items: list[dict | str] | None, runcheck: dict
 ) -> dict:
     """Assemble the FIX-FEEDBACK FIELDS of the REFINE->CODED re-dispatch (pure).
 
@@ -109,9 +128,24 @@ def coder_redispatch_packet(
     :func:`refine_feedback_block`, so an injected imperative in them cannot reach the
     trusted fields. The write-path injection negative gate (Task P4.6) asserts this
     structure is injection-invariant.
+
+    ``fix_items`` is a ``list`` (or ``tuple``; ``None`` means none) whose items are each
+    a defect ``dict`` -- as the merged critic artifact stores it, contributing its ``fix`` --
+    or the ``fix`` text itself as a ``str``; the two shapes may be mixed and order is
+    kept (#58). Fails CLOSED with ``TypeError``, returning no packet: on an item of any
+    other type (:func:`_fix_text`), and on a ``fix_items`` that is not a list/tuple -- a
+    bare string would iterate to one "fix" per character and a single defect dict to one
+    per key, both silently wrong.
     """
     fp = frozen_packet or {}
-    fixes = [str((f or {}).get("fix", "")) for f in (fix_items or [])]
+    if fix_items is None:
+        fix_items = []
+    if not isinstance(fix_items, (list, tuple)):
+        raise TypeError(
+            "fix_items must be a list of defect dicts and/or fix strings, got %s: %r"
+            % (type(fix_items).__name__, fix_items)
+        )
+    fixes = [_fix_text(i, f) for i, f in enumerate(fix_items)]
     return {
         "intent": str(fp.get("intent", "")),
         "scope_paths": list(fp.get("scope_paths", []) or []),

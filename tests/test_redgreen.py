@@ -572,10 +572,47 @@ class TestDifferentialPipeline(unittest.TestCase):
             self.assertIn("persistence_errors", res)
             self.assertGreater(len(res["persistence_errors"]), 0)
 
+    def test_pipeline_runs_the_baseline_in_the_run_directory_of_a_session_handle(self):
+        # #61: the session handle resolves to a run; the baseline worktree is built under
+        # that run's directory in the ledger base, never under <base>/<session>/.
+        handle = "session-handle"
+        run_id = ctxstore.start_run(str(self.base_dir), handle, {
+            "intent": "implement add", "success_criteria": ["a"], "scope_paths": ["."],
+            "verify_cmd": "true", "baseline_sha": self.baseline_sha})
+        self.assertNotEqual(run_id, handle)
+        seen = []
+
+        def fake_step(_cmd, cwd, **_kw):
+            seen.append((pathlib.Path(cwd), pathlib.Path(cwd).is_dir()))
+            return {"status": "green", "isolated": True, "evidence_gap": None}
+
+        with mock.patch("scripts.redgreen.run_differential_step", side_effect=fake_step):
+            redgreen.execute_differential_pipeline(
+                task_packet={"baseline_sha": self.baseline_sha},
+                session_id=handle,
+                repo_root=self.repo,
+                change_root=self.change_root,
+                baseline_sha=self.baseline_sha,
+                base_dir=str(self.base_dir),
+                test_cmd="python3 tests/test_calc.py",
+            )
+
+        wt_dir = self.base_dir.resolve() / run_id / "baseline-worktree"
+        self.assertEqual(seen[0], (wt_dir, True))            # the baseline step ran inside it
+        self.assertFalse(wt_dir.exists())                     # and it was removed afterwards
+        self.assertFalse((self.base_dir / handle).exists())   # nothing under the handle
+        self.assertFalse((self.repo / ".atlas" / handle).exists())
+
     def test_pipeline_cleans_up_worktree_on_failure(self):
         # Verify that if an exception is raised, worktree is cleaned up and exception propagates
-        wt_dir = self.repo / ".atlas" / "sess-fail-clean" / "baseline-worktree"
-        with mock.patch("scripts.redgreen.run_differential_step", side_effect=RuntimeError("simulated step crash")):
+        wt_dir = self.base_dir.resolve() / "sess-fail-clean" / "baseline-worktree"
+        seen = []
+
+        def crash(_cmd, cwd, **_kw):
+            seen.append((pathlib.Path(cwd), pathlib.Path(cwd).is_dir()))
+            raise RuntimeError("simulated step crash")
+
+        with mock.patch("scripts.redgreen.run_differential_step", side_effect=crash):
             with self.assertRaises(RuntimeError):
                 redgreen.execute_differential_pipeline(
                     task_packet={"baseline_sha": self.baseline_sha},
@@ -586,6 +623,7 @@ class TestDifferentialPipeline(unittest.TestCase):
                     base_dir=str(self.base_dir),
                     test_cmd="python3 tests/test_calc.py",
                 )
+        self.assertEqual(seen, [(wt_dir, True)])  # the worktree existed when the step crashed
         self.assertFalse(wt_dir.exists())
 
 

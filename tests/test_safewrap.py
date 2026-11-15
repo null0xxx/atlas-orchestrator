@@ -62,5 +62,72 @@ class TestRefineFeedbackBlock(unittest.TestCase):
         self.assertEqual(out.count(_CLOSE), 1)
 
 
+class TestCoderRedispatchPacketFixItems(unittest.TestCase):
+    """#58: a fix item is a defect dict (its ``fix``) or the fix text itself."""
+
+    _FROZEN = {"intent": "fix the parser", "scope_paths": ["src/a.py"], "review_root": "/wt"}
+    _RC = {"stdout_tail": "1 failed", "stderr_tail": "AssertionError"}
+
+    def _fixes(self, fix_items):
+        return safewrap.coder_redispatch_packet(self._FROZEN, fix_items, self._RC)["fix_instructions"]
+
+    def test_dict_items_contribute_their_fix(self):
+        self.assertEqual(
+            self._fixes([{"id": "C1", "fix": "handle None"}, {"id": "C2", "fix": "close the file"}]),
+            ["handle None", "close the file"],
+        )
+
+    def test_a_dict_without_a_fix_keeps_its_slot_as_empty_text(self):
+        # The pre-#58 behaviour for a dict, kept: arity equals the number of fix items.
+        self.assertEqual(self._fixes([{"id": "C1"}, {"fix": "b"}]), ["", "b"])
+
+    def test_plain_string_items_are_taken_as_the_fix_text(self):
+        # The #58 crash: ``str.get`` raised AttributeError on this shape.
+        self.assertEqual(self._fixes(["fix x", "fix y"]), ["fix x", "fix y"])
+
+    def test_mixed_dict_and_string_items_keep_their_order(self):
+        self.assertEqual(
+            self._fixes(["first", {"id": "C1", "fix": "second"}, "third"]),
+            ["first", "second", "third"],
+        )
+
+    def test_a_tuple_of_items_is_accepted_like_a_list(self):
+        self.assertEqual(self._fixes(("a", {"fix": "b"})), ["a", "b"])
+
+    def test_no_fix_items_is_an_empty_list(self):
+        self.assertEqual(self._fixes(None), [])
+        self.assertEqual(self._fixes([]), [])
+
+    def test_string_and_dict_shapes_build_the_same_packet(self):
+        as_dicts = safewrap.coder_redispatch_packet(self._FROZEN, [{"fix": "a"}, {"fix": "b"}], self._RC)
+        as_strs = safewrap.coder_redispatch_packet(self._FROZEN, ["a", "b"], self._RC)
+        self.assertEqual(as_dicts, as_strs)
+
+    def test_an_item_that_is_neither_dict_nor_string_is_refused_by_name(self):
+        for bad in (None, 7, 1.5, True, ["nested fix"], ("t",), b"bytes fix", {"set"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError) as ctx:
+                    self._fixes(["ok", bad])
+                msg = str(ctx.exception)
+                self.assertIn("fix_items[1]", msg)       # which item
+                self.assertIn(type(bad).__name__, msg)   # what it was
+                self.assertIn(repr(bad), msg)            # the item itself
+
+    def test_a_bad_item_is_never_silently_dropped(self):
+        # Fail closed: no partial packet comes back with the bad item missing.
+        with self.assertRaises(TypeError):
+            safewrap.coder_redispatch_packet(self._FROZEN, [{"fix": "a"}, 3, "c"], self._RC)
+
+    def test_fix_items_that_is_not_a_sequence_of_items_is_refused(self):
+        # A bare string would otherwise iterate to one "fix" per CHARACTER, and a single
+        # defect dict to one per KEY -- both silent, both wrong, once strings are accepted.
+        for bad in ("fix x", {"id": "C1", "fix": "handle None"}, 5, b"fix"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError) as ctx:
+                    self._fixes(bad)
+                self.assertIn("fix_items", str(ctx.exception))
+                self.assertIn(type(bad).__name__, str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
