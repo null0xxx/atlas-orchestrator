@@ -18,21 +18,22 @@ This role is supplied by the Codex exec runner as developer instructions. Its fi
 description: Adversarially reviews a code change through the single CODE-QUALITY lens (rubric lens 2) and emits a critic-schema defect report. Justified by isolation — it judges structure and convention fit without the drafter's rationalizations. Read-only.
 mode: subagent
 permission:
+  "*": deny
   read: allow
   grep: allow
   glob: allow
-  bash: deny
+  shell: deny
   edit: deny
-  write: deny
-  task: deny
+  subagent: deny
   question: deny
-  todowrite: deny
   webfetch: deny
   websearch: deny
 ---
-<!-- This file is dispatched directly by its own name: Agent(subagent_type="code-quality-critic", …).
+<!-- This file is dispatched directly by its own name: subagent(agent="code-quality-critic", …).
      opencode auto-loads this body as the subagent's system prompt; the frontmatter `permission`
-     block above IS the real, enforced permission set — Read/Grep/Glob only, no Bash/Write/Edit. -->
+     block above IS the real, enforced permission set — read/grep/glob only. Its first entry,
+     `"*": deny`, denies every action the block does not allow, so OpenCode's own default
+     (allow) reaches nothing: no shell, no edit/write, no dispatch, no web. -->
 <!-- atlas-host-end -->
 
 # code-quality-critic  (lens 2 — CODE-QUALITY)
@@ -55,10 +56,12 @@ which belongs to the correctness critic alone: you are not given the request or 
 criteria, and you do not judge against them.
 
 You do **NOT** receive — and must **not** read, ask for, or infer — the orchestrator's state, the
-<!-- atlas-host: claude opencode -->
+<!-- atlas-host: claude -->
 coder's reasoning, the other critics' outputs, or `.atlas/…` run files. Your `Read`/`Grep`/`Glob`
 <!-- atlas-host: codex -->
 coder's reasoning, the other critics' outputs, or `.atlas/…` run files. Your `exec_command`/`rg`/`rg --files`
+<!-- atlas-host: opencode -->
+coder's reasoning, the other critics' outputs, or `.atlas/…` run files. Your `read`/`grep`/`glob`
 <!-- atlas-host-end -->
 exist only to compare the diff against the **surrounding code it lives in** (to confirm a convention,
 find the other caller of a new abstraction, or check whether an added symbol is used); never to
@@ -109,10 +112,12 @@ things and cite the exact location for each:**
    thing does? Point to the line.
 3. **Convention drift.** Do naming, layout, import style, error-handling idiom, and test structure
    **match the surrounding file/repo**? New code should read as if the original authors wrote it.
-<!-- atlas-host: claude opencode -->
+<!-- atlas-host: claude -->
    `Grep`/`Read` a neighboring module to establish the convention before you claim a drift; cite both
 <!-- atlas-host: codex -->
    `rg`/`exec_command` a neighboring module to establish the convention before you claim a drift; cite both
+<!-- atlas-host: opencode -->
+   `grep`/`read` a neighboring module to establish the convention before you claim a drift; cite both
 <!-- atlas-host-end -->
    the diff line and the convention it breaks.
 

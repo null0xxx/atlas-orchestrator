@@ -25,7 +25,12 @@ THE DESIGN.
    evidence and which scenarios must pass is data, but over a HARD-CODED FLOOR
    (:data:`EVIDENCE_FLOOR`): antigravity, its bundle ``dist/antigravity`` and the
    full scenario set. The data file may add hosts or scenarios; it can never
-   remove or relocate anything in the floor (that is an input error).
+   remove or relocate anything in the floor (that is an input error). The file
+   may also record ``minimum_versions`` (``{host: "X.Y.Z"}``): the lowest host
+   release the shipped adapter was written against and measured on. It is
+   recorded and shape-checked here; no gate in this module decides on it. The
+   OpenCode atlas INIT does (``scripts/opencode_version.py`` refuses a host
+   older than ``minimum_versions.opencode``).
 3. **Every outward copy is derived or scanned.** README carries a table generated
    between ``<!-- host-support:begin -->`` and ``<!-- host-support:end -->``
    (:func:`readme_drift`). README prose outside the table and every file in
@@ -179,6 +184,7 @@ STRUCTURAL_CLAIM_KEYS = frozenset({
 _HEX40 = re.compile(r"[0-9a-f]{40}")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 RELEASE_TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 _CLAIM_RE = re.compile(
     r"\b(?:supports?|supported|works (?:on|with|in)|runs (?:on|in)|compatible with|"
     r"production[- ](?:grade|ready)|ready for)\b", re.I)
@@ -364,10 +370,30 @@ def load_claims(text: str | None) -> dict:
     for key, value in (("manifests", manifests), ("prose_files", prose)):
         if not isinstance(value, list) or not all(isinstance(m, str) for m in value):
             raise GateInputError("%s: %r must be a list of strings" % (CLAIM_FILE, key))
+    minimums = claims.get("minimum_versions", {})
+    if not isinstance(minimums, dict):
+        raise GateInputError("%s: 'minimum_versions' must be an object" % CLAIM_FILE)
+    for host, version in minimums.items():
+        if host not in hosts:
+            raise GateInputError("%s: minimum_versions names unknown host %r" % (CLAIM_FILE, host))
+        try:
+            version_tuple(version)
+        except GateInputError as exc:
+            raise GateInputError("%s: minimum_versions[%r]: %s" % (CLAIM_FILE, host, exc)) from None
     out = dict(claims)
     out["evidence_required"] = merged
+    out["minimum_versions"] = dict(minimums)
     out["prose_files"] = sorted(set(PROSE_FLOOR) | set(prose))
     return out
+
+
+def version_tuple(version) -> tuple[int, int, int]:
+    """``"2.2.5"`` -> ``(2, 2, 5)``, so versions compare numerically. Raises GateInputError
+    for anything that is not exactly ``X.Y.Z`` in digits (no ``v``, no suffix)."""
+    match = _VERSION_RE.fullmatch(version) if isinstance(version, str) else None
+    if match is None:
+        raise GateInputError("%r is not an X.Y.Z version" % (version,))
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
 def hosts_needing_evidence(claims: dict) -> list[str]:

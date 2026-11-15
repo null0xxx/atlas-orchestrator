@@ -2,7 +2,7 @@
 #
 # `skills/atlas/SKILL.md` (Claude Code) and `runtimes/opencode/skill/atlas/SKILL.md`
 # (opencode) are deliberately NOT identical files: dispatch differs (`Agent` vs
-# `task`), the human gate differs (`AskUserQuestion` vs `question`), and the run id
+# `subagent`), the human gate differs (`AskUserQuestion` vs `question`), and the run id
 # arrives by a SessionStart hook on one platform and an INIT-stage export on the
 # other. So no blanket file comparison is possible.
 #

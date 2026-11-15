@@ -549,6 +549,54 @@ class TestClaimsFile(unittest.TestCase):
         c = he.load_claims(json.dumps(_claims(prose_files=[])))
         self.assertIn("GLOSSARY.md", c["prose_files"])
 
+    def test_minimum_versions_are_carried_through(self):
+        c = he.load_claims(json.dumps(_claims(minimum_versions={"opencode": "2.2.5"})))
+        self.assertEqual(c["minimum_versions"], {"opencode": "2.2.5"})
+
+    def test_a_claim_file_without_minimum_versions_states_none(self):
+        self.assertEqual(he.load_claims(json.dumps(_claims()))["minimum_versions"], {})
+
+    def test_a_minimum_version_for_an_unknown_host_is_an_input_error(self):
+        with self.assertRaisesRegex(he.GateInputError, "nohost"):
+            he.load_claims(json.dumps(_claims(minimum_versions={"nohost": "1.0.0"})))
+
+    def test_a_malformed_minimum_version_is_an_input_error(self):
+        for bad in ("v2.2.5", "2.2", "2", "", "2.2.5 or later", 2, None, ["2.2.5"]):
+            with self.subTest(version=bad), self.assertRaisesRegex(he.GateInputError, "minimum_versions"):
+                he.load_claims(json.dumps(_claims(minimum_versions={"opencode": bad})))
+
+    def test_minimum_versions_must_be_an_object(self):
+        for bad in (["opencode"], "2.2.5", 1):
+            with self.subTest(value=bad), self.assertRaisesRegex(he.GateInputError, "minimum_versions"):
+                he.load_claims(json.dumps(_claims(minimum_versions=bad)))
+
+
+class TestRecordedMinimumVersions(unittest.TestCase):
+    """The working tree's claim file: a minimum version is one that was measured (#62)."""
+
+    def setUp(self):
+        self.claims = he.load_claims((_ROOT / he.CLAIM_FILE).read_text(encoding="utf-8"))
+
+    def _measured(self, host: str) -> tuple[int, ...]:
+        record = json.loads((_ROOT / he.EVIDENCE_DIR / "acceptance" / (host + ".json")).read_text(encoding="utf-8"))
+        return he.version_tuple(record["tools"][host].rsplit("v", 1)[-1])
+
+    def test_opencode_states_a_minimum_version(self):
+        self.assertIn("opencode", self.claims["minimum_versions"])
+
+    def test_no_minimum_is_newer_than_the_version_the_acceptance_run_measured(self):
+        """A minimum above the measured version would claim a floor nothing was run on."""
+        for host, minimum in self.claims["minimum_versions"].items():
+            with self.subTest(host=host):
+                self.assertLessEqual(he.version_tuple(minimum), self._measured(host))
+
+    def test_version_tuple_orders_numerically_and_refuses_anything_else(self):
+        self.assertLess(he.version_tuple("2.2.5"), he.version_tuple("2.10.0"))
+        self.assertEqual(he.version_tuple("2.2.5"), (2, 2, 5))
+        for bad in ("2.2", "v2.2.5", "2.2.5-rc1", ""):
+            with self.subTest(version=bad), self.assertRaises(he.GateInputError):
+                he.version_tuple(bad)
+
 
 class TestClaimScan(unittest.TestCase):
 

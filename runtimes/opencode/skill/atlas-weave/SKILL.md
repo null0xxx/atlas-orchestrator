@@ -29,22 +29,25 @@ Claude Code `2.1.235` — see `references/claude-agent-dispatch.md` for the Phas
 evidence that shaped dispatch-by-name). The same platform facts as `atlas` govern everything, plus
 the outer-loop specifics. **Env convention:** before the first script call, run the atlas INIT
 export — `ATLAS_PLUGIN_ROOT`, `ATLAS_SESSION_ID`, `PYTHONSAFEPATH=1`, `PYTHONNOUSERSITE=1`,
-`PYTHONPATH` (see the `atlas` skill's platform-facts section) — the persistent `Bash` shell keeps
+`PYTHONPATH` (see the `atlas` skill's platform-facts section) — the persistent `shell` session keeps
 it for the whole run:
 
-1. **Real tool wire-names only** — `Read, Write, Edit, Bash, Grep, Glob, List, task, question,
-   todowrite, websearch, webfetch, skill`. There is **no** `Shell`, `WriteFile`, `SetTodoList`,
-   `Think`, `SendDMail`, and no backgrounded-bash / poll pattern — those are fabricated and
-   banned. Script calls run through **`Bash`**
+1. **OpenCode v2 tool names (OpenCode 2.2.5 or later)** — `read, write, edit, shell, grep, glob,
+   subagent, question, websearch, webfetch, skill`. OpenCode v2 renamed two tools, and a call
+   must use the new name: `shell` (v1: bash) and `subagent` (v1: task), which takes `agent`
+   instead of `subagent_type`. The todo tool (todowrite) is not available by default on v2:
+   call it only if it is in your tool list. OpenCode v1 is not targeted. There is **no**
+   `WriteFile`, `SetTodoList`, `Think` or `SendDMail` — those are fabricated and banned — and
+   the backgrounded-shell / poll pattern is banned too. Script calls run through **`shell`**
    (`python3 -c "import scripts.<mod> …"`); the user
-   is asked through **`question`**; subagents through **`task`**. Long commands are one
-   synchronous `Bash` call with the largest explicit timeout the tool accepts
+   is asked through **`question`**; subagents through **`subagent`**. Long commands are one
+   synchronous `shell` call with the largest explicit timeout the tool accepts
    (`timeout: 600000`, 10 minutes — its documented maximum).
 2. **Role-file dispatch is BY NAME.** Each `<role>.md` file in opencode's agent directory is itself
    the dispatchable subagent definition — opencode auto-discovers it, the filename IS the
-   `subagent_type` you dispatch against, and its markdown body is auto-loaded by the
+   `agent` you dispatch against, and its markdown body is auto-loaded by the
    runtime as that subagent's system prompt. For every subagent you call
-   `task(subagent_type="<role>", description="<short phrase>", prompt=<task packet ONLY>)` — no
+   `subagent(agent="<role>", description="<short phrase>", prompt=<task packet ONLY>)` — no
    role reference, no role body.
    **Historical note (kept intact — instructive, not stale).** Weave once held the *opposite*
    contract until a blind adversarial review found that `agents/planner.md` and
@@ -130,7 +133,7 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
   Exit 3: print the questions and the root run id and END here — no planner, no child run, no
   worktree; `/atlas-resume` continues this root at DECOMPOSED once the answers are recorded. Exit 0:
   continue. Any other exit: stop and report the line.
-- Dispatch the **planner** via `task(subagent_type="planner",
+- Dispatch the **planner** via `subagent(agent="planner",
   description="decompose the change into a file-disjoint plan-DAG", prompt=<packet ONLY>)`
   (read-only role; opencode already auto-loaded its body) with the packet — the prompt carries
   only the packet; it RETURNS one
@@ -276,7 +279,7 @@ Loop until `scheduler.is_terminated(dag)` is true:
   integrate.baseline_unresolved("union", <its message>)` — the blocking `baseline-sha-unresolved`
   defect the dogfood driver raises for the same case — with `combined = {}`, and continue through
   the fold below, AGGREGATE and OUTPUT, so the run ends FAIL with its `final_status` recorded.
-- **Seam wave.** Dispatch via `task(subagent_type="integration-critic",
+- **Seam wave.** Dispatch via `subagent(agent="integration-critic",
   description="judge the seams of the combined tree", prompt=<packet ONLY>)` (role already
   auto-loaded — prompt carries only the packet) over
   the `combined_diff` + touched
