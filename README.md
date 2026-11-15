@@ -404,6 +404,7 @@ scripts/check_artifact_naming.py     gate: artifact filenames match the conventi
 scripts/inventory_drift.py           gate: the docs index never drifts from the on-disk doc tree
 scripts/opencode_tiers.py            derives opencode model tiers from `opencode models --verbose` capability data
 scripts/opencode_roles.py            checks the OpenCode role permission maps: a read-only role opens with `"*": deny`
+scripts/opencode_version.py          OpenCode INIT check: refuses a host older than the recorded minimum version
 scripts/atlasctl.py                  install / update / rollback for Claude Code, Codex, OpenCode and Antigravity CLI
 scripts/runtime_discovery.py         validates a host's native skill inventory: exactly the three Atlas skills
 scripts/hostevidence.py              host-support claims: renders the README table, gates prose and release evidence

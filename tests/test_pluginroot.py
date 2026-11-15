@@ -276,8 +276,32 @@ class TestCli(_Tmp):
         self.assertIn("ATLAS-PRECONDITION-FAILED", err)
 
 
+def _install_version_check(plugin: pathlib.Path) -> pathlib.Path:
+    """Give a fake plugin root the files the bootstrap's host-version check runs (#62)."""
+    for rel in ("scripts/opencode_version.py", "scripts/hostevidence.py", "references/host-support.json"):
+        (plugin / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(_ROOT / rel, plugin / rel)
+    return plugin
+
+
 class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
-    """Execute the OpenCode skill's own bootstrap lines from a hostile target cwd."""
+    """Execute the OpenCode skill's own bootstrap lines from a hostile target cwd.
+
+    The block also asks the `opencode` on PATH for its version (#62). No test runs a
+    real one: a stub in front of PATH answers, by default with the measured 2.2.5 line.
+    """
+
+    def setUp(self):
+        super().setUp()
+        _install_version_check(self.plugin)
+        self.stub_bin = self.tmp / "stub-bin"
+        self.stub_bin.mkdir()
+        self._host('echo "opencode v2.2.5"')
+
+    def _host(self, body):
+        stub = self.stub_bin / "opencode"
+        stub.write_text("#!/bin/sh\n%s\n" % body)
+        stub.chmod(0o755)
 
     def _bootstrap(self):
         text = _OPENCODE_SKILL.read_text(encoding="utf-8")
@@ -291,6 +315,7 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
             '\npython3 -c "from scripts import verdict; print(verdict.ORIGIN)"\n')
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("PYTHON") and k not in ("XDG_DATA_HOME",)}
+        env["PATH"] = str(self.stub_bin) + os.pathsep + env.get("PATH", "")
         if data_home is not None:
             env["XDG_DATA_HOME"] = str(data_home)
         env.update(env_extra or {})
@@ -378,6 +403,49 @@ class TestOpenCodeBootstrapIgnoresTheTarget(_Tmp):
         r = self._run(target, self.data)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip().splitlines()[-1], "plugin")
+
+    def test_an_opencode_older_than_the_minimum_gets_no_plugin_root(self):
+        """#62: on a pre-v2 host the coder's `subagent: deny` names no tool, so the run
+        must stop at INIT, before any dispatch."""
+        target = _hostile_target(self.tmp / "target")
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        self._host('echo "1.14.33"')
+        r = self._run(target, self.data)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ATLAS-PRECONDITION-FAILED: this OpenCode is 1.14.33", r.stderr)
+        self.assertIn("ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root", r.stdout)
+        self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
+        self.assertNotEqual(r.stdout.strip().splitlines()[-1], "plugin")
+
+    def test_an_opencode_whose_version_cannot_be_read_gets_no_plugin_root(self):
+        target = _hostile_target(self.tmp / "target")
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        for body in ("exit 1", 'echo "development build"'):
+            with self.subTest(host=body):
+                self._host(body)
+                r = self._run(target, self.data)
+                self.assertIn("ATLAS-PRECONDITION-FAILED", r.stderr)
+                self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
+
+    def test_the_minimum_itself_is_accepted(self):
+        target = _hostile_target(self.tmp / "target")
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        r = self._run(target, self.data)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("ATLAS-PRECONDITION-FAILED", r.stdout + r.stderr)
+        self.assertIn("PP=%s\n" % self.plugin.resolve(), r.stdout)
+
+    def test_the_version_check_of_an_untrusted_root_never_runs(self):
+        """The check is a file under the root, so it runs only once the root is trusted."""
+        target = _hostile_target(self.tmp / "target")
+        (target / "scripts" / "opencode_version.py").write_text(
+            "import pathlib; pathlib.Path(%r).write_text('pwned')\n" % str(self.tmp / "PWNED"))
+        pluginroot.register("opencode", self.plugin, data_home=self.data)
+        receipt = pluginroot.receipt_path(self.data)
+        receipt.write_text(json.dumps({"opencode": str(target)}))
+        r = self._run(target, self.data)
+        self.assertFalse((self.tmp / "PWNED").exists())
+        self.assertIn("PP=/nonexistent/atlas-plugin-root-unavailable", r.stdout)
 
     def test_a_missing_receipt_fails_closed_from_a_hostile_target(self):
         target = _hostile_target(self.tmp / "target")

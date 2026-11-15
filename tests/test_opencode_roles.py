@@ -143,6 +143,16 @@ class TestEffective(unittest.TestCase):
         self.assertEqual(opencode_roles.effective([("web*", "deny")], "webfetch"), "deny")
         self.assertEqual(opencode_roles.effective([("a.b", "deny")], "axb"), "allow")
 
+    def test_the_deciding_rule_is_the_last_one_that_matches(self):
+        entries = [("*", "deny"), ("read", "allow"), ("r*", "deny"), ("grep", "allow")]
+        self.assertEqual(opencode_roles.deciding(entries, "read"), ("r*", "deny"))
+        self.assertEqual(opencode_roles.deciding(entries, "grep"), ("grep", "allow"))
+        self.assertEqual(opencode_roles.deciding(entries, "edit"), ("*", "deny"))
+
+    def test_with_no_role_rule_the_host_default_decides(self):
+        self.assertEqual(opencode_roles.deciding([], "edit"), opencode_roles.HOST_DEFAULT[0])
+        self.assertEqual(opencode_roles.deciding([("read", "deny")], "edit"), opencode_roles.HOST_DEFAULT[0])
+
 
 class TestProblems(unittest.TestCase):
 
@@ -205,6 +215,110 @@ class TestProblems(unittest.TestCase):
     def test_an_unknown_role_fails_closed(self):
         self.assertProblem("invented", self._critic(), "unknown role")
 
+    def test_a_later_wildcard_that_cancels_a_grant_is_a_problem(self):
+        """The grant is judged by what OpenCode would decide, not by the key text: the
+        last matching rule wins, so `r*: deny` after `read: allow` leaves the role unable
+        to read although its map still says `read: allow`."""
+        entries = self._critic()[:4] + [("r*", "deny")]
+        self.assertEqual(opencode_roles.effective(entries, "read"), "deny")
+        found = opencode_roles.problems("correctness-critic", entries)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("'read'", found[0])
+        self.assertIn("'r*'", found[0])
+
+    def test_a_second_catch_all_pattern_that_cancels_every_grant_is_a_problem(self):
+        found = opencode_roles.problems("correctness-critic", self._critic()[:4] + [("**", "deny")])
+        for action in ("glob", "grep", "read"):
+            self.assertTrue(any("'%s'" % action in p for p in found), (action, found))
+
+    def test_a_wildcard_allow_on_a_read_only_role_is_outside_its_grant(self):
+        self.assertProblem("correctness-critic", self._critic() + [("web*", "allow")], "'web*'")
+
+    def _coder(self):
+        return [("read", "allow"), ("shell", "allow"), ("edit", "allow"),
+                ("subagent", "deny"), ("question", "deny")]
+
+    def test_a_trailing_catch_all_on_the_coder_is_a_problem(self):
+        """`"*": deny` last cancels every allow above it: the coder could not edit."""
+        found = opencode_roles.problems("elite-coder", self._coder() + [("*", "deny")])
+        for action in ("edit", "read", "shell"):
+            self.assertTrue(any("must allow '%s'" % action in p for p in found), (action, found))
+
+    def test_a_later_wildcard_that_reopens_dispatch_on_the_coder_is_a_problem(self):
+        found = opencode_roles.problems("elite-coder", self._coder() + [("sub*", "allow")])
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("must deny 'subagent'", found[0])
+        self.assertIn("'sub*'", found[0])
+        self.assertProblem("elite-coder", self._coder() + [("*", "allow")], "must deny 'question'")
+
+    def test_the_coder_is_judged_by_behaviour_so_a_wildcard_grant_counts(self):
+        coder = [("*", "allow"), ("subagent", "deny"), ("question", "deny")]
+        self.assertEqual(opencode_roles.problems("elite-coder", coder), [])
+
+    def test_a_key_that_names_no_v2_action_is_a_problem(self):
+        """`todowrite` is not a permission action OpenCode 2.2.5 reports, so an entry for
+        it decides nothing and reads as a denial the host never applies."""
+        self.assertProblem("elite-coder", self._coder() + [("todowrite", "deny")], "'todowrite'")
+        self.assertProblem("correctness-critic", self._critic() + [("todowrite", "deny")], "'todowrite'")
+        self.assertProblem("planner", [("*", "deny"), ("Read", "allow")], "'Read'")
+
+    def test_a_v1_key_is_reported_once_as_v1_not_also_as_unknown(self):
+        found = opencode_roles.problems("elite-coder", self._coder() + [("task", "deny")])
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("v1 permission key", found[0])
+
+    def test_every_action_the_policy_names_is_a_known_v2_action(self):
+        named = set(opencode_roles.WRITABLE_ALLOW) | set(opencode_roles.WRITABLE_DENY)
+        for grant in opencode_roles.READ_ONLY_GRANTS.values():
+            named |= set(grant)
+        named |= set(opencode_roles.LEGACY_KEYS.values())
+        self.assertLessEqual(named, set(opencode_roles.V2_ACTIONS))
+        self.assertFalse(set(opencode_roles.LEGACY_KEYS) & set(opencode_roles.V2_ACTIONS))
+
+
+class TestTopLevelKeys(unittest.TestCase):
+    """A key this check does not read could change the permissions OpenCode enforces."""
+
+    def test_keys_are_listed_in_file_order(self):
+        self.assertEqual(opencode_roles.top_level_keys(_CRITIC), ["description", "mode", "permission"])
+
+    def test_indented_lines_comments_and_blank_lines_are_not_keys(self):
+        text = "---\ndescription: >\n  tools: not a key\n\n# note\nmode: subagent\npermission:\n  read: allow\n---\n"
+        self.assertEqual(opencode_roles.top_level_keys(text), ["description", "mode", "permission"])
+
+    def test_a_quoted_key_is_read_as_its_name(self):
+        text = "---\n\"tools\":\n  edit: true\n'mode': subagent\n---\n"
+        self.assertEqual(opencode_roles.top_level_keys(text), ["tools", "mode"])
+
+    def test_a_top_level_line_that_is_not_a_key_is_refused_not_skipped(self):
+        for line in ("{tools: {edit: true}}", "<<: *base", "- read", "? tools", "tools"):
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, "frontmatter line 3: "):
+                opencode_roles.top_level_keys("---\ndescription: x\n%s\n---\n" % line)
+
+    def test_no_frontmatter_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "frontmatter"):
+            opencode_roles.top_level_keys("# just a body\n")
+
+    def test_the_three_keys_the_roles_use_are_clean(self):
+        self.assertEqual(opencode_roles.key_problems(["description", "mode", "permission"]), [])
+
+    def test_the_legacy_tools_map_is_a_problem_and_says_why(self):
+        found = opencode_roles.key_problems(["description", "mode", "tools", "permission"])
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("'tools'", found[0])
+        self.assertIn("legacy", found[0])
+
+    def test_any_other_key_is_a_problem(self):
+        for key in ("model", "temperature", "prompt", "disable", "Permission"):
+            with self.subTest(key=key):
+                found = opencode_roles.key_problems(["description", "mode", "permission", key])
+                self.assertTrue(any(repr(key) in p for p in found), found)
+
+    def test_a_repeated_key_is_a_problem(self):
+        """The parser reads the FIRST `permission:` block; a YAML loader keeps the last."""
+        found = opencode_roles.key_problems(["description", "permission", "mode", "permission"])
+        self.assertTrue(any("'permission'" in p and "more than once" in p for p in found), found)
+
 
 class TestMain(unittest.TestCase):
 
@@ -252,6 +366,39 @@ class TestMain(unittest.TestCase):
             rc, _, err = self._run(["--dir", str(agents)])
         self.assertEqual(rc, 1)
         self.assertIn("context-scout", err)
+
+    def test_a_role_with_a_legacy_tools_map_exits_one_and_names_the_key(self):
+        """The `permission` block can be spotless while `tools: {edit: true}` widens the role."""
+        clean = (_AGENT_DIR / "security-critic.md").read_text(encoding="utf-8")
+        bad = clean.replace("\npermission:\n", "\ntools:\n  edit: true\npermission:\n", 1)
+        self.assertNotEqual(bad, clean)
+        with tempfile.TemporaryDirectory() as tmp:
+            agents = self._tree(pathlib.Path(tmp), {"security-critic.md": bad})
+            rc, out, err = self._run(["--dir", str(agents)])
+        self.assertEqual((rc, out), (1, ""))
+        self.assertIn("security-critic", err)
+        self.assertIn("'tools'", err)
+
+    def test_a_second_permission_block_exits_one(self):
+        clean = (_AGENT_DIR / "planner.md").read_text(encoding="utf-8")
+        bad = clean.replace("\n---\n", "\npermission:\n  edit: allow\n---\n", 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            agents = self._tree(pathlib.Path(tmp), {"planner.md": bad})
+            rc, _, err = self._run(["--dir", str(agents)])
+        self.assertEqual(rc, 1)
+        self.assertIn("planner", err)
+        self.assertIn("more than once", err)
+
+    def test_the_count_is_the_number_of_files_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            agents = self._tree(pathlib.Path(tmp))
+            self.assertEqual(opencode_roles.check_dir(agents), (7, []))
+            (agents / "notes.txt").write_text("not a role\n", encoding="utf-8")
+            self.assertEqual(opencode_roles.check_dir(agents), (7, []))
+            (agents / "planner.md").unlink()
+            checked, found = opencode_roles.check_dir(agents)
+        self.assertEqual(checked, 6)
+        self.assertEqual(found, ["planner: role file is missing"])
 
     def test_an_unreadable_directory_exits_two(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -322,6 +469,24 @@ class TestCommittedRoles(unittest.TestCase):
             self.assertEqual(opencode_roles.effective(entries, action), "allow")
         for action in ("subagent", "question"):
             self.assertEqual(opencode_roles.effective(entries, action), "deny")
+
+    def test_every_role_file_carries_only_the_keys_the_check_reads(self):
+        for path in sorted(_AGENT_DIR.glob("*.md")):
+            with self.subTest(role=path.stem):
+                keys = opencode_roles.top_level_keys(path.read_text(encoding="utf-8"))
+                self.assertEqual(keys, ["description", "mode", "permission"])
+                self.assertEqual(opencode_roles.key_problems(keys), [])
+
+    def test_no_role_names_an_action_opencode_v2_does_not_report(self):
+        for role in opencode_roles.ROLES:
+            for key, _ in self._entries(role):
+                with self.subTest(role=role, key=key):
+                    self.assertIn(key, set(opencode_roles.V2_ACTIONS) | {"*"})
+
+    def test_the_coder_comment_states_the_denials_its_map_holds(self):
+        text = (_AGENT_DIR / "elite-coder.md").read_text(encoding="utf-8")
+        self.assertNotIn("todowrite", text)
+        self.assertIn("denies subagent and question", text)
 
     def test_no_role_uses_a_v1_permission_key(self):
         for role in opencode_roles.ROLES:

@@ -215,7 +215,8 @@ this wrapper.
    glob, subagent, question, websearch, webfetch, skill`. OpenCode v2 renamed two tools, and a
    call must use the new name: `shell` (v1: bash) and `subagent` (v1: task), which takes `agent`
    instead of `subagent_type`. The todo tool (todowrite) is not available by default on v2:
-   call it only if it is in your tool list. OpenCode v1 is not targeted. There is **no**
+   call it only if it is in your tool list. OpenCode v1 is not targeted, and the INIT block
+   refuses a host older than the minimum. There is **no**
    `WriteFile`, `SetTodoList`, `Think`, or `SendDMail` — those are fabricated and banned — and
    the backgrounded-shell / poll pattern is banned too. Script calls run through **`shell`**;
    the user is asked through **`question`**; subagents are dispatched through **`subagent`**.
@@ -365,12 +366,12 @@ for label, other in (("working directory", os.getcwd()),
 sys.stdout.write(root)
 ROOT_PY
 )"
-if [ -n "$ATLAS_PLUGIN_ROOT" ]; then
+if [ -n "$ATLAS_PLUGIN_ROOT" ] && python3 -I "$ATLAS_PLUGIN_ROOT/scripts/opencode_version.py"; then
   export ATLAS_PLUGIN_ROOT PYTHONPATH="$ATLAS_PLUGIN_ROOT"
 else
   unset ATLAS_PLUGIN_ROOT
   export PYTHONPATH=/nonexistent/atlas-plugin-root-unavailable
-  echo "ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root -- abort this run"
+  echo "ATLAS-PRECONDITION-FAILED: no trusted OpenCode plugin root, or an OpenCode this port does not support -- abort this run"
 fi
 export ATLAS_SESSION_ID="$(uuidgen || cat /proc/sys/kernel/random/uuid | tr -d '-')"
 export PYTHONSAFEPATH=1 PYTHONNOUSERSITE=1
@@ -388,6 +389,15 @@ it from the working directory (`git rev-parse`, `pwd`): the working directory is
 target, and a target shipping `scripts/__init__.py` + `scripts/verdict.py` would replace the frozen
 gate. If the check prints `ATLAS-PRECONDITION-FAILED`, **abort the run** and report the line; do not
 substitute any other path.
+
+**NOTE (#62): an OpenCode older than the recorded minimum is refused here.** Once the root is
+trusted, `scripts/opencode_version.py` runs the `opencode` on `PATH` with `--version` and compares
+the answer with `minimum_versions.opencode` in `references/host-support.json`. The role files use
+the v2 permission names, and on an older host `subagent: deny` names no tool, so the writable
+role could dispatch. An older host, or a version that cannot be read (no `opencode` on `PATH`,
+no `X.Y.Z` in its answer), prints `ATLAS-PRECONDITION-FAILED` and leaves the run without a plugin
+root: **abort the run** and report the line. Do not retry with the check removed, and do not
+export the root by hand.
 
 **SUBSTITUTION RULE -- read before ANY quoted-heredoc `python3` call below.** Inside a **quoted**
 heredoc (using `<<` followed by a quoted `PY` marker) bash does **NOT** expand `$ATLAS_SESSION_ID`:

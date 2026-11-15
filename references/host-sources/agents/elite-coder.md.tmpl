@@ -30,14 +30,13 @@ permission:
   websearch: allow
   subagent: deny
   question: deny
-  todowrite: deny
 ---
 <!-- This file is dispatched directly by its own name: subagent(agent="elite-coder", …);
      the task packet follows in the dispatch prompt. opencode auto-loads this body as the
      subagent's system prompt; the frontmatter `permission` block above is enforced by the
      runtime: it allows read, shell, edit (which also governs the write and patch tools),
-     websearch and webfetch, and denies subagent, question and todowrite. An action the block
-     does not name keeps OpenCode's own default (allow). -->
+     websearch and webfetch, and denies subagent and question. An action the block does not
+     name keeps OpenCode's own default (allow). -->
 <!-- atlas-host-end -->
 
 # elite-coder

@@ -28,7 +28,9 @@ THE DESIGN.
    remove or relocate anything in the floor (that is an input error). The file
    may also record ``minimum_versions`` (``{host: "X.Y.Z"}``): the lowest host
    release the shipped adapter was written against and measured on. It is
-   recorded and shape-checked here; no gate decides on it.
+   recorded and shape-checked here; no gate in this module decides on it. The
+   OpenCode atlas INIT does (``scripts/opencode_version.py`` refuses a host
+   older than ``minimum_versions.opencode``).
 3. **Every outward copy is derived or scanned.** README carries a table generated
    between ``<!-- host-support:begin -->`` and ``<!-- host-support:end -->``
    (:func:`readme_drift`). README prose outside the table and every file in
