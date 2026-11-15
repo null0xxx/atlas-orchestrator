@@ -310,7 +310,9 @@ python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-qua
 **Order matters: this `dispatchlog` record comes FIRST.** Only then, for `correctness-critic` /
 `code-quality-critic`, run the `code-review` activation block of Step 3 with a third argument
 `retry` (e.g. `code-quality-critic - retry`, or the host id in place of `-`): it binds the retry's
-`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. For those two
+`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. The argument
+is the bare word `retry`, not `dispatchlog`'s `--retry` flag: any other third argument is a usage
+error (exit 2) that records nothing. For those two
 axis critics (spec, standards), Step 3.4 then claims and verifies the re-dispatched output under
 `review_axis.current_axis_dispatch_id` — the retry id only when both `dispatches.json` and the
 activation rows hold the retry, otherwise the original id. The security critic has no axis: it

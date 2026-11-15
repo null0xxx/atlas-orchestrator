@@ -464,10 +464,10 @@ class TestTheShippedPresnapBlocks(unittest.TestCase):
         (body,) = [b for b in _skill_bodies(rel) if "full_paths_pre_build" in b
                    and "det_evidence.json" in b]
         start = body.index('_baseline = (st.get("baseline_sha")')
-        end = body.index('try:\n    ctxstore.write_artifact_confined(".atlas", run, "full_paths.json"')
+        end = body.index('try:\n    ctxstore.write_artifact_confined(_BASE, run, "full_paths.json"')
         self.assertNotIn("$ATLAS_SESSION_ID", body)
         prelude = ("import json\nfrom scripts import ctxstore, presnap, difftool\n"
-                   "run = 'RUN'\nst = ctxstore.get_state('.atlas', run)\nreview_root = '.'\n")
+                   "run = 'RUN'\n_BASE = '.atlas'\nst = ctxstore.get_state(_BASE, run)\nreview_root = '.'\n")
         return prelude + body[start:end] + "\nprint(json.dumps(full_paths_pre_build))\n"
 
     def _init(self, root, env, baseline=""):
@@ -526,6 +526,6 @@ class TestTheShippedPresnapBlocks(unittest.TestCase):
         for rel in self.HOSTS:
             with self.subTest(host=rel):
                 for body in (self._coded_block(rel), self._step2a_fragment(rel)):
-                    self.assertIn('presnap.recorded_before(".atlas", run)', body)
+                    self.assertIn('presnap.recorded_before(_BASE, run)', body)
                     self.assertNotIn('"presnap_files_before.json")', body)
-                    self.assertNotIn('read_artifact(".atlas", run, "presnap_before")', body)
+                    self.assertNotIn('read_artifact(_BASE, run, "presnap_before")', body)

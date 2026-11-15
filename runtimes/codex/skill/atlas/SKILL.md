@@ -89,8 +89,15 @@ a returned running session is not failure. The run's runcheck deadline (1500 sec
 or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
-save the packet verbatim to a scratch file outside review_root using native
-`apply_patch` (prefix each added line with +), then execute
+take the packet's path from the scratch helper (**Scratch paths**, below) --
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <role>.packet.json`,
+with each `-` of the role's name written `_` in that file name (`elite_coder.packet.json`,
+`correctness_critic.packet.json`) -- so the file is named after THIS run and its role, in this
+user's private scratch directory, outside `.atlas/` and outside review_root, never under a name
+you compose. Save the packet verbatim to the path it printed (`<packet-path>`) using native
+`apply_patch` (prefix each added line with +), replacing an earlier packet of that role; a
+helper refusal (exit 2, nothing on stdout) is a stop, never a reason to pick a path yourself.
+Then execute
 `python3 -I "<plugin-root>/scripts/codex_roles.py" <role> --review-root "<review-root>" --packet "<packet-path>" --role-config "<plugin-root>/runtimes/codex/economy.json"`.
 Capture stdout, which contains ONLY the final role message; a nonzero exit is a failed role.
 A role call that prints `ATLAS-PRECONDITION-FAILED` (exit 2: the role child could not
@@ -686,7 +693,9 @@ Then branch on the run mode:
   the verdict, or the REFINE decision.
   - **(a)** `Write` the coder's returned message **verbatim** with the native `Write` tool (no
     re-quoting, no escaping, no truncation) to this run's scratch path for the coder report
-    (**Scratch paths**; the `$(...)` in the command below prints it).
+    (**Scratch paths**; the `$(...)` in the command below prints it). Write it on EVERY pass:
+    the path is the same on each, and the step below consumes the file it reads, so a pass
+    whose report you did not write records nothing instead of the previous pass's report.
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
     python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.atlasrun coder-report "<run-id>" "$(python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" coder.report.txt)"
@@ -972,7 +981,9 @@ python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m
 **Order matters: this `dispatchlog` record comes FIRST.** Only then, for `correctness-critic` /
 `code-quality-critic`, run the `code-review` activation block of Step 3 with a third argument
 `retry` (e.g. `code-quality-critic - retry`, or the host id in place of `-`): it binds the retry's
-`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. For those two
+`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. The argument
+is the bare word `retry`, not `dispatchlog`'s `--retry` flag: any other third argument is a usage
+error (exit 2) that records nothing. For those two
 axis critics (spec, standards), Step 3.4 then claims and verifies the re-dispatched output under
 `review_axis.current_axis_dispatch_id` — the retry id only when both `dispatches.json` and the
 activation rows hold the retry, otherwise the original id. The security critic has no axis: it

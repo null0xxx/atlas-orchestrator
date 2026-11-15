@@ -24,6 +24,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,7 +33,7 @@ import unittest
 from unittest import mock
 
 from scripts import (activation_contract, atlasrun, ctxstore, dispatchlog, floorsynth, fsm,
-                     pluginroot, rubric)
+                     pluginroot, review_axis, rubric)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -48,6 +49,11 @@ ATLAS_ORDER = ["init-check", "baseline", "freeze", "clarify-trigger", "ground", 
                "presnap", "coder-dispatch", "coder-report", "capture-diff", "det-lenses",
                "critic-dispatch", "persist-critic", "gate", "refine-decision", "refine-record",
                "output"]
+
+#: How the INIT step is launched wherever no wrapper pins the environment: BY PATH, and
+#: with the shell itself refusing an unset or empty plugin root before `python3` starts.
+INIT_BY_PATH = ('python3 "${ATLAS_PLUGIN_ROOT:?ATLAS-PRECONDITION-FAILED: ATLAS_PLUGIN_ROOT is not '
+                'set -- the session environment was never exported}/scripts/atlasrun.py" init-check')
 
 _STEP_CMD = re.compile(r'(?:-m scripts\.atlasrun|scripts/atlasrun\.py")\s+([a-z][a-z0-9-]*)(.*)$')
 
@@ -82,7 +88,7 @@ def step_commands(text: str) -> list[tuple[str, str]]:
 
 def step_source(step: str) -> str:
     """The dedented source of the function behind ``step`` (what a heredoc body used to be)."""
-    return textwrap.dedent(inspect.getsource(atlasrun.STEPS[step][0]))
+    return textwrap.dedent(inspect.getsource(atlasrun.STEPS[step].fn))
 
 
 def step_body(step: str) -> str:
@@ -324,9 +330,8 @@ class TestTheSkillsAndTheDriverNameTheSameSteps(unittest.TestCase):
         for host in ("claude", "opencode", "antigravity"):
             cmds = step_commands(skill_text(host))
             with self.subTest(host=host):
-                self.assertTrue(cmds[0][1].startswith(
-                    'python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID"'),
-                    cmds[0][1])
+                self.assertTrue(cmds[0][1].startswith(INIT_BY_PATH + ' "$ATLAS_SESSION_ID"'),
+                                cmds[0][1])
                 for step, line in cmds[1:]:
                     self.assertTrue(line.startswith("python3 -m scripts.atlasrun "), line)
         for step, line in step_commands(skill_text("codex")):
@@ -438,6 +443,13 @@ class TestModuleShape(unittest.TestCase):
         self.assertEqual([ast.unparse(n) for n in imports],
                          ["from __future__ import annotations", "import sys"])
 
+    def test_the_persistence_base_is_written_once(self):
+        """Every step addresses the ledger through `_BASE`; the call-site pins in the other
+        test modules name `_BASE`, and this is the one place its value is asserted."""
+        self.assertEqual(atlasrun._BASE, ".atlas")
+        consts = [n.value for n in ast.walk(self.tree) if isinstance(n, ast.Constant)]
+        self.assertEqual(consts.count(".atlas"), 1)
+
     def test_the_module_is_pure_ascii(self):
         """The abort path writes to a stdout that may not be UTF-8; a non-ASCII character
         in a message would raise before the token is printed (measured on the heredoc)."""
@@ -517,6 +529,140 @@ class TestModuleShape(unittest.TestCase):
                 self.assertTrue(any(c.startswith(token) for c in consts), token)
 
 
+class TestOneHostRule(_Target):
+    """The driver names its host in ONE place, with ONE default."""
+
+    def _dispatch_hosts(self, **env):
+        seen = {}
+
+        def _coder(*_a, **kw):
+            seen["coder"] = kw["host"]
+            return []
+
+        def _critic(*_a, **kw):
+            seen["critic"] = kw["host"]
+            return []
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(activation_contract, "record_coder_dispatch", _coder), \
+                mock.patch.object(review_axis, "record_critic_dispatch", _critic):
+            if "ATLAS_HOST" not in env:
+                os.environ.pop("ATLAS_HOST", None)
+            self.assertEqual(call(self.repo, "coder-dispatch", self.SID, "-")[0], 0)
+            self.assertEqual(call(self.repo, "critic-dispatch", self.SID, "correctness-critic", "-")[0], 0)
+            seen["helper"] = atlasrun._host()
+        return seen
+
+    def test_an_unset_or_empty_host_is_claude_in_every_step(self):
+        # the SKILL's own `${ATLAS_HOST:-claude}`: Claude Code is the host that exports none
+        self.start("CODED")
+        for env in ({}, {"ATLAS_HOST": ""}):
+            with self.subTest(env=env):
+                self.assertEqual(self._dispatch_hosts(**env),
+                                 {"coder": "claude", "critic": "claude", "helper": "claude"})
+
+    def test_an_exported_host_is_used_by_every_step(self):
+        self.start("CODED")
+        self.assertEqual(self._dispatch_hosts(ATLAS_HOST="opencode"),
+                         {"coder": "opencode", "critic": "opencode", "helper": "opencode"})
+
+    def test_an_explicit_host_wins_over_the_environment(self):
+        with mock.patch.dict(os.environ, {"ATLAS_HOST": "codex"}):
+            self.assertEqual(atlasrun._host("claude"), "claude")
+            self.assertEqual(atlasrun._host(""), "codex")
+
+    def test_the_environment_is_read_in_one_function_only(self):
+        tree = ast.parse((ROOT / "scripts" / "atlasrun.py").read_text(encoding="utf-8"))
+        readers = [fn.name for fn in tree.body if isinstance(fn, ast.FunctionDef)
+                   and any(isinstance(n, ast.Constant) and n.value == "ATLAS_HOST" for n in ast.walk(fn))]
+        self.assertEqual(readers, ["_host"])
+
+    def test_a_known_host_records_the_same_rows_whatever_its_name(self):
+        """Why one default is safe: the contract only asks whether the host is known."""
+        self.start("GROUNDED")
+        outs = []
+        for host in ("claude", "antigravity"):
+            with mock.patch.dict(os.environ, {"ATLAS_HOST": host}):
+                rc, out, _err = call(self.repo, "coder-dispatch", self.SID, "-")
+            self.assertEqual(rc, 0, out)
+            outs.append(out)
+        self.assertEqual(outs[0], outs[1])
+
+
+class TestOneReviewRootRule(_Target):
+    def test_the_recorded_root_is_stripped_and_an_empty_one_is_the_working_directory(self):
+        self.start()
+        for recorded, want in ((".", "."), ("  sandbox/wt\n", "sandbox/wt"), ("", "."), (" \n", ".")):
+            with self.subTest(recorded=recorded):
+                ctxstore.write_artifact(self.base, self.SID, "review_root", recorded)
+                with _cwd(self.repo):
+                    self.assertEqual(atlasrun._review_root(self.SID), want)
+
+    def test_the_artifact_is_read_in_one_function_only(self):
+        tree = ast.parse((ROOT / "scripts" / "atlasrun.py").read_text(encoding="utf-8"))
+        readers = [fn.name for fn in tree.body if isinstance(fn, ast.FunctionDef)
+                   and any(isinstance(n, ast.Constant) and n.value == "review_root" for n in ast.walk(fn))]
+        self.assertEqual(readers, ["_review_root"])
+        users = sorted(name for name, spec in atlasrun.STEPS.items()
+                       if "_review_root(run)" in step_source(name))
+        self.assertEqual(users, ["capture-diff", "det-lenses", "gate", "persist-critic", "presnap"])
+
+    def _unreadable_root(self):
+        self.start("CODED")
+        art = pathlib.Path(ctxstore.run_dir(self.base, self.SID), "review_root")
+        art.unlink()
+        art.mkdir()                          # a read of it raises OSError
+
+    def test_an_unreadable_root_stops_the_steps_that_review_or_run_the_tree(self):
+        self._unreadable_root()
+        for step in ("presnap", "capture-diff"):
+            with self.subTest(step=step), self.assertRaises(OSError):
+                call(self.repo, step, self.SID)
+
+    def test_an_unreadable_root_never_costs_a_critic_its_persistence(self):
+        """The one sanctioned difference, kept on purpose: Step 3.4 uses the root only to
+        resolve a defect's location, and a critic lost to a traceback burns its retry."""
+        self._unreadable_root()
+        path = self.scratch("atlas-RUN-security.raw.json", _critic())
+        rc, out, _err = call(self.repo, "persist-critic", self.SID, path)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines()[-1], "PERSISTED critic_security.json")
+
+
+class TestTheStepTable(_Target):
+    def test_every_row_names_its_fields(self):
+        for name, spec in atlasrun.STEPS.items():
+            with self.subTest(step=name):
+                self.assertTrue(callable(spec.fn))
+                self.assertIsInstance(spec.takes_run, bool)
+                self.assertLessEqual(0, spec.fewest)
+                self.assertLessEqual(spec.fewest, spec.most)
+                self.assertIsInstance(spec.usage, str)
+
+    def test_every_argument_count_the_table_states_is_enforced(self):
+        """Killed by: a row whose `most` nothing reads (init-check was dispatched before
+        the count was looked at, so `init-check sid host junk` ran)."""
+        for name, spec in atlasrun.STEPS.items():
+            argv = [name] + (["some-key"] if spec.takes_run else []) + ["x"] * (spec.most + 1)
+            with self.subTest(step=name):
+                rc, out, err = call(self.repo, *argv)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("atlasrun: %s takes " % name), err)
+        self.assertFalse(os.path.isdir(self.base))
+
+    def test_init_check_judges_its_own_key_so_an_absent_one_is_not_a_usage_error(self):
+        # the empty session id is the guard's case: it must reach the guard, not the usage text
+        for argv in (("init-check",), ("init-check", "")):
+            with self.subTest(argv=argv):
+                rc, out, err = call(self.repo, *argv)
+                self.assertEqual((rc, err), (2, ""))
+                self.assertTrue(out.startswith("ATLAS-PRECONDITION-FAILED"), out)
+
+    def test_the_table_needs_no_import(self):
+        """`typing.NamedTuple` would be the obvious spelling, and an import the module may
+        not make before init-check has judged the interpreter."""
+        self.assertEqual(type(atlasrun.STEPS["gate"]).__module__, "scripts.atlasrun")
+
+
 # =========================================================================== init-check
 
 class TestInitCheck(unittest.TestCase):
@@ -551,7 +697,7 @@ class TestInitCheck(unittest.TestCase):
             env.update(PYTHONSAFEPATH="1", PYTHONPATH=str(ROOT), PYTHONNOUSERSITE="1")
         env.update(extra)
         return subprocess.run(
-            ["sh", "-c", 'python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$@"', "sh", *args],
+            ["sh", "-c", INIT_BY_PATH + ' "$@"', "sh", *args],
             cwd=str(self.target), env=env, capture_output=True, text=True, timeout=120)
 
     def test_with_isolation_it_lists_the_unfinished_run_and_the_target_never_executes(self):
@@ -588,15 +734,44 @@ class TestInitCheck(unittest.TestCase):
         self.assertTrue(self.marker.exists())
         self.assertNotIn("ATLAS-PRECONDITION-FAILED", proc.stdout)
 
-    def test_an_unset_plugin_root_fails_closed_without_running_the_target(self):
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("PYTHONSAFEPATH", "PYTHONPATH", "PYTHONNOUSERSITE", "ATLAS_PLUGIN_ROOT")}
-        proc = subprocess.run(
-            ["sh", "-c", 'python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "sess-1"'],
-            cwd=str(self.target), env=env, capture_output=True, text=True, timeout=120)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertEqual(proc.stdout, "")
-        self.assertFalse(self.marker.exists())
+    def test_an_unset_or_empty_plugin_root_never_starts_an_interpreter(self):
+        """With the root unset the old line expanded to the fixed path /scripts/atlasrun.py
+        -- covered by no trust anchor -- in exactly the session whose exports never ran, so
+        whatever sat there answered in the guard's place (`NONE`, exit 0) and every later
+        `-m` step loaded the target's own `scripts`. The decoy `python3` stands for that
+        file: it records what it was asked to run and answers as a clean guard would.
+        Killed by: `"$ATLAS_PLUGIN_ROOT/..."` (the decoy is started on /scripts/atlasrun.py)."""
+        bin_dir = self.target.parent / (self.target.name + "-bin")
+        bin_dir.mkdir()
+        self.addCleanup(shutil.rmtree, bin_dir, True)
+        started = bin_dir / "STARTED"
+        decoy = bin_dir / "python3"
+        decoy.write_text('#!/bin/sh\nprintf "%%s\\n" "$@" > "%s"\necho NONE\nexit 0\n' % started,
+                         encoding="utf-8")
+        decoy.chmod(0o755)
+        base = {k: v for k, v in os.environ.items()
+                if k not in ("PYTHONSAFEPATH", "PYTHONPATH", "PYTHONNOUSERSITE", "ATLAS_PLUGIN_ROOT")}
+        base.update(PATH=str(bin_dir) + os.pathsep + base.get("PATH", ""), ATLAS_SESSION_ID="sess-1")
+        for host in ("claude", "opencode", "antigravity"):
+            line = step_commands(skill_text(host))[0][1]
+            for root in (None, ""):
+                env = dict(base) if root is None else dict(base, ATLAS_PLUGIN_ROOT=root)
+                with self.subTest(host=host, root=root):
+                    proc = subprocess.run(["sh", "-c", line], cwd=str(self.target), env=env,
+                                          capture_output=True, text=True, timeout=120)
+                    self.assertFalse(started.exists(), "an interpreter was started on %r"
+                                     % (started.read_text() if started.exists() else ""))
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertEqual(proc.stdout, "")
+                    self.assertIn("ATLAS-PRECONDITION-FAILED: ATLAS_PLUGIN_ROOT is not set", proc.stderr)
+                    self.assertFalse(self.marker.exists())
+        # anti-vacuity: with a root exported the same line does start the interpreter
+        proc = subprocess.run(["sh", "-c", step_commands(skill_text("claude"))[0][1]], cwd=str(self.target),
+                              env=dict(base, ATLAS_PLUGIN_ROOT=str(ROOT)), capture_output=True, text=True,
+                              timeout=120)
+        self.assertEqual((proc.returncode, proc.stdout), (0, "NONE\n"))
+        self.assertEqual(started.read_text().splitlines()[:2],
+                         [str(ROOT / "scripts" / "atlasrun.py"), "init-check"])
 
     def test_an_empty_session_id_aborts_and_names_the_mechanism_of_the_host(self):
         cases = (((), {}, "SessionStart hook did not export a run id"),
@@ -821,6 +996,37 @@ class TestCoderReport(_Target):
         self.assertIn("coder_self_verify", kinds)
         self.assertFalse((pathlib.Path(self.base) / root / "hooks.jsonl").exists())
 
+    def _claims(self):
+        return [(c["skill"], c["dispatch_id"])
+                for c in activation_contract.load_activations(self.base, self.SID)["claimed"]]
+
+    def test_the_report_is_consumed_so_a_later_pass_can_never_reread_it(self):
+        """The scratch name is the same on every refine pass. Left on disk, pass 0's
+        report was read again whenever the root's write of the pass-1 report was skipped
+        or failed, and its claims were bound to the pass-1 dispatch.
+        Killed by: dropping the unlink."""
+        self.start("GROUNDED")
+        self.assertEqual(call(self.repo, "coder-dispatch", self.SID, "-")[0], 0)
+        ctxstore.advance(self.base, self.SID, "CODED", agent="elite-coder")
+        path = self.scratch("coder.report.txt", self.REPORT)
+        self.assertEqual(call(self.repo, "coder-report", self.SID, path)[0], 0)
+        self.assertEqual(self._claims(), [("tdd", "coder-pass-0")])
+        self.assertFalse(os.path.exists(path), "the report outlived the step that read it")
+        # pass 1: the coder is dispatched again, but no new report reaches the path
+        ctxstore.advance(self.base, self.SID, "VERIFIED", verdict="UNVERIFIED")
+        ctxstore.advance(self.base, self.SID, "REFINE")
+        self.assertEqual(call(self.repo, "coder-dispatch", self.SID, "-")[0], 0)
+        self.assertEqual(call(self.repo, "coder-report", self.SID, path)[0], 0)
+        self.assertEqual(self._claims(), [("tdd", "coder-pass-0")],
+                         "pass 0's report was recorded as pass 1's claims")
+
+    def test_the_report_is_consumed_also_when_nothing_could_be_recorded(self):
+        self.start("CODED")                 # no coder dispatch recorded: no claim is bound
+        path = self.scratch("coder.report.txt", self.REPORT)
+        self.assertEqual(call(self.repo, "coder-report", self.SID, path)[0], 0)
+        self.assertEqual(self._claims(), [])
+        self.assertFalse(os.path.exists(path))
+
     def test_a_missing_report_never_fails_the_run(self):
         self.start("CODED")
         before = self.stages()
@@ -914,6 +1120,27 @@ class TestCriticDispatch(_Target):
         rc, out, err = call(self.repo, "critic-dispatch", self.SID, "code-quality-critic")
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("critic-dispatch", err)
+
+
+    def test_any_other_third_word_is_a_usage_error_and_records_nothing(self):
+        """`--retry` is the flag `dispatchlog` takes a few lines earlier in the SKILL. Read
+        as an ORIGINAL dispatch it was refused for the wrong reason (DISPATCH_ID_INVALID,
+        "look at the id") -- or, with no original recorded yet, silently recorded as one.
+        Killed by: `retry = argv[3:] == ["retry"]` with no refusal of the rest."""
+        self.start("CODED")
+        for word in ("--retry", "Retry", "retry ", ""):
+            with self.subTest(word=word):
+                rc, out, err = call(self.repo, "critic-dispatch", self.SID, "code-quality-critic", "-", word)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("atlasrun: critic-dispatch"), err)
+                self.assertIn("retry", err)
+                self.assertEqual(activation_contract.load_activations(self.base, self.SID)["selected"], [])
+        # the sanctioned forms still reach the recorder: an original, then the word `retry`
+        # (refused there, by name, until `dispatchlog record --retry` has recorded it)
+        self.assertEqual(call(self.repo, "critic-dispatch", self.SID, "code-quality-critic", "-")[0], 0)
+        rc, out, err = call(self.repo, "critic-dispatch", self.SID, "code-quality-critic", "-", "retry")
+        self.assertEqual((rc, err), (2, ""))
+        self.assertTrue(out.startswith("DISPATCH_ID_INVALID: retry 'critic-standards-pass-0-retry-1'"), out)
 
 
 class TestPersistCritic(_Target):

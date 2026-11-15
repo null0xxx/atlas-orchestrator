@@ -869,7 +869,7 @@ class TestSkillsRecordTheClarifyTrigger(unittest.TestCase):
                 from tests.test_atlasrun import step_commands, step_source
                 trigger = section[:section.index("**Trigger and durable interview.**")]
                 self.assertEqual([s for s, _line in step_commands(trigger)], ["clarify-trigger"])
-                self.assertIn('grounding.record_clarify_trigger(".atlas", run)',
+                self.assertIn('grounding.record_clarify_trigger(_BASE, run)',
                               step_source("clarify-trigger"))
                 # the print-only block is gone: nothing recomputes the signals by hand
                 self.assertNotIn('print(json.dumps({"schema_errors": errs', text)

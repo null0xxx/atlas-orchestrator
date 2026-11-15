@@ -302,7 +302,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         self._assert_reads_from_argv("quality.enforce_critic_schema")
 
     def test_the_grounding_digest_block_reads_its_text_from_argv(self):
-        self._assert_reads_from_argv('write_artifact(".atlas", run, "context.json"')
+        self._assert_reads_from_argv('write_artifact(_BASE, run, "context.json"')
 
     def test_the_init_packet_block_reads_its_text_from_argv(self):
         self._assert_reads_from_argv("ctxstore.start_run")
@@ -318,7 +318,7 @@ class TestEverySinkReadsAFile(unittest.TestCase):
         break-out wide open) without ever mentioning ``r'''``.
         """
         for needle in ("quality.enforce_critic_schema",
-                       'write_artifact(".atlas", run, "context.json"',
+                       'write_artifact(_BASE, run, "context.json"',
                        "ctxstore.start_run", '"plan.md"'):
             with self.subTest(block=needle):
                 tree, _src = self._tree(needle)

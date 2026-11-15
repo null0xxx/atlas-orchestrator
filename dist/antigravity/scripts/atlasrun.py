@@ -37,7 +37,8 @@ THE STEPS (``STEPS`` below is the single list; the SKILLs name no other).
 ``$ATLAS_SESSION_ID``, or a weave node key ``$ATLAS_SESSION_ID/tasks/<node_id>``. It
 arrives in ``argv`` and is never substituted into source, so a node run and its root
 run differ by one shell word instead of by a hand-edited literal in every block. The
-persistence base is ``.atlas`` in the working directory, exactly as in the heredocs.
+persistence base is ``.atlas`` in the working directory, exactly as in the heredocs
+(``_BASE``, written once).
 
 INVARIANTS.
 
@@ -53,13 +54,17 @@ INVARIANTS.
   top level imports ``sys`` and nothing else; every other import is made inside the step
   that needs it, AFTER ``init-check`` has judged the interpreter. On Claude Code and
   OpenCode the SKILL launches ``init-check`` BY PATH
-  (``python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check ...``), never with
-  ``-m``: without import isolation ``-m scripts.atlasrun`` would import whichever
-  ``scripts`` package the working directory -- the untrusted target -- offers first, and
-  the guard would be the target's own code. By path the interpreter opens this file and
-  no other, the guard is the first thing it executes, and a missing isolation or an
-  empty session id still ends the run with ``ATLAS-PRECONDITION-FAILED`` (exit 2) before
-  one target byte is imported. Codex launches every step through ``codex_roles.py core``,
+  (``python3 "${ATLAS_PLUGIN_ROOT:?ATLAS-PRECONDITION-FAILED: ...}/scripts/atlasrun.py"
+  init-check ...``), never with ``-m``: without import isolation ``-m scripts.atlasrun``
+  would import whichever ``scripts`` package the working directory -- the untrusted
+  target -- offers first, and the guard would be the target's own code. By path the
+  interpreter opens this file and no other, the guard is the first thing it executes,
+  and a missing isolation or an empty session id still ends the run with
+  ``ATLAS-PRECONDITION-FAILED`` (exit 2) before one target byte is imported. The ``:?``
+  is part of that guard: an unset or empty root is the session whose exports never ran,
+  where a bare ``$ATLAS_PLUGIN_ROOT`` would name a fixed path under the filesystem root
+  and run whatever file is there in this one's place; the shell refuses instead, before
+  any interpreter starts. Codex launches every step through ``codex_roles.py core``,
   which pins the environment before the interpreter starts. Every later step runs with
   ``-m`` under the isolation ``init-check`` established, the same trust the heredocs'
   own ``from scripts import ...`` lines had.
@@ -88,6 +93,35 @@ import sys
 def _emit(text) -> None:
     """Write one line to stdout: the heredocs' line output, spelled without the debug token."""
     sys.stdout.write(str(text) + "\n")
+
+
+#: The persistence base: ``.atlas`` in the working directory, as in the heredocs.
+_BASE = ".atlas"
+
+
+def _host(explicit: str = "") -> str:
+    """The host this step runs on: ``explicit``, else ``$ATLAS_HOST``, else ``claude``.
+
+    The ONE place the driver names its host, and the one default. ``claude`` is the
+    SKILL's own ``${ATLAS_HOST:-claude}``: Claude Code is the host whose session
+    environment exports no ``ATLAS_HOST`` (Codex's ``core`` wrapper and the OpenCode and
+    Antigravity environment lines all set it), so an unset -- or empty -- variable means
+    Claude Code. ``os`` is imported here, never at module level: the interpreter's own
+    startup has already loaded it, so this resolves nothing through ``sys.path``.
+    """
+    import os
+    return explicit or os.environ.get("ATLAS_HOST") or "claude"
+
+
+def _review_root(run: str) -> str:
+    """The tree this run reviews and executes: the recorded ``review_root``, else ``.``.
+
+    The ONE reader of that artifact. An unreadable artifact raises (``OSError`` /
+    ``ValueError``), as it did in every heredoc that went on to capture, snapshot or
+    execute the tree: none of them may guess which tree that is.
+    """
+    from scripts import ctxstore
+    return (ctxstore.read_artifact(_BASE, run, "review_root") or ".").strip() or "."
 
 
 def _pin_plugin_root() -> None:
@@ -120,8 +154,7 @@ def step_init_check(run: str, argv: list[str]) -> int:
     # all and nothing could be started, resumed or read back under it. It arrives in
     # argv, never interpolated into source: an id is untrusted payload.
     if not run:
-        import os                       # already loaded by the interpreter's own startup
-        host = (argv[1] if len(argv) > 1 else "") or os.environ.get("ATLAS_HOST") or "claude"
+        host = _host(argv[1] if len(argv) > 1 else "")   # imports nothing sys.path can redirect
         # Each host is told the mechanism that failed THERE: a shared wording would send
         # half of all users to look at a file their install does not have.
         mechanism = ("SessionStart hook did not export a run id" if host == "claude"
@@ -136,7 +169,7 @@ def step_init_check(run: str, argv: list[str]) -> int:
     from scripts import resume
     # Every unfinished root run, in run-id order (A2, #30: modification time is never
     # used to pick one). Informational only: this request starts its own run below.
-    runs = [r for r in resume.scan_runs(".atlas")
+    runs = [r for r in resume.scan_runs(_BASE)
             if r.get("state") not in resume.TERMINAL_RUN_STATES]
     _emit(json.dumps(runs, sort_keys=True) if runs else "NONE")
     return 0
@@ -144,17 +177,20 @@ def step_init_check(run: str, argv: list[str]) -> int:
 
 def step_baseline(run: str, argv: list[str]) -> int:
     """INIT -- print ``BASELINE_SHA=`` and HEAD, and keep ``.atlas/`` out of the tracked tree."""
-    import subprocess, pathlib
+    import pathlib
+    import subprocess
     try:
-        sha = subprocess.run(["git","rev-parse","HEAD"], capture_output=True, text=True).stdout.strip()
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True,
+                             text=True).stdout.strip()
     except Exception:
         sha = ""
     ex = pathlib.Path(".git/info/exclude")
     if ex.parent.is_dir():                                   # a git repo
         existing = ex.read_text(errors="replace") if ex.exists() else ""
-        if ".atlas/" not in existing:
+        if _BASE + "/" not in existing:
             try:
-                with ex.open("a") as f: f.write("\n.atlas/\n")
+                with ex.open("a") as f:
+                    f.write("\n%s/\n" % _BASE)
             except Exception:
                 pass
     _emit("BASELINE_SHA=" + sha)
@@ -171,7 +207,7 @@ def step_freeze(run: str, argv: list[str]) -> int:
         _emit("PACKET_INVALID: %s" % exc)
         raise SystemExit(2)
     try:
-        run_id = ctxstore.start_run(".atlas", run, packet)
+        run_id = ctxstore.start_run(_BASE, run, packet)
     except runlimits.LimitError as exc:
         _emit("PACKET_LIMITS_INVALID: %s" % exc)
         raise SystemExit(6)
@@ -194,8 +230,8 @@ def step_clarify_trigger(run: str, argv: list[str]) -> int:
     from scripts import grounding
     # invocation_form is the value start_run recorded in state.json at INIT (the one
     # you decided there); it is read from the state -- never re-inferred or re-typed here.
-    result = grounding.record_clarify_trigger(".atlas", run)
-    sys.stdout.write(json.dumps(result, sort_keys=True) + "\n")
+    result = grounding.record_clarify_trigger(_BASE, run)
+    _emit(json.dumps(result, sort_keys=True))
     return 0
 
 
@@ -208,19 +244,19 @@ def step_ground(run: str, argv: list[str]) -> int:
     except (OSError, ValueError, TypeError) as exc:
         _emit("DIGEST_INVALID: %s" % exc)   # counts as "not valid JSON" -- retry the scout once
         raise SystemExit(2)
-    st = ctxstore.get_state(".atlas", run)
+    st = ctxstore.get_state(_BASE, run)
     # The scout is granted no web fetch on any shipped host, so a flagged external-fact
     # question is recorded as evidence_missing naming it -- nothing is fabricated.
     try:
-        digest = grounding.ground_scout_digest(".atlas", run, pathlib.Path.cwd(), st,
+        digest = grounding.ground_scout_digest(_BASE, run, pathlib.Path.cwd(), st,
                                                raw_digest=raw_digest, host_has_web=False,
                                                dispatch_id=argv[2] if len(argv) > 2 else "")
     except ValueError as exc:
         _emit("DISPATCH_ID_INVALID: %s" % exc)
         raise SystemExit(2)
-    ctxstore.write_artifact(".atlas", run, "context.json", digest)
+    ctxstore.write_artifact(_BASE, run, "context.json", digest)
     # state-integrity backstop: the run STATE must still satisfy the `context` schema
-    st = ctxstore.get_state(".atlas", run)
+    st = ctxstore.get_state(_BASE, run)
     _emit("STATE_ERRORS=" + json.dumps(validate.validate(st, "context")))
     return 0
 
@@ -229,7 +265,7 @@ def step_plan(run: str, argv: list[str]) -> int:
     """PRE-CODE -- persist the plan preview at ``argv[1]`` (a path)."""
     import pathlib
     from scripts import ctxstore
-    ctxstore.write_artifact(".atlas", run, "plan.md",
+    ctxstore.write_artifact(_BASE, run, "plan.md",
                             pathlib.Path(argv[1]).read_text(encoding="utf-8-sig"))
     _emit("PLAN_PERSISTED")
     return 0
@@ -238,20 +274,20 @@ def step_plan(run: str, argv: list[str]) -> int:
 def step_presnap(run: str, argv: list[str]) -> int:
     """CODED -- snapshot the pre-coder tree, once per run."""
     from scripts import ctxstore, presnap
-    root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
+    root = _review_root(run)
     # P3: a fresh run has written neither record yet; an absent one is "not taken", never a crash
-    kept, kept_files = presnap.recorded_before(".atlas", run)
+    kept, kept_files = presnap.recorded_before(_BASE, run)
     if kept or isinstance(kept_files, dict):
         _emit("PRESNAP_BEFORE KEPT")
     else:
         sha = presnap.snapshot(root) or ""
-        ctxstore.write_artifact(".atlas", run, "presnap_before", sha)
+        ctxstore.write_artifact(_BASE, run, "presnap_before", sha)
         if not sha:
             # R4: git could not answer. The digest walk can, and in THIS lane it is
             # the only thing that can -- a non-git review_root switches
             # out_of_scope_defects off entirely, so a file written outside scope is
             # executed by runcheck and seen by nothing.
-            ctxstore.write_artifact(".atlas", run, "presnap_files_before.json",
+            ctxstore.write_artifact(_BASE, run, "presnap_files_before.json",
                                     presnap.snapshot_files(root) or {})
         _emit("PRESNAP_BEFORE=%s NEW" % (sha or "digest-walk"))
     return 0
@@ -259,13 +295,13 @@ def step_presnap(run: str, argv: list[str]) -> int:
 
 def step_coder_dispatch(run: str, argv: list[str]) -> int:
     """CODED -- record the coder's contract rows for this pass (``argv[1]``: host id or ``-``)."""
-    import json, os
+    import json
     from scripts import activation_contract, ctxstore
-    st = ctxstore.get_state(".atlas", run)
+    st = ctxstore.get_state(_BASE, run)
     try:
         rec = activation_contract.record_coder_dispatch(
-            ".atlas", run, ctxstore.get_refine_passes(".atlas", run),
-            host=os.environ.get("ATLAS_HOST", "antigravity"),
+            _BASE, run, ctxstore.get_refine_passes(_BASE, run),
+            host=_host(),
             archetype=activation_contract.run_archetype(st),
             host_dispatch_id=None if argv[1] == "-" else argv[1])
     except ValueError as exc:
@@ -277,17 +313,28 @@ def step_coder_dispatch(run: str, argv: list[str]) -> int:
 
 def step_coder_report(run: str, argv: list[str]) -> int:
     """CODED -- advisory coder self-verification telemetry from ``argv[1]`` (a path)."""
+    import os
     from scripts import activation_contract, coder_telemetry, ctxstore
-    coder_telemetry.main(["record", "--base", ".atlas",
-                          "--run-id", run,
-                          "--coder-output-file", argv[1]])
     try:
-        content = open(argv[1], encoding="utf-8").read()
-        # bound to the coder dispatch recorded for THIS pass; nothing if none was recorded
-        activation_contract.record_coder_claims(
-            ".atlas", run, ctxstore.get_refine_passes(".atlas", run), content)
-    except Exception:
-        pass
+        coder_telemetry.main(["record", "--base", _BASE,
+                              "--run-id", run,
+                              "--coder-output-file", argv[1]])
+        try:
+            content = open(argv[1], encoding="utf-8").read()
+            # bound to the coder dispatch recorded for THIS pass; nothing if none was recorded
+            activation_contract.record_coder_claims(
+                _BASE, run, ctxstore.get_refine_passes(_BASE, run), content)
+        except Exception:
+            pass
+    finally:
+        # The scratch name is the same on every refine pass, so the report is consumed
+        # whatever the outcome (as Step 3.4 consumes a critic's): left on disk, a pass
+        # whose own report never reached the path would read this one and bind its
+        # claims to the new pass's dispatch.
+        try:
+            os.unlink(argv[1])
+        except OSError:
+            pass
     return 0
 
 
@@ -295,8 +342,8 @@ def step_capture_diff(run: str, argv: list[str]) -> int:
     """VERIFIED Step 1 -- capture the one deterministic diff every lens reviews."""
     import os, re, fnmatch
     from scripts import ctxstore, difftool, langfloor, runcheck
-    st = ctxstore.get_state(".atlas", run)
-    review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
+    st = ctxstore.get_state(_BASE, run)
+    review_root = _review_root(run)
     # E-1 -- BASELINE RESOLVABILITY, established BEFORE the evidence is taken.
     # difftool.capture never raises: if the baseline does not resolve, every _tracked_at probe
     # returns False and the whole tracked-modification channel is silently DROPPED. The diff then
@@ -323,13 +370,13 @@ def step_capture_diff(run: str, argv: list[str]) -> int:
     # scope_paths are relative to review_root; baseline_sha resolves inside a worktree
     # because it shares the parent repo's object DB.
     diff = difftool.capture(st["baseline_sha"], st["scope_paths"], review_root)
-    ctxstore.write_artifact(".atlas", run, "diff.patch", diff)
+    ctxstore.write_artifact(_BASE, run, "diff.patch", diff)
     # The WHOLE-tree capture is persisted for the HUMAN at OUTPUT (R3): the scope-
     # restricted diff above is the lenses' evidence, but the coder's real blast
     # radius is review_root. Never put these bytes in a critic packet -- token cost
     # stays O(files), not O(bytes).
     full_diff = difftool.capture_full(st["baseline_sha"], review_root)
-    ctxstore.write_artifact(".atlas", run, "diff.full.patch", full_diff)
+    ctxstore.write_artifact(_BASE, run, "diff.full.patch", full_diff)
     # Split the changed files into non-test vs test by the frozen test_glob, reading each
     # from review_root, so quality.lint_deliverable(changed_files, test_files, config) can run.
     # Language-aware default (C6). Explicit override wins; else derive from the runner
@@ -348,8 +395,8 @@ def step_capture_diff(run: str, argv: list[str]) -> int:
         except OSError:
             continue
         (test_files if fnmatch.fnmatch(os.path.basename(rel), test_glob) else changed_files)[rel] = text
-    ctxstore.write_artifact(".atlas", run, "changed_files.json", changed_files)
-    ctxstore.write_artifact(".atlas", run, "test_files.json", test_files)
+    ctxstore.write_artifact(_BASE, run, "changed_files.json", changed_files)
+    ctxstore.write_artifact(_BASE, run, "test_files.json", test_files)
     _emit("DIFF_BYTES=%d CHANGED=%d TESTS=%d" % (len(diff), len(changed_files), len(test_files)))
     return 0
 
@@ -359,13 +406,13 @@ def step_det_lenses(run: str, argv: list[str]) -> int:
     import json, pathlib
     from scripts import ctxstore, runcheck, astlens, syntaxlens, quality, reqcoverage, pathcheck, check_artifact_naming, sast, lintlens, presnap
     from scripts import difftool, doesitrun
-    st = ctxstore.get_state(".atlas", run)
-    review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
-    diff = ctxstore.read_artifact(".atlas", run, "diff.patch")
-    changed_files = ctxstore.read_artifact(".atlas", run, "changed_files.json")
-    test_files = ctxstore.read_artifact(".atlas", run, "test_files.json")
+    st = ctxstore.get_state(_BASE, run)
+    review_root = _review_root(run)
+    diff = ctxstore.read_artifact(_BASE, run, "diff.patch")
+    changed_files = ctxstore.read_artifact(_BASE, run, "changed_files.json")
+    test_files = ctxstore.read_artifact(_BASE, run, "test_files.json")
     try:
-        ctx = ctxstore.read_artifact(".atlas", run, "context.json")   # scout grounding digest (may be absent -> degraded)
+        ctx = ctxstore.read_artifact(_BASE, run, "context.json")   # scout grounding digest (may be absent -> degraded)
     except Exception:
         ctx = {}
 
@@ -402,7 +449,7 @@ def step_det_lenses(run: str, argv: list[str]) -> int:
     # unchanged, so this can only ever NARROW a finding set, never substitute for it.
     # P3: either record may be absent (a failed snapshot, a skipped CODED step); that is
     # "no evidence" and takes the original path below, never a FileNotFoundError.
-    _snap_before, _fs_before = presnap.recorded_before(".atlas", run)
+    _snap_before, _fs_before = presnap.recorded_before(_BASE, run)
     _snap_after = presnap.snapshot(review_root) if _snap_before else None
     _snap_paths = (presnap.changed(_snap_before, _snap_after, review_root)
                    if _snap_after else None)
@@ -422,7 +469,7 @@ def step_det_lenses(run: str, argv: list[str]) -> int:
                             else (difftool.change_paths(_baseline, review_root)
                                   if difftool.git_tree_has_baseline(review_root, _baseline) else []))
     try:
-        ctxstore.write_artifact_confined(".atlas", run, "full_paths.json",
+        ctxstore.write_artifact_confined(_BASE, run, "full_paths.json",
                                          {"baseline": _baseline, "paths": full_paths_pre_build})
     except Exception as _e:
         _emit("R1_CAPTURE_UNCONFINED: %s -- Step 4+5 will re-derive" % _e)
@@ -436,7 +483,7 @@ def step_det_lenses(run: str, argv: list[str]) -> int:
     # The memory cap and the wall-clock budget are NOT arguments here: run_lens5 resolves them
     # from `st` (the packet's `mem_limit_mb` / `timeout_s` inside their bounds, else the defaults
     # 2048 MB / 1500 s) and returns what it used under "limits". Never pass a number yourself.
-    _lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".")
+    _lens5 = doesitrun.run_lens5(_BASE, run, st, review_root, repo_root=".")
     cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
 
     # Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
@@ -504,7 +551,7 @@ def step_det_lenses(run: str, argv: list[str]) -> int:
                 "lintlens_advisory": lintlens_advisory,
                 "docs_naming_advisory": docs_naming_advisory,
                 "docs_clean": docs_clean}
-    ctxstore.write_artifact_atomic(".atlas", run, "det_evidence.json", evidence)
+    ctxstore.write_artifact_atomic(_BASE, run, "det_evidence.json", evidence)
     _emit(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": docs_clean,
                       "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
                       "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
@@ -516,15 +563,24 @@ def step_det_lenses(run: str, argv: list[str]) -> int:
 
 def step_critic_dispatch(run: str, argv: list[str]) -> int:
     """VERIFIED Step 3 -- record the ``code-review`` activation for critic ``argv[1]``."""
-    import json, os
+    import json
+    # The third word is `retry` or absent. Anything else -- `--retry`, the flag `dispatchlog`
+    # takes -- used to be read as an ORIGINAL dispatch: refused for the wrong reason when
+    # one was already recorded, recorded as one when it was not.
+    if argv[3:] not in ([], ["retry"]):
+        sys.stderr.write("atlasrun: critic-dispatch takes the word `retry` (the one sanctioned "
+                         "re-dispatch) or nothing after the host dispatch id, not %r\n"
+                         "usage: python3 -m scripts.atlasrun critic-dispatch %s\n"
+                         % (argv[3], STEPS["critic-dispatch"].usage))
+        raise SystemExit(2)
     from scripts import ctxstore, review_axis
-    st = ctxstore.get_state(".atlas", run)
+    st = ctxstore.get_state(_BASE, run)
     host_id = None if argv[2] == "-" else argv[2]
     retry = argv[3:] == ["retry"]    # the one sanctioned re-dispatch (Step 3.4)
     try:
         rec = review_axis.record_critic_dispatch(
-            ".atlas", run, argv[1], ctxstore.get_refine_passes(".atlas", run),
-            host=os.environ.get("ATLAS_HOST", "antigravity"),
+            _BASE, run, argv[1], ctxstore.get_refine_passes(_BASE, run),
+            host=_host(),
             archetype=st.get("archetype", "feature"), host_dispatch_id=host_id, retry=retry)
     except ValueError as exc:
         _emit("DISPATCH_ID_INVALID: %s" % exc)
@@ -584,11 +640,15 @@ def step_persist_critic(run: str, argv: list[str]) -> int:
     # its baseline stamp matches (quality.changed_path_set). A set that cannot be
     # established SKIPS the check, said on its own line; a rejection names only the
     # rejected path, never the set.
+    # The ONE step that tolerates an unreadable review_root, on purpose: the root is used
+    # here only to resolve a defect's location, and a traceback would cost an honest
+    # critic its artifact and burn the one sanctioned re-dispatch. The steps that
+    # capture, snapshot or execute the tree take _review_root's own refusal.
     try:
-        _root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
+        _root = _review_root(run)
     except (OSError, ValueError):
         _root = "."
-    changed = quality.changed_path_set(".atlas", run)
+    changed = quality.changed_path_set(_BASE, run)
     if changed is None:
         _emit("LOCATION_CHECK_SKIPPED: the run's changed-path set could not be established")
     errors = quality.critic_location_errors(obj, changed, os.path.abspath(_root))
@@ -599,7 +659,7 @@ def step_persist_critic(run: str, argv: list[str]) -> int:
     # metadata, never part of the validated object -- CF-0). Step 4+5 requires
     # the stamp to match the then-current pass, so a clean artifact from an
     # earlier pass can never read as a fresh lens.
-    p = ctxstore.get_refine_passes(".atlas", run)
+    p = ctxstore.get_refine_passes(_BASE, run)
     obj["pass"] = p
     # #28: claimed = the axis this critic itself reported, on the dispatch recorded at
     # selection; observed = the axis verifier's check against the axis the root assigned,
@@ -609,14 +669,14 @@ def step_persist_critic(run: str, argv: list[str]) -> int:
     # advisory, so its own refusal never blocks; the lens check below does.
     lens_error = review_axis.lens_axis_error(NAME, obj)
     try:
-        review_axis.record_critic_axis(".atlas", run, NAME, p, obj)
+        review_axis.record_critic_axis(_BASE, run, NAME, p, obj)
     except ValueError as exc:
         _emit("AXIS_NOT_RECORDED: %s" % exc)
     if lens_error:
         # an object whose own axis names another lens is never stored as this lens
         _emit("CRITIC_LENS_MISMATCH: %s" % lens_error)
         raise SystemExit(2)
-    ctxstore.write_artifact(".atlas", run, NAME, obj)
+    ctxstore.write_artifact(_BASE, run, NAME, obj)
     _emit("PERSISTED " + NAME)
     return 0
 
@@ -625,10 +685,10 @@ def step_gate(run: str, argv: list[str]) -> int:
     """VERIFIED Step 4+5 -- merge (pure), gate (pure), and record VERIFIED with that verdict."""
     import json
     from scripts import ctxstore, difftool, floorsynth, verdict
-    st = ctxstore.get_state(".atlas", run)
-    ev = ctxstore.read_artifact(".atlas", run, "det_evidence.json")
+    st = ctxstore.get_state(_BASE, run)
+    ev = ctxstore.read_artifact(_BASE, run, "det_evidence.json")
     try:
-        diff = ctxstore.read_artifact(".atlas", run, "diff.patch")
+        diff = ctxstore.read_artifact(_BASE, run, "diff.patch")
     except Exception:
         diff = ""          # an unreadable diff == no diff == the blocking empty-diff CRITICAL
 
@@ -638,7 +698,7 @@ def step_gate(run: str, argv: list[str]) -> int:
     critics, loaded_critics = [], []
     for name, _dim in floorsynth.CRITIC_ARTIFACTS:
         try:
-            critics.append(ctxstore.read_artifact(".atlas", run, name))
+            critics.append(ctxstore.read_artifact(_BASE, run, name))
             loaded_critics.append(name)
         except Exception:
             pass
@@ -657,7 +717,7 @@ def step_gate(run: str, argv: list[str]) -> int:
     # S5: artifact currency. A critic artifact stamped for an earlier refine pass
     # is NOT a fresh lens (existence was never freshness); one blocking CRITICAL
     # per stale artifact. Unstamped == stale, except at pass 0 (upgrade-resume).
-    current_pass = ctxstore.get_refine_passes(".atlas", run)
+    current_pass = ctxstore.get_refine_passes(_BASE, run)
     script_defects += floorsynth.critics_stale_defects(loaded_map, current_pass)
     # S4: a critic's judgment reaches the gate ONLY through defects[]. One blocking
     # HIGH per critic that reports dimensions[d]=="no" or verdict=="FAIL" WITHOUT a
@@ -672,7 +732,7 @@ def step_gate(run: str, argv: list[str]) -> int:
     # fires too (git cannot timestamp untracked files) -- that is intended (it is
     # unreviewed executed surface; the human gate resolves it), and the fix forbids
     # deleting a pre-existing file.
-    review_root = (ctxstore.read_artifact(".atlas", run, "review_root") or ".").strip() or "."
+    review_root = _review_root(run)
     baseline = (st.get("baseline_sha") or "").strip()
     # R1: READ the list Step 2 took BEFORE the build; never re-derive it here. Re-deriving at
     # this point attributes every file the build wrote to the coder. If the artifact is absent
@@ -689,7 +749,7 @@ def step_gate(run: str, argv: list[str]) -> int:
     # The acceptance rule is difftool.pre_build_paths -- the one rule the Step-3.4 location
     # check applies to the same artifact.
     try:
-        _art = ctxstore.read_artifact(".atlas", run, "full_paths.json")
+        _art = ctxstore.read_artifact(_BASE, run, "full_paths.json")
     except Exception:
         _art = None
     _pre_build_paths = difftool.pre_build_paths(_art, baseline)
@@ -711,8 +771,8 @@ def step_gate(run: str, argv: list[str]) -> int:
                     "pathcheck_defects": ev.get("pathcheck_defects", []),
                     "docs_clean": ev.get("docs_clean", True)}
     status = verdict.gate(merged, gate_results)                 # PURE -- "OK" | "UNVERIFIED"
-    ctxstore.write_artifact(".atlas", run, "merged_critic.json", merged)
-    ctxstore.write_artifact(".atlas", run, "gate_results.json", gate_results)
+    ctxstore.write_artifact(_BASE, run, "merged_critic.json", merged)
+    ctxstore.write_artifact(_BASE, run, "gate_results.json", gate_results)
     blocking = [d for d in merged["defects"] if d.get("severity") in ("CRITICAL", "HIGH")]
 
     # ATLAS-CHECKPOINT-CARRIER: VERIFIED
@@ -725,8 +785,8 @@ def step_gate(run: str, argv: list[str]) -> int:
     # non-OK re-run drops the green ref it superseded) and hooks.jsonl a stage_repeat event;
     # the log line keeps the first run's verdict. A new diff appends (RunLedger.transition).
     from scripts import checkpoint
-    upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None
-    ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)
+    upd = checkpoint.updates(_BASE, run, "VERIFIED") if status == "OK" else None
+    ctxstore.advance(_BASE, run, "VERIFIED", verdict=status, updates=upd)
     _emit(json.dumps({"provisional_status": status, "schema_errors": schema_errors,
                       "critics_loaded": "%d/3" % len(loaded_critics), "blocking": blocking,
                       "verified_recorded": True,
@@ -737,8 +797,8 @@ def step_gate(run: str, argv: list[str]) -> int:
 def step_refine_decision(run: str, argv: list[str]) -> int:
     """REFINE? -- print the decision ``floorsynth.refine_required`` takes."""
     from scripts import ctxstore, floorsynth
-    passes = ctxstore.get_refine_passes(".atlas", run)
-    merged = ctxstore.read_artifact(".atlas", run, "merged_critic.json")
+    passes = ctxstore.get_refine_passes(_BASE, run)
+    merged = ctxstore.read_artifact(_BASE, run, "merged_critic.json")
     # THE rule, in one pure function: verdict.should_refine (CRITICAL/HIGH + passes <
     # MAX_PASSES=2) OR V7 (any CORRECTNESS/SECURITY defect at ANY severity, guarded by
     # passes < 1), both over coder-actionable defects only -- ORCHESTRATOR_DEFECT_IDS have
@@ -753,14 +813,14 @@ def step_refine_record(run: str, argv: list[str]) -> int:
     # ATLAS-CHECKPOINT-CARRIER: REFINE
     from scripts import checkpoint, ctxstore
     # B10: a refine pass follows a RECORDED VERIFIED, never CODED. Refuse, writing nothing.
-    last = ctxstore.get_state(".atlas", run).get("current_state")
+    last = ctxstore.get_state(_BASE, run).get("current_state")
     if last != "VERIFIED":
         _emit("REFINE_REFUSED: the last recorded stage is %s, not VERIFIED -- run the "
               "Step 4+5 block first (it records VERIFIED), then REFINE? again" % last)
         raise SystemExit(3)
     # checkpoint.updates never raises and needs no git identity; None is simply omitted.
-    upd = checkpoint.updates(".atlas", run, "CODED")
-    ctxstore.advance(".atlas", run, "REFINE", updates=upd)
+    upd = checkpoint.updates(_BASE, run, "CODED")
+    ctxstore.advance(_BASE, run, "REFINE", updates=upd)
     _emit("REFINE_RECORDED checkpoint=" + ((upd or {}).get("checkpoints", {}).get("CODED") or "none"))
     return 0
 
@@ -769,12 +829,12 @@ def step_output(run: str, argv: list[str]) -> int:
     """OUTPUT -- fold the ledger checks, compute the final status, record OUTPUT."""
     import json
     from scripts import ctxstore, floorsynth, verdict
-    merged = ctxstore.read_artifact(".atlas", run, "merged_critic.json")
+    merged = ctxstore.read_artifact(_BASE, run, "merged_critic.json")
     # S10: the tree must not have mutated AFTER verification. Fold the stage-order
     # check over the append-only ledger -- non-raising, single-change machine only
     # (never the weave root ledger) -- and write the folded defect BACK so the STOP
     # block's residual list (which reads merged_critic.json) can show it.
-    log_records = list(ctxstore._iter_log_records(".atlas", run))
+    log_records = list(ctxstore._iter_log_records(_BASE, run))
     stale = floorsynth.stale_verdict_defects(log_records)
     # B10: the REFINE? decision re-taken from the SAME critic and ledger. A VERIFIED the
     # rule says must be followed by a REFINE, and is not, is a skipped pass -- under V7 a
@@ -784,7 +844,7 @@ def step_output(run: str, argv: list[str]) -> int:
         merged["defects"] = list(merged.get("defects", [])) + stale
         merged["verdict"] = "FAIL"
         merged.setdefault("dimensions", {})["DOES-IT-RUN"] = "no"
-        ctxstore.write_artifact(".atlas", run, "merged_critic.json", merged)
+        ctxstore.write_artifact(_BASE, run, "merged_critic.json", merged)
     # budget_exhausted is True ONLY in the degraded case where VERIFIED could not be
     # re-run after the last refine (e.g. coder timeout), so no fresh critic exists to
     # trust. DERIVED from the ledger, never a literal the model must remember to flip
@@ -804,7 +864,7 @@ def step_output(run: str, argv: list[str]) -> int:
     # the note. lint messages are attacker-controllable -> wrap_untrusted (SAFE-2).
     from scripts import safewrap
     try:
-        _ev = ctxstore.read_artifact(".atlas", run, "det_evidence.json")
+        _ev = ctxstore.read_artifact(_BASE, run, "det_evidence.json")
     except Exception:
         _ev = {}
     adv = _ev.get("lintlens_advisory", [])
@@ -824,8 +884,8 @@ def step_output(run: str, argv: list[str]) -> int:
             "Advisory doc naming (NOT a gate). This convention is atlas's own and "
             "this repository never adopted it -- do NOT rename anything on this "
             "basis:\n" + "\n".join("- " + str(d) for d in docs_adv)) + "\n")
-    ctxstore.advance(".atlas", run, "OUTPUT", verdict=status)
-    st = ctxstore.get_state(".atlas", run)
+    ctxstore.advance(_BASE, run, "OUTPUT", verdict=status)
+    st = ctxstore.get_state(_BASE, run)
     _emit(json.dumps({"status": status, "missing": verdict.missing_stages(st)}))
     return 0
 
@@ -835,10 +895,10 @@ def step_activate(run: str, argv: list[str]) -> int:
     from scripts import ctxstore
     run_id = argv[1]
     try:
-        st = ctxstore.get_state(".atlas", run_id)
+        st = ctxstore.get_state(_BASE, run_id)
         owner = ctxstore.run_owner(st, run_id) if isinstance(st, dict) else "?"
         adopt = len(argv) > 2 and argv[2] == "--adopt-confirmed"
-        ctxstore.activate_run(".atlas", run, run_id, adopt=adopt)
+        ctxstore.activate_run(_BASE, run, run_id, adopt=adopt)
     except PermissionError as exc:
         _emit("RESUME_NEEDS_ADOPTION: %s" % exc)
         raise SystemExit(4)
@@ -849,36 +909,55 @@ def step_activate(run: str, argv: list[str]) -> int:
     return 0
 
 
-#: step name -> (function, takes a run key, fewest arguments after it, most, usage tail).
+class Step:
+    """One row of ``STEPS``: what ``main`` needs to know to run a step.
+
+    A plain class with named fields. ``typing.NamedTuple`` or a dataclass would say the
+    same, but each is an import at module level, and this module may import nothing but
+    ``sys`` before ``init-check`` has judged the interpreter (see INVARIANTS).
+    """
+
+    __slots__ = ("fn", "takes_run", "fewest", "most", "usage")
+
+    def __init__(self, fn, takes_run: bool, fewest: int, most: int, usage: str) -> None:
+        self.fn = fn                # step function: (run key, [step] + further arguments) -> exit code
+        self.takes_run = takes_run  # the first argument is the run key (it must be non-empty)
+        self.fewest = fewest        # fewest arguments after the run key
+        self.most = most            # most arguments after the run key
+        self.usage = usage          # the usage line's tail
+
+
 #: The single list of steps: the SKILL templates name these and no others, and the tests
-#: pin both directions.
-STEPS: dict[str, tuple] = {
-    "init-check": (step_init_check, True, 0, 1, "<session id> [host]"),
-    "baseline": (step_baseline, False, 0, 0, ""),
-    "freeze": (step_freeze, True, 1, 1, "<run key> <packet path>"),
-    "clarify-trigger": (step_clarify_trigger, True, 0, 0, "<run key>"),
-    "ground": (step_ground, True, 1, 2, "<run key> <digest path> <dispatch id>"),
-    "plan": (step_plan, True, 1, 1, "<run key> <plan path>"),
-    "presnap": (step_presnap, True, 0, 0, "<run key>"),
-    "coder-dispatch": (step_coder_dispatch, True, 1, 1, "<run key> <host dispatch id | ->"),
-    "coder-report": (step_coder_report, True, 1, 1, "<run key> <report path>"),
-    "capture-diff": (step_capture_diff, True, 0, 0, "<run key>"),
-    "det-lenses": (step_det_lenses, True, 0, 0, "<run key>"),
-    "critic-dispatch": (step_critic_dispatch, True, 2, 3,
-                        "<run key> <role> <host dispatch id | -> [retry]"),
-    "persist-critic": (step_persist_critic, True, 1, 1, "<run key> <raw path>"),
-    "gate": (step_gate, True, 0, 0, "<run key>"),
-    "refine-decision": (step_refine_decision, True, 0, 0, "<run key>"),
-    "refine-record": (step_refine_record, True, 0, 0, "<run key>"),
-    "output": (step_output, True, 0, 0, "<run key>"),
-    "activate": (step_activate, True, 1, 2, "<session handle> <run id> [--adopt-confirmed]"),
+#: pin both directions. ``main`` enforces every count stated here. ``init-check`` is the
+#: one row whose run key may be empty or absent: that is the case its own guard judges,
+#: so ``main`` hands it over unchecked and counts only what follows it.
+STEPS: dict[str, Step] = {
+    "init-check": Step(step_init_check, True, 0, 1, "<session id> [host]"),
+    "baseline": Step(step_baseline, False, 0, 0, ""),
+    "freeze": Step(step_freeze, True, 1, 1, "<run key> <packet path>"),
+    "clarify-trigger": Step(step_clarify_trigger, True, 0, 0, "<run key>"),
+    "ground": Step(step_ground, True, 1, 2, "<run key> <digest path> <dispatch id>"),
+    "plan": Step(step_plan, True, 1, 1, "<run key> <plan path>"),
+    "presnap": Step(step_presnap, True, 0, 0, "<run key>"),
+    "coder-dispatch": Step(step_coder_dispatch, True, 1, 1, "<run key> <host dispatch id | ->"),
+    "coder-report": Step(step_coder_report, True, 1, 1, "<run key> <report path>"),
+    "capture-diff": Step(step_capture_diff, True, 0, 0, "<run key>"),
+    "det-lenses": Step(step_det_lenses, True, 0, 0, "<run key>"),
+    "critic-dispatch": Step(step_critic_dispatch, True, 2, 3,
+                             "<run key> <role> <host dispatch id | -> [retry]"),
+    "persist-critic": Step(step_persist_critic, True, 1, 1, "<run key> <raw path>"),
+    "gate": Step(step_gate, True, 0, 0, "<run key>"),
+    "refine-decision": Step(step_refine_decision, True, 0, 0, "<run key>"),
+    "refine-record": Step(step_refine_record, True, 0, 0, "<run key>"),
+    "output": Step(step_output, True, 0, 0, "<run key>"),
+    "activate": Step(step_activate, True, 1, 2, "<session handle> <run id> [--adopt-confirmed]"),
 }
 
 
 def usage() -> str:
     """The usage text: one line per step (pure)."""
     lines = ["usage: python3 -m scripts.atlasrun <step> [args...]"]
-    lines += ["  %s %s" % (name, spec[4]) for name, spec in STEPS.items()]
+    lines += ["  %s %s" % (name, spec.usage) for name, spec in STEPS.items()]
     return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
@@ -889,17 +968,29 @@ def _exit_code(exc: SystemExit) -> int:
     return code if isinstance(code, int) else 1
 
 
+def _count_error(step: str, spec: Step) -> int:
+    """Report a wrong argument count for ``step`` on stderr; the usage exit code (2)."""
+    sys.stderr.write("atlasrun: %s takes %s\nusage: python3 -m scripts.atlasrun %s %s\n"
+                     % (step, "no further argument" if spec.most == 0 else
+                        "%d to %d further argument(s)" % (spec.fewest, spec.most),
+                        step, spec.usage))
+    return 2
+
+
 def main(argv=None) -> int:
     """Run one step; return its exit code.
 
     ``init-check`` is dispatched first and on its own: its guards must execute before
     any import that ``sys.path`` could redirect, so nothing above it in this function
-    imports anything, and it validates its own (possibly empty) session id.
+    imports anything, and it validates its own (possibly empty) session id. Its argument
+    count is checked like every other step's -- that needs no import either.
     """
     args = list(sys.argv[1:] if argv is None else argv)
     step = args[0] if args else ""
     if step == "init-check":
         rest = args[1:]
+        if not STEPS[step].fewest <= len(rest[1:]) <= STEPS[step].most:
+            return _count_error(step, STEPS[step])
         try:
             return step_init_check(rest[0] if rest else "", [step] + rest[1:])
         except SystemExit as exc:
@@ -907,23 +998,20 @@ def main(argv=None) -> int:
     if step not in STEPS:
         sys.stderr.write("atlasrun: unknown step %r\n%s" % (step, usage()))
         return 2
-    fn, takes_run, fewest, most, tail = STEPS[step]
+    spec = STEPS[step]
     rest = args[1:]
     run = ""
-    if takes_run:
+    if spec.takes_run:
         if not rest or not rest[0]:
             sys.stderr.write("atlasrun: %s needs a run key\nusage: python3 -m scripts.atlasrun "
-                             "%s %s\n" % (step, step, tail))
+                             "%s %s\n" % (step, step, spec.usage))
             return 2
         run, rest = rest[0], rest[1:]
-    if not fewest <= len(rest) <= most:
-        sys.stderr.write("atlasrun: %s takes %s\nusage: python3 -m scripts.atlasrun %s %s\n"
-                         % (step, "no further argument" if most == 0 else
-                            "%d to %d further argument(s)" % (fewest, most), step, tail))
-        return 2
+    if not spec.fewest <= len(rest) <= spec.most:
+        return _count_error(step, spec)
     _pin_plugin_root()
     try:
-        return fn(run, [step] + rest)
+        return spec.fn(run, [step] + rest)
     except SystemExit as exc:
         return _exit_code(exc)
 

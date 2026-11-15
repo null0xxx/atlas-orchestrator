@@ -395,12 +395,12 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
         from unittest import mock
         from scripts import checkpoint
         from scripts import atlasrun
-        src = calls[stage].replace('".atlas"', repr(base))
+        src = calls[stage]          # the carrier names the driver's _BASE; this run's is `base`
         self.assertNotIn("$ATLAS_SESSION_ID", src, "a session literal is back in a carrier")
         self.assertNotIn("<", src, "a placeholder survived substitution: %s" % src)
         scope = {"ctxstore": ctxstore, "json": _json, "run": rid, "status": status,
                  "schema_errors": [], "loaded_critics": [], "blocking": [],
-                 "_emit": atlasrun._emit}
+                 "_emit": atlasrun._emit, "_BASE": base}
         with mock.patch.object(checkpoint, "create", return_value=sha), \
                 contextlib.redirect_stdout(io.StringIO()):
             exec(compile(src, "<SKILL.md checkpoint carrier>", "exec"), scope)
@@ -495,7 +495,7 @@ class TestH3CheckpointShapeIsNotAManufacturedRed(unittest.TestCase):
             self.assertNotIn('"CODED",', ln,
                              "the CODED checkpoint rides CODED's own advance")
         refine = self._checkpoint_calls()["REFINE"]
-        self.assertIn('checkpoint.updates(".atlas", run, "CODED")', refine,
+        self.assertIn('checkpoint.updates(_BASE, run, "CODED")', refine,
                       "the CODED checkpoint must ride the REFINE advance")
 
     def test_checkpoint_updates_are_a_read_modify_write(self):

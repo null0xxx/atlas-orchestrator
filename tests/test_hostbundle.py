@@ -1045,6 +1045,33 @@ class TestAntigravityBootstrap(_GeneratedBundle):
         st = ctxstore.get_state(base, sid)
         self.assertEqual((st["current_state"], st["clarify_status"]), ("CLARIFY", "awaiting_input"))
 
+    def test_the_substitution_rule_binds_only_python_the_root_writes_itself(self):
+        """#60 left no heredoc in the canonical steps: each takes the session id as a shell
+        word. The rule stays for the calls the text names in prose (an `advance`, a
+        `write_artifact`), which the root runs as Python source of its own -- and it is
+        still true there, so it is rescoped, not deleted."""
+        from scripts import ctxstore
+        for skill in sorted(_SKILLS):
+            with self.subTest(skill=skill):
+                flat = " ".join((self.bundle / "skills" / skill / "SKILL.md")
+                                .read_text(encoding="utf-8").split())
+                self.assertIn("take the session id as a shell argument", flat)
+                self.assertIn("Python source you write yourself", flat)
+                self.assertNotIn("Wherever the canonical text puts `$ATLAS_SESSION_ID` inside Python "
+                                 "source", flat, "the bootstrap still describes heredoc steps")
+        # the fact the rule rests on, under this host's own environment line
+        self.pluginroot.register("antigravity", self.installed, data_home=self.data)
+        envline = _ENV_RE.search(self._bootstrap().stdout).group(1)
+        sid = re.search(r"ATLAS_SESSION_ID=(\S+)", envline).group(1)
+        show = "import sys; sys.stdout.write('$ATLAS_SESSION_ID')"
+        quoted = subprocess.run(["bash", "-c", envline + "\npython3 - <<'PY'\n" + show + "\nPY"],
+                                cwd=self.target, env=self._env(), capture_output=True, text=True, timeout=60)
+        shell_word = subprocess.run(["bash", "-c", envline + '\npython3 -c "' + show + '"'],
+                                    cwd=self.target, env=self._env(), capture_output=True, text=True,
+                                    timeout=60)
+        self.assertEqual((quoted.stdout, shell_word.stdout), ("$ATLAS_SESSION_ID", sid))
+        self.assertFalse(ctxstore.valid_run_key(quoted.stdout), "the ledger would accept the literal")
+
     def test_no_receipt_fails_closed_and_prints_no_environment(self):
         boot = self._bootstrap()
         self.assertIn("ATLAS-PRECONDITION-FAILED", boot.stdout + boot.stderr)

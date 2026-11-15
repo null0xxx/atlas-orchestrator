@@ -1086,10 +1086,11 @@ class TestSkillBlocksRecordTheContract(unittest.TestCase):
         # CODED (pass 0) and one REFINE re-dispatch (pass 1)
         self._sh(sh["reproduction"][0], session)
         report = self._scratch("coder.report.txt", "x")
-        pathlib.Path(report).write_text(
-            "```activation-claim\nskill: diagnosing-bugs\napplied: fixed the cause\n```\nSTATUS: COMPLETE\n",
-            encoding="utf-8")
         for p in (0, 1):
+            # the root writes each pass's report afresh: the step consumes the file it reads
+            pathlib.Path(report).write_text(
+                "```activation-claim\nskill: diagnosing-bugs\napplied: fixed the cause\n```\nSTATUS: COMPLETE\n",
+                encoding="utf-8")
             if p:
                 ctxstore.advance(self.base, self.run, "REFINE")
             proc = self._exec("coder", "-")

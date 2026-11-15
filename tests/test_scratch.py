@@ -94,6 +94,29 @@ class TestKeyedByTheRun(_Base):
                 p = self.path(self.sid, "%s.raw.json" % lens)
                 self.assertEqual(review_axis.critic_artifact_from_raw(p), artifact)
 
+    def test_every_codex_role_packet_has_its_own_name_per_run_and_per_node(self):
+        # run_codex_role: `<role>.packet.json`, the role's `-` spelled `_` (a `-` in <what>
+        # would make atlas-<run>-<what> ambiguous, so the hyphen spelling is refused)
+        roles = sorted(f.stem for f in (_ROOT / "runtimes/codex/roles").glob("*.md"))
+        self.assertIn("elite-coder", roles)
+        root = ctxstore.start_run(self.base, self.sid, _packet(), machine="weave")
+        keys = [self.sid] + ["%s/tasks/%s" % (self.sid, n) for n in ("n1", "n2")]
+        for key in keys[1:]:
+            ctxstore.start_run(self.base, key, _packet())
+        seen = set()
+        for key in keys:
+            for role in roles:
+                what = role.replace("-", "_") + ".packet.json"
+                with self.subTest(key=key, role=role):
+                    p = self.path(key, what)
+                    self.assertTrue(p.name.startswith("atlas-%s" % root) and p.name.endswith("-" + what))
+                    seen.add(p)
+                    if "-" in role:
+                        with self.assertRaises(scratch.ScratchError) as cm:
+                            self.path(key, role + ".packet.json")
+                        self.assertIn("'_'", str(cm.exception))
+        self.assertEqual(len(seen), len(keys) * len(roles), "two role packets share a file")
+
     def test_no_run_started_under_the_key_is_refused(self):
         # before start_run a handle resolves to nothing (or to the session's PREVIOUS
         # run): a path named after it would be keyed by the session, so it is refused
@@ -123,6 +146,49 @@ class TestKeyedByTheRun(_Base):
         os.symlink(elsewhere, tasks / "n1")
         with self.assertRaises(scratch.ScratchError):
             self.path("%s/tasks/n1" % self.sid)
+
+
+class TestOneRule(_Base):
+    """`scratch_paths` is the rule; the CLI and the one-name form are that function."""
+
+    def test_scratch_paths_names_every_what_for_the_one_run(self):
+        run_id = ctxstore.start_run(self.base, self.sid, _packet())
+        got = scratch.scratch_paths(self.base, self.sid, ["plan.md", "context.json"],
+                                    tmp_root=self.tmp_root)
+        root = scratch.scratch_root(self.tmp_root)
+        self.assertEqual(got, [str(root / ("atlas-%s-plan.md" % run_id)),
+                               str(root / ("atlas-%s-context.json" % run_id))])
+        self.assertEqual(scratch.scratch_paths(self.base, self.sid, [], tmp_root=self.tmp_root), [])
+
+    def test_the_one_name_form_is_the_same_rule(self):
+        ctxstore.start_run(self.base, self.sid, _packet())
+        self.assertEqual([scratch.scratch_path(self.base, self.sid, "plan.md", tmp_root=self.tmp_root)],
+                         scratch.scratch_paths(self.base, self.sid, ["plan.md"], tmp_root=self.tmp_root))
+
+    def test_the_command_prints_what_scratch_paths_returns_and_builds_nothing_itself(self):
+        # Killed by: main() composing a path of its own beside the tested function.
+        def _never(*_a, **_k):
+            raise AssertionError("main() rebuilt the rule instead of calling scratch_paths")
+        seen = []
+
+        def _paths(base, key, whats, **kwargs):
+            seen.append((base, key, list(whats), kwargs))
+            return ["/x/one", "/x/two"]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch.object(scratch, "scratch_paths", _paths), \
+                mock.patch.object(scratch, "run_identity", _never), \
+                mock.patch.object(scratch, "file_name", _never), \
+                mock.patch.object(scratch, "scratch_root", _never):
+            rc = scratch.main([".atlas", "some-key", "a.json", "b.json"])
+        self.assertEqual((rc, out.getvalue(), err.getvalue()), (0, "/x/one\n/x/two\n", ""))
+        self.assertEqual(seen, [(".atlas", "some-key", ["a.json", "b.json"], {})])
+
+    def test_one_refused_name_refuses_the_call_before_any_directory_is_made(self):
+        ctxstore.start_run(self.base, self.sid, _packet())
+        with self.assertRaises(scratch.ScratchError):
+            scratch.scratch_paths(self.base, self.sid, ["plan.md", "../x"], tmp_root=self.tmp_root)
+        self.assertEqual(list(self.tmp_root.iterdir()), [], "a refusal left a directory behind")
 
 
 class TestNewPath(_Base):
@@ -310,6 +376,76 @@ class TestNoSkillScratchPathIsKeyedByTheSession(unittest.TestCase):
                              "correctness.raw.json"):
                     self.assertRegex(text, r"scripts\.scratch \.atlas \"[^\"]+\" %s" % re.escape(what),
                                      "%s is not named through the helper" % what)
+
+    def test_every_codex_role_packet_comes_from_the_helper(self):
+        """`run_codex_role` writes the packet and reads it back (`--packet`). Its name was
+        the model's to choose, so two parallel weave nodes -- or two runs -- could share
+        one. The session-keying detector cannot see a path that is never spelled out."""
+        sources = hostbundle.shared_sources(_ROOT)
+        helper = (r'core --run-id "(<run-id>)" -- -m scripts\.scratch \.atlas "\1" '
+                  r'<role>\.packet\.json')
+        for name in sources["skills"]:
+            tpl = (_ROOT / "references/host-sources/skills" / (name + ".md.tmpl")).read_text(encoding="utf-8")
+            texts = {"template": hosttemplate.render(tpl, "codex", sources["hosts"]),
+                     "generated": (_ROOT / "runtimes/codex/skill" / name / "SKILL.md").read_text(encoding="utf-8")}
+            for where, text in texts.items():
+                with self.subTest(skill=name, text=where):
+                    start = text.index("`run_codex_role(role=..., prompt=...)` below denotes")
+                    rule = text[start:start + 1600]
+                    self.assertRegex(rule, helper)
+                    self.assertLess(rule.index("scripts.scratch"), rule.index('--packet "<packet-path>"'))
+                    self.assertNotIn("to a scratch file outside review_root", rule,
+                                     "the packet's name is the model's to choose again")
+                    self.assertIn("elite_coder.packet.json", rule)
+        weave = hosttemplate.render((_ROOT / "references/host-sources/skills/atlas-weave.md.tmpl")
+                                    .read_text(encoding="utf-8"), "codex", sources["hosts"])
+        start = weave.index("`run_codex_role(role=..., prompt=...)` below denotes")
+        self.assertIn('"<run-id>/tasks/<node_id>"', weave[start:start + 1600],
+                      "a node's role packet is not keyed by the node")
+
+    #: One `headless_gate check` command: its run key and everything after it on the line.
+    _GATE_CMD = re.compile(r'scripts\.headless_gate check \.atlas ("[^"]+") (.*)')
+
+    def _gate_inputs_outside_the_helper(self, text):
+        bad = []
+        for key, rest in self._GATE_CMD.findall(text):
+            want = 'scripts.scratch .atlas %s ambiguities.json)"' % key
+            if not (rest.startswith('"$(') and want in rest):
+                bad.append((key, rest))
+        return bad
+
+    def test_no_skill_hands_the_headless_gate_a_file_inside_the_ledger(self):
+        """The question list is written by the root and read back by the gate: a scratch
+        file, and `.atlas/` is coder-writable in interactive mode. The weave node's list
+        lived in `.atlas/<run_id>/tasks/<node_id>/` -- keyed by the node, so the
+        session-keying detector above was satisfied and nothing tested this half."""
+        # anti-vacuity: the retired spellings trip the detector, the helper form does not
+        for old in ('`python3 -m scripts.headless_gate check .atlas "${SESSION}/tasks/<node_id>" '
+                    '"<node-run-dir>/ambiguities.json"`.',
+                    'python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" '
+                    '".atlas/ambiguities.json"',
+                    'python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" '
+                    '"$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID/tasks/n1" ambiguities.json)"'):
+            self.assertTrue(self._gate_inputs_outside_the_helper(old), old)
+        self.assertEqual(self._gate_inputs_outside_the_helper(hostbundle.HEADLESS_GATE_CMD), [])
+        texts = _skill_texts()
+        gated = 0
+        for where, text in sorted(texts.items()):
+            with self.subTest(skill=where):
+                self.assertEqual(self._gate_inputs_outside_the_helper(text), [])
+            gated += len(self._GATE_CMD.findall(text))
+        self.assertGreaterEqual(gated, 12, "the scan lost the gate commands")
+
+    def test_a_weave_node_takes_its_question_list_from_the_helper_under_its_own_key(self):
+        sources = hostbundle.shared_sources(_ROOT)
+        tpl = (_ROOT / "references/host-sources/skills/atlas-weave.md.tmpl").read_text(encoding="utf-8")
+        for host in sources["hosts"]:
+            text = hosttemplate.render(tpl, host, sources["hosts"])
+            keys = [k for k, _rest in self._GATE_CMD.findall(text)]
+            with self.subTest(host=host):
+                self.assertEqual(len(keys), 2, "the root's gate and the node's")
+                self.assertTrue(keys[1].endswith('/tasks/<node_id>"'), keys)
+                self.assertNotIn("<node-run-dir>", text)
 
     def test_the_weave_root_and_antigravity_gate_use_the_helper_too(self):
         sources = hostbundle.shared_sources(_ROOT)

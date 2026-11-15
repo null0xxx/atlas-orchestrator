@@ -341,7 +341,7 @@ refine-pass counter).
 ### INIT → INTENT_CAPTURED
 - **Resume check FIRST.** Before starting fresh, discover any interrupted run to continue instead:
   ```
-  python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID" opencode
+  python3 "${ATLAS_PLUGIN_ROOT:?ATLAS-PRECONDITION-FAILED: ATLAS_PLUGIN_ROOT is not set -- the session environment was never exported}/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID" opencode
   ```
   It prints `NONE`, or ONE JSON list of this target's unfinished root runs in run-id order
   (never picked by modification time; A2, #30) — informational only.
@@ -350,10 +350,15 @@ refine-pass counter).
   whichever `scripts` package the working directory — the untrusted target — offers first, and
   the guard itself would be the target's code. By path the interpreter opens the plugin's own
   driver and nothing else, and the guards are the first thing it executes. Every later step
-  runs with `-m`, under the isolation this step has just confirmed. **Any non-zero exit of this
-  command is the abort below** — also when it prints no token because the interpreter could not
-  open the driver at all (an unset `$ATLAS_PLUGIN_ROOT`: the session environment was never
-  exported). Never retry it with `-m`, and never substitute a path.
+  runs with `-m`, under the isolation this step has just confirmed. **The `${ATLAS_PLUGIN_ROOT:?…}`
+  form is part of the guard — copy it as written.** An unset or empty root means the session
+  environment was never exported, which is exactly the session with no import isolation; a bare
+  `$ATLAS_PLUGIN_ROOT` would then expand to nothing and the command would name a fixed path under
+  the filesystem root that no trust anchor covers, where any file present would run in the
+  guard's place. With `:?` the shell itself refuses, before `python3` starts, and prints the
+  `ATLAS-PRECONDITION-FAILED` line on stderr. **Any non-zero exit of this command is the abort
+  below**, whichever of the two printed the token. Never retry it with `-m`, and never substitute
+  a path.
   **A new `/atlas` request always starts a NEW run** (A1, #29): never absorb it into a run found
   above. If the scan lists non-terminal runs, tell the user once that they remain intact and that
   `/atlas-resume` continues them, then start fresh below. Continuing an interrupted run is
@@ -816,7 +821,9 @@ Then branch on the run mode:
   the verdict, or the REFINE decision.
   - **(a)** `write` the coder's returned message **verbatim** with the native `write` tool (no
     re-quoting, no escaping, no truncation) to this run's scratch path for the coder report
-    (**Scratch paths**; the `$(...)` in the command below prints it).
+    (**Scratch paths**; the `$(...)` in the command below prints it). Write it on EVERY pass:
+    the path is the same on each, and the step below consumes the file it reads, so a pass
+    whose report you did not write records nothing instead of the previous pass's report.
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
     python3 -m scripts.atlasrun coder-report "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt)"
@@ -1137,7 +1144,9 @@ python3 -m scripts.dispatchlog record .atlas "$ATLAS_SESSION_ID" --role code-qua
 **Order matters: this `dispatchlog` record comes FIRST.** Only then, for `correctness-critic` /
 `code-quality-critic`, run the `code-review` activation block of Step 3 with a third argument
 `retry` (e.g. `code-quality-critic - retry`, or the host id in place of `-`): it binds the retry's
-`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. For those two
+`selected`/`loaded` rows to the retry id and leaves the original's rows as they are. The argument
+is the bare word `retry`, not `dispatchlog`'s `--retry` flag: any other third argument is a usage
+error (exit 2) that records nothing. For those two
 axis critics (spec, standards), Step 3.4 then claims and verifies the re-dispatched output under
 `review_axis.current_axis_dispatch_id` — the retry id only when both `dispatches.json` and the
 activation rows hold the retry, otherwise the original id. The security critic has no axis: it

@@ -154,8 +154,15 @@ a returned running session is not failure. The run's runcheck deadline (1500 sec
 or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
-save the packet verbatim to a scratch file outside review_root using native
-`apply_patch` (prefix each added line with +), then execute
+take the packet's path from the scratch helper (the `atlas` skill's **Scratch paths**) --
+`python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.scratch .atlas "<run-id>" <role>.packet.json`,
+with each `-` of the role's name written `_` in that file name (`elite_coder.packet.json`,
+`correctness_critic.packet.json`) -- so the file is named after THIS run and its role, in this
+user's private scratch directory, outside `.atlas/` and outside review_root, never under a name
+you compose. Save the packet verbatim to the path it printed (`<packet-path>`) using native
+`apply_patch` (prefix each added line with +), replacing an earlier packet of that role; a
+helper refusal (exit 2, nothing on stdout) is a stop, never a reason to pick a path yourself.
+Then execute
 `python3 -I "<plugin-root>/scripts/codex_roles.py" <role> --review-root "<review-root>" --packet "<packet-path>"`.
 Capture stdout, which contains ONLY the final role message; a nonzero exit is a failed role.
 A role call that prints `ATLAS-PRECONDITION-FAILED` (exit 2: the role child could not

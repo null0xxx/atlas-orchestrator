@@ -110,7 +110,9 @@
   the verdict, or the REFINE decision.
   - **(a)** `Write` the coder's returned message **verbatim** with the native `Write` tool (no
     re-quoting, no escaping, no truncation) to this run's scratch path for the coder report
-    (**Scratch paths**; the `$(...)` in the command below prints it).
+    (**Scratch paths**; the `$(...)` in the command below prints it). Write it on EVERY pass:
+    the path is the same on each, and the step below consumes the file it reads, so a pass
+    whose report you did not write records nothing instead of the previous pass's report.
   - **(b)** Pass that PATH as an argument — nothing from the return is interpolated into source:
     ```
     python3 -m scripts.atlasrun coder-report "$ATLAS_SESSION_ID" "$(python3 -m scripts.scratch .atlas "$ATLAS_SESSION_ID" coder.report.txt)"

@@ -1,7 +1,7 @@
 ### INIT → INTENT_CAPTURED
 - **Resume check FIRST.** Before starting fresh, discover any interrupted run to continue instead:
   ```
-  python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID"
+  python3 "${ATLAS_PLUGIN_ROOT:?ATLAS-PRECONDITION-FAILED: ATLAS_PLUGIN_ROOT is not set -- the session environment was never exported}/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID"
   ```
   It prints `NONE`, or ONE JSON list of this target's unfinished root runs in run-id order
   (never picked by modification time; A2, #30) — informational only.
@@ -10,10 +10,15 @@
   whichever `scripts` package the working directory — the untrusted target — offers first, and
   the guard itself would be the target's code. By path the interpreter opens the plugin's own
   driver and nothing else, and the guards are the first thing it executes. Every later step
-  runs with `-m`, under the isolation this step has just confirmed. **Any non-zero exit of this
-  command is the abort below** — also when it prints no token because the interpreter could not
-  open the driver at all (an unset `$ATLAS_PLUGIN_ROOT`: the session environment was never
-  exported). Never retry it with `-m`, and never substitute a path.
+  runs with `-m`, under the isolation this step has just confirmed. **The `${ATLAS_PLUGIN_ROOT:?…}`
+  form is part of the guard — copy it as written.** An unset or empty root means the session
+  environment was never exported, which is exactly the session with no import isolation; a bare
+  `$ATLAS_PLUGIN_ROOT` would then expand to nothing and the command would name a fixed path under
+  the filesystem root that no trust anchor covers, where any file present would run in the
+  guard's place. With `:?` the shell itself refuses, before `python3` starts, and prints the
+  `ATLAS-PRECONDITION-FAILED` line on stderr. **Any non-zero exit of this command is the abort
+  below**, whichever of the two printed the token. Never retry it with `-m`, and never substitute
+  a path.
   **A new `/atlas` request always starts a NEW run** (A1, #29): never absorb it into a run found
   above. If the scan lists non-terminal runs, tell the user once that they remain intact and that
   `/atlas-resume` continues them, then start fresh below. Continuing an interrupted run is

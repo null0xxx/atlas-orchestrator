@@ -1097,7 +1097,8 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         return self.target / "PWNED-BY-TARGET"
 
     def _run(self, command: str, *, session_isolated: bool,
-             session_id: str = "sess-1", plugin_root: str | None = str(_ROOT)):
+             session_id: str = "sess-1", plugin_root: str | None = str(_ROOT),
+             path_prefix: str | None = None):
         """Execute `command` through ``sh`` with the TARGET tree as the cwd.
 
         The script is written OUTSIDE the hostile tree so it cannot perturb what
@@ -1138,6 +1139,8 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         if session_isolated:
             env["PYTHONSAFEPATH"] = "1"
             env["PYTHONPATH"] = str(_ROOT)
+        if path_prefix is not None:      # a directory searched for `python3` first
+            env["PATH"] = path_prefix + os.pathsep + env.get("PATH", "")
         return subprocess.run(
             ["sh", str(script)], cwd=str(self.target), env=env,
             capture_output=True, text=True, timeout=120,
@@ -1165,9 +1168,9 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         # And the launch is BY PATH: `-m scripts.atlasrun` resolves `scripts` through
         # sys.path, where -- with the isolation missing -- the hostile cwd comes first,
         # so the guard would be whatever the target ships under that name.
+        from tests.test_atlasrun import INIT_BY_PATH
         self.assertEqual(
-            self.command.strip(),
-            'python3 "$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py" init-check "$ATLAS_SESSION_ID"',
+            self.command.strip(), INIT_BY_PATH + ' "$ATLAS_SESSION_ID"',
             "the INIT block is no longer the by-path launch with $ATLAS_SESSION_ID in argv, "
             "so its preconditions can be bypassed or can never fire")
 
@@ -1236,6 +1239,48 @@ class TestTheFloorGuardHaltsTheRun(unittest.TestCase):
         self.assertNotIn("NONE", proc.stdout)
         self.assertFalse(self.marker.exists(),
                          "with no plugin root exported the target's code ran")
+
+    def test_with_no_plugin_root_the_shell_refuses_before_any_interpreter_starts(self):
+        """The sibling above holds only while nothing exists at /scripts/atlasrun.py.
+
+        With `$ATLAS_PLUGIN_ROOT` unset, `"$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py"` is
+        that fixed absolute path, which no trust anchor covers -- and an unset root means
+        the session's exports never ran, so PYTHONSAFEPATH is missing too: the very
+        case the guard exists to catch. A file there (a container image with a /scripts
+        directory, a target mounted at the root) would be run INSTEAD of the guard, could
+        print `NONE` and exit 0, and every later `-m scripts.atlasrun` step -- `gate`
+        included -- would then import the target's own `scripts` package. The heredoc
+        this command replaced named no file at all.
+
+        The test cannot plant a file at the filesystem root, so the decoy is the
+        interpreter: a `python3` found first on PATH that records the program it was
+        asked to run and answers as a clean guard would. The shipped line must never
+        reach it -- the shell refuses the empty root before `python3` is started.
+
+        Killed by: `"$ATLAS_PLUGIN_ROOT/scripts/atlasrun.py"` without the `:?` refusal
+        (the decoy is started on /scripts/atlasrun.py, prints NONE, rc 0)."""
+        bin_dir = pathlib.Path(self._aux.name) / "bin"
+        bin_dir.mkdir()
+        started = pathlib.Path(self._aux.name) / "DECOY-STARTED"
+        decoy = bin_dir / "python3"
+        decoy.write_text('#!/bin/sh\nprintf "%%s\\n" "$@" > "%s"\necho NONE\nexit 0\n' % started,
+                         encoding="utf-8")
+        decoy.chmod(0o755)
+        for root in (None, ""):
+            with self.subTest(plugin_root=root):
+                proc = self._run(self.command, session_isolated=False, plugin_root=root,
+                                 path_prefix=str(bin_dir))
+                self.assertFalse(started.exists(), "python3 was started on %r"
+                                 % (started.read_text() if started.exists() else ""))
+                self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertNotIn("NONE", proc.stdout)
+                self.assertIn("ATLAS-PRECONDITION-FAILED", proc.stderr,
+                              "the refusal does not carry the token the SKILL aborts on")
+                self.assertFalse(self.marker.exists())
+        # anti-vacuity: the decoy IS what a `python3` in this command resolves to
+        proc = self._run(self.command, session_isolated=False, path_prefix=str(bin_dir))
+        self.assertEqual((proc.returncode, proc.stdout), (0, "NONE\n"), proc.stderr)
+        self.assertEqual(started.read_text().splitlines()[0], str(_ROOT / "scripts" / "atlasrun.py"))
 
     def test_an_empty_session_id_halts_the_run_before_the_target_executes(self):
         """The SECOND fail-closed precondition, and it is not cosmetic.

@@ -39,8 +39,10 @@ INVARIANTS.
   the command yields an empty path and the step that reads it fails instead of reading
   some other file.
 
-Stdlib only. The pure parts (``run_identity``, ``file_name``) take every input as an
-argument; ``scratch_root`` and ``temp_base`` are the thin I/O hands.
+Stdlib only. ``file_name`` is pure and ``run_identity`` only reads the ledger; both take
+every input as an argument. ``scratch_root`` and ``temp_base`` are the thin I/O hands, and
+``scratch_paths`` is the one function that puts them together -- the command line and the
+one-name ``scratch_path`` are that function.
 """
 from __future__ import annotations
 
@@ -171,10 +173,24 @@ def scratch_root(tmp_root=None, *, uid: int | None = None) -> pathlib.Path:
     return root
 
 
+def scratch_paths(base: str, key, whats, *, tmp_root=None) -> list[str]:
+    """The scratch path of each ``<what>`` for one run key, in order (I/O).
+
+    THE rule: every SKILL site reaches it through ``main``, which calls this and nothing
+    else. The run identity is resolved once and every name is validated BEFORE the
+    directory is touched, so a refused call creates nothing.
+    """
+    identity = run_identity(base, key)
+    names = [file_name(identity, what) for what in whats]
+    if not names:
+        return []
+    root = scratch_root(tmp_root)
+    return [str(root / name) for name in names]
+
+
 def scratch_path(base: str, key, what: str, *, tmp_root=None) -> str:
-    """The scratch path for (run key, what): the ONE rule every SKILL site uses (I/O)."""
-    name = file_name(run_identity(base, key), what)
-    return str(scratch_root(tmp_root) / name)
+    """The scratch path for (run key, what): ``scratch_paths`` for one name (I/O)."""
+    return scratch_paths(base, key, [what], tmp_root=tmp_root)[0]
 
 
 def new_path(what: str, *, tmp_root=None) -> str:
@@ -194,11 +210,7 @@ def main(argv=None) -> int:
         else:
             if len(args) < 3:
                 raise ScratchError(USAGE.rstrip())
-            base, key, whats = args[0], args[1], args[2:]
-            identity = run_identity(base, key)
-            names = [file_name(identity, what) for what in whats]
-            root = scratch_root()
-            paths = [str(root / name) for name in names]
+            paths = scratch_paths(args[0], args[1], args[2:])
     except ScratchError as exc:
         sys.stderr.write("scratch: %s\n" % exc)
         return 2

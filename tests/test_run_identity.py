@@ -617,7 +617,7 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
         for rel in self.HOSTS:
             text = _executed(rel)
             # the `freeze` step, run with the session handle (or a node key) as its run key
-            self.assertIn('ctxstore.start_run(".atlas", run, packet)', text, rel)
+            self.assertIn('ctxstore.start_run(_BASE, run, packet)', text, rel)
             self.assertNotIn("ctxstore.init_run(", text, rel)
             cmds = dict(step_commands((_ROOT / rel).read_text(encoding="utf-8")))
             key = '"<run-id>"' if "/codex/" in rel else '"$ATLAS_SESSION_ID"'
@@ -645,7 +645,7 @@ class TestOrchestratorSkillsStartARunPerRequest(unittest.TestCase):
                     "runtimes/opencode/skill/atlas-resume/SKILL.md",
                     "runtimes/antigravity/skill/atlas-resume/SKILL.md"):
             text = _executed(rel)
-            self.assertIn('ctxstore.activate_run(".atlas", run, run_id, adopt=adopt)', text, rel)
+            self.assertIn('ctxstore.activate_run(_BASE, run, run_id, adopt=adopt)', text, rel)
             self.assertIn("scripts.atlasrun activate ", text, rel)
 
     def test_resume_never_adopts_without_explicit_consent(self):

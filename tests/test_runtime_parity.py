@@ -25,7 +25,7 @@ import sys
 import tempfile
 import unittest
 
-from tests.test_atlasrun import ROOT, skill_text, step_commands, _STEP_CMD
+from tests.test_atlasrun import INIT_BY_PATH, ROOT, skill_text, step_commands, _STEP_CMD
 
 #: The ONLY sanctioned differences, as (Claude Code text, opencode text, why). Each is a
 #: string the step PRINTS, so it must be waived explicitly rather than ignored.
@@ -94,8 +94,8 @@ class TestBothRuntimesRunTheSameProgram(unittest.TestCase):
             with self.subTest(runtime=host):
                 self.assertEqual([x for x in text.splitlines() if x.rstrip().endswith("<<'PY'")], [])
                 for _step, line in step_commands(text):
-                    self.assertRegex(line, r'^python3 (-m scripts\.atlasrun|"\$ATLAS_PLUGIN_ROOT/'
-                                           r'scripts/atlasrun\.py") ')
+                    self.assertTrue(line.startswith(("python3 -m scripts.atlasrun ", INIT_BY_PATH + " ")),
+                                    line)
 
     def test_every_declared_difference_is_real(self):
         """A waiver whose text is no longer printed has stopped describing anything and

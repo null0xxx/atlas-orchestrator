@@ -217,13 +217,13 @@ class TestCommittedSkillUsesTheHelper(unittest.TestCase):
         call and the advance it feeds sit in the same step, and every render runs it.
         (#60: the two carrier heredocs are the `gate` and `refine-record` steps of
         `scripts/atlasrun.py`; a render carries the command, the driver the program.)"""
-        want = {"VERIFIED": ('upd = checkpoint.updates(".atlas", run, "VERIFIED") if status == "OK" else None',
-                             'ctxstore.advance(".atlas", run, "VERIFIED", verdict=status, updates=upd)',
+        want = {"VERIFIED": ('upd = checkpoint.updates(_BASE, run, "VERIFIED") if status == "OK" else None',
+                             'ctxstore.advance(_BASE, run, "VERIFIED", verdict=status, updates=upd)',
                              # B10: the VERIFIED carrier is the Step 4+5 block itself
                              "floorsynth.merge_and_validate(",
                              "status = verdict.gate(merged, gate_results)"),
-                "REFINE": ('upd = checkpoint.updates(".atlas", run, "CODED")',
-                           'ctxstore.advance(".atlas", run, "REFINE", updates=upd)')}
+                "REFINE": ('upd = checkpoint.updates(_BASE, run, "CODED")',
+                           'ctxstore.advance(_BASE, run, "REFINE", updates=upd)')}
         renders = {"template": [], "claude": [], "codex": [], "opencode": [], "antigravity": []}
         for p in _atlas_skills():
             s = str(p)

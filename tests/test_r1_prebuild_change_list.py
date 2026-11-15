@@ -165,7 +165,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
     def test_the_fold_reads_the_artifact_rather_than_re_deriving(self):
         consume_at = self._code_line("floorsynth.out_of_scope_defects(full_paths")
-        read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
+        read_at = self._code_line('read_artifact(_BASE, run, "full_paths.json")')
         self.assertLess(read_at, consume_at,
                         "Step 4+5 must READ the pre-build list before folding it")
 
@@ -178,7 +178,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
         Killed by: replacing the fallback expression with ``[]``, or dropping the ``except``.
         """
-        read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
+        read_at = self._code_line('read_artifact(_BASE, run, "full_paths.json")')
         window = "\n".join(self.lines[read_at - 1:read_at + 12])
         self.assertIn("except", window, "the read must be guarded")
         self.assertIn("difftool.change_paths(", window,
@@ -187,7 +187,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
                          "falling back to an empty list disables the control silently")
 
     def test_the_pre_build_list_is_persisted_under_the_run_ledger(self):
-        write_at = self._code_line('write_artifact_confined(".atlas", run, "full_paths.json"')
+        write_at = self._code_line('write_artifact_confined(_BASE, run, "full_paths.json"')
         capture_at = self._code_line("difftool.change_paths(_baseline, review_root)")
         self.assertLess(capture_at, write_at, "capture, then persist")
 
@@ -202,10 +202,10 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
         Killed by: changing the call back to ``ctxstore.write_artifact(``.
         """
         self.assertNotIn(
-            'ctxstore.write_artifact(".atlas", run, "full_paths.json"',
+            'ctxstore.write_artifact(_BASE, run, "full_paths.json"',
             "\n".join(self.lines),
             "the unconfined hand follows symlinks — see ctxstore.write_artifact_confined")
-        self._code_line('write_artifact_confined(".atlas", run, "full_paths.json"')
+        self._code_line('write_artifact_confined(_BASE, run, "full_paths.json"')
 
     def test_a_confinement_failure_degrades_and_never_aborts_the_run(self):
         """A new abort path in Step 2 would be a new way to manufacture a failure.
@@ -216,7 +216,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
         Killed by: removing the try/except around the confined write.
         """
-        write_at = self._code_line('write_artifact_confined(".atlas", run, "full_paths.json"')
+        write_at = self._code_line('write_artifact_confined(_BASE, run, "full_paths.json"')
         window = "\n".join(self.lines[write_at - 3:write_at + 4])
         self.assertIn("try:", window, "the confined write must be guarded")
         self.assertIn("except", window, "a confinement failure must not abort Step 2")
@@ -234,7 +234,7 @@ class TestSkillTakesTheListBeforeTheBuild(unittest.TestCase):
 
         Killed by: dropping the baseline comparison, or accepting a non-dict artifact.
         """
-        read_at = self._code_line('read_artifact(".atlas", run, "full_paths.json")')
+        read_at = self._code_line('read_artifact(_BASE, run, "full_paths.json")')
         consume_at = self._code_line("floorsynth.out_of_scope_defects(full_paths")
         window = "\n".join(self.lines[read_at - 1:consume_at])
         self.assertIn("_pre_build_paths = difftool.pre_build_paths(_art, baseline)", window,
