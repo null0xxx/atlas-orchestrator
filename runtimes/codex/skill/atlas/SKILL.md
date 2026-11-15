@@ -501,7 +501,7 @@ refine-pass counter).
     absent/unreadable package file yields `loaded: MISSING` (the advisory gap note goes out) — the
     read must never block the machine.
   - **CODED (elite-coder packet) only:** a role receives strictly its own contract rows. They are
-    **not** handed to any critic: the critic packet is exactly the four items enumerated at Step 3,
+    **not** handed to any critic: the critic packet is exactly the items enumerated at Step 3,
     and that isolation (F6) is what buys anti-anchoring. The critics' own `code-review` row is
     recorded at VERIFIED Step 3 (`selected`/`loaded` at dispatch) and Step 3.4 (`claimed`, then
     `observed` by the axis verifier) without injecting its text.
@@ -1049,15 +1049,31 @@ Do not dispatch critics until the deterministic process has completed.
 (→CODE-QUALITY lens 2, `subagent_type="code-quality-critic"`), security (→SECURITY
 lens 3, `subagent_type="security-critic"`):
 1. The exec runner supplies ONLY this critic’s packaged role as developer instructions.
-2. Then the **isolated packet — ONLY** (built via `scripts/review_axis.py` for Spec and Standards axes, #28, #42):
-   - **correctness (Spec axis)**: `{frozen intent + success_criteria, originating_issue (if present), captured diff.patch, CORRECTNESS lens 1 from rubric.md, spec evidence slice}`. Built via `review_axis.build_spec_packet`. Strictly isolated: never contains standards documents or Fowler smells. The per-lens evidence slice:
+2. Then the **isolated packet — ONLY** (built via `scripts/review_axis.py`, #28, #42, #57):
+   - **correctness (Spec axis)**: `{frozen intent + success_criteria, originating_issue (if present), captured diff.patch, CORRECTNESS lens 1 from rubric.md, spec evidence slice, absolute `review_root`}`. Built via `review_axis.build_spec_packet`. Strictly isolated: never contains standards documents or Fowler smells. The per-lens evidence slice:
      - **correctness** ← `runcheck` (`ok`/`test_count`/`new_tests_collected`/tails) + `reqcoverage_defects` + the `TEST-ADEQUACY` `lint_defects`,
-   - **code-quality (Standards axis)**: `{root-computed standards sources + Fowler code smells baseline (or baseline_only if no repo standards), captured diff.patch, CODE-QUALITY lens 2 from rubric.md, lint evidence slice}`. Built via `review_axis.build_standards_packet`. Strictly isolated: never contains frozen intent, success_criteria, or originating issue. The per-lens evidence slice:
+   - **code-quality (Standards axis)**: `{root-computed standards sources + Fowler code smells baseline (or baseline_only if no repo standards), captured diff.patch, CODE-QUALITY lens 2 from rubric.md, lint evidence slice, absolute `review_root`}`. Built via `review_axis.build_standards_packet`. Strictly isolated: never contains frozen intent, success_criteria, or originating issue. The per-lens evidence slice:
      - **code-quality** ← the full `lint_defects`,
-   - **security**: `{captured diff.patch, SECURITY lens 3 from rubric.md, sast_defects from semgrep SAST floor (Step 2)}`. The per-lens evidence slice:
+   - **security**: `{captured diff.patch, SECURITY lens 3 from rubric.md, sast_defects from semgrep SAST floor (Step 2), absolute `review_root`}`. Built via `review_axis.build_security_packet`. It has no `axis`: the security critic has no review axis. The per-lens evidence slice:
      - **security** ← the `sast_defects` from the semgrep SAST floor (Step 2). If it is **non-empty**, hand the critic each finding (id/severity/location/fix) as confirmed static evidence to corroborate and extend. If it is **empty** (semgrep found nothing, or is absent/failed — the floor is fail-open), say so explicitly so the critic knows the deterministic floor caught nothing and this lens rests on its own reading. Either way the SECURITY critic **still runs** — SAST augments the judgment eye, it never replaces it.
+   **Every packet carries `review_root`** (#57) — the ABSOLUTE path of the tree the coder wrote
+   to, the one Steps 1–2 captured the diff from and ran the build in. A critic that runs in the
+   session cwd is, on an isolated run, sitting in the main tree, which does **not** hold the
+   change: with no root (or with `.`) it reads stale files and misses or invents defects. Compute
+   the value ONCE for the wave from the persisted artifact, never from memory:
+   ```
+   python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.review_axis review-root .atlas "<run-id>"
+   ```
+   The one line it prints goes into all three packets as `review_root`: the isolated worktree
+   (`.atlas/<run_id>/worktree`, made absolute) on an isolated run, the session tree's own absolute
+   path on an interactive one — never `.` and never a relative path (each builder refuses a value
+   that is not absolute). Exit 2 prints nothing on stdout: the run has no readable `review_root`
+   artifact, or the run key is wrong. Never dispatch a critic with a guessed root, and never
+   rewrite the artifact here — it was set once at the pre-CODE gate. Each critic's role tells it
+   that every path it opens or searches must be under `review_root`; a defect `location` stays
+   repo-relative (next paragraph).
    Every packet, the security one included, also carries the location rule
-   `review_axis.LOCATION_RULE` (the two axis builders put it in `location_rule`): each defect
+   `review_axis.LOCATION_RULE` (all three builders put it in `location_rule`): each defect
    `location` opens with the repo-relative path of a changed file, because Step 3.4 rejects any
    other location. That includes a confirmed `reqcoverage_defects` entry, which the floor locates
    at `success_criteria[i]`: a requirements-coverage or missing-behaviour defect opens with the

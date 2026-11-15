@@ -679,7 +679,8 @@ class TestBundledActivationContract(_InstalledBundle):
 _SPEC_ONLY = {"intent", "success_criteria", "originating_issue"}
 _STANDARDS_ONLY = {"standards_sources", "standards_mode", "fowler_baseline"}
 # location_rule (#69 e1) is axis-neutral: the one rule Step 3.4 enforces on every lens.
-_SHARED = {"axis", "dispatch_id", "diff", "rubric", "det_evidence", "location_rule"}
+# review_root (#57) is axis-neutral too: the tree every critic must read under.
+_SHARED = {"axis", "dispatch_id", "diff", "rubric", "det_evidence", "location_rule", "review_root"}
 #: How each axis's own inputs are named in a critic role's "You receive ... only" list.
 _SPEC_TERMS = ("frozen intent", "success_criteria", "originating issue")
 _STANDARDS_TERMS = ("standards document", "Fowler")
@@ -695,21 +696,63 @@ class TestBundledCriticAxis(_InstalledBundle):
     """#54: on Antigravity each of the two review critics gets only its assigned axis."""
 
     def _packets(self) -> tuple[dict, dict]:
+        spec, std, _sec = self._three_packets()
+        return spec, std
+
+    def _three_packets(self) -> tuple[dict, dict, dict]:
+        """The three critic packets of an ISOLATED run, built by the installed bundle from
+        the target's cwd: the run's persisted root is the worktree, as the pre-CODE gate
+        writes it, and the packets take the root the installed CLI prints (#57)."""
         (self.target / "AGENTS.md").write_text("# Repo standards\nUse snake_case.\n", encoding="utf-8")
+        setup = (
+            "from scripts import ctxstore\n"
+            "rid = ctxstore.start_run('.atlas', 'ag-sess', {'intent': 'x'})\n"
+            "ctxstore.write_artifact('.atlas', 'ag-sess', 'review_root',\n"
+            "                        ctxstore.run_dir('.atlas', 'ag-sess') + '/worktree')\n"
+            "print(rid)\n"
+        )
+        r = self._py("-c", setup)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.run_id = r.stdout.strip()
+        r = self._py("-m", "scripts.review_axis", "review-root", ".atlas", "ag-sess")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.review_root = r.stdout.rstrip("\n")
         code = (
-            "import json\n"
+            "import json, sys\n"
             "from scripts import review_axis as ra\n"
+            "root = sys.argv[1]\n"
             "intent = {'intent': 'INTENT-MARK', 'success_criteria': ['CRITERION-MARK'],\n"
             "          'originating_issue': 'ISSUE-MARK'}\n"
-            "spec = ra.build_spec_packet(intent, 'DIFF', {'runcheck': {'ok': True}}, 'LENS1', 'ag-c1')\n"
+            "spec = ra.build_spec_packet(intent, 'DIFF', {'runcheck': {'ok': True}}, 'LENS1', 'ag-c1',\n"
+            "                            review_root=root)\n"
             "std = ra.build_standards_packet(ra.compute_standards_context('.'), 'DIFF',\n"
-            "                                {'lint_defects': []}, 'LENS2', 'ag-c2')\n"
-            "print(json.dumps([spec, std]))\n"
+            "                                {'lint_defects': []}, 'LENS2', 'ag-c2', review_root=root)\n"
+            "sec = ra.build_security_packet('DIFF', [], 'LENS3', 'ag-c3', review_root=root)\n"
+            "print(json.dumps([spec, std, sec]))\n"
         )
-        r = self._py("-c", code)
+        r = self._py("-c", code, self.review_root)
         self.assertEqual(r.returncode, 0, r.stderr)
-        spec, std = json.loads(r.stdout)
-        return spec, std
+        spec, std, sec = json.loads(r.stdout)
+        return spec, std, sec
+
+    def test_an_isolated_runs_three_packets_carry_the_worktree_root(self):
+        """#57: the root is the coder's worktree, absolute, and never the target's own tree."""
+        packets = self._three_packets()
+        target = os.path.realpath(self.target)
+        worktree = os.path.join(target, ".atlas", self.run_id, "worktree")
+        self.assertEqual(os.path.realpath(self.review_root), worktree)
+        self.assertTrue(os.path.isabs(self.review_root))
+        for pkt in packets:
+            self.assertEqual(pkt["review_root"], self.review_root)
+            self.assertNotIn(pkt["review_root"], (".", target, str(self.target)))
+        self.assertNotIn("axis", packets[2])        # the security critic has no axis
+
+    def test_a_relative_root_is_refused_by_the_installed_builders(self):
+        code = ("from scripts import review_axis as ra\n"
+                "ra.build_security_packet('DIFF', [], 'LENS3', review_root='.')\n")
+        r = self._py("-c", code)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("must be an absolute path", r.stderr)
 
     def test_each_packet_holds_exactly_its_own_axis(self):
         spec, std = self._packets()

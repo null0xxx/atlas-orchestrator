@@ -1,6 +1,8 @@
 """Tests for B3 (#42): Independent Standards and Spec review contexts for critics."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -86,6 +88,10 @@ class TestStandardsContext(unittest.TestCase):
             self.assertLessEqual(len(src["content"]), 32 * 1024 + 500)
 
 
+#: An absolute review root for the packet tests that are not about the root (#57).
+_ABS_ROOT = os.path.abspath(os.sep + os.path.join("srv", "target"))
+
+
 class TestPacketIsolation(unittest.TestCase):
     """Acceptance criterion 1: each critic packet contains only its own axis inputs."""
 
@@ -113,7 +119,8 @@ class TestPacketIsolation(unittest.TestCase):
             diff=self.diff,
             evidence_slice=self.spec_ev,
             rubric_slice=self.correctness_rubric,
-            dispatch_id="critic-correctness-pass-0"
+            dispatch_id="critic-correctness-pass-0",
+            review_root=_ABS_ROOT,
         )
         self.assertEqual(pkt["axis"], "spec")
         self.assertEqual(pkt["dispatch_id"], "critic-correctness-pass-0")
@@ -143,7 +150,8 @@ class TestPacketIsolation(unittest.TestCase):
             diff=self.diff,
             evidence_slice=self.standards_ev,
             rubric_slice=self.quality_rubric,
-            dispatch_id="critic-code-quality-pass-0"
+            dispatch_id="critic-code-quality-pass-0",
+            review_root=_ABS_ROOT,
         )
         self.assertEqual(pkt["axis"], "standards")
         self.assertEqual(pkt["dispatch_id"], "critic-code-quality-pass-0")
@@ -161,6 +169,286 @@ class TestPacketIsolation(unittest.TestCase):
         for crit in self.intent_pkt["success_criteria"]:
             self.assertNotIn(crit, pkt_str)
         self.assertNotIn(self.intent_pkt["originating_issue"], pkt_str)
+
+
+class TestCriticReviewRoot(unittest.TestCase):
+    """#57: every critic packet carries the ABSOLUTE root of the tree the coder wrote to.
+
+    A critic runs in the session cwd, which in an isolated run is the main tree and does not
+    hold the change; a packet with no root, or with ``.``, sends its reads there."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        self.cwd = os.path.realpath(self.td.name)
+        self.base = os.path.join(self.cwd, ".atlas")
+        self.session = "sess-57"
+        self.run_id = ctxstore.start_run(self.base, self.session, {"intent": "x"})
+
+    def _persist(self, root):
+        ctxstore.write_artifact(self.base, self.session, "review_root", root)
+
+    def _packets(self, root):
+        return (
+            review_axis.build_spec_packet({"intent": "i"}, "DIFF", {}, "LENS1", review_root=root),
+            review_axis.build_standards_packet({}, "DIFF", {}, "LENS2", review_root=root),
+            review_axis.build_security_packet("DIFF", [], "LENS3", review_root=root),
+        )
+
+    def test_an_isolated_run_packet_carries_the_worktree_root_never_dot(self):
+        # the form the pre-CODE gate persists: `$RUN_DIR/worktree`, relative to the session cwd
+        rel = os.path.join(".atlas", self.run_id, "worktree")
+        self._persist(rel + "\n")
+        root = review_axis.critic_review_root(self.base, self.session, cwd=self.cwd)
+        self.assertEqual(root, os.path.join(self.cwd, ".atlas", self.run_id, "worktree"))
+        self.assertTrue(os.path.isabs(root))
+        packets = self._packets(root)
+        self.assertEqual(len(packets), 3)
+        for pkt in packets:
+            self.assertEqual(pkt["review_root"], root)
+            self.assertNotEqual(pkt["review_root"], ".")
+            self.assertNotEqual(pkt["review_root"], self.cwd)   # not the main tree
+
+    def test_the_root_is_read_through_the_run_id_as_well_as_the_session_handle(self):
+        self._persist(os.path.join(".atlas", self.run_id, "worktree"))
+        self.assertEqual(review_axis.critic_review_root(self.base, self.run_id, cwd=self.cwd),
+                         review_axis.critic_review_root(self.base, self.session, cwd=self.cwd))
+
+    def test_an_interactive_run_carries_the_absolute_session_tree(self):
+        for persisted in (".", "", "  \n"):
+            with self.subTest(persisted=persisted):
+                self._persist(persisted)
+                root = review_axis.critic_review_root(self.base, self.session, cwd=self.cwd)
+                self.assertEqual(root, self.cwd)
+                for pkt in self._packets(root):
+                    self.assertEqual(pkt["review_root"], self.cwd)
+
+    def test_an_absolute_sandbox_root_is_kept(self):
+        sandbox = os.path.join(self.cwd, "sandbox", "fixture")
+        self._persist(sandbox)
+        self.assertEqual(review_axis.critic_review_root(self.base, self.session, cwd="/elsewhere"),
+                         sandbox)
+
+    def test_the_default_anchor_is_the_process_cwd(self):
+        self._persist(".")
+        self.assertEqual(review_axis.critic_review_root(self.base, self.session),
+                         os.path.abspath(os.getcwd()))
+
+    def test_a_run_with_no_persisted_root_is_refused_never_defaulted_to_the_main_tree(self):
+        with self.assertRaises(ValueError) as cm:
+            review_axis.critic_review_root(self.base, self.session, cwd=self.cwd)
+        self.assertIn("review_root", str(cm.exception))
+
+    def test_a_relative_anchor_is_refused(self):
+        self._persist(".")
+        with self.assertRaises(ValueError):
+            review_axis.critic_review_root(self.base, self.session, cwd="relative/dir")
+
+    def test_a_root_holding_a_control_character_is_refused(self):
+        # the CLI prints the root as ONE line: an embedded newline would forge a second
+        self._persist("worktree\n/somewhere/else")
+        with self.assertRaises(ValueError) as cm:
+            review_axis.critic_review_root(self.base, self.session, cwd=self.cwd)
+        self.assertIn("control character", str(cm.exception))
+
+    def test_a_symlinked_root_artifact_is_refused(self):
+        run_dir = pathlib.Path(ctxstore.run_dir(self.base, self.session))
+        elsewhere = pathlib.Path(self.cwd) / "elsewhere"
+        elsewhere.write_text("/planted/tree\n", encoding="utf-8")
+        (run_dir / "review_root").symlink_to(elsewhere)
+        with self.assertRaises(ValueError):
+            review_axis.critic_review_root(self.base, self.session, cwd=self.cwd)
+
+    def test_a_weave_node_reads_its_own_root_not_the_weave_roots(self):
+        node = self.session + "/tasks/n1"
+        node_dir = pathlib.Path(ctxstore.run_dir(self.base, node))
+        node_dir.mkdir(parents=True)
+        self._persist(".")                                           # the weave root's own
+        (node_dir / "review_root").write_text(str(node_dir / "worktree"), encoding="utf-8")
+        self.assertEqual(review_axis.critic_review_root(self.base, node, cwd=self.cwd),
+                         str(node_dir / "worktree"))
+        self.assertEqual(review_axis.critic_review_root(self.base, self.session, cwd=self.cwd),
+                         self.cwd)
+
+    def test_every_builder_refuses_a_root_that_is_not_absolute(self):
+        builders = (
+            lambda r: review_axis.build_spec_packet({}, "D", {}, "L", review_root=r),
+            lambda r: review_axis.build_standards_packet({}, "D", {}, "L", review_root=r),
+            lambda r: review_axis.build_security_packet("D", [], "L", review_root=r),
+        )
+        for build in builders:
+            for bad in (".", "", None, ".atlas/r-1/worktree", "worktree", 7):
+                with self.subTest(bad=bad):
+                    with self.assertRaises(ValueError):
+                        build(bad)
+
+    def test_every_builder_requires_the_root(self):
+        with self.assertRaises(TypeError):
+            review_axis.build_spec_packet({}, "D", {}, "L")
+        with self.assertRaises(TypeError):
+            review_axis.build_standards_packet({}, "D", {}, "L")
+        with self.assertRaises(TypeError):
+            review_axis.build_security_packet("D", [], "L")
+
+    def test_the_security_packet_holds_only_the_security_lens_inputs(self):
+        sast = [{"id": "sast:x", "severity": "HIGH", "location": "src/a.py:3", "fix": "f"}]
+        pkt = review_axis.build_security_packet("DIFF", sast, "LENS3", "critic-security-pass-0",
+                                                review_root=_ABS_ROOT)
+        self.assertEqual(set(pkt), {"dispatch_id", "diff", "rubric", "det_evidence",
+                                    "location_rule", "review_root"})
+        self.assertEqual(pkt["dispatch_id"], "critic-security-pass-0")
+        self.assertEqual(pkt["diff"], "DIFF")
+        self.assertEqual(pkt["rubric"], "LENS3")
+        self.assertEqual(pkt["det_evidence"], {"sast_defects": sast})
+        self.assertEqual(pkt["location_rule"], review_axis.LOCATION_RULE)
+        self.assertEqual(pkt["review_root"], _ABS_ROOT)
+        # the security critic has no review axis, and reporting one is refused at Step 3.4
+        self.assertNotIn("axis", pkt)
+        pkt["det_evidence"]["sast_defects"].append("x")
+        self.assertEqual(len(sast), 1)            # the caller's list is not aliased
+
+    def test_an_empty_sast_floor_is_stated_as_an_empty_list(self):
+        for nothing in ([], None):
+            pkt = review_axis.build_security_packet("D", nothing, "L", review_root=_ABS_ROOT)
+            self.assertEqual(pkt["det_evidence"], {"sast_defects": []})
+
+    def test_the_root_does_not_widen_either_axis(self):
+        spec, std, _sec = self._packets(_ABS_ROOT)
+        self.assertEqual(set(spec) - set(std), {"intent", "success_criteria", "originating_issue"})
+        self.assertEqual(set(std) - set(spec),
+                         {"standards_sources", "standards_mode", "fowler_baseline"})
+
+
+class TestCriticReviewRootCli(unittest.TestCase):
+    """#57: `python3 -m scripts.review_axis review-root <base> <key>` is the Step-3 call site."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        self.cwd = os.path.realpath(self.td.name)
+        self.base = os.path.join(self.cwd, ".atlas")
+        self.session = "sess-57-cli"
+        self.run_id = ctxstore.start_run(self.base, self.session, {"intent": "x"})
+
+    def _main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = review_axis.main(list(argv))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_it_prints_the_absolute_root_of_an_isolated_run(self):
+        ctxstore.write_artifact(self.base, self.session, "review_root",
+                                os.path.join(".atlas", self.run_id, "worktree"))
+        old = os.getcwd()
+        os.chdir(self.cwd)
+        try:
+            rc, out, err = self._main("review-root", ".atlas", self.session)
+        finally:
+            os.chdir(old)
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(out, os.path.join(self.cwd, ".atlas", self.run_id, "worktree") + "\n")
+
+    def test_a_missing_root_exits_2_and_prints_no_path(self):
+        rc, out, err = self._main("review-root", self.base, self.session)
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("review_root", err)
+
+    def test_bad_usage_and_an_unsafe_key_exit_2(self):
+        for argv in ((), ("review-root",), ("review-root", self.base), ("other", self.base, "k"),
+                     ("review-root", self.base, "../escape"),
+                     ("review-root", self.base, self.session, "extra")):
+            with self.subTest(argv=argv):
+                rc, out, err = self._main(*argv)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err)
+
+    def test_the_module_runs_as_a_script(self):
+        ctxstore.write_artifact(self.base, self.session, "review_root", ".")
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("PYTHONPATH", "PYTHONSAFEPATH", "PYTHONNOUSERSITE")}
+        env["PYTHONPATH"] = str(pathlib.Path(__file__).resolve().parents[1])
+        r = subprocess.run([sys.executable, "-m", "scripts.review_axis", "review-root", ".atlas",
+                            self.session], cwd=self.cwd, env=env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, self.cwd + "\n", ""))
+
+
+class TestEveryCriticIsToldToReadUnderTheRoot(unittest.TestCase):
+    """#57: the packet field is inert unless each critic role says what it is for, and each
+    host's Step 3 says where it comes from."""
+
+    ROOT = pathlib.Path(__file__).resolve().parents[1]
+    ROLE_DIRS = ("agents", "runtimes/codex/roles", "runtimes/opencode/agent",
+                 "dist/antigravity/agents")
+    ROLES = ("correctness-critic", "code-quality-critic", "security-critic")
+
+    def _has(self, needle, text):
+        """assertIn without echoing a whole role file or SKILL into the failure."""
+        self.assertTrue(needle in text, "missing: %r" % (needle,))
+
+    def test_each_hosts_three_critic_roles_confine_their_reads_to_review_root(self):
+        for d in self.ROLE_DIRS:
+            for role in self.ROLES:
+                with self.subTest(dir=d, role=role):
+                    text = (self.ROOT / d / ("%s.md" % role)).read_text(encoding="utf-8")
+                    flat = " ".join(text.split())
+                    self._has("## Read only under `review_root`", text)
+                    self._has("must be under `review_root`", flat)
+                    self._has("open a diff path `<path>` as `<review_root>/<path>`", flat)
+                    self._has("Never open a bare relative path", flat)
+                    # an isolated worktree lives under .atlas/, which the role otherwise
+                    # forbids: the role must say the root is the exception
+                    self._has("`review_root` may itself sit under `.atlas/`", flat)
+                    # the root says where to READ; a defect location stays repo-relative,
+                    # which is what Step 3.4 accepts (quality.critic_location_errors)
+                    self._has("never with `review_root`", flat)
+                    received = text[text.index("You receive, and may use, **only**:"):
+                                    text.index("You do **NOT** receive")]
+                    self._has("the **`review_root`**", " ".join(received.split()))
+
+    def test_the_read_tools_named_are_the_hosts_own(self):
+        for d, tools in (("agents", "`Read`, `Grep` or `Glob`"),
+                         ("runtimes/opencode/agent", "`Read`, `Grep` or `Glob`"),
+                         ("dist/antigravity/agents", "`Read`, `Grep` or `Glob`"),
+                         ("runtimes/codex/roles", "`exec_command`, `rg` or `rg --files`")):
+            for role in self.ROLES:
+                with self.subTest(dir=d, role=role):
+                    text = (self.ROOT / d / ("%s.md" % role)).read_text(encoding="utf-8")
+                    self._has("Every path you open or search with %s must be under" % tools,
+                              " ".join(text.split()))
+
+    def test_the_roles_that_get_no_critic_packet_are_not_told_about_it(self):
+        for d in self.ROLE_DIRS:
+            for role in ("context-scout", "planner", "integration-critic"):
+                with self.subTest(dir=d, role=role):
+                    text = (self.ROOT / d / ("%s.md" % role)).read_text(encoding="utf-8")
+                    self.assertNotIn("## Read only under `review_root`", text)
+
+    def _skills(self):
+        for rel in ("skills/atlas/SKILL.md", "runtimes/codex/skill/atlas/SKILL.md",
+                    "runtimes/opencode/skill/atlas/SKILL.md"):
+            yield rel, (self.ROOT / rel).read_text(encoding="utf-8")
+        ag = self.ROOT / "dist" / "antigravity" / "skills" / "atlas"
+        yield "antigravity", "\n".join(f.read_text(encoding="utf-8") for f in sorted(ag.rglob("*.md")))
+
+    def test_every_hosts_step_3_puts_the_root_in_all_three_packets(self):
+        for rel, text in self._skills():
+            with self.subTest(host=rel):
+                step3 = text.split("**Step 3 — Dispatch", 1)[1].split("**Step 3.4", 1)[0]
+                self._has("-m scripts.review_axis review-root .atlas", step3)
+                self._has("**Every packet carries `review_root`**", step3)
+                for lens, builder in (
+                        ("**correctness (Spec axis)**", "review_axis.build_spec_packet"),
+                        ("**code-quality (Standards axis)**", "review_axis.build_standards_packet"),
+                        ("**security**: ", "review_axis.build_security_packet")):
+                    line = next(ln for ln in step3.splitlines() if lens in ln)
+                    self._has("absolute `review_root`}", line)
+                    self._has(builder, line)
+                flat = " ".join(step3.split())
+                self._has("never `.` and never a relative path", flat)
+                self._has("Never dispatch a critic with a guessed root", flat)
+                # the root is computed before the wave is dispatched
+                self.assertLess(step3.index("scripts.review_axis review-root"),
+                                step3.index("prompt=<packet ONLY>"))
 
 
 class TestLocationRule(unittest.TestCase):

@@ -44,9 +44,23 @@ original or retry -- is refused. :func:`current_axis_dispatch_id` is the id the 
 artifact belongs to -- the retry only when BOTH stores hold it -- and ``claimed``/``observed``
 key on it. The artifact's pass stamp stays the pass number: a retry is inside pass ``p``,
 so ``critic-stale`` is unchanged.
+
+Review root (#57). A critic that runs in the session cwd is, in an isolated run, sitting
+in the main tree, which does not hold the coder's edits: opening "the function a changed
+line calls" by its repo-relative path, it reads stale code and misses, or invents, a
+defect. So all three critic packets -- the two axis packets and the security packet
+(:func:`build_security_packet`) -- carry ``review_root``, the ABSOLUTE path of the tree
+the coder wrote to and every deterministic lens read. :func:`critic_review_root` derives
+it from the run's persisted ``review_root`` artifact (the Step-3 call site is
+``python3 -m scripts.review_axis review-root <base> <key>``); every builder requires it
+and refuses a path that is not absolute, so a packet can never carry ``.`` or a path that
+would resolve against the critic's own cwd. The root only says where to READ: a defect
+location stays repo-relative (:data:`LOCATION_RULE`). Advisory input to a judgment lens;
+nothing here feeds ``verdict.merge``/``gate``.
 """
 from __future__ import annotations
 
+import os
 import pathlib
 import sys
 
@@ -54,7 +68,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import activation_contract, dispatchlog, safewrap  # noqa: E402
+from scripts import activation_contract, ctxstore, dispatchlog, safewrap  # noqa: E402
 
 _MAX_STANDARDS_FILE_CHARS = 32 * 1024  # 32KB cap per standards source
 
@@ -179,6 +193,44 @@ def _read_bounded(path: pathlib.Path, max_chars: int = _MAX_STANDARDS_FILE_CHARS
         return ""
 
 
+# --------------------------------------------------------------------------- Seam 2a: The Review Root
+def critic_review_root(base_dir: str, run_id: str, cwd: str | None = None) -> str:
+    """The absolute review root every critic packet of this run carries (#57).
+
+    Reads the run's persisted ``review_root`` artifact -- the one value CODED wrote to and
+    every deterministic lens read -- and anchors a relative value (``.`` interactive, the
+    ``.atlas/<run_id>/worktree`` form of an isolated run) on ``cwd``, by default the
+    process cwd: the same directory every Step-1/Step-2 block resolves it against. An
+    empty artifact is ``.``, exactly as those blocks read it. The result is lexical
+    (normalised, symlinks not resolved) and its existence is not checked.
+
+    Refused (``ValueError``): a run with NO persisted root -- never defaulted to ``.``,
+    which in an isolated run is the main tree this exists to keep critics out of -- an
+    artifact reached through a symlink or that is not a regular file (the confined read), a
+    root holding a control character, and a ``cwd`` that is not absolute.
+    """
+    try:
+        raw = ctxstore.read_artifact_confined(base_dir, run_id, "review_root")
+    except OSError as exc:
+        raise ValueError("run %r has no readable review_root artifact (%s): the pre-CODE gate "
+                         "persists it; never assume '.'" % (run_id, exc.__class__.__name__)) from exc
+    root = raw.strip() or "."
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in root):
+        raise ValueError("review_root of run %r holds a control character" % (run_id,))
+    anchor = os.getcwd() if cwd is None else str(cwd)
+    if not os.path.isabs(anchor):
+        raise ValueError("the review_root anchor must be an absolute directory, not %r" % (anchor,))
+    return os.path.normpath(os.path.join(anchor, root))
+
+
+def _packet_review_root(review_root) -> str:
+    """``review_root`` as a packet carries it: an absolute path, or ``ValueError`` (pure)."""
+    if not isinstance(review_root, str) or not os.path.isabs(review_root):
+        raise ValueError("a critic packet's review_root must be an absolute path "
+                         "(critic_review_root), not %r" % (review_root,))
+    return os.path.normpath(review_root)
+
+
 # --------------------------------------------------------------------------- Seam 2: Strict Axis-Isolated Packets
 def build_spec_packet(
     intent_packet: dict,
@@ -186,14 +238,18 @@ def build_spec_packet(
     evidence_slice: dict,
     rubric_slice: str,
     dispatch_id: str = "critic-correctness",
+    *,
+    review_root: str,
 ) -> dict:
     """Build the isolated packet for the Spec axis (correctness critic).
 
     Contains strictly Spec axis inputs: frozen intent, success_criteria, originating
     issue, diff against baseline, correctness rubric lens, and spec evidence slice --
-    plus the axis-neutral :data:`LOCATION_RULE`.
+    plus the axis-neutral :data:`LOCATION_RULE` and the absolute ``review_root`` (#57;
+    ``ValueError`` when it is not absolute).
     Must never contain repository standards documents or Fowler code smells.
     """
+    root = _packet_review_root(review_root)
     intent_pkt = intent_packet or {}
     return {
         "axis": "spec",
@@ -205,6 +261,7 @@ def build_spec_packet(
         "rubric": str(rubric_slice or ""),
         "det_evidence": dict(evidence_slice or {}),
         "location_rule": LOCATION_RULE,
+        "review_root": root,
     }
 
 
@@ -214,14 +271,18 @@ def build_standards_packet(
     evidence_slice: dict,
     rubric_slice: str,
     dispatch_id: str = "critic-code-quality",
+    *,
+    review_root: str,
 ) -> dict:
     """Build the isolated packet for the Standards axis (code-quality critic).
 
     Contains strictly Standards axis inputs: root-computed standards sources plus the
     Fowler baseline, diff against baseline, code-quality rubric lens, and lint evidence slice --
-    plus the axis-neutral :data:`LOCATION_RULE`.
+    plus the axis-neutral :data:`LOCATION_RULE` and the absolute ``review_root`` (#57;
+    ``ValueError`` when it is not absolute).
     Must never contain frozen intent, success_criteria, or originating issue text.
     """
+    root = _packet_review_root(review_root)
     std_ctx = standards_context or {}
     return {
         "axis": "standards",
@@ -233,6 +294,35 @@ def build_standards_packet(
         "rubric": str(rubric_slice or ""),
         "det_evidence": dict(evidence_slice or {}),
         "location_rule": LOCATION_RULE,
+        "review_root": root,
+    }
+
+
+def build_security_packet(
+    diff: str,
+    sast_defects: list,
+    rubric_slice: str,
+    dispatch_id: str = "critic-security",
+    *,
+    review_root: str,
+) -> dict:
+    """Build the isolated packet for the security critic (#57).
+
+    Contains strictly the security lens inputs: diff against baseline, security rubric
+    lens and the semgrep floor's ``sast_defects`` (``[]`` when it found nothing or did not
+    run) -- plus :data:`LOCATION_RULE` and the absolute ``review_root`` (``ValueError``
+    when it is not absolute). It has NO ``axis``: the security critic has no review axis
+    (:data:`LENS_AXIS`), and Step 3.4 refuses a security object that reports one. Must
+    never contain frozen intent, standards documents or another lens's evidence.
+    """
+    root = _packet_review_root(review_root)
+    return {
+        "dispatch_id": str(dispatch_id),
+        "diff": str(diff or ""),
+        "rubric": str(rubric_slice or ""),
+        "det_evidence": {"sast_defects": list(sast_defects or [])},
+        "location_rule": LOCATION_RULE,
+        "review_root": root,
     }
 
 
@@ -533,3 +623,33 @@ def record_critic_axis(base_dir: str, run_id: str, artifact: str, pass_no: int,
     aid = current_axis_dispatch_id(base_dir, run_id, axis, pass_no)
     return verify_critic_axis(critic_obj, axis, aid, run_id, base_dir=base_dir, role=role,
                               artifact=artifact)
+
+
+# --------------------------------------------------------------------------- CLI
+def main(argv=None) -> int:
+    """CLI: ``review-root <base> <key>`` prints the absolute review root of a run (#57).
+
+    The Step-3 call site: the one line it prints is the ``review_root`` of all three
+    critic packets. ``key`` must be a ``ctxstore.valid_run_key`` (a run id or session
+    handle, or a weave node key). Exit 2, with nothing on stdout, on bad usage, an unsafe
+    key, or a run whose root cannot be read (:func:`critic_review_root`).
+    """
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 3 or args[0] != "review-root":
+        sys.stderr.write("usage: python3 -m scripts.review_axis review-root <base> <key>\n")
+        return 2
+    _, base, key = args
+    if not ctxstore.valid_run_key(key):
+        sys.stderr.write("review_axis: unsafe run key: %r\n" % (key,))
+        return 2
+    try:
+        root = critic_review_root(base, key)
+    except ValueError as exc:
+        sys.stderr.write("review_axis: %s\n" % exc)
+        return 2
+    sys.stdout.write(root + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
