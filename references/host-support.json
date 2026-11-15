@@ -36,6 +36,9 @@
     "plugin.json",
     "runtimes/*/runtime.json"
   ],
+  "minimum_versions": {
+    "opencode": "2.2.5"
+  },
   "prose_files": [
     "GLOSSARY.md"
   ],

@@ -30,6 +30,7 @@ stated:
 | `manifests` | glob patterns (`*` never crosses `/`) of every manifest that could speak about a host; each must match a committed file |
 | `prose_files` | extra prose files to scan; `GLOSSARY.md` is always scanned |
 | `display_names` | the names the README table prints |
+| `minimum_versions` | optional `{host: "X.Y.Z"}`: the lowest host release the shipped adapter was written against and measured on (OpenCode `2.2.5`, the first measured with the v2 tool names `shell`/`subagent`, #62). Recorded and shape-checked; no gate decides on it |
 
 **The floor is code, not data.** `EVIDENCE_FLOOR` in the module fixes antigravity, its
 bundle `dist/antigravity` and the full scenario set (`happy`, `failing`, `hostile`,

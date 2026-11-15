@@ -28,7 +28,7 @@ load-bearing (correctness must survive it either way), just no longer the common
 skill's platform-facts section) sets `PYTHONPATH` (**set to** `${ATLAS_PLUGIN_ROOT}`, the plugin
 root, **and nothing else**, so `from scripts import <mod>` resolves against the plugin rather than
 against any directory the environment names), `PYTHONSAFEPATH=1` and `PYTHONNOUSERSITE=1`,
-exported ONCE at the start of a run into opencode's **persistent `Bash` shell session**. If this
+exported ONCE at the start of a run into opencode's **persistent `shell` session**. If this
 skill runs standalone at session start (no atlas run has exported them yet), run that export
 FIRST — before any script call below — then plan the resume (step 2). `PYTHONSAFEPATH=1` remains
 mandatory in that exported environment: the working directory
