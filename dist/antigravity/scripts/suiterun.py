@@ -35,8 +35,9 @@ import xml.etree.ElementTree as ET
 
 from scripts import langfloor, proccap, runsignal
 
-# The memory cap both launch paths run under (MB) — the same value
-# ``runcheck.run`` receives from the SKILL. A mid-run OOM fails CLOSED (the
+# The DEFAULT memory cap both launch paths run under (MB) — lens 5's default
+# (``runlimits.DEFAULT_MEM_LIMIT_MB``). ``run_suite(mem_limit_mb=...)`` replaces it
+# for a run whose packet set its own cap (#67 c). A mid-run OOM fails CLOSED (the
 # suite degrades to {} and reads as a regression, never a false green).
 _MEM_LIMIT_MB = 2048
 
@@ -109,7 +110,8 @@ def parse_junit(xml_text: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def run_suite(cmd: str, cwd: str, timeout_s: int = 1800) -> dict:
+def run_suite(cmd: str, cwd: str, timeout_s: int = 1800,
+              mem_limit_mb: int | None = None) -> dict:
     """Run ``cmd`` and return ``{test_id: status}`` — runner-aware, fail-safe.
 
     * pytest (or a ``{junit}`` placeholder) → per-test JUnit via ``--junit-xml``
@@ -121,7 +123,19 @@ def run_suite(cmd: str, cwd: str, timeout_s: int = 1800) -> dict:
 
     Any subprocess/timeout/read failure degrades to ``{}``. ``differential.regressions``
     consumes either shape unchanged (the sentinel flows through it).
+
+    ``mem_limit_mb`` (#67 c) is the memory cap in MB; ``None`` means the default
+    ``_MEM_LIMIT_MB``. The weave passes the root run's resolved cap
+    (``runlimits.resolve``), so the combined suite runs under the cap its nodes
+    verified under. Anything else that is not a positive plain integer raises
+    ``ValueError`` before anything is launched: a bad argument is a caller bug, and
+    this runner never runs uncapped because of one.
     """
+    if mem_limit_mb is None:
+        mem_limit_mb = _MEM_LIMIT_MB
+    elif type(mem_limit_mb) is not int or mem_limit_mb <= 0:
+        raise ValueError("mem_limit_mb must be a positive integer (MB) or None, got %r"
+                         % (mem_limit_mb,))
     tags = ()
     try:
         tags = langfloor.resolve_runner_tag(cmd, cwd)
@@ -130,11 +144,12 @@ def run_suite(cmd: str, cwd: str, timeout_s: int = 1800) -> dict:
 
     use_junit = ("{junit}" in cmd) or bool(set(tags) & _JUNIT_PYTEST_TAGS)
     if use_junit:
-        return _run_junit(cmd, cwd, timeout_s)
-    return _run_whole_suite(cmd, cwd, timeout_s, tags)
+        return _run_junit(cmd, cwd, timeout_s, mem_limit_mb)
+    return _run_whole_suite(cmd, cwd, timeout_s, tags, mem_limit_mb)
 
 
-def _launch_capped(cmd: str, cwd: str, timeout_s: int) -> dict | None:
+def _launch_capped(cmd: str, cwd: str, timeout_s: int,
+                   mem_limit_mb: int = _MEM_LIMIT_MB) -> dict | None:
     """Launch ``cmd`` (a shell string) through proccap's capped backend.
 
     Returns the ``_launch_and_wait`` result dict, or ``None`` when the suite
@@ -148,18 +163,19 @@ def _launch_capped(cmd: str, cwd: str, timeout_s: int) -> dict | None:
     """
     backend = proccap._detect_mem_backend()
     res = proccap._launch_and_wait(
-        proccap._build_wrapper(cmd, _MEM_LIMIT_MB, backend), cwd, timeout_s,
+        proccap._build_wrapper(cmd, mem_limit_mb, backend), cwd, timeout_s,
         env=proccap.target_env())
     if proccap._is_cap_start_failure(backend, res):
         res = proccap._launch_and_wait(
-            proccap._build_wrapper(cmd, _MEM_LIMIT_MB, proccap._BACKEND_NONE),
+            proccap._build_wrapper(cmd, mem_limit_mb, proccap._BACKEND_NONE),
             cwd, timeout_s, env=proccap.target_env())
     if not res["launched"] or res["timed_out"]:
         return None
     return res
 
 
-def _run_junit(cmd: str, cwd: str, timeout_s: int) -> dict:
+def _run_junit(cmd: str, cwd: str, timeout_s: int,
+               mem_limit_mb: int = _MEM_LIMIT_MB) -> dict:
     """The per-test JUnit path (the prior run_suite body, unchanged)."""
     fd, junit_path = tempfile.mkstemp(suffix=".xml", prefix="suiterun-")
     os.close(fd)
@@ -171,7 +187,7 @@ def _run_junit(cmd: str, cwd: str, timeout_s: int) -> dict:
 
         # Named Trusted Operator Boundary (ADR-0001: docs/adr/0001-suiterun-trusted-boundary.md):
         # Shell execution of operator-supplied verify_cmd; failure degrades safely to {}.
-        res = _launch_capped(full, cwd, timeout_s)
+        res = _launch_capped(full, cwd, timeout_s, mem_limit_mb)
         if res is None:
             return {}
 
@@ -188,11 +204,12 @@ def _run_junit(cmd: str, cwd: str, timeout_s: int) -> dict:
             pass
 
 
-def _run_whole_suite(cmd: str, cwd: str, timeout_s: int, tags: tuple) -> dict:
+def _run_whole_suite(cmd: str, cwd: str, timeout_s: int, tags: tuple,
+                     mem_limit_mb: int = _MEM_LIMIT_MB) -> dict:
     """Whole-suite green/red via runsignal (fail-safe): sentinel dict or ``{}``."""
     # Named Trusted Operator Boundary (ADR-0001: docs/adr/0001-suiterun-trusted-boundary.md):
     # Shell execution of operator-supplied verify_cmd; failure degrades safely to {}.
-    res = _launch_capped(cmd, cwd, timeout_s)
+    res = _launch_capped(cmd, cwd, timeout_s, mem_limit_mb)
     if res is None:
         return {}
     text = res["stdout"] + "\n" + res["stderr"]

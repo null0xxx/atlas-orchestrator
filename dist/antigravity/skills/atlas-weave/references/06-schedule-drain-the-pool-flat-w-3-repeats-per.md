@@ -12,7 +12,9 @@ Loop until `scheduler.is_terminated(dag)` is true:
    cycle cannot occur here — `coerce_dag` rejected it at DECOMPOSED via `plandag.is_dag`.)
 3. **Charge + dispatch.** `dag = scheduler.dispatch_wave(dag, wave)` (charges 1 gas + marks RUNNING +
    stamps the fence lease per job). For each RUNNING job, record a real deadline:
-   `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
+   `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`. When the root packet set a `timeout_s`
+   above 1500, a node's own lens 5 may run that long, so stamp `ttl_s = 300 + timeout_s` instead
+   (at most 3900): a lease shorter than the budget would reap a node that is still verifying.
 4. **Spawn the node runs (≤3, in parallel).** **Build each node's base first (#69 b).** A node with
    `deps` must start from a tree that already holds its dependencies' output. Before dispatching
    such a node, run (every value is an argv token, never source)

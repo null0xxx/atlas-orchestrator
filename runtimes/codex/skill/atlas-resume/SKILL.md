@@ -89,8 +89,8 @@ this wrapper.
 
 Use the available native `exec_command` tool for shell reads and builds (`login=false`).
 For long operations launch once, retain its session_id, and poll with `write_stdin`;
-a returned running session is not failure. The shared 1500-second runcheck deadline
-remains authoritative. Never re-run a still-running build.
+a returned running session is not failure. The run's runcheck deadline (1500 seconds,
+or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
 save the packet verbatim to a scratch file outside review_root using native

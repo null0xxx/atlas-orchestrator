@@ -20,6 +20,13 @@ INVARIANTS.
   is caught and reported as a status string. It never receives runcheck's result, and
   nothing it does changes the returned ``runcheck`` value, the artifact, or the gate:
   ``verdict.merge``/``gate`` (FROZEN) never see it.
+* **The limits come from the run, and are re-checked here** (#67 c). The memory cap and
+  the wall-clock budget are resolved from ``state`` by :func:`scripts.runlimits.resolve`:
+  the packet's ``mem_limit_mb`` / ``timeout_s`` when it set them, else the unchanged
+  defaults :data:`MEM_LIMIT_MB` / :data:`TIMEOUT_S`. A stored value outside
+  ``runlimits.BOUNDS`` is never passed to runcheck: the default is used and the fault is
+  returned under ``limits["errors"]``. The limits only parameterise the one
+  ``runcheck.run`` call; they are not a predicate and nothing in the gate reads them.
 
 The returned ``redgreen`` status (``"ATTEMPTED"`` or ``"ERROR: <type>: <msg>"``) is for
 the summary line only; the differential's own evidence is ``redgreen.json`` and its
@@ -34,11 +41,12 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import ctxstore, runcheck  # noqa: E402
+from scripts import ctxstore, runcheck, runlimits  # noqa: E402
 
-#: runcheck's hard wall-clock bound (25 min) and resident-memory cap, as Step 2a states them.
-TIMEOUT_S = 1500
-MEM_LIMIT_MB = 2048
+#: runcheck's DEFAULT hard wall-clock bound (25 min) and resident-memory cap: what a run
+#: whose packet sets no ``timeout_s`` / ``mem_limit_mb`` gets (``scripts/runlimits.py``).
+TIMEOUT_S = runlimits.DEFAULT_TIMEOUT_S
+MEM_LIMIT_MB = runlimits.DEFAULT_MEM_LIMIT_MB
 
 
 def run_lens5(
@@ -48,17 +56,31 @@ def run_lens5(
     review_root: str,
     *,
     repo_root: str = ".",
-    timeout_s: int = TIMEOUT_S,
-    mem_limit_mb: int = MEM_LIMIT_MB,
+    timeout_s: int | None = None,
+    mem_limit_mb: int | None = None,
 ) -> dict:
     """Run lens 5 in ``review_root``, write ``runcheck.json``, then attempt the differential.
 
+    The memory cap and the wall-clock budget are the run's own: ``state``'s
+    ``mem_limit_mb`` / ``timeout_s`` when the packet set them inside
+    ``runlimits.BOUNDS``, else the defaults. A ``timeout_s`` / ``mem_limit_mb`` given
+    here overrides the resolved value of that one limit and is passed through as it
+    is (a caller-supplied number is the caller's responsibility; Step 2a passes none).
+
     Returns ``{"verify_cmd": <resolved cmd>, "runcheck": <runcheck.run result>,
-    "redgreen": "ATTEMPTED" | "ERROR: ..."}``.
+    "redgreen": "ATTEMPTED" | "ERROR: ...", "limits": {"mem_limit_mb", "timeout_s",
+    "source": {field: "packet" | "default" | "caller"}, "errors": [...]}}``.
+    ``limits["errors"]`` lists every stored limit that was refused and replaced by its
+    default.
     """
     st = state or {}
+    limits = runlimits.resolve(st)
+    for field, given in (("timeout_s", timeout_s), ("mem_limit_mb", mem_limit_mb)):
+        if given is not None:
+            limits[field], limits["source"][field] = given, runlimits.SOURCE_CALLER
     cmd = runcheck.discover_verify_cmd(st.get("verify_cmd", ""), review_root)
-    rc = runcheck.run(cmd, review_root, timeout_s=timeout_s, mem_limit_mb=mem_limit_mb)
+    rc = runcheck.run(cmd, review_root, timeout_s=limits["timeout_s"],
+                      mem_limit_mb=limits["mem_limit_mb"])
     ctxstore.write_artifact(base_dir, run_id, "runcheck.json", rc)
 
     # B5 (#44): red-to-green differential for test-first evidence -- advisory, never blocks.
@@ -81,4 +103,4 @@ def run_lens5(
         status = "ATTEMPTED"
     except Exception as exc:  # noqa: BLE001 -- advisory isolation is the contract
         status = "ERROR: %s: %s" % (type(exc).__name__, exc)
-    return {"verify_cmd": cmd, "runcheck": rc, "redgreen": status}
+    return {"verify_cmd": cmd, "runcheck": rc, "redgreen": status, "limits": limits}

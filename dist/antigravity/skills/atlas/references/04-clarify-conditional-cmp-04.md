@@ -8,6 +8,8 @@
   st = ctxstore.get_state(".atlas", "$ATLAS_SESSION_ID")
   packet = {k: st.get(k) for k in ("intent","success_criteria","scope_paths","verify_cmd","baseline_sha")}
   packet.setdefault("debug_tokens", []); packet.setdefault("test_glob", "")
+  # The optional verify_cmd limits, only when the run holds them (absent = default).
+  packet.update({k: st[k] for k in ("mem_limit_mb", "timeout_s") if k in st})
   # invocation_form was decided once at INIT (see above) and is NOT persisted into
   # ctxstore's state.json (state.json only freezes the "context" schema's fields,
   # a narrower set than "task-packet"); re-supply the SAME value you recorded at

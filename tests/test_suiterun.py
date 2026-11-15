@@ -209,6 +209,51 @@ class TestRunnerAware(unittest.TestCase):
                 mock.patch("scripts.langfloor.resolve_runner_tag", return_value=("pytest",)):
             self.assertEqual(suiterun.run_suite("pytest", "/tmp"), {})
 
+    def test_a_given_memory_cap_replaces_the_default_on_both_paths(self):
+        # #67 (c): a weave whose packet raised the cap must run its combined suite under
+        # the same cap, or a suite its nodes passed is killed at INTEGRATE.
+        backend = proccap._detect_mem_backend()
+        for tags, cmd in ((("pytest",), "pytest"), (("go test",), "go test ./...")):
+            with self.subTest(tags=tags):
+                record = {}
+                with mock.patch("scripts.suiterun.proccap._launch_and_wait",
+                                side_effect=self._fake_launch(self._ok(), record)), \
+                        mock.patch("scripts.langfloor.resolve_runner_tag", return_value=tags):
+                    suiterun.run_suite(cmd, "/tmp", mem_limit_mb=4096)
+                joined = " ".join(record["argv"])
+                if backend == proccap._BACKEND_CGROUP:
+                    self.assertIn("MemoryMax=4096M", joined)
+                    self.assertNotIn("MemoryMax=2048M", joined)
+                elif backend == proccap._BACKEND_ULIMIT:
+                    self.assertIn("ulimit -v %d" % (4096 * 1024), joined)
+
+    def test_the_cap_is_built_from_the_given_value(self):
+        # backend-independent: what _build_wrapper is asked for
+        seen = []
+        real = proccap._build_wrapper
+
+        def spy(cmd, mem_limit_mb, backend):
+            seen.append(mem_limit_mb)
+            return real(cmd, mem_limit_mb, backend)
+
+        with mock.patch("scripts.suiterun.proccap._build_wrapper", side_effect=spy), \
+                mock.patch("scripts.suiterun.proccap._launch_and_wait",
+                           side_effect=self._fake_launch(self._ok(), {})), \
+                mock.patch("scripts.langfloor.resolve_runner_tag", return_value=("go test",)):
+            suiterun.run_suite("go test ./...", "/tmp", mem_limit_mb=3072)
+            suiterun.run_suite("go test ./...", "/tmp")
+            suiterun.run_suite("go test ./...", "/tmp", mem_limit_mb=None)
+        self.assertEqual(seen, [3072, 2048, 2048])
+
+    def test_a_cap_that_is_not_a_positive_integer_is_refused(self):
+        # the suite runner never runs uncapped because of a bad argument
+        for bad in (0, -1, True, "4096", 4096.0):
+            with self.subTest(bad=bad):
+                with mock.patch("scripts.suiterun.proccap._launch_and_wait") as launch:
+                    with self.assertRaises(ValueError):
+                        suiterun.run_suite("pytest", "/tmp", mem_limit_mb=bad)
+                launch.assert_not_called()
+
     def test_launch_failure_degrades_to_empty(self):
         not_launched = {"stdout": "", "stderr": "boom", "returncode": 127,
                         "timed_out": False, "launched": False}

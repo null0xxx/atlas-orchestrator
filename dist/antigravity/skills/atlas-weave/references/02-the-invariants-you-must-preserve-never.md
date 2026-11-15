@@ -16,6 +16,16 @@
 scope_paths[], verify_cmd, test_glob, baseline_sha}` (`references/schemas.json`). The frozen
 `success_criteria` are the coverage contract for the whole run; `baseline_sha` is the weave
 baseline, recorded once at DECOMPOSED and read back, never re-derived.
+The two OPTIONAL `verify_cmd` limits of the atlas packet apply to the whole weave: `mem_limit_mb`
+(256-8192, default 2048) and `timeout_s` (60-3600, default 1500), set only when the user asked
+for them. `start_run` refuses a value outside its bounds (`runlimits.LimitError`: report it and
+ask for a value in range — never clamp, never pick one). **Every node packet carries the root's
+limits unchanged**: copy each field the root run's state holds into the node packet, and add
+none the root does not hold, so every node's lens 5 and the INTEGRATE suite run under one cap
+and one budget. The scheduler's admission model budgets a build at the default 2048 MB (one
+build at a time); when the root raised `mem_limit_mb` above 2048, hand `scheduler.plan_wave` the
+sampled free memory less that excess — `free_mb = avail - (mem_limit_mb - 2048)` — at SCHEDULE
+step 2, so a wave is admitted only where the raised cap fits.
 
 ---
 

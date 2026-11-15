@@ -226,6 +226,10 @@ Raw request and flags: `$ARGUMENTS`
 `task-packet`):
 `{ intent, success_criteria[] (frozen, ordered), scope_paths[], verify_cmd, baseline_sha,
 debug_tokens[], test_glob }`.
+Two OPTIONAL fields set the limits `verify_cmd` runs under at lens 5 for this run only:
+`mem_limit_mb` (resident-memory cap, an integer from 256 to 8192; default 2048) and `timeout_s`
+(wall-clock budget, an integer from 60 to 3600; default 1500). Omit a field for its default; see
+**`verify_cmd` limits** under Timeout handling.
 
 ---
 
