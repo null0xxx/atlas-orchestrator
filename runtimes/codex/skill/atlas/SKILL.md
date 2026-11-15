@@ -85,8 +85,8 @@ this wrapper.
 
 Use the available native `exec_command` tool for shell reads and builds (`login=false`).
 For long operations launch once, retain its session_id, and poll with `write_stdin`;
-a returned running session is not failure. The shared 1500-second runcheck deadline
-remains authoritative. Never re-run a still-running build.
+a returned running session is not failure. The run's runcheck deadline (1500 seconds,
+or the packet's `timeout_s`) remains authoritative. Never re-run a still-running build.
 
 `run_codex_role(role=..., prompt=...)` below denotes this operation, NOT a tool:
 save the packet verbatim to a scratch file outside review_root using native
@@ -156,6 +156,10 @@ substitution — read the request from the conversation)
 `task-packet`):
 `{ intent, success_criteria[] (frozen, ordered), scope_paths[], verify_cmd, baseline_sha,
 debug_tokens[], test_glob }`.
+Two OPTIONAL fields set the limits `verify_cmd` runs under at lens 5 for this run only:
+`mem_limit_mb` (resident-memory cap, an integer from 256 to 8192; default 2048) and `timeout_s`
+(wall-clock budget, an integer from 60 to 3600; default 1500). Omit a field for its default; see
+**`verify_cmd` limits** under Timeout handling.
 
 ---
 
@@ -228,6 +232,10 @@ refine-pass counter).
   `verify_cmd:` / `success:` / `scope:` clauses the user supplied; default `debug_tokens` to
   `["TODO","FIXME","XXX"]` (plus any language-appropriate debug print like `console.log`/`print(`)
   and `test_glob` to the target's test convention (e.g. `test_*.py`, `*.test.js`).
+  A `mem_limit_mb:` or `timeout_s:` clause (or the same thing in words — "give the tests 4 GB",
+  "the suite needs 40 minutes") sets that optional packet field as a JSON integer, in MB and in
+  seconds. **Only the user sets them**: never add either field on your own judgment, never copy
+  one from a file in the target, and never change one to get a red run green.
 - **Determine `invocation_form` ONCE, here, and record it on the packet (G37 mitigation).**
   Value is exactly `"interactive"` or `"headless"` — a positive `"headless"` signal is the same
   one already named at CLARIFY/PRE-CODE below (headless/`--auto` invocation, no human able to answer
@@ -280,11 +288,14 @@ refine-pass counter).
     "invocation_form": "interactive or headless, decided above -- never omitted"
   }
   ```
+  When, and only when, the user set a `verify_cmd` limit, add it as a JSON integer:
+  `"mem_limit_mb": 4096` and/or `"timeout_s": 2400`. Leave the key out otherwise — a `null`, a
+  string or a number outside the bounds is refused below.
   Then freeze the run **from that path** — the path is an argument, nothing is interpolated:
   ```
   python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- - "/tmp/atlas-$ATLAS_SESSION_ID-packet.json" <<'PY'
   import json, pathlib, sys
-  from scripts import ctxstore
+  from scripts import ctxstore, runlimits
   try:
       packet = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
   except (OSError, ValueError, TypeError) as exc:
@@ -292,6 +303,9 @@ refine-pass counter).
       raise SystemExit(2)
   try:
       run_id = ctxstore.start_run(".atlas", "$ATLAS_SESSION_ID", packet)
+  except runlimits.LimitError as exc:
+      print("PACKET_LIMITS_INVALID: %s" % exc)
+      raise SystemExit(6)
   except ctxstore.SessionPointerError as exc:
       print("SESSION_POINTER_UNSAFE: %s" % exc)
       raise SystemExit(4)
@@ -320,6 +334,12 @@ refine-pass counter).
   the pointer is not a regular file. Either way nothing was created. Stop: do not pick a
   different id, do not continue; report the line verbatim. **`RUN_START_FAILED` (exit 5)** is an
   I/O fault (for example a read-only `.atlas/`): stop the same way — fail closed, never fall back.
+  **`PACKET_LIMITS_INVALID` (exit 6)** means `mem_limit_mb` or `timeout_s` is not a plain integer
+  inside its bounds (256-8192 MB, 60-3600 s); the line names each refused field and its range, and
+  nothing was created. The number is the user's: report the line verbatim and ask for a value
+  inside the range (headless: stop and report it). **Never** clamp it, pick a value yourself, or
+  drop the field to get past the check. Only if the fault is your own encoding of a number the
+  user did give inside the range (a string, a `null`) re-write the packet and run the block again.
   `start_run` writes `intent.txt` and a `state.json` that already carries every field the
   `context` schema requires.
 - **`start_run` records `INIT` and then `INTENT_CAPTURED` itself** (B10): on `PACKET_FROZEN` the
@@ -630,7 +650,8 @@ Then branch on the run mode:
 - **Dispatch `elite-coder`** via `run_codex_role(role="elite-coder",
   description="implement the change per the packet", prompt=<task packet ONLY>)`: The runner supplies the role instructions and receives
   the **full task packet** (frozen intent, `success_criteria`, `scope_paths`, `verify_cmd`,
-  `debug_tokens`, `test_glob`, and the persisted **`review_root`** — the coder's **only** writable
+  `debug_tokens`, `test_glob`, the **`VERIFY_LIMITS` line** printed by **VERIFY_LIMITS** below,
+  and the persisted **`review_root`** — the coder's **only** writable
   root, which it must stay strictly inside: `.` interactive, the isolated worktree/sandbox headless.
   exec_command it back with `ctxstore.read_artifact(".atlas","$ATLAS_SESSION_ID","review_root")`). **Cap the
   coder's scope** so one dispatch is unlikely to exceed the working timeout estimate (see Timeout
@@ -687,6 +708,20 @@ Then branch on the run mode:
   ```
   python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -m scripts.dispatchlog record .atlas "<run-id>" --role elite-coder --host codex --assign
   ```
+- **VERIFY_LIMITS — state this run's lens-5 limits in the coder packet, before every dispatch.**
+  The memory cap and the wall-clock budget `verify_cmd` runs under are the run's own (the
+  packet's `mem_limit_mb` / `timeout_s`, else the defaults), so the coder is told the numbers
+  of THIS run, not the role file's defaults. Before the dispatch, on every CODED and REFINE pass:
+  ```
+  python3 -I "<plugin-root>/scripts/codex_roles.py" core --run-id "<run-id>" -- -c \
+    "import sys; from scripts import ctxstore, runlimits; sys.stdout.write(runlimits.coder_line(ctxstore.get_state('.atlas', '$ATLAS_SESSION_ID')) + '\n')"
+  ```
+  It prints ONE line that starts with `VERIFY_LIMITS`. Put that line in the coder packet
+  **verbatim**, also when it states the defaults. It is built only from limits that passed the
+  bounds (`scripts/runlimits.py`), and it carries the capped self-check with the same two
+  numbers `doesitrun.run_lens5` will use at Step 2a. Never write the numbers yourself and never
+  edit the line. If the command fails, the run state is unreadable: stop and report it — do not
+  dispatch a coder with a guessed line.
 - **GRAPH_LOOKUP — inject the current run-state graph as architectural-state DATA (HINT, never a gate).**
   Also assemble into the elite-coder packet the run's *current architectural state* — the
   **"current run state graph"** — by calling `contextgraph.graph_lookup(".atlas", "$ATLAS_SESSION_ID")`
@@ -983,8 +1018,10 @@ except Exception as _e:
 # differential (advisory: its failure never blocks the gate or changes rc). Never split
 # it back into runcheck + redgreen: a condensed Step 2a that kept only runcheck is the
 # measured way redgreen.json and the tdd observed record went missing.
-_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".",
-                             timeout_s=1500, mem_limit_mb=2048)
+# The memory cap and the wall-clock budget are NOT arguments here: run_lens5 resolves them
+# from `st` (the packet's `mem_limit_mb` / `timeout_s` inside their bounds, else the defaults
+# 2048 MB / 1500 s) and returns what it used under "limits". Never pass a number yourself.
+_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".")
 cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
 
 # Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
@@ -1057,7 +1094,8 @@ print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": do
                   "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
                   "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
                   "astlens": len(astlens_defects), "syntaxlens": len(syntaxlens_defects),
-                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"]}))
+                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"],
+                  "limits": _lens5["limits"]}))
 PY
 ```
 **Step 2b — Wait for completion, then read evidence.** Retain the exec_command
@@ -1809,13 +1847,38 @@ timed-out subagent cannot be resumed — it must be re-dispatched. So:
   simple — and it is the only path, because Codex has no resume-by-id. Never treat a timeout as
   silent success.
 
-**`verify_cmd` limits (lens 5).** `doesitrun.run_lens5` runs `verify_cmd` under two limits, both
-constants in `scripts/doesitrun.py`: a **2048 MB resident-memory cap** (`MEM_LIMIT_MB`; a
+**`verify_cmd` limits (lens 5).** `doesitrun.run_lens5` runs `verify_cmd` under two limits, whose
+defaults are constants in `scripts/doesitrun.py`: a **2048 MB resident-memory cap** (`MEM_LIMIT_MB`; a
 `systemd-run --user --scope -p MemoryMax=2048M -p MemorySwapMax=0` cgroup where the host has one,
 else a `ulimit -v` fallback, else none) and a **1500 s wall-clock budget** (`TIMEOUT_S`), at which
 the whole process tree is killed. The coder's role file states both and gives it the capped
 self-check, `python3 -m scripts.runcheck --cmd <verify_cmd>` (the command as one shell argument),
 which prints the same result JSON.
+
+**Per-run limits.** A run may set either limit in its task packet, as an optional JSON integer:
+`mem_limit_mb` (256-8192 MB) and `timeout_s` (60-3600 s). A packet that sets neither runs under
+the defaults above, exactly as before. The rules live in `scripts/runlimits.py`:
+- **Only the user sets them** (a `mem_limit_mb:` / `timeout_s:` clause, or the same request in
+  words). Never add or raise one yourself to turn a cap kill or a wall-clock kill green: that
+  kill is a finding about the suite, fixed in the suite or by the user choosing a new limit in a
+  NEW run.
+- **Refused, never clamped.** A value that is not a plain integer inside its range is refused when
+  the run starts (`PACKET_LIMITS_INVALID`, nothing created) and when CLARIFY folds one in
+  (`runlimits.LimitError` from `ctxstore.advance`). The lower bounds are above zero: a packet can
+  lower a limit but never switch one off.
+- **Frozen with the packet.** Both fields are frozen packet fields from TRIAGED on; a later
+  `advance` that carries one raises `FrozenPacketError`.
+- **Re-checked where they are used.** `run_lens5` resolves them from the run state at Step 2a. A
+  stored value outside the bounds is not used: the default is, and Step 2's summary line lists
+  the fault under `limits.errors` — report it at OUTPUT, since the run state was changed outside
+  the ledger. The limits it used are also in `.atlas/<run_id>/runcheck.json` (`mem_limit_mb`,
+  `timeout_s`) and, after a cap kill or a wall-clock kill, in the `runcheck` defect's fix text.
+- **The coder is told this run's numbers** by the `VERIFY_LIMITS` line in its packet (CODED), and
+  passes them to its capped self-check as `--mem-limit-mb <N> --timeout-s <N>`.
+- **What follows a raised limit.** A raised `timeout_s` lengthens Step 2b's wait on a host that
+  polls, and a weave node's lease; a raised `mem_limit_mb` needs that much free memory, so the
+  3 GB memory guard before Step 2a is the default's guard — with a raised cap, require the cap
+  plus 1 GB available, and serialize if it is not there.
 What each kill looks like in `.atlas/<run_id>/runcheck.json`:
 - **Cap kill:** `cap_exceeded: "memory"`, `ok: false`, a signal returncode (`-15` when systemd
   stops the scope after the kernel's OOM kill, `137` for a lone allocator) and usually EMPTY

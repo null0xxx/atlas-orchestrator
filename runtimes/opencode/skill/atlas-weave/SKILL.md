@@ -91,6 +91,19 @@ it for the whole run:
 scope_paths[], verify_cmd, test_glob, baseline_sha}` (`references/schemas.json`). The frozen
 `success_criteria` are the coverage contract for the whole run; `baseline_sha` is the weave
 baseline, recorded once at DECOMPOSED and read back, never re-derived.
+The two OPTIONAL `verify_cmd` limits of the atlas packet apply to the whole weave: `mem_limit_mb`
+(256-8192, default 2048) and `timeout_s` (60-3600, default 1500), set only when the user asked
+for them. `start_run` refuses a value outside its bounds (`runlimits.LimitError`: report it and
+ask for a value in range — never clamp, never pick one). **Every node packet carries the root's
+limits unchanged**: copy each field the root run's state holds into the node packet, and add
+none the root does not hold, so every node's lens 5 and the INTEGRATE suite run under one cap
+and one budget. **Compute nothing from these two numbers yourself.** SCHEDULE resolves them once
+(`runlimits.resolve`) and hands them to the code that owns each consequence. A raised cap is
+memory EVERY verifying node may use at the same time, and nodes verify side by side: the
+scheduler reserves the part above the default once per node that can verify concurrently, in
+flight or newly admitted — never once per wave (`scheduler.verify_excess_mb`, SCHEDULE step 2).
+A longer budget lengthens each node's lease (`leaseclock.ttl_for`, step 3) and the combined
+suite's budget (`suiterun.suite_timeout_s`, INTEGRATE).
 
 ---
 
@@ -164,16 +177,25 @@ via `ctxstore` under the root run the session handle resolves to (`.atlas/<run_i
 Loop until `scheduler.is_terminated(dag)` is true:
 
 1. **Sample memory.** `avail=$(free -m | awk '/^Mem:/{print $7}')` (MB). This is the live admission
-   input — re-sample before **every** wave.
-2. **Plan the wave.** `wave = scheduler.plan_wave(dag, free_mb=avail)` — the ready, memory-admissible
-   frontier (≤3, gas-capped, with a progress floor). An **empty wave while jobs are still RUNNING is
+   input — re-sample before **every** wave. Read the run's `verify_cmd` limits from the root ledger
+   once, before the first wave (and again after a resume):
+   `lim = runlimits.resolve(ctxstore.get_state(".atlas", "${SESSION}"))` — the defaults for a root
+   that set none, never a value outside the bounds.
+2. **Plan the wave.**
+   `wave = scheduler.plan_wave(dag, free_mb=avail, mem_limit_mb=lim["mem_limit_mb"])` — the ready,
+   memory-admissible frontier (≤3, gas-capped, with a progress floor). Pass `avail` exactly as
+   sampled: the scheduler itself reserves a raised cap's extra memory for every node that may
+   verify at the same time, so subtract nothing from it. An **empty wave while jobs are still RUNNING is
    the normal in-flight/memory-blocked wait** — do NOT exit; keep iterating (the loop guard is
    `scheduler.is_terminated`, and steps 3–7 are harmless no-ops on an empty wave). A genuinely blocked
    frontier (every remaining node's deps FAILED) drains to the fixpoint and folds to UNVERIFIED. (A
    cycle cannot occur here — `coerce_dag` rejected it at DECOMPOSED via `plandag.is_dag`.)
 3. **Charge + dispatch.** `dag = scheduler.dispatch_wave(dag, wave)` (charges 1 gas + marks RUNNING +
    stamps the fence lease per job). For each RUNNING job, record a real deadline:
-   `leaseclock.stamp(job_id, attempts, now, ttl_s=1800)`.
+   `leaseclock.stamp(job_id, attempts, now, ttl_s=leaseclock.ttl_for(lim["timeout_s"]))`. That is
+   the default lease for a run that set no budget, and a longer one when the root packet's
+   `timeout_s` is longer: a node's own lens 5 may run that long, and a lease shorter than the
+   budget would reap a node that is still verifying.
 4. **Spawn the node runs (≤3, in parallel).** **Build each node's base first (#69 b).** A node with
    `deps` must start from a tree that already holds its dependencies' output. Before dispatching
    such a node, run (every value is an argv token, never source)
@@ -267,6 +289,13 @@ Loop until `scheduler.is_terminated(dag)` is true:
   the merged tree: `combined = suiterun.run_suite(verify_cmd, u["worktree"])` (green == exactly
   `"pass"`); `regressions = differential.regressions(baseline_pass, combined)` — a zero-false-positive
   combined-tree regression oracle (a test green-alone but red-combined).
+  **When the root packet set a `verify_cmd` limit**, every `run_suite` call here takes it, so the
+  merged tree is judged under the cap and budget the nodes verified under:
+  `lim = runlimits.resolve(ctxstore.get_state(".atlas", "${SESSION}"))`, then
+  `suiterun.run_suite(verify_cmd, <tree>, timeout_s=suiterun.suite_timeout_s(lim["timeout_s"]), mem_limit_mb=lim["mem_limit_mb"])`.
+  For a root that set nothing, `resolve` returns the defaults and `suite_timeout_s` the suite's own
+  default budget, which makes that call the same as the two-argument one; neither returns a value
+  outside the bounds.
 - **Fold apply-failures into the deterministic floor (the third disjointness net).**
   `apply_defects = integrate.apply_failures(u)` — a change the union `git apply` REJECTED (`u["failed"]`),
   or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a

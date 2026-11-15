@@ -32,7 +32,7 @@ The SKILL is the **sole root**: it holds full-fidelity intent, dispatches read-o
 | Ledger/rollback scan | `ctxstore._iter_log_records` (`:159`), `rollback_to` (`:227`), `last_green_stage` (`:209`) |
 | Halting bounds | `plandag.MAX_ATTEMPTS` (`plandag.py:20`), `charge_gas` (`:160`); `runcaps.seed_caps` (`runcaps.py:28`) |
 | Frontier / fixpoint | `plandag.ready_jobs` (`:177`), `is_fixpoint` (`:251`) |
-| Memory & concurrency model | `scheduler.py:18-32` consts, `can_admit` (`:70`), `plan_wave` (`:120`) |
+| Memory & concurrency model | `scheduler.py:27-41` consts, `verify_excess_mb` (`:66`), `can_admit` (`:113`), `plan_wave` (`:172`) |
 | Dispatch/lease/receipt | `scheduler.dispatch_wave` (`:164`), `apply_receipt` (`:211`), `reap_expired` (`:256`) |
 | Halting measure / final drain | `scheduler.measure` (`:279`), `final_aggregate` (`:319`), `run_status` (`:367`) |
 | Decompose validate / degrade | `planstage.coerce_dag` (`planstage.py:89`), `single_node_dag` (`:14`) |
@@ -136,7 +136,7 @@ All three fold through `integrate.integration_verdict` (which reuses `verdict.me
 | combined-tree regression oracle | `scripts/differential.py:13` `regressions` |
 | union git-apply hand / worktree | `scripts/uniontree.py:41` `apply_union`, `:105` `cleanup` |
 | JUnit status / the `"pass"` token | `scripts/suiterun.py:24` `_CHILD_STATUS`, `:32` `parse_junit` |
-| lease token / TTL / expiry | `scripts/leaseclock.py:32` `stamp`, `:44` `expired` |
+| lease token / TTL / expiry | `scripts/leaseclock.py:39` `ttl_for`, `:56` `stamp`, `:68` `expired` |
 | end-to-end CI proof | `scripts/dogfood_weave.py:91` `dogfood` |
 | outer FSM / wave loop / sink | `skills/atlas-weave/SKILL.md:72,103,138` |
 | seam critic lens / output schema | `agents/integration-critic.md:50,80` |

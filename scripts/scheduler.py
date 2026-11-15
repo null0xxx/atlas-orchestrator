@@ -6,12 +6,21 @@ the real Agent dispatch, the git-apply union, the suite-runner, the live ``free 
 sample, and the lease clock. Gas is charged at DISPATCH and attempts incremented at
 REQUEUE (both capped) so the §7 lexicographic measure strictly decreases — see §7 of
 references/atlas-weave.md. Mirrors P6/P7/P10 (pure cores first; live wiring deferred).
+
+A RAISED MEMORY CAP (#67 c). A packet may raise ``mem_limit_mb`` above the default
+the §6 model budgets a build at. That cap applies to every node's own lens 5 and to the
+INTEGRATE suite, and nodes verify side by side, so the part above the default
+(:func:`verify_excess_mb`) is reserved ONCE PER JOB THAT MAY VERIFY AT THE SAME TIME —
+in flight or newly admitted — against the dynamic free floor (:func:`can_admit`). The
+SKILL only hands the run's resolved cap to :func:`plan_wave`; it computes nothing. A
+run that sets no cap, or one at or below the default, plans exactly the waves it
+always planned.
 """
 from __future__ import annotations
 
 import copy
 
-from scripts import plandag, verdict
+from scripts import plandag, runlimits, verdict
 
 # §6 memory model (host-calibrated; the ROOT's live free -m >=FREE_FLOOR_MB is the
 # true OOM backstop — a mis-estimate degrades the wave to 1, never OOMs).
@@ -32,6 +41,13 @@ KIND_CLASS: dict[str, str] = {
 }
 
 
+#: The RSS classes that never run ``verify_cmd``. Every other class does (a LEAF node is
+#: a whole inner atlas run, lens 5 included; a build IS the suite), so only those
+#: reserve the part of a raised memory cap above the default. An unknown kind is
+#: ``build`` and therefore reserves it: worst case, never under-counted.
+_NON_VERIFYING_CLASSES: frozenset[str] = frozenset({"read_only"})
+
+
 def job_class(job: dict) -> str:
     """Map a job/node ``kind`` to its RSS class; an unknown/absent kind is ``build`` (worst-case)."""
     return KIND_CLASS.get(job.get("kind", ""), "build")
@@ -42,6 +58,28 @@ def class_rss_mb(cls: str) -> int:
     return RSS_MB.get(cls, RSS_MB["build"])
 
 
+def may_verify(cls: str) -> bool:
+    """True iff a job of RSS class ``cls`` runs ``verify_cmd`` under the run's memory cap."""
+    return cls not in _NON_VERIFYING_CLASSES
+
+
+def verify_excess_mb(mem_limit_mb: int | None) -> int:
+    """MB one verifying job may use ABOVE what §6 budgets, under the run's memory cap.
+
+    ``None`` (the run set no cap) and any cap at or below
+    ``runlimits.DEFAULT_MEM_LIMIT_MB`` give 0: a lowered cap frees nothing the model
+    counted. A raised cap gives the part above the default — at most 6144 MB at the
+    packet ceiling. The cap is judged by the packet's own rule
+    (``runlimits.require_value``): a value that is not a plain integer inside the
+    bounds raises ``ValueError`` and is never clamped, because an admission decision
+    taken from a bad cap is a caller bug, not a degraded mode.
+    """
+    if mem_limit_mb is None:
+        return 0
+    cap = runlimits.require_value("mem_limit_mb", mem_limit_mb)
+    return max(0, cap - runlimits.DEFAULT_MEM_LIMIT_MB)
+
+
 def running_jobs(dag: dict) -> list[dict]:
     """Order-stable list of jobs currently ``RUNNING`` — the in-flight footprint source."""
     return [j for j in dag.get("jobs", []) if j.get("state") == "RUNNING"]
@@ -50,16 +88,21 @@ def running_jobs(dag: dict) -> list[dict]:
 def in_flight_acc(dag: dict) -> dict:
     """Seed a budget accumulator from the RUNNING jobs.
 
-    ``{count, rss_mb, new_rss_mb, has_build, has_coder}``. ``new_rss_mb`` starts at 0
-    because the in-flight jobs' RSS is already reflected in the live ``free_mb`` sample
-    (so the free-floor gate must not double-count them). ``rss_mb`` DOES include them,
-    for the absolute ceiling check.
+    ``{count, rss_mb, new_rss_mb, verifying, has_build, has_coder}``. ``new_rss_mb``
+    starts at 0 because the in-flight jobs' RSS is already reflected in the live
+    ``free_mb`` sample (so the free-floor gate must not double-count them). ``rss_mb``
+    DOES include them, for the absolute ceiling check. ``verifying`` counts the jobs
+    that may run ``verify_cmd`` (:func:`may_verify`) and DOES include the in-flight
+    ones: the sample is taken before such a job reaches its own lens 5, so the extra a
+    raised cap allows it is still to come.
     """
-    acc = {"count": 0, "rss_mb": 0, "new_rss_mb": 0, "has_build": False, "has_coder": False}
+    acc = {"count": 0, "rss_mb": 0, "new_rss_mb": 0, "verifying": 0,
+           "has_build": False, "has_coder": False}
     for job in running_jobs(dag):
         cls = job_class(job)
         acc["count"] += 1
         acc["rss_mb"] += class_rss_mb(cls)
+        acc["verifying"] += 1 if may_verify(cls) else 0
         if cls == "build":
             acc["has_build"] = True
         elif cls == "coder":
@@ -67,23 +110,31 @@ def in_flight_acc(dag: dict) -> dict:
     return acc
 
 
-def can_admit(acc: dict, job: dict, free_mb: int) -> bool:
+def can_admit(acc: dict, job: dict, free_mb: int, excess_mb: int = 0) -> bool:
     """The full §6 admission conjunction for adding ``job`` to the current wave.
 
     ``count < W_MAX`` AND ``ROOT_RSS_MB + acc.rss_mb + rss <= CEILING_MB`` (absolute
-    ceiling, builds included) AND ``free_mb - (acc.new_rss_mb + rss) >= FREE_FLOOR_MB``
-    (dynamic free floor over only the NEW jobs) AND the structural rule: a build forbids
-    any 2nd build OR any coder; a coder forbids any build. The structural rule is
-    load-bearing — ``build+coder`` (1024+2048+1300=4372) passes the numeric ceiling and
-    is forbidden ONLY here.
+    ceiling, builds included) AND ``free_mb - (acc.new_rss_mb + rss) - reserved >=
+    FREE_FLOOR_MB`` (dynamic free floor over only the NEW jobs) AND the structural rule:
+    a build forbids any 2nd build OR any coder; a coder forbids any build. The structural
+    rule is load-bearing — ``build+coder`` (1024+2048+1300=4372) passes the numeric
+    ceiling and is forbidden ONLY here.
+
+    ``excess_mb`` is :func:`verify_excess_mb` of the run's memory cap (0 for a run that
+    did not raise it, which makes ``reserved`` 0 and this the long-standing rule).
+    ``reserved = excess_mb * (acc.verifying + 1 if job may verify)``: one share for
+    every job that may run ``verify_cmd`` at the same time, in flight or already in
+    this wave, plus one for ``job`` itself. It counts against the free floor only — the
+    static ceiling models agent RSS on the calibration host and is unchanged.
     """
     cls = job_class(job)
     rss = class_rss_mb(cls)
+    verifying = acc.get("verifying", 0) + (1 if may_verify(cls) else 0)
     if acc["count"] >= W_MAX:
         return False
     if ROOT_RSS_MB + acc["rss_mb"] + rss > CEILING_MB:
         return False
-    if free_mb - (acc["new_rss_mb"] + rss) < FREE_FLOOR_MB:
+    if free_mb - (acc["new_rss_mb"] + rss) - excess_mb * verifying < FREE_FLOOR_MB:
         return False
     if cls == "build" and (acc["has_build"] or acc["has_coder"]):
         return False
@@ -100,6 +151,7 @@ def admit(acc: dict, job: dict) -> dict:
     out["count"] = acc["count"] + 1
     out["rss_mb"] = acc["rss_mb"] + rss
     out["new_rss_mb"] = acc["new_rss_mb"] + rss
+    out["verifying"] = acc.get("verifying", 0) + (1 if may_verify(cls) else 0)
     out["has_build"] = acc["has_build"] or cls == "build"
     out["has_coder"] = acc["has_coder"] or cls == "coder"
     return out
@@ -117,8 +169,14 @@ def wave_width(free_mb: int, in_flight_rss_mb: int = 0) -> int:
     return max(0, min(W_MAX, by_ceiling, by_free))
 
 
-def plan_wave(dag: dict, free_mb: int) -> list[dict]:
+def plan_wave(dag: dict, free_mb: int, mem_limit_mb: int | None = None) -> list[dict]:
     """Pick the next wave: ready jobs greedily admitted under §6, capped at remaining gas.
+
+    ``mem_limit_mb`` is the run's resolved memory cap for ``verify_cmd``
+    (``runlimits.resolve(state)["mem_limit_mb"]``); ``None`` or the default leaves every
+    decision as it was. A raised cap reserves :func:`verify_excess_mb` per verifying
+    job (see :func:`can_admit`), so two nodes are admitted side by side only where both
+    raised caps fit. A cap outside the packet bounds raises ``ValueError``.
 
     Folds ``plandag.ready_jobs(dag)`` through ``can_admit``/``admit`` against the
     in-flight accumulator; the wave is capped at ``min(W_MAX - running, gas_remaining)``
@@ -126,8 +184,11 @@ def plan_wave(dag: dict, free_mb: int) -> list[dict]:
     Progress floor: if the wave would be empty AND nothing is RUNNING AND ready jobs
     exist AND gas remains, admit the single smallest-RSS-class ready job (justified
     against the STATIC ceiling — max single job = root+build = 3072 MB < 4608; the
-    root's live ``free -m`` re-check is the true OOM veto). Order-stable.
+    root's live ``free -m`` re-check is the true OOM veto). The floor holds under a
+    raised cap too: an idle pool always moves, one job at a time, and that one job is
+    bounded by the cap itself. Order-stable.
     """
+    excess_mb = verify_excess_mb(mem_limit_mb)
     ready = plandag.ready_jobs(dag)
     acc = in_flight_acc(dag)
     gas = dag.get("meta", {}).get("gas_remaining", 0)
@@ -136,7 +197,7 @@ def plan_wave(dag: dict, free_mb: int) -> list[dict]:
     for job in ready:
         if len(wave) >= cap:
             break
-        if can_admit(acc, job, free_mb):
+        if can_admit(acc, job, free_mb, excess_mb):
             acc = admit(acc, job)
             wave.append(job)
     if not wave and not running_jobs(dag) and ready and gas > 0:

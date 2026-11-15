@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts import planstage, scheduler
+from scripts import planstage, runlimits, scheduler
 
 
 def _job(job_id, kind, state="RUNNING"):
@@ -152,6 +152,140 @@ class WaveTests(unittest.TestCase):
         # the 2 not in the wave are still PENDING in the dag (untouched)
         still_pending = {j["job_id"] for j in dag["jobs"] if j["state"] == "PENDING"}
         self.assertEqual(still_pending - wave_ids, {"j3", "j4"})
+
+
+def _mixed_dag(running, pending, gas=100):
+    """A dag with ``running`` kinds RUNNING and ``pending`` kinds PENDING (no deps)."""
+    jobs = [{"job_id": f"r{i}", "node_id": f"r{i}", "kind": k, "deps": [],
+             "attempts": 0, "state": "RUNNING"} for i, k in enumerate(running)]
+    jobs += [{"job_id": f"p{i}", "node_id": f"p{i}", "kind": k, "deps": [],
+              "attempts": 0, "state": "PENDING"} for i, k in enumerate(pending)]
+    return {"meta": {"gas_remaining": gas},
+            "nodes": {j["node_id"]: {"kind": j["kind"]} for j in jobs}, "jobs": jobs}
+
+
+class RaisedMemoryCapTests(unittest.TestCase):
+    """#67 (c): a packet that raises ``mem_limit_mb`` raises it for EVERY node's lens 5.
+
+    Two LEAF nodes can verify side by side, so the memory above the default cap is
+    reserved once per node that may verify at the same time — never once per wave.
+    """
+
+    _CEIL = runlimits.BOUNDS["mem_limit_mb"][1]                    # 8192
+    _EXTRA = _CEIL - runlimits.DEFAULT_MEM_LIMIT_MB                # 6144
+
+    def test_the_budgeted_build_is_the_default_cap(self) -> None:
+        # the excess is measured from the cap the §6 model already budgets a build at
+        self.assertEqual(scheduler.RSS_MB["build"], runlimits.DEFAULT_MEM_LIMIT_MB)
+
+    def test_no_cap_or_a_cap_at_or_below_the_default_reserves_nothing(self) -> None:
+        self.assertEqual(scheduler.verify_excess_mb(None), 0)
+        self.assertEqual(scheduler.verify_excess_mb(runlimits.DEFAULT_MEM_LIMIT_MB), 0)
+        self.assertEqual(scheduler.verify_excess_mb(runlimits.BOUNDS["mem_limit_mb"][0]), 0)
+
+    def test_a_raised_cap_reserves_the_part_above_the_default(self) -> None:
+        self.assertEqual(scheduler.verify_excess_mb(self._CEIL), self._EXTRA)
+        self.assertEqual(scheduler.verify_excess_mb(runlimits.DEFAULT_MEM_LIMIT_MB + 1), 1)
+
+    def test_a_cap_outside_the_packet_bounds_is_refused(self) -> None:
+        for bad in (0, -1, 255, self._CEIL + 1, True, "4096", 4096.0):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    scheduler.verify_excess_mb(bad)
+                with self.assertRaises(ValueError):
+                    scheduler.plan_wave(_pending_dag(["LEAF"]), 100000, mem_limit_mb=bad)
+
+    def test_the_default_cap_plans_exactly_the_wave_it_always_planned(self) -> None:
+        dags = [_pending_dag(["LEAF"] * 3), _pending_dag(["CRITIC"] * 5),
+                _pending_dag(["BUILD", "CRITIC", "CRITIC"]),
+                _mixed_dag(["LEAF"], ["LEAF", "CRITIC"]), _mixed_dag(["BUILD"], ["CRITIC"] * 3)]
+        for dag in dags:
+            for free in (100, 3072, 3800, 4400, 5700, 12000, 100000):
+                with self.subTest(free=free, kinds=[j["kind"] for j in dag["jobs"]]):
+                    before = scheduler.plan_wave(dag, free)
+                    self.assertEqual(scheduler.plan_wave(dag, free, mem_limit_mb=None), before)
+                    self.assertEqual(scheduler.plan_wave(
+                        dag, free, mem_limit_mb=runlimits.DEFAULT_MEM_LIMIT_MB), before)
+                    self.assertEqual(scheduler.plan_wave(
+                        dag, free, mem_limit_mb=runlimits.BOUNDS["mem_limit_mb"][0]), before)
+
+    def test_two_leaf_nodes_are_not_admitted_where_only_one_raised_cap_fits(self) -> None:
+        # The reported defect. 12000 MB available, cap 8192: subtracting the extra once
+        # (12000 - 6144 = 5856) admitted two LEAF nodes, whose two verify runs may then
+        # use 2 x 8192 = 16384 MB. Reserved per node, only one fits above the free floor.
+        dag = _pending_dag(["LEAF"] * 3)
+        self.assertEqual(len(scheduler.plan_wave(dag, 12000 - self._EXTRA)), 2)   # the old rule
+        wave = scheduler.plan_wave(dag, 12000, mem_limit_mb=self._CEIL)
+        self.assertEqual([j["job_id"] for j in wave], ["j0"])
+
+    def test_two_leaf_nodes_are_admitted_where_both_raised_caps_fit(self) -> None:
+        dag = _pending_dag(["LEAF"] * 3)
+        need = 2 * (scheduler.RSS_MB["coder"] + self._EXTRA) + scheduler.FREE_FLOOR_MB
+        self.assertEqual(len(scheduler.plan_wave(dag, need, mem_limit_mb=self._CEIL)), 2)
+        self.assertEqual(len(scheduler.plan_wave(dag, need - 1, mem_limit_mb=self._CEIL)), 1)
+
+    def test_an_admitted_wave_always_leaves_the_floor_under_every_raised_cap(self) -> None:
+        # for every wave that is not the idle progress floor, the free sample covers the
+        # new jobs' resident cost plus the extra of every node that may verify, in flight
+        # or new, and still leaves FREE_FLOOR_MB
+        for running in ([], ["LEAF"], ["CRITIC"], ["LEAF", "CRITIC"]):
+            for pending in (["LEAF"] * 3, ["CRITIC"] * 3, ["LEAF", "CRITIC", "LEAF"], ["BUILD"]):
+                dag = _mixed_dag(running, pending)
+                for cap in (2049, 3072, 4096, self._CEIL):
+                    extra = cap - runlimits.DEFAULT_MEM_LIMIT_MB
+                    for free in range(3000, 26000, 500):
+                        wave = scheduler.plan_wave(dag, free, mem_limit_mb=cap)
+                        floor_case = not running and len(wave) == 1
+                        if not wave or floor_case:
+                            continue
+                        verifying = [k for k in running + [j["kind"] for j in wave]
+                                     if scheduler.KIND_CLASS[k] != "read_only"]
+                        new_rss = sum(scheduler.class_rss_mb(scheduler.job_class(j)) for j in wave)
+                        with self.subTest(running=running, pending=pending, cap=cap, free=free):
+                            self.assertGreaterEqual(
+                                free - new_rss - extra * len(verifying), scheduler.FREE_FLOOR_MB)
+
+    def test_a_node_in_flight_keeps_its_extra_reserved(self) -> None:
+        # The free sample is taken before an in-flight node reaches its own lens 5, so
+        # that node's extra is still to come: a second LEAF must wait for it.
+        dag = _mixed_dag(["LEAF"], ["LEAF"])
+        self.assertEqual(len(scheduler.plan_wave(dag, 12000)), 1)                 # default cap
+        self.assertEqual(scheduler.plan_wave(dag, 12000, mem_limit_mb=self._CEIL), [])
+        enough = 2 * self._EXTRA + scheduler.RSS_MB["coder"] + scheduler.FREE_FLOOR_MB
+        self.assertEqual(len(scheduler.plan_wave(dag, enough, mem_limit_mb=self._CEIL)), 1)
+
+    def test_a_read_only_job_does_not_eat_the_extra_of_a_node_in_flight(self) -> None:
+        dag = _mixed_dag(["LEAF"], ["CRITIC"])
+        fits = self._EXTRA + scheduler.RSS_MB["read_only"] + scheduler.FREE_FLOOR_MB
+        self.assertEqual(len(scheduler.plan_wave(dag, fits, mem_limit_mb=self._CEIL)), 1)
+        self.assertEqual(scheduler.plan_wave(dag, fits - 1, mem_limit_mb=self._CEIL), [])
+
+    def test_read_only_jobs_alone_reserve_no_extra(self) -> None:
+        # a scout or a critic never runs verify_cmd
+        dag = _pending_dag(["CRITIC"] * 3)
+        free = 3 * scheduler.RSS_MB["read_only"] + scheduler.FREE_FLOOR_MB
+        self.assertEqual(len(scheduler.plan_wave(dag, free, mem_limit_mb=self._CEIL)), 3)
+
+    def test_the_progress_floor_survives_a_raised_cap(self) -> None:
+        # an idle pool always moves: one job is admitted however little memory is free
+        dag = _pending_dag(["LEAF", "LEAF"])
+        self.assertEqual(len(scheduler.plan_wave(dag, 100, mem_limit_mb=self._CEIL)), 1)
+
+    def test_in_flight_acc_counts_the_jobs_that_may_verify(self) -> None:
+        acc = scheduler.in_flight_acc(_mixed_dag(["LEAF", "CRITIC", "BUILD"], ["LEAF"]))
+        self.assertEqual(acc["verifying"], 2)          # LEAF + BUILD; CRITIC and PENDING not
+        acc = scheduler.admit(acc, _job("x", "DRAFT"))
+        self.assertEqual(acc["verifying"], 3)
+        acc = scheduler.admit(acc, _job("y", "SCOUT"))
+        self.assertEqual(acc["verifying"], 3)
+
+    def test_can_admit_without_an_extra_is_the_old_conjunction(self) -> None:
+        acc = scheduler.in_flight_acc(_dag([]))
+        self.assertTrue(scheduler.can_admit(acc, _job("c", "CRITIC"), 3800))
+        self.assertTrue(scheduler.can_admit(acc, _job("c", "CRITIC"), 3800, 0))
+        self.assertTrue(scheduler.can_admit(acc, _job("c", "CRITIC"), 3800, self._EXTRA))
+        self.assertTrue(scheduler.can_admit(acc, _job("d", "DRAFT"), 4400))
+        self.assertFalse(scheduler.can_admit(acc, _job("d", "DRAFT"), 4400, 100))
 
 
 class DispatchTests(unittest.TestCase):

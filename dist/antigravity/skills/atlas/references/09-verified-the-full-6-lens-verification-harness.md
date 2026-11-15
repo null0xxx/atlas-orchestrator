@@ -141,12 +141,13 @@ PY
 also receive.
 
 > **Why this must never be one synchronous `Bash` call.** `runcheck.run` (inside `doesitrun.run_lens5` below) is invoked with
-> `timeout_s=1500` (25 minutes) — its OWN internal wall-clock budget for the target's `verify_cmd`,
+> the run's wall-clock budget — `timeout_s=1500` (25 minutes) unless the packet set its own
+> `timeout_s` (60-3600 s) — its OWN internal wall-clock budget for the target's `verify_cmd`,
 > enforced by `runcheck`'s own process-group kill. The `Bash` tool's per-call ceiling (2 minutes
-> default, 10 minutes max) is strictly BELOW that 1500s budget. Run this block as one plain
+> default, 10 minutes max) is strictly BELOW the default 1500s budget. Run this block as one plain
 > synchronous `Bash` call and any legitimately slow `verify_cmd` gets killed by the OUTER tool
 > timeout — silently, with no chance for `runcheck`'s own inner timeout logic to ever fire — long
-> before 1500s elapses. That outer kill is a false RED **indistinguishable from a real `verify_cmd`
+> before the budget elapses. That outer kill is a false RED **indistinguishable from a real `verify_cmd`
 > failure**: no `runcheck.json`/`det_evidence.json` is ever written, and a later step would either
 > hang re-reading a file that never appears or misread the silence as a genuine failed build. The
 > fix is procedural, not a code change to `runcheck.py` itself: launch this block backgrounded
@@ -239,8 +240,10 @@ except Exception as _e:
 # differential (advisory: its failure never blocks the gate or changes rc). Never split
 # it back into runcheck + redgreen: a condensed Step 2a that kept only runcheck is the
 # measured way redgreen.json and the tdd observed record went missing.
-_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".",
-                             timeout_s=1500, mem_limit_mb=2048)
+# The memory cap and the wall-clock budget are NOT arguments here: run_lens5 resolves them
+# from `st` (the packet's `mem_limit_mb` / `timeout_s` inside their bounds, else the defaults
+# 2048 MB / 1500 s) and returns what it used under "limits". Never pass a number yourself.
+_lens5 = doesitrun.run_lens5(".atlas", run, st, review_root, repo_root=".")
 cmd, rc = _lens5["verify_cmd"], _lens5["runcheck"]
 
 # Lens 4 TEST-ADEQUACY / debug-token floor -- config-driven, language-agnostic, MEDIUM-capped (V6).
@@ -313,14 +316,19 @@ print(json.dumps({"runcheck_green": evidence["runcheck_green"], "docs_clean": do
                   "lint": len(lint_defects), "reqcov": len(reqcoverage_defects),
                   "pathcheck": len(pathcheck_defects), "sast": len(sast_defects),
                   "astlens": len(astlens_defects), "syntaxlens": len(syntaxlens_defects),
-                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"]}))
+                  "lintlens": len(lintlens_advisory), "redgreen": _lens5["redgreen"],
+                  "limits": _lens5["limits"]}))
 PY
 ```
 Note the shell/task id the `Bash` tool returns for this backgrounded call — 2b polls it.
 
-**Step 2b — Poll; never wait synchronously.** `runcheck`'s own hard bound is 1500s; the other
+**Step 2b — Poll; never wait synchronously.** `runcheck`'s own hard bound is the run's wall-clock
+budget — 1500s, or the packet's `timeout_s` when it set one (the `VERIFY_LIMITS` line of the
+coder packet states it); the other
 lenses in the same process add at most low tens of seconds on top. Budget the poll loop generously
-above that ceiling — e.g. up to 40 polls, ~45s apart (≈30 minutes) — before treating silence as a
+above that ceiling — e.g. up to 40 polls, ~45s apart (≈30 minutes) for the default budget, and
+for a raised one enough polls to cover the budget plus 5 minutes (a 3600s budget: 87 polls) —
+before treating silence as a
 genuine stall rather than a still-running build:
 - **Preferred:** call **`BashOutput`** on 2a's shell/task id. Its `status` field turns `completed`
   (or `failed`) when the launched command has exited; its captured stdout then carries the `Step 2`

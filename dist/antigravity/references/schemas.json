@@ -10,11 +10,19 @@
       "test_glob": "str",
       "invocation_form": "str"
     },
+    "optional": {
+      "mem_limit_mb": "int",
+      "timeout_s": "int"
+    },
     "values": {
       "invocation_form": ["interactive", "headless"]
     },
     "formats": {
       "baseline_sha": "([0-9a-fA-F]{7,40})?"
+    },
+    "ranges": {
+      "mem_limit_mb": [256, 8192],
+      "timeout_s": [60, 3600]
     }
   },
   "context": {
@@ -31,10 +39,16 @@
     },
     "optional": {
       "clarify_resolution": "str",
-      "external_fact_question": "str"
+      "external_fact_question": "str",
+      "mem_limit_mb": "int",
+      "timeout_s": "int"
     },
     "formats": {
       "baseline_sha": "([0-9a-fA-F]{7,40})?"
+    },
+    "ranges": {
+      "mem_limit_mb": [256, 8192],
+      "timeout_s": [60, 3600]
     }
   },
   "context-graph": {

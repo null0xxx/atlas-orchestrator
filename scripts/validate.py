@@ -26,6 +26,14 @@ revision (SEC-2 / plan VIP-A2; ``scripts/difftool.py`` refuses it at the sink â€
 this is the contract that says so where the packet is written). The pattern
 deliberately admits the EMPTY string: "no baseline recorded" is honest and
 supported (a non-git target), and rejecting it would turn an honest run red.
+
+The ``ranges`` block (on ``task-packet`` and ``context``, for the optional
+per-run ``verify_cmd`` limits ``mem_limit_mb`` and ``timeout_s``, #67 c) bounds
+an integer field: ``[lowest, highest]``, both inclusive. It is this document's
+copy of ``scripts/runlimits.py``'s ``BOUNDS`` (a test pins the two equal); the
+ledger and lens 5 enforce the bounds through that module, and this block states
+them where the packet's shape is declared. A ``bool`` is never in range, although
+it passes the ``"int"`` type check (it is an ``int`` subclass).
 """
 from __future__ import annotations
 
@@ -56,7 +64,10 @@ def validate(obj: dict, schema_name: str) -> list[str]:
     ``required``/``optional`` and is not double-reported here. If the schema
     declares a ``formats`` block, each listed field's value must match its
     pattern in FULL (``re.fullmatch``), under the same present-and-well-typed
-    precondition. Raises ``KeyError`` if ``schema_name`` is not defined in
+    precondition. If the schema declares a ``ranges`` block, each listed field's
+    value must be an integer (never a ``bool``) inside its inclusive
+    ``[lowest, highest]`` pair, again only when present and not already reported
+    as a type error. Raises ``KeyError`` if ``schema_name`` is not defined in
     ``schemas.json``.
     """
     schema = _schemas()[schema_name]
@@ -87,5 +98,11 @@ def validate(obj: dict, schema_name: str) -> list[str]:
             continue  # absent or wrong-typed: already reported above
         if re.fullmatch(pattern, obj[field]) is None:
             errs.append(f"field {field} must match {pattern}")
+
+    for field, (low, high) in schema.get("ranges", {}).items():
+        if field not in obj or not isinstance(obj[field], int):
+            continue  # absent or wrong-typed: already reported above
+        if isinstance(obj[field], bool) or not low <= obj[field] <= high:
+            errs.append(f"field {field} must be an integer from {low} to {high}")
 
     return errs

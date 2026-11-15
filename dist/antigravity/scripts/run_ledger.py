@@ -28,7 +28,7 @@ import stat
 import time
 from typing import Sequence
 
-from scripts import ctxevents, safewrap, validate
+from scripts import ctxevents, runlimits, safewrap, validate
 from scripts.resume import TERMINAL_RUN_STATES
 
 # Single source of truth for canonical stages and subsets
@@ -56,6 +56,10 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
     # The TRIAGED class (bugfix/feature/refactor/test): it selects the contract rows every
     # later role is handed, so it is persisted at the freeze and may not move after it.
     "archetype",
+    # #67 (c): the per-run ``verify_cmd`` limits (``runlimits.FIELDS``). They decide what
+    # lens 5 measures under, so a cap or budget raised after the freeze is a rewrite of
+    # the verification basis exactly as a rewritten ``verify_cmd`` is.
+    *runlimits.FIELDS,
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
 
@@ -117,6 +121,8 @@ def state_task_packet(state: dict) -> dict:
     packet["debug_tokens"] = []
     packet["test_glob"] = ""
     packet["invocation_form"] = state.get("invocation_form", _DEFAULT_INVOCATION_FORM)
+    # The optional verify_cmd limits (#67 c), only when the run holds them (absent = default).
+    packet.update({k: state[k] for k in runlimits.FIELDS if k in state})
     return packet
 
 
@@ -446,8 +452,11 @@ class RunLedger:
         Raises ``ValueError`` for an unsafe session id or node key, an unknown or
         non-string ``machine``, or ``machine="weave"`` on a node key (a node always
         runs the atlas machine); ``SessionPointerError`` (a ``ValueError``) for an
-        unsafe pointer location.
+        unsafe pointer location; ``runlimits.LimitError`` (a ``ValueError``, #67 c) for
+        a packet whose ``mem_limit_mb`` / ``timeout_s`` is not a plain integer inside
+        ``runlimits.BOUNDS`` -- checked first, so a refused limit creates nothing.
         """
+        runlimits.require(task_packet)
         if not isinstance(machine, str) or machine not in START_MACHINES:
             raise ValueError("unknown machine %r (one of %s)" % (machine, sorted(START_MACHINES)))
         head, rest = cls.split_handle(session_id)
@@ -727,6 +736,9 @@ class RunLedger:
             "baseline_sha": str(task_packet.get("baseline_sha", "")),
             **({"invocation_form": task_packet["invocation_form"]}
                if task_packet.get("invocation_form") in ("interactive", "headless") else {}),
+            # #67 (c): only the limits the packet set, validated; a packet that sets
+            # none stores none and lens 5 resolves the defaults.
+            **runlimits.require(task_packet),
         }
 
     @classmethod
@@ -789,6 +801,8 @@ class RunLedger:
     @classmethod
     def _init_run(cls, base: str, run_id: str, task_packet: dict) -> tuple[dict, bool]:
         """``init_run`` that also reports whether it archived a finished run aside."""
+        # #67 (c): refuse a bad verify_cmd limit before the run directory is created.
+        runlimits.require(task_packet)
         archived_here = False
         d = cls._run_dir(base, run_id)
         d.mkdir(parents=True, exist_ok=True)
@@ -1084,6 +1098,11 @@ class RunLedger:
                     "If the intent genuinely changed, that is a NEW run, not an update."
                     % (frozen, stage, PACKET_FREEZE_STAGE)
                 )
+
+        # #67 (c): the CLARIFY fold may still set a verify_cmd limit before the freeze,
+        # under the same rule the packet is held to. Raises ``runlimits.LimitError``
+        # before anything below mutates the state.
+        runlimits.require(updates)
 
         # Frame untrusted inputs via safewrap
         framed_updates = frame_untrusted_data(updates) if updates else None

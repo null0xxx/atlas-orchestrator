@@ -18,6 +18,13 @@
   the merged tree: `combined = suiterun.run_suite(verify_cmd, u["worktree"])` (green == exactly
   `"pass"`); `regressions = differential.regressions(baseline_pass, combined)` — a zero-false-positive
   combined-tree regression oracle (a test green-alone but red-combined).
+  **When the root packet set a `verify_cmd` limit**, every `run_suite` call here takes it, so the
+  merged tree is judged under the cap and budget the nodes verified under:
+  `lim = runlimits.resolve(ctxstore.get_state(".atlas", "${SESSION}"))`, then
+  `suiterun.run_suite(verify_cmd, <tree>, timeout_s=suiterun.suite_timeout_s(lim["timeout_s"]), mem_limit_mb=lim["mem_limit_mb"])`.
+  For a root that set nothing, `resolve` returns the defaults and `suite_timeout_s` the suite's own
+  default budget, which makes that call the same as the two-argument one; neither returns a value
+  outside the bounds.
 - **Fold apply-failures into the deterministic floor (the third disjointness net).**
   `apply_defects = integrate.apply_failures(u)` — a change the union `git apply` REJECTED (`u["failed"]`),
   or an unbuildable union tree (`u["worktree"] is None`), never landed on the merged tree, so it is a

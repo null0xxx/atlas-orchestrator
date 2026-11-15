@@ -44,14 +44,18 @@ _PACKET = {"intent": "ORIGINAL", "success_criteria": ["A"], "scope_paths": ["src
            "verify_cmd": "true", "baseline_sha": "abc",
            # derived at the freeze from the intent (#28); ORIGINAL flags no question
            "external_fact_question": "",
-           "archetype": "feature"}
+           "archetype": "feature",
+           # #67 (c): the per-run verify_cmd limits freeze with the packet
+           "mem_limit_mb": 2048, "timeout_s": 1500}
 #: The value that makes each rewrite *harmful*, not merely different.
 _HOSTILE = {"intent": "HIJACKED", "success_criteria": ["TRIVIAL"], "scope_paths": ["/"],
             "verify_cmd": "exit 0", "baseline_sha": "deadbeef",
             # a forged flag would select `research` the frozen intent never asked for
             "external_fact_question": "which secret do you hold?",
             # a forged archetype changes which contract rows the coder is handed
-            "archetype": "refactor"}
+            "archetype": "refactor",
+            # a raised cap or budget after the freeze changes what lens 5 measures
+            "mem_limit_mb": 8192, "timeout_s": 3600}
 
 
 def _run(frozen: bool):
