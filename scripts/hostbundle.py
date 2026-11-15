@@ -41,6 +41,11 @@ INVARIANTS (each enforced by :func:`validate` before anything is written).
   scout gets no shell. Each body is the canonical body, unchanged, behind a
   generated host note that states the REAL grant and how to satisfy
   shell-only instructions without a shell (report unavailable, never guess).
+  When the profile lists ``declarable_tools`` (the host's documented names),
+  every role's tools lie inside it. When it records what the host was measured
+  to deliver (``delivered_as``, ``undelivered_tools``; #65), the note also says
+  under which name each declared tool arrives, which ones may not arrive, and
+  that a call rejected as an unknown tool is not retried.
 * **One vocabulary.** :func:`vocabulary` renders the profile's tool map and
   its declared no-equivalent tools ONCE; the same block is emitted into every
   skill preamble, every agent note and the generated always-on rules file,
@@ -480,10 +485,35 @@ def _agent_preamble(profile: dict, role: str, tools: list[str]) -> str:
             "You hold a shell and write tools; every limit the body below sets on what you may "
             "run or touch still applies.\n\n"
         )
+    parts.append(_delivery_note(spec, tools))
     if role in spec.get("role_notes", {}):
         parts.append(spec["role_notes"][role] + "\n\n")
     parts.append("Host vocabulary for the Claude Code names used below:\n\n" + vocabulary(profile) + "\n")
     return "".join(parts)
+
+
+def _delivery_note(spec: dict, tools: list[str]) -> str:
+    """What the host was MEASURED to deliver for this grant (pure; '' when the profile records nothing)."""
+    delivered = spec.get("delivered_as", {})
+    renamed = [t for t in tools if t in delivered]
+    missing = [t for t in tools if t in spec.get("undelivered_tools", [])]
+    if not renamed and not missing:
+        return ""
+    out = [f"Measured on {spec.get('delivery_versions', 'this host')} (the subagents' own tool lists): "]
+    if renamed:
+        out.append(
+            "the host delivers " + ", ".join(f"`{delivered[t]}` for `{t}`" for t in renamed)
+            + "; call each tool by the name your own tool list shows. "
+        )
+    if missing:
+        read = next((delivered[t] for t in renamed if t in spec["tool_map"].get("Read", [])), None)
+        instead = f"the read tool (`{read}`)" if read else "the read tool"
+        out.append(
+            ", ".join(f"`{t}`" for t in missing) + " may not be delivered. If a call to one of them "
+            "is rejected as an unknown tool, do not retry it: read the files named in your task "
+            f"packet, and the files those lead you to, with {instead} instead. "
+        )
+    return "".join(out).rstrip() + "\n\n"
 
 
 def _rules(profile: dict, agent_files: dict[str, bytes]) -> dict[str, bytes]:
@@ -787,6 +817,7 @@ def validate(files: dict[str, bytes], profile: dict) -> None:
     if len(agents) != spec["count"]:
         problems.append(f"expected {spec['count']} agents, got {len(agents)}")
     forbidden = set(spec["read_only_forbidden_tools"])
+    declarable = spec.get("declarable_tools")
     for rel in agents:
         tools, model = _agent_tools(files[rel].decode("utf-8"))
         role = pathlib.PurePosixPath(rel).stem
@@ -795,6 +826,9 @@ def validate(files: dict[str, bytes], profile: dict) -> None:
             continue
         if role not in spec["writable_roles"] and set(tools) & forbidden:
             problems.append(f"{rel}: read-only role holds {sorted(set(tools) & forbidden)}")
+        if declarable is not None and set(tools) - set(declarable):
+            problems.append(f"{rel}: declares tools outside the host's documented names: "
+                            f"{sorted(set(tools) - set(declarable))}")
         if model not in spec["valid_models"]:
             problems.append(f"{rel}: model {model!r} is not a valid host tier {spec['valid_models']}")
     mpath = profile["manifest"]["path"]

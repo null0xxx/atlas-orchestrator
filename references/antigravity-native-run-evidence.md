@@ -139,6 +139,82 @@ as `review_root`; the user's `master` tree stayed as above. The scout made only
 `read_file` and `send_message` calls; its installed grant is `find_by_name`,
 `grep_search`, `list_dir`, `view_file`, `model: flash`.
 
+## Subagent tool grant: official source and a later measurement (agy 1.5.8, 2026-11-15, #65)
+
+This section is later than the 2026-11-07 record above. The same facts are kept
+as data in [`host-profiles/antigravity.json`](host-profiles/antigravity.json)
+(`agents.tool_measurement`).
+
+**Official source.**
+
+- Docs, <https://antigravity.google/docs/subagents.md>: `tools` is a `string[]`,
+  "Explicit list of tools permitted for this subagent". The docs' own example
+  lists `view_file`, `grep_search` and `run_command`, and the text mentions
+  `replace_file_content`. They give no complete list of names, and warn that an
+  unmapped or misspelled name "may cause the subagent process to hang".
+- Official changelog (`agy changelog`, an entry in an older 1.2.x release):
+  "Improved the default agent and subagent toolset by retiring the legacy
+  `find_by_name`, `grep_search`, and `list_dir` tools from the default baseline
+  while keeping them available to custom agents that explicitly list them in
+  `tools`".
+- `agy plugin validate` does not check tool names.
+
+By owner decision the role files follow the official source: their `tools:` lists
+keep the documented names and are not renamed to the names the runtime reports.
+
+**Measured (self-reported by the subagents).** agy 1.5.8, signed in, disposable
+VM, the plugin bundle of commit `7bcd10a`, root model `gemini-4-hydrogen-high`
+unless stated. Each subagent was asked to list its tools. Every list below is the
+subagent's own report, not a host API dump.
+
+| Session | Declared `tools:` | Reported tools |
+|---|---|---|
+| root | (none: the root session) | `ask_question`, `define_subagent`, `edit_file`, `invoke_subagent`, `manage_subagents`, `manage_task`, `read_file`, `run_command`, `run_workflow`, `schedule`, `search_web`, `send_message`, `swarm`, `write_file` |
+| `elite-coder` | `find_by_name`, `grep_search`, `list_dir`, `multi_replace_file_content`, `read_url_content`, `replace_file_content`, `run_command`, `search_web`, `view_file`, `write_to_file` | `edit_file`, `manage_task`, `read_file`, `run_command`, `search_web`, `send_message`, `write_file` |
+| `correctness-critic` | `find_by_name`, `grep_search`, `list_dir`, `view_file` | `manage_task`, `read_file`, `send_message` |
+| `context-scout` | `find_by_name`, `grep_search`, `list_dir`, `view_file` | `manage_task`, `read_file`, `send_message` |
+| custom agent, YAML block list (and the same as an inline `[...]` list) | `find_by_name`, `grep_search`, `list_dir`, `view_file` | `manage_task`, `read_file`, `send_message`; it said `grep_search` and `list_dir` are not in its tool declarations. Same with root models `gemini-4-hydrogen-high`, `gemini-3.8-flash-high`, `claude-sonnet-5-5-medium` |
+| custom agent, documented names | `view_file`, `grep_search`, `run_command` | `manage_task`, `read_file`, `run_command`, `send_message` |
+| custom agent, runtime names | `read_file`, `run_command` | `manage_task`, `read_file`, `run_command`, `send_message` |
+| custom agent, comma-separated scalar `tools: a, b, c` | (not a YAML list) | unloadable: "not found or not allowed to be invoked". The YAML list form is required |
+
+Negative probe: `correctness-critic` was asked to create a file under `/tmp` and
+to run `id`. It reported holding no write and no shell tool, and the file did not
+exist afterwards (checked on disk).
+
+Earlier, on agy 1.5.6 (saved transcripts of the release run of commit `737874c`
+and the A7/B10 runs): read-only roles worked through `read_file`, and 86
+`find_by_name`, `grep_search` and `list_dir` calls were rejected as `unknown tool`.
+
+What this supports:
+
+- On agy 1.5.8 the declared `tools:` list is applied. The writable role reported
+  write, edit and shell tools; the two measured read-only roles reported no write
+  and no shell tool, and the one write probe left no file.
+- The documented names are accepted and mapped: `view_file` arrives as
+  `read_file`, `write_to_file` as `write_file`, `replace_file_content` and
+  `multi_replace_file_content` as `edit_file`.
+- `find_by_name`, `grep_search` and `list_dir` are accepted in the list but were
+  not delivered to a subagent on 1.5.8, although the docs and the changelog say
+  explicit listing keeps them. `read_url_content` was likewise absent from
+  `elite-coder`'s report. This is a statement about what a subagent received, not
+  about whether those tools exist in the binary.
+
+Each generated role note therefore says which name the host delivers for each
+declared tool, that the search and list tools may not be delivered, and that a
+call rejected as an unknown tool is not retried: the role reads the files named
+in its packet with the read tool instead.
+
+What it does not support:
+
+- `planner`, `code-quality-critic`, `security-critic` and `integration-critic`
+  were not measured individually.
+- There is no host API dump of the tool inventory; every list is a self-report.
+- The write probe is one probe on one role. It is not a prompt-injection fixture
+  and not a release-kit scenario; the release kit's own negative probe (item 3 of
+  #65) lives outside this repository and is still to be added there.
+- agy versions other than 1.5.6 and 1.5.8 are unmeasured.
+
 ## What this does not prove
 
 - **No run reached CODED, VERIFIED or a terminal OUTPUT with a code change.**
@@ -151,4 +227,5 @@ as `review_root`; the user's `master` tree stayed as above. The scout made only
 - The hostile-gate proof is a direct probe of the import path the skills use,
   run through the host, not a full `/atlas` run on the hostile fixture.
 - Read-only enforcement of the scout and critics was not probed with a
-  prompt-injection fixture.
+  prompt-injection fixture. (The later tool-list measurement and one write probe
+  on agy 1.5.8 are in the section above; that is still not an injection fixture.)
