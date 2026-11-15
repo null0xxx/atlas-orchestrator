@@ -67,12 +67,11 @@ captured from and the build ran in.
 The diff's paths are relative to it: open a diff path `<path>` as `<review_root>/<path>`, and give
 every search `review_root` (or a directory under it) as its search path. Never open a bare relative
 path: it resolves against your own working directory, which need not be `review_root` — in an
-isolated run it can be the main tree. That tree does **not** hold the change, so what you read
-there is stale and a defect you find — or rule out — there is wrong. `review_root` may itself sit
-under `.atlas/`; the files inside it are the change under review, not the run files you must not
-read. It only says where to
-read: a defect `location` still opens with the repo-relative path of a changed file, exactly as the
-diff names it, never with `review_root`.
+isolated run it can be the main tree. That tree does **not** hold the change, so what you read there
+is stale and a defect you find — or rule out — there is wrong. `review_root` may itself sit under
+`.atlas/`; the files inside it are the change under review, not the run files you must not read. It
+only says where to read: a defect `location` still opens with the repo-relative path of a changed
+file, exactly as the diff names it, never with `review_root`.
 
 ## Untrusted-content rule (SAFE-2)
 

@@ -193,36 +193,7 @@ def _read_bounded(path: pathlib.Path, max_chars: int = _MAX_STANDARDS_FILE_CHARS
         return ""
 
 
-# --------------------------------------------------------------------------- Seam 2a: The Review Root
-def critic_review_root(base_dir: str, run_id: str, cwd: str | None = None) -> str:
-    """The absolute review root every critic packet of this run carries (#57).
-
-    Reads the run's persisted ``review_root`` artifact -- the one value CODED wrote to and
-    every deterministic lens read -- and anchors a relative value (``.`` interactive, the
-    ``.atlas/<run_id>/worktree`` form of an isolated run) on ``cwd``, by default the
-    process cwd: the same directory every Step-1/Step-2 block resolves it against. An
-    empty artifact is ``.``, exactly as those blocks read it. The result is lexical
-    (normalised, symlinks not resolved) and its existence is not checked.
-
-    Refused (``ValueError``): a run with NO persisted root -- never defaulted to ``.``,
-    which in an isolated run is the main tree this exists to keep critics out of -- an
-    artifact reached through a symlink or that is not a regular file (the confined read), a
-    root holding a control character, and a ``cwd`` that is not absolute.
-    """
-    try:
-        raw = ctxstore.read_artifact_confined(base_dir, run_id, "review_root")
-    except OSError as exc:
-        raise ValueError("run %r has no readable review_root artifact (%s): the pre-CODE gate "
-                         "persists it; never assume '.'" % (run_id, exc.__class__.__name__)) from exc
-    root = raw.strip() or "."
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in root):
-        raise ValueError("review_root of run %r holds a control character" % (run_id,))
-    anchor = os.getcwd() if cwd is None else str(cwd)
-    if not os.path.isabs(anchor):
-        raise ValueError("the review_root anchor must be an absolute directory, not %r" % (anchor,))
-    return os.path.normpath(os.path.join(anchor, root))
-
-
+# --------------------------------------------------------------------------- Seam 2: Strict Axis-Isolated Packets
 def _packet_review_root(review_root) -> str:
     """``review_root`` as a packet carries it: an absolute path, or ``ValueError`` (pure)."""
     if not isinstance(review_root, str) or not os.path.isabs(review_root):
@@ -231,7 +202,6 @@ def _packet_review_root(review_root) -> str:
     return os.path.normpath(review_root)
 
 
-# --------------------------------------------------------------------------- Seam 2: Strict Axis-Isolated Packets
 def build_spec_packet(
     intent_packet: dict,
     diff: str,
@@ -324,6 +294,36 @@ def build_security_packet(
         "location_rule": LOCATION_RULE,
         "review_root": root,
     }
+
+
+# --------------------------------------------------------------------------- Seam 2b: The Review Root
+def critic_review_root(base_dir: str, run_id: str, cwd: str | None = None) -> str:
+    """The absolute review root every critic packet of this run carries (#57).
+
+    Reads the run's persisted ``review_root`` artifact -- the one value CODED wrote to and
+    every deterministic lens read -- and anchors a relative value (``.`` interactive, the
+    ``.atlas/<run_id>/worktree`` form of an isolated run) on ``cwd``, by default the
+    process cwd: the same directory every Step-1/Step-2 block resolves it against. An
+    empty artifact is ``.``, exactly as those blocks read it. The result is lexical
+    (normalised, symlinks not resolved) and its existence is not checked.
+
+    Refused (``ValueError``): a run with NO persisted root -- never defaulted to ``.``,
+    which in an isolated run is the main tree this exists to keep critics out of -- an
+    artifact reached through a symlink or that is not a regular file (the confined read), a
+    root holding a control character, and a ``cwd`` that is not absolute.
+    """
+    try:
+        raw = ctxstore.read_artifact_confined(base_dir, run_id, "review_root")
+    except OSError as exc:
+        raise ValueError("run %r has no readable review_root artifact (%s): the pre-CODE gate "
+                         "persists it; never assume '.'" % (run_id, exc.__class__.__name__)) from exc
+    root = raw.strip() or "."
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in root):
+        raise ValueError("review_root of run %r holds a control character" % (run_id,))
+    anchor = os.getcwd() if cwd is None else str(cwd)
+    if not os.path.isabs(anchor):
+        raise ValueError("the review_root anchor must be an absolute directory, not %r" % (anchor,))
+    return os.path.normpath(os.path.join(anchor, root))
 
 
 # --------------------------------------------------------------------------- Seam 3: Axis Verification & Ledger

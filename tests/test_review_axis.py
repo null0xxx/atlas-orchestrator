@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -171,19 +172,71 @@ class TestPacketIsolation(unittest.TestCase):
         self.assertNotIn(self.intent_pkt["originating_issue"], pkt_str)
 
 
-class TestCriticReviewRoot(unittest.TestCase):
-    """#57: every critic packet carries the ABSOLUTE root of the tree the coder wrote to.
+class TestTheModuleReadsInSeamOrder(unittest.TestCase):
+    """The section banners of ``scripts/review_axis.py`` are numbered in reading order, and the
+    packet helper sits with the builders that call it."""
 
-    A critic runs in the session cwd, which in an isolated run is the main tree and does not
-    hold the change; a packet with no root, or with ``.``, sends its reads there."""
+    SOURCE = pathlib.Path(review_axis.__file__).read_text(encoding="utf-8").splitlines()
+
+    def _line_of(self, prefix):
+        hits = [i for i, ln in enumerate(self.SOURCE) if ln.startswith(prefix)]
+        self.assertEqual(len(hits), 1, "expected exactly one line starting %r" % (prefix,))
+        return hits[0]
+
+    def test_the_seam_banners_are_numbered_in_reading_order(self):
+        seams = [(int(m.group(1)), m.group(2))
+                 for m in (re.match(r"# -+ Seam (\d+)([a-z]?):", ln) for ln in self.SOURCE) if m]
+        self.assertEqual({n for n, _ in seams}, {1, 2, 3, 4})
+        self.assertEqual(seams, sorted(set(seams)))     # ascending, and no label used twice
+        for number in {n for n, _ in seams}:        # a lettered seam follows its plain one
+            self.assertIn((number, ""), seams)
+
+    def test_the_packet_root_helper_sits_with_the_builders_that_call_it(self):
+        seam2 = self._line_of("# --------------------------------------------------------------------------- Seam 2:")
+        seam3 = self._line_of("# --------------------------------------------------------------------------- Seam 3:")
+        helper = self._line_of("def _packet_review_root(")
+        builders = [self._line_of("def %s(" % name) for name in
+                    ("build_spec_packet", "build_standards_packet", "build_security_packet")]
+        self.assertLess(seam2, helper)
+        self.assertLess(helper, min(builders))
+        self.assertLess(max(builders), seam3)
+        # nothing but the helper stands between the Seam 2 banner and its first builder
+        between = [ln for ln in self.SOURCE[seam2 + 1:min(builders)] if ln.startswith("def ")]
+        self.assertEqual(between, [self.SOURCE[helper]])
+
+
+class _RunFixture(unittest.TestCase):
+    """A started run in a temporary session tree: ``cwd``, its ``.atlas`` ``base``, the
+    ``session`` handle (:attr:`SESSION`, overridden per class) and the minted ``run_id``."""
+
+    SESSION = "sess-fixture"
 
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
         self.addCleanup(self.td.cleanup)
         self.cwd = os.path.realpath(self.td.name)
         self.base = os.path.join(self.cwd, ".atlas")
-        self.session = "sess-57"
+        self.session = self.SESSION
         self.run_id = ctxstore.start_run(self.base, self.session, {"intent": "x"})
+
+
+class TestTheRunFixtureIsWrittenOnce(unittest.TestCase):
+    def test_both_review_root_classes_take_their_fixture_from_the_one_base(self):
+        classes = (TestCriticReviewRoot, TestCriticReviewRootCli)
+        for cls in classes:
+            self.assertTrue(issubclass(cls, _RunFixture))
+            self.assertNotIn("setUp", vars(cls))
+        sessions = [cls.SESSION for cls in classes]
+        self.assertEqual(len(set(sessions + [_RunFixture.SESSION])), 3)
+
+
+class TestCriticReviewRoot(_RunFixture):
+    """#57: every critic packet carries the ABSOLUTE root of the tree the coder wrote to.
+
+    A critic runs in the session cwd, which in an isolated run is the main tree and does not
+    hold the change; a packet with no root, or with ``.``, sends its reads there."""
+
+    SESSION = "sess-57"
 
     def _persist(self, root):
         ctxstore.write_artifact(self.base, self.session, "review_root", root)
@@ -319,16 +372,10 @@ class TestCriticReviewRoot(unittest.TestCase):
                          {"standards_sources", "standards_mode", "fowler_baseline"})
 
 
-class TestCriticReviewRootCli(unittest.TestCase):
+class TestCriticReviewRootCli(_RunFixture):
     """#57: `python3 -m scripts.review_axis review-root <base> <key>` is the Step-3 call site."""
 
-    def setUp(self):
-        self.td = tempfile.TemporaryDirectory()
-        self.addCleanup(self.td.cleanup)
-        self.cwd = os.path.realpath(self.td.name)
-        self.base = os.path.join(self.cwd, ".atlas")
-        self.session = "sess-57-cli"
-        self.run_id = ctxstore.start_run(self.base, self.session, {"intent": "x"})
+    SESSION = "sess-57-cli"
 
     def _main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -404,6 +451,31 @@ class TestEveryCriticIsToldToReadUnderTheRoot(unittest.TestCase):
                     received = text[text.index("You receive, and may use, **only**:"):
                                     text.index("You do **NOT** receive")]
                     self._has("the **`review_root`**", " ".join(received.split()))
+
+    #: The column the role files fill prose to.
+    FILL = 100
+
+    def _role_texts(self):
+        for role in self.ROLES:
+            yield ("references/host-sources/agents/%s.md.tmpl" % role)
+            for d in self.ROLE_DIRS:
+                yield "%s/%s.md" % (d, role)
+
+    def test_the_closing_paragraph_is_filled_with_no_stray_short_line(self):
+        """A line stops only where the next word would not fit: an edit that splices a
+        sentence in and leaves a 30-column line behind is a wrap nobody reflowed."""
+        for rel in self._role_texts():
+            with self.subTest(file=rel):
+                text = (self.ROOT / rel).read_text(encoding="utf-8")
+                section = text.split("## Read only under `review_root`", 1)[1].split("\n## ", 1)[0]
+                start = section.index("The diff's paths are relative to it")
+                para = section[start:].split("\n\n", 1)[0].splitlines()
+                self.assertGreater(len(para), 3)
+                self.assertTrue(para[-1].endswith("never with `review_root`."))
+                for line, nxt in zip(para, para[1:]):
+                    self.assertLessEqual(len(line), self.FILL, line)
+                    self.assertGreater(len(line) + 1 + len(nxt.split()[0]), self.FILL,
+                                       "short line, the next word fits: %r" % (line,))
 
     def test_the_read_tools_named_are_the_hosts_own(self):
         for d, tools in (("agents", "`Read`, `Grep` or `Glob`"),
