@@ -44,7 +44,7 @@ point: a defect the drafter could not see, an anchored reviewer would miss ident
 `review_root` is the absolute path of the tree the change was written to: the coder's isolated
 worktree when the run is isolated, the session's own tree otherwise. It is the tree the diff was
 captured from and the build ran in.
-**Every path you open or search with `Read`, `Grep` or `Glob` must be under `review_root`.**
+**Every path you open or search with `read`, `grep` or `glob` must be under `review_root`.**
 The diff's paths are relative to it: open a diff path `<path>` as `<review_root>/<path>`, and give
 every search `review_root` (or a directory under it) as its search path. Never open a bare relative
 path: it resolves against your own working directory, which need not be `review_root` — in an

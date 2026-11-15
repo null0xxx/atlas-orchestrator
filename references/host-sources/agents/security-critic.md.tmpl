@@ -77,8 +77,10 @@ state.
 `review_root` is the absolute path of the tree the change was written to: the coder's isolated
 worktree when the run is isolated, the session's own tree otherwise. It is the tree the diff was
 captured from and the build ran in.
-<!-- atlas-host: claude opencode -->
+<!-- atlas-host: claude -->
 **Every path you open or search with `Read`, `Grep` or `Glob` must be under `review_root`.**
+<!-- atlas-host: opencode -->
+**Every path you open or search with `read`, `grep` or `glob` must be under `review_root`.**
 <!-- atlas-host: codex -->
 **Every path you open or search with `exec_command`, `rg` or `rg --files` must be under `review_root`.**
 <!-- atlas-host-end -->

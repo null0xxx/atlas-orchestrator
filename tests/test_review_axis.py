@@ -479,7 +479,7 @@ class TestEveryCriticIsToldToReadUnderTheRoot(unittest.TestCase):
 
     def test_the_read_tools_named_are_the_hosts_own(self):
         for d, tools in (("agents", "`Read`, `Grep` or `Glob`"),
-                         ("runtimes/opencode/agent", "`Read`, `Grep` or `Glob`"),
+                         ("runtimes/opencode/agent", "`read`, `grep` or `glob`"),
                          ("dist/antigravity/agents", "`Read`, `Grep` or `Glob`"),
                          ("runtimes/codex/roles", "`exec_command`, `rg` or `rg --files`")):
             for role in self.ROLES:
