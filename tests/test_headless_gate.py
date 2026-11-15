@@ -75,6 +75,57 @@ class TestEvaluate(unittest.TestCase):
                                                {"id": "a", "category": "style", "question": "?"}])
 
 
+class TestEmptyLoadBearing(unittest.TestCase):
+    """#63: ONE emptiness rule for the three load-bearing fields. The gate's mechanical
+    questions and the CLARIFY trigger's ``empty_or_missing`` are both built from it."""
+
+    def test_a_complete_packet_has_no_empty_field(self):
+        self.assertEqual(headless_gate.empty_load_bearing(_packet()), [])
+
+    def test_each_empty_field_is_named_in_the_gates_own_order(self):
+        self.assertEqual(headless_gate.LOAD_BEARING_FIELDS,
+                         ("scope_paths", "success_criteria", "verify_cmd"))
+        for field, empty in (("scope_paths", []), ("scope_paths", None), ("success_criteria", []),
+                             ("verify_cmd", ""), ("verify_cmd", "  \t"), ("verify_cmd", None)):
+            with self.subTest(field=field, empty=empty):
+                self.assertEqual(headless_gate.empty_load_bearing(_packet(**{field: empty})), [field])
+        self.assertEqual(
+            headless_gate.empty_load_bearing(_packet(verify_cmd="", success_criteria=[], scope_paths=[])),
+            list(headless_gate.LOAD_BEARING_FIELDS))
+
+    def test_a_missing_field_is_empty_and_the_packet_is_never_mutated(self):
+        packet = {"intent": "x"}
+        self.assertEqual(headless_gate.empty_load_bearing(packet),
+                         list(headless_gate.LOAD_BEARING_FIELDS))
+        self.assertEqual(packet, {"intent": "x"})
+
+    def test_evaluate_asks_exactly_about_the_fields_the_rule_names(self):
+        """Killed by: ``evaluate`` keeping its own copy of the emptiness tests."""
+        ids = {"scope_paths": "scope-paths", "success_criteria": "success-criteria",
+               "verify_cmd": "verify-cmd"}
+        for vc in ("python3 -m unittest", "", "   "):
+            for sc in (["c"], []):
+                for sp in (["a.py"], []):
+                    packet = _packet(verify_cmd=vc, success_criteria=sc, scope_paths=sp)
+                    with self.subTest(packet=packet):
+                        asked = [q["id"] for q in headless_gate.evaluate(packet, [])["questions"]]
+                        self.assertEqual(
+                            asked, [ids[f] for f in headless_gate.empty_load_bearing(packet)])
+        with mock.patch.object(headless_gate, "empty_load_bearing", return_value=["verify_cmd"]):
+            d = headless_gate.evaluate(_packet(), [])  # a complete packet, but the rule says empty
+        self.assertEqual([q["id"] for q in d["questions"]], ["verify-cmd"])
+
+    def test_the_mechanical_questions_are_unchanged(self):
+        d = headless_gate.evaluate(_packet(verify_cmd="", success_criteria=[], scope_paths=[]), [])
+        self.assertEqual(d["questions"], [
+            {"id": "scope-paths", "category": "scope",
+             "question": "Which files or paths may this change touch?"},
+            {"id": "success-criteria", "category": "acceptance",
+             "question": "What observable behaviour must be true when this is done?"},
+            {"id": "verify-cmd", "category": "verification",
+             "question": "Which command verifies the change?"}])
+
+
 class _Run(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

@@ -28,7 +28,7 @@ import stat
 import time
 from typing import Sequence
 
-from scripts import ctxevents, safewrap
+from scripts import ctxevents, safewrap, validate
 from scripts.resume import TERMINAL_RUN_STATES
 
 # Single source of truth for canonical stages and subsets
@@ -59,6 +59,27 @@ FROZEN_PACKET_FIELDS: frozenset[str] = frozenset({
 })
 PACKET_FREEZE_STAGE = "TRIAGED"
 
+#: The conditional stage a run records when it asked (interactive) or stopped (headless).
+CLARIFY_STAGE = "CLARIFY"
+#: Where the CLARIFY trigger block records its mechanical signals (#63), under the run
+#: directory. Written by ``grounding.record_clarify_trigger``; read at the freeze.
+CLARIFY_TRIGGER_ARTIFACT = "clarify_trigger.json"
+#: The two signal lists that record carries, in report order. A non-empty one is a
+#: mechanical ambiguity signal: the run may not freeze without a CLARIFY record.
+CLARIFY_TRIGGER_SIGNALS: tuple[str, ...] = ("schema_errors", "empty_or_missing")
+#: The one of them no headless CLARIFY record resolves (``headless_gate.answer`` folds
+#: only the three load-bearing fields, and an empty field is not a schema error).
+SCHEMA_ERRORS_SIGNAL = "schema_errors"
+#: State key: the ``task-packet`` schema errors of the packet AS HANDED to ``start_run``
+#: that the state cannot show, because ``_initial_state`` coerces the packet's types.
+#: Written once, at the start, and only when there is one (:func:`hidden_packet_schema_errors`).
+PACKET_SCHEMA_ERRORS_KEY = "packet_schema_errors"
+#: The packet fields a run's state carries (``debug_tokens``/``test_glob`` are not persisted).
+_STATE_PACKET_FIELDS: tuple[str, ...] = (
+    "intent", "success_criteria", "scope_paths", "verify_cmd", "baseline_sha")
+#: INIT's documented default when the packet carried no headless signal.
+_DEFAULT_INVOCATION_FORM = "interactive"
+
 #: The stage the Step 4+5 block records itself; a same-pass repeat appends no line (B10).
 VERIFIED_STAGE = "VERIFIED"
 
@@ -83,6 +104,38 @@ _FINAL_STATUS = {"OK": "VERIFIED", "UNVERIFIED": "UNVERIFIED"}
 def _now() -> str:
     """Return the current UTC time as an ISO-8601 Z stamp."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def state_task_packet(state: dict) -> dict:
+    """The task packet a run state carries, as the ``task-packet`` schema reads it (pure).
+
+    The five persisted packet fields that are present, the two the state never persists
+    (``debug_tokens``, ``test_glob``) at their empty values, and ``invocation_form`` as
+    ``start_run`` recorded it, or INIT's default when the state holds none.
+    """
+    packet = {k: state[k] for k in _STATE_PACKET_FIELDS if k in state}
+    packet["debug_tokens"] = []
+    packet["test_glob"] = ""
+    packet["invocation_form"] = state.get("invocation_form", _DEFAULT_INVOCATION_FORM)
+    return packet
+
+
+def hidden_packet_schema_errors(task_packet: dict, state: dict) -> list[str]:
+    """The packet's ``task-packet`` schema errors that ``state`` cannot show (pure; #63).
+
+    ``_initial_state`` coerces the packet (``str(verify_cmd)``, ``list(scope_paths)``) and
+    drops an ``invocation_form`` outside its two values, so a wrong type never survives
+    into state: ``scope_paths="src/a.py"`` is stored as a list of characters, which
+    type-checks. This validates the packet's OWN values. A field the packet omits is read
+    as the state reads it -- absent is the default, exactly as ``_initial_state`` treats
+    it -- so only a present, wrong value is an error. An error the state shows by itself
+    (a malformed ``baseline_sha`` string, stored as given) is left to the state, so it is
+    reported once and stops being reported when the state is corrected.
+    """
+    started = state_task_packet(state)
+    visible = set(validate.validate(started, "task-packet"))
+    return [e for e in validate.validate({**started, **task_packet}, "task-packet")
+            if e not in visible]
 
 
 # Ensure ctxevents has append_event
@@ -316,6 +369,43 @@ class RunLedger:
         except (OSError, ValueError):
             return False
         return isinstance(stamp, dict) and stamp.get("decision") == "proceed"
+
+    @classmethod
+    def _has_clarify_record(cls, base: str, run_id: str, st: dict) -> bool:
+        """True when the run recorded CLARIFY: in state, or in the log state may lag.
+
+        ``transition`` appends the log line before it writes state, so a kill in between
+        leaves the record in ``log.jsonl`` only; the log is authoritative.
+        """
+        if ((st.get("stages") or {}).get(CLARIFY_STAGE) or {}).get("status") == "done":
+            return True
+        return any(rec.get("stage") == CLARIFY_STAGE
+                   for rec in cls._iter_log_records(base, run_id))
+
+    @classmethod
+    def _recorded_clarify_signals(cls, base: str, run_id: str) -> dict[str, str] | None:
+        """The mechanical signals the run's CLARIFY trigger recorded (#63), as text by name.
+
+        ``None``: the run recorded no trigger, so nothing is claimed about it (a caller
+        that is not the SKILL's trigger block: a legacy run, a bench, a test). ``{}``: the
+        trigger ran and found none. Otherwise ``{name: "name=[...]"}`` for each non-empty
+        signal list, in report order. A record that exists but cannot be read as two lists
+        is itself reported, under the key ``"record"`` -- fail closed: "the trigger ran and
+        its result is unknown" never reads as "it found nothing".
+        """
+        path = cls._run_dir(base, run_id) / CLARIFY_TRIGGER_ARTIFACT
+        if not os.path.lexists(path):
+            return None
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            record = None
+        if not isinstance(record, dict) or not all(
+                isinstance(record.get(name), list) for name in CLARIFY_TRIGGER_SIGNALS):
+            return {"record": "the trigger record (%s) is unreadable or malformed; run the "
+                              "CLARIFY trigger block again to replace it" % CLARIFY_TRIGGER_ARTIFACT}
+        return {name: "%s=%s" % (name, json.dumps(record[name], sort_keys=True))
+                for name in CLARIFY_TRIGGER_SIGNALS if record[name]}
 
     @classmethod
     def new_run_id(cls) -> str:
@@ -611,6 +701,17 @@ class RunLedger:
 
     @classmethod
     def _initial_state(cls, run_id: str, task_packet: dict) -> dict:
+        state = cls._coerced_initial_state(run_id, task_packet)
+        # #63: what the coercion above would hide is recorded with the very first state
+        # write, and only when there is something to record -- an honest packet's state
+        # is byte-for-byte what it was.
+        hidden = hidden_packet_schema_errors(task_packet, state)
+        if hidden:
+            state[PACKET_SCHEMA_ERRORS_KEY] = hidden
+        return state
+
+    @classmethod
+    def _coerced_initial_state(cls, run_id: str, task_packet: dict) -> dict:
         return {
             "run_id": run_id,
             "created_ts": _now(),
@@ -890,7 +991,7 @@ class RunLedger:
                         )
 
         awaiting = st.get("clarify_status") == "awaiting_input"
-        if awaiting and stage not in ("CLARIFY", "OUTPUT"):
+        if awaiting and stage not in (CLARIFY_STAGE, "OUTPUT"):
             # A4 (#32): a headless run stopped for input cannot be carried on
             # (TRIAGED for atlas, DECOMPOSED for weave) until it is answered.
             raise ValueError("cannot advance to %s: the run is awaiting input "
@@ -909,6 +1010,37 @@ class RunLedger:
             # A4 (#32): a headless run must have passed the headless gate.
             raise ValueError("cannot freeze a headless run that never ran the headless gate "
                              "(scripts.headless_gate check)")
+        if stage == PACKET_FREEZE_STAGE and not cls.packet_is_frozen(st):
+            # #63: the mechanical half of the CLARIFY trigger is not the model's call. A
+            # run whose own trigger block recorded a schema error or an empty load-bearing
+            # field skipped CLARIFY if it reaches the freeze without a CLARIFY record. The
+            # record is judged as it was written, BEFORE this call's ``updates``: a field
+            # filled in the freeze call itself is the skipped question, answered by a guess.
+            # Opt-in by the record: no record, no claim (``_recorded_clarify_signals``).
+            signals = cls._recorded_clarify_signals(base, run_id)
+            if signals and not cls._has_clarify_record(base, run_id, st):
+                raise ValueError(
+                    "cannot freeze the packet: the CLARIFY trigger recorded mechanical "
+                    "ambiguity signals (%s) and this run has no CLARIFY record. A mechanical "
+                    "signal is never a clear task -- run CLARIFY before %s (interactive: the "
+                    "grilling interview, persisted with advance(..., 'CLARIFY'); headless: "
+                    "an empty field stops scripts.headless_gate check by itself, and a "
+                    "schema error ends the run -- start a new run with a valid packet)"
+                    % ("; ".join(signals.values()), PACKET_FREEZE_STAGE))
+            if signals and SCHEMA_ERRORS_SIGNAL in signals and (
+                    st.get("invocation_form") == "headless"
+                    or st.get("clarify_status") == "answered"):
+                # A headless CLARIFY record is the gate's stop and its answers, and the
+                # answers fold only scope, criteria and verify_cmd: none of them repairs a
+                # schema error, so that record resolved nothing about this signal. The
+                # refusal follows the record -- an error the state itself shows clears once
+                # the state is corrected and the trigger block is run again.
+                raise ValueError(
+                    "cannot freeze the packet of a headless run whose CLARIFY trigger record "
+                    "still holds %s: no answer to scripts.headless_gate repairs a schema "
+                    "error (its answers fold only scope, criteria and verify_cmd). End this "
+                    "run (advance(..., 'OUTPUT', verdict='UNVERIFIED', cancelled=True)) and "
+                    "start a new run with a valid packet" % signals[SCHEMA_ERRORS_SIGNAL])
         if stage == PACKET_FREEZE_STAGE:
             resolution = (updates or {}).get(
                 "clarify_resolution", previous_resolution
