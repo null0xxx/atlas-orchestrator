@@ -7,12 +7,14 @@ Acceptance criteria:
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import pathlib
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts import activation_contract, ctxstore, headless_gate
 from scripts import grounding
@@ -689,7 +691,17 @@ class TestClarifyTriggerSignals(unittest.TestCase):
                 self.assertEqual(res, {"schema_errors": [], "empty_or_missing": [field]})
         res = grounding.clarify_trigger(dict(_COMPLETE_STATE, verify_cmd="", success_criteria=[],
                                              scope_paths=[]))
-        self.assertEqual(res["empty_or_missing"], ["verify_cmd", "success_criteria", "scope_paths"])
+        self.assertEqual(res["empty_or_missing"], list(headless_gate.LOAD_BEARING_FIELDS))
+
+    def test_emptiness_is_the_headless_gates_rule_not_a_copy_of_it(self):
+        """Killed by: the trigger keeping its own emptiness tests beside the gate's."""
+        self.assertFalse(hasattr(grounding, "_is_empty"))
+        self.assertFalse(hasattr(grounding, "LOAD_BEARING_FIELDS"))
+        with mock.patch.object(headless_gate, "empty_load_bearing",
+                               return_value=["scope_paths"]) as rule:
+            res = grounding.clarify_trigger(_COMPLETE_STATE)
+        self.assertEqual(res["empty_or_missing"], ["scope_paths"])
+        rule.assert_called_once()
 
     def test_a_schema_error_is_reported_without_an_empty_field(self):
         res = grounding.clarify_trigger(dict(_COMPLETE_STATE, baseline_sha="not-a-sha"))
@@ -707,7 +719,7 @@ class TestClarifyTriggerSignals(unittest.TestCase):
         for junk in (None, [], "state"):
             with self.subTest(junk=junk):
                 res = grounding.clarify_trigger(junk)
-                self.assertEqual(res["empty_or_missing"], list(grounding.LOAD_BEARING_FIELDS))
+                self.assertEqual(res["empty_or_missing"], list(headless_gate.LOAD_BEARING_FIELDS))
                 self.assertTrue(res["schema_errors"])
 
     def test_the_invocation_form_comes_from_the_state_and_is_never_guessed_wrong(self):
@@ -720,8 +732,41 @@ class TestClarifyTriggerSignals(unittest.TestCase):
         res = grounding.clarify_trigger(dict(_COMPLETE_STATE, invocation_form="batch"))
         self.assertEqual(len(res["schema_errors"]), 1)
         self.assertIn("invocation_form", res["schema_errors"][0])
-        res = grounding.clarify_trigger(_COMPLETE_STATE, invocation_form="batch")
-        self.assertIn("invocation_form", res["schema_errors"][0])
+
+    def test_no_caller_can_supply_an_invocation_form_the_state_does_not_hold(self):
+        """The trigger is evaluated against the recorded value only: neither function takes
+        an override. Killed by: a keyword that lets a caller re-type the value."""
+        self.assertEqual(list(inspect.signature(grounding.clarify_trigger).parameters), ["state"])
+        self.assertEqual(list(inspect.signature(grounding.record_clarify_trigger).parameters),
+                         ["base", "run_id"])
+        with self.assertRaises(TypeError):
+            grounding.clarify_trigger(_COMPLETE_STATE, invocation_form="headless")
+
+    def test_schema_errors_of_the_packet_as_started_are_reported_and_marked(self):
+        """``start_run`` coerces the packet's types, so the state cannot show a type error;
+        what it recorded at the start is reported, marked as a fact about that packet."""
+        started = ["field success_criteria must be list", "field verify_cmd must be str"]
+        res = grounding.clarify_trigger(dict(_COMPLETE_STATE, packet_schema_errors=started))
+        self.assertEqual(res, {"schema_errors": [grounding.PACKET_AS_STARTED + e for e in started],
+                               "empty_or_missing": []})
+        self.assertTrue(grounding.PACKET_AS_STARTED.strip())
+        # ...ahead of what the state itself shows, which is reported unmarked
+        res = grounding.clarify_trigger(dict(_COMPLETE_STATE, packet_schema_errors=started[:1],
+                                             baseline_sha="not-a-sha"))
+        self.assertEqual(res["schema_errors"][0], grounding.PACKET_AS_STARTED + started[0])
+        self.assertEqual(len(res["schema_errors"]), 2)
+        self.assertIn("baseline_sha", res["schema_errors"][1])
+        self.assertFalse(res["schema_errors"][1].startswith(grounding.PACKET_AS_STARTED))
+        self.assertEqual(grounding.clarify_trigger(
+            dict(_COMPLETE_STATE, packet_schema_errors=[]))["schema_errors"], [])
+
+    def test_an_unreadable_start_record_is_a_signal_never_a_clean_packet(self):
+        for junk in ("field x must be list", {"a": 1}, 7, [3], [None]):
+            with self.subTest(junk=junk):
+                res = grounding.clarify_trigger(dict(_COMPLETE_STATE, packet_schema_errors=junk))
+                self.assertEqual(len(res["schema_errors"]), 1)
+                self.assertTrue(res["schema_errors"][0].startswith(grounding.PACKET_AS_STARTED))
+                self.assertIn("unreadable", res["schema_errors"][0])
 
     def test_the_input_is_never_mutated(self):
         state = dict(_COMPLETE_STATE, verify_cmd="")
@@ -743,6 +788,21 @@ class TestClarifyTriggerSignals(unittest.TestCase):
                         empties = grounding.clarify_trigger(state)["empty_or_missing"]
                         gate = headless_gate.evaluate(state, [])["decision"]
                         self.assertEqual(bool(empties), gate == "stop")
+
+    def test_the_trigger_reads_a_started_runs_type_errors_end_to_end(self):
+        """Through the real writer: the packet's own types, not the coerced state."""
+        with tempfile.TemporaryDirectory() as td:
+            base = str(pathlib.Path(td) / ".atlas")
+            ctxstore.start_run(base, "s", dict(_COMPLETE_STATE, success_criteria="tests pass",
+                                               scope_paths="src/a.py", verify_cmd=["make", "test"]))
+            st = ctxstore.get_state(base, "s")
+            self.assertEqual(st["verify_cmd"], "['make', 'test']")  # the coercion that hid it
+            res = grounding.record_clarify_trigger(base, "s")
+            self.assertEqual(res["empty_or_missing"], [])
+            self.assertEqual(res["schema_errors"], [
+                grounding.PACKET_AS_STARTED + "field success_criteria must be list",
+                grounding.PACKET_AS_STARTED + "field scope_paths must be list",
+                grounding.PACKET_AS_STARTED + "field verify_cmd must be str"])
 
 
 class TestRecordClarifyTrigger(unittest.TestCase):
@@ -811,3 +871,20 @@ class TestSkillsRecordTheClarifyTrigger(unittest.TestCase):
                 self.assertNotIn('packet.setdefault("invocation_form", "interactive")', text)
                 self.assertIn(".atlas/<run_id>/clarify_trigger.json", section)
                 self.assertIn("refuses TRIAGED", section)
+                # the marker the trigger writes is the one the SKILL explains
+                self.assertIn("`%s`" % grounding.PACKET_AS_STARTED.strip(), section)
+
+    def test_every_host_ends_a_headless_run_on_a_schema_error_instead_of_asking(self):
+        """A schema error has no answer the gate can fold, so no host may tell a headless
+        run to list it as a question. Killed by: the old "goes on the list" instruction."""
+        for rel in self.HOSTS:
+            with self.subTest(rel=rel):
+                text = " ".join((self.ROOT / rel).read_text(encoding="utf-8").split())
+                self.assertNotIn("entry goes on the list", text)
+                rule = text.index("A recorded `schema_errors` entry is different, and it ends "
+                                  "the run before the gate runs.")
+                gate = text.index("scripts.headless_gate check", rule)
+                between = text[rule:gate]
+                self.assertIn("Do not list it as a question", between)
+                self.assertIn('"OUTPUT", verdict="UNVERIFIED", cancelled=True)', between)
+                self.assertIn("a new run with a valid packet", between)

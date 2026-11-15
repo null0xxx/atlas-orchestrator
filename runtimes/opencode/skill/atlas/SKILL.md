@@ -344,8 +344,9 @@ refine-pass counter).
   (`scripts/validate.py`) requires this field and rejects any value other than the two above.
   `start_run` records it in the run's state only when it is one of the two, and the CLARIFY
   trigger validates the recorded value — it reads the state, so you never type the value a
-  second time (see CLARIFY? below). A packet that carried no valid value is read as
-  `"interactive"`, the default above.
+  second time (see CLARIFY? below). A packet that omits the field is read as `"interactive"`,
+  the default above; a value that is present and is neither of the two is a schema error of
+  the packet, recorded at the start and reported by the trigger.
 - **Record `baseline_sha`** = current git HEAD of the target (`""` if not a repo), and **protect
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
@@ -438,7 +439,7 @@ refine-pass counter).
 - **Deterministic trigger.** The mechanical half of the trigger is computed **and recorded** by
   one call (`scripts/grounding.py`, `record_clarify_trigger`): it validates the packet in the
   run's state against the `task-packet` schema, tests the three load-bearing fields
-  (`verify_cmd`, `success_criteria`, `scope_paths`) for emptiness, and writes the result to
+  (`scope_paths`, `success_criteria`, `verify_cmd`) for emptiness, and writes the result to
   `.atlas/<run_id>/clarify_trigger.json`:
   ```
   python3 - <<'PY'
@@ -454,11 +455,20 @@ refine-pass counter).
   is not yours to waive (#63): the Run Ledger reads the record at the packet freeze and
   **refuses TRIAGED** (`ValueError`; nothing is written and the run stays where it is) while the
   record holds a signal and the run has no CLARIFY record. The refusal is not a verdict: record
-  CLARIFY — the interview below, or on a headless run the gate's stop — and advance again. Never
+  CLARIFY — the interview below; on a headless run an empty field is the gate's stop, and a
+  schema error ends the run (**Headless**, below) — and advance again. Never
   fill a missing field in the TRIAGED call itself; that is the skipped question answered by a
   guess, and it is refused the same way. If the packet changes during CLARIFY, run this block
   again: the record is always the last evaluation. Whether a *complete* packet is still
   ambiguous is the semantic half of the trigger, and stays your judgment.
+
+  `schema_errors` has two sources. `start_run` stores the packet with its types coerced, so a
+  wrong type (a `scope_paths` string, a `verify_cmd` list) cannot be read back from the state:
+  the Run Ledger records those errors once, from the packet as you handed it in, and the
+  trigger reports each one prefixed `packet as started:`. Such an entry is a fact about the
+  start and stays in the record however the packet is corrected later; the interview is what
+  answers it. Every other entry is read from the state as it stands, and clears when the state
+  is corrected and this block is run again.
 - **Trigger and durable interview.** Schema errors and empty fields are mechanical ambiguity signals; meaningful semantic ambiguity independently triggers CLARIFY even with a complete packet. A clear task — no recorded mechanical signal and no semantic ambiguity — skips CLARIFY without an interview or confirmation. Otherwise, in interactive sessions, evaluate and record the CLARIFY contract row (via `scripts.grounding.evaluate_clarify`), injecting the bundled upstream `grilling` skill; native `grill-me`/`grilling` overrides are no longer used.
 - In the host-protected Python environment, import `from scripts import ctxstore, grilling_state`. Start `grilling_state.begin()` or resume `load(st["clarify_resolution"])`. Build the design tree with `set_tree(state, tree)`: stable node IDs map to `{question: string, recommendation: string, prerequisites: [node IDs], kind: "decision" | "fact"}`. Answers live separately. Reshape unresolved branches after answers with `set_tree`; settled nodes remain immutable. Every branch must be settled before confirmation.
 - Finding facts is the orchestrator's job. Dispatch read-only exploration for fact nodes; call `settle_fact(state, id, evidence)` when the worker reports. A running exploration remains an unsettled prerequisite: it blocks downstream decisions while independent frontier questions proceed.
@@ -473,10 +483,18 @@ refine-pass counter).
     open question you identified as a JSON list `[{"id", "category", "question", "recommendation"}]`
     to `/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json` (an empty list `[]` when there is none), using
     category `scope`, `acceptance`, `permission`, `naming`, `style`, `implementation` or
-    `test-placement`. A signal the trigger block recorded is an open question whether or not you
-    would have asked it: the gate stops on an empty field by itself, and each recorded
-    `schema_errors` entry goes on the list (category `acceptance`) — otherwise the gate proceeds
-    and the ledger refuses TRIAGED. Then run:
+    `test-placement`. An empty field the trigger block recorded needs no entry: the gate stops on
+    it by itself and folds its answer into the packet. **A recorded `schema_errors` entry is
+    different, and it ends the run before the gate runs.** No answer can repair it —
+    `scripts.headless_gate answer` folds only `scope_paths`, `success_criteria` and `verify_cmd`,
+    so the answer to a schema question would be stored and never applied — and the ledger
+    refuses TRIAGED on a headless run whose trigger record holds a schema error, whatever was
+    answered. Do not list it as a question: record the sanctioned early exit,
+    `ctxstore.advance(".atlas","$ATLAS_SESSION_ID","OUTPUT", verdict="UNVERIFIED", cancelled=True)`,
+    and go straight to **OUTPUT** with status `⚠️ UNVERIFIED` and no code change (no
+    final-status recompute, exactly as the pre-CODE *Cancel* route does), printing the
+    `schema_errors` entries verbatim and stating that a new run with a valid packet is the whole
+    remedy. Otherwise run:
     ```
     python3 -m scripts.headless_gate check .atlas "$ATLAS_SESSION_ID" "/tmp/atlas-$ATLAS_SESSION_ID-ambiguities.json"
     ```

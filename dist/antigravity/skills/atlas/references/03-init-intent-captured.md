@@ -70,8 +70,9 @@
   (`scripts/validate.py`) requires this field and rejects any value other than the two above.
   `start_run` records it in the run's state only when it is one of the two, and the CLARIFY
   trigger validates the recorded value — it reads the state, so you never type the value a
-  second time (see CLARIFY? below). A packet that carried no valid value is read as
-  `"interactive"`, the default above.
+  second time (see CLARIFY? below). A packet that omits the field is read as `"interactive"`,
+  the default above; a value that is present and is neither of the two is a schema error of
+  the packet, recorded at the start and reported by the trigger.
 - **Record `baseline_sha`** = current git HEAD of the target (`""` if not a repo), and **protect
   the tracked tree** by appending `.atlas/` to `.git/info/exclude` (a per-clone ignore that never
   touches the user's `.gitignore` — OPS-4):
