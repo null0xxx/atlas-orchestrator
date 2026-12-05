@@ -24,7 +24,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import activation_contract, ctxstore, dispatchlog, isolrun, langfloor, presnap, reproduction, runsignal  # noqa: E402
+from scripts import activation_contract, ctxstore, dispatchlog, isolrun, langfloor, presnap, proccap, reproduction, runsignal  # noqa: E402
 
 _ENVIRONMENTAL_EXIT_CODES: frozenset[int] = frozenset({
     isolrun.EXIT_NOT_ISOLATED,  # 97
@@ -255,6 +255,7 @@ def run_differential_step(
     timeout_s: float = 600,
     disabled: object = (),
     selected_tests: list[str] | None = None,
+    env: dict[str, str] | None = None,
 ) -> dict:
     """Run tests under isolrun.run_restricted and classify output status.
 
@@ -262,6 +263,10 @@ def run_differential_step(
     'syntax_error', 'generic_failure', 'no_tests_run', 'selected_tests_not_run',
     'import_error', 'dependency_error', 'timeout', 'environmental_error'), exit_code,
     output, test_count, selected_tests_evidenced, and isolation details.
+
+    Unless ``env`` is explicitly provided, uses :func:`proccap.target_env` so the
+    plugin's session-wide ``PYTHONSAFEPATH`` / ``PYTHONNOUSERSITE`` switches and
+    pinned ``PYTHONPATH`` do not leak into the target's test runner.
     """
     path_label = "coder" if runner_type == "coder" else "root"
     if isinstance(cmd, str):
@@ -271,6 +276,7 @@ def run_differential_step(
         argv = list(cmd)
 
     target_cwd = str(pathlib.Path(cwd).resolve())
+    child_env = proccap.target_env() if env is None else env
 
     isol_res = isolrun.run_restricted(
         argv,
@@ -279,6 +285,7 @@ def run_differential_step(
         deny_network=deny_network,
         allow_writes=allow_writes if allow_writes is not None else [],
         timeout_s=timeout_s,
+        env=child_env,
         disabled=disabled,
     )
 

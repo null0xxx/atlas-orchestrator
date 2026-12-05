@@ -24,7 +24,7 @@ Where the canonical text says only the Claude Code names are real tools and call
 
 - Dispatch: Agent(subagent_type="atlas-orchestrator:<role>", prompt=<packet>) means: call invoke_subagent with TypeName set to <role> (an agent this plugin ships under agents/), Prompt set to the same task packet, Role set to a short display name and Model set to the model in that agent's frontmatter.
 - Paths such as `scripts/...` and `references/...` are relative to this plugin's root, the directory holding `.antigravity-plugin/plugin.json`.
-- Status: This bundle passes agy's static loader check (`agy plugin validate --strict`). Measured live on agy 1.5.2: native install, `/atlas ping`, the environment bootstrap from the installed plugin root, the `invoke_subagent` call shape and per-dispatch records. A full native run through VERIFIED is NOT yet evidenced on this host; until it is, Antigravity support is unproven.
+- Status: Antigravity CLI is marked supported in `references/host-support.json`. This bundle passes `agy plugin validate dist/antigravity --strict --json` (0 errors, 0 warnings) and is evidenced live on agy 1.5.8 (`references/host-evidence/antigravity.json`): preflight (`install`, `agents`, `ping`, `conversation`), the live installer test, and all 9 required scenarios (`happy` through `VERIFIED`, `failing`, `hostile`, `inject`, `resume`, `tworuns`, and `stop-*`) pass.
 
 ## Antigravity environment bootstrap -- do this before anything else
 

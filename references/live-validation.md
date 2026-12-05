@@ -1,5 +1,8 @@
 # Live validation — kimi-atlas / ATLAS-WEAVE on Kimi 3
 
+> [!NOTE]
+> **Historical archive (retired Kimi CLI v0.26.0 runtime).** This document is kept for historical provenance only; Kimi CLI support was retired on 2026-08-20. For current `v5.1.0` multi-host live evidence across Claude Code, Codex, OpenCode, and Antigravity CLI, see the [B10 acceptance matrix](host-evidence/acceptance/matrix.md) and [release-host-evidence.md](release-host-evidence.md).
+
 This records the first end-to-end validation of the whole system on the **live Kimi CLI v0.26.0**
 (the `k3` model, 1M context). The design was authored against v0.23.5 / 256K; this is the proof it
 runs, correctly and safely, on the newer runtime. All runs were headless (`kimi -p`) on a clone of

@@ -57,7 +57,7 @@ EXCLUSION_SET = {"README.md", "SKILL.md", "LICENSE", "Makefile", "PLAN.md", "AGE
                  # contributing banner, the code-of-conduct notice). Renaming
                  # them is damage, and a gate must never ask for damage.
                  "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md",
-                 "SUPPORT.md", "GOVERNANCE.md"}
+                 "SUPPORT.md", "GOVERNANCE.md", "PULL_REQUEST_TEMPLATE.md"}
 
 
 def convention_is_owned_by(review_root) -> bool:

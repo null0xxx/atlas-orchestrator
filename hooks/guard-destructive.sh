@@ -16,8 +16,10 @@
 # and an operator should choose it explicitly rather than inherit it silently.
 # ============================================================================
 #
-# CONTRACT: read the event JSON on stdin; if tool_name == "Bash" AND the command
-# string matches the EXPLICIT destructive denylist below, DENY. Otherwise ALLOW.
+# CONTRACT: read the event JSON on stdin; if the tool call is Claude Code `Bash`
+# or Antigravity `run_command` AND the command string matches the EXPLICIT
+# destructive denylist below, DENY. Otherwise ALLOW (emitting `{"decision":"allow"}`
+# on stdout for Antigravity `toolCall` payloads).
 #
 # FAIL-OPEN: any parse error, a missing interpreter, or an unexpected shape →
 # ALLOW (exit 0). A guard bug must never brick Bash for another session — a false
@@ -56,7 +58,7 @@
 INPUT="$(cat 2>/dev/null || printf '%s' '{}')"
 
 # tool_name; fail-open to allow if it cannot be read or is neither Bash nor run_command.
-TOOL_AND_TYPE="$(printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
+TOOL_AND_TYPE="$(unset PYTHONPATH PYTHONUSERBASE PYTHONHOME; printf '%s' "$INPUT" | PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -77,11 +79,18 @@ except Exception:
 TOOL="$(printf '%s\n' "$TOOL_AND_TYPE" | sed -n '1p')"
 IS_AGY="$(printf '%s\n' "$TOOL_AND_TYPE" | sed -n '2p')"
 
-[ "$TOOL" = "Bash" ] || [ "$TOOL" = "run_command" ] || exit 0
+allow_exit() {
+    if [ "$IS_AGY" = "1" ]; then
+        printf '{"decision":"allow"}\n'
+    fi
+    exit 0
+}
+
+[ "$TOOL" = "Bash" ] || [ "$TOOL" = "run_command" ] || allow_exit
 
 # The raw command string (may span multiple lines — command substitution keeps
 # internal newlines). Empty/unreadable → allow.
-CMD="$(printf '%s' "$INPUT" | PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
+CMD="$(unset PYTHONPATH PYTHONUSERBASE PYTHONHOME; printf '%s' "$INPUT" | PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import sys, json
 try:
     d = json.load(sys.stdin)
@@ -100,9 +109,9 @@ try:
                 sys.exit(0)
 except Exception:
     pass
-' 2>/dev/null)" || exit 0
+' 2>/dev/null)" || allow_exit
 
-[ -n "$CMD" ] || exit 0
+[ -n "$CMD" ] || allow_exit
 
 # ── Explicit destructive denylist (tight; extend only with clear catastrophes) ─
 # Each check is intentionally narrow so ordinary commands (e.g. `rm -rf ./build`)
@@ -155,14 +164,33 @@ fi
 
 if [ -n "$REASON" ]; then
     DENY="atlas-orchestrator guard-destructive: DENY — command matches the destructive denylist: ${REASON}."
-    # (a) stderr reason for the exit-2 blocking contract.
+    # (a) Human-readable deny reason on stderr (always emitted alongside structured JSON).
     printf '%s\n' "$DENY" >&2
-    # (b) Structured deny JSON on stdout for Antigravity (decision: deny) and Claude Code.
+    # (b) Structured deny JSON on stdout via json.dumps (escapes all control chars, quotes,
+    #     and backslashes): strict protojson (decision/reason only, exit 0) for Antigravity,
+    #     and hookSpecificOutput + exit 2 for Claude Code. Fallback literal stays fail-closed.
+    DENY_PAYLOAD="$(unset PYTHONPATH PYTHONUSERBASE PYTHONHOME; PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1 PYTHONDONTWRITEBYTECODE=1 python3 -c '
+import json, sys
+is_agy, msg = sys.argv[1], sys.argv[2]
+if is_agy == "1":
+    obj = {"decision": "deny", "reason": msg}
+else:
+    obj = {"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": msg}}
+sys.stdout.write(json.dumps(obj, separators=(",", ":")))
+' "$IS_AGY" "$DENY" 2>/dev/null)"
     if [ "$IS_AGY" = "1" ]; then
-        printf '{"decision":"deny","reason":"%s","hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DENY" "$DENY"
+        if [ -n "$DENY_PAYLOAD" ]; then
+            printf '%s\n' "$DENY_PAYLOAD"
+        else
+            printf '{"decision":"deny","reason":"atlas-orchestrator guard-destructive: DENY"}\n'
+        fi
         exit 0
     else
-        printf '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$DENY"
+        if [ -n "$DENY_PAYLOAD" ]; then
+            printf '%s\n' "$DENY_PAYLOAD"
+        else
+            printf '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"atlas-orchestrator guard-destructive: DENY"}}\n'
+        fi
         # Exit 2 is CONFIRMED to block regardless of the JSON body (see header); it
         # is emitted here as the authoritative signal for Claude Code.
         exit 2
@@ -170,7 +198,4 @@ if [ -n "$REASON" ]; then
 fi
 
 # Not destructive → allow.
-if [ "$IS_AGY" = "1" ]; then
-    printf '{"decision":"allow"}\n'
-fi
-exit 0
+allow_exit

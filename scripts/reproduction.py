@@ -24,7 +24,7 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from scripts import activation_contract, ctxstore, dispatchlog, isolrun  # noqa: E402
+from scripts import activation_contract, ctxstore, dispatchlog, isolrun, proccap  # noqa: E402
 
 _ENVIRONMENTAL_EXIT_CODES: frozenset[int] = frozenset({
     isolrun.EXIT_NOT_ISOLATED,  # 97
@@ -144,11 +144,16 @@ def run_reproduction(
     allow_writes: list[str] | None = None,
     timeout_s: float = 60.0,
     disabled: object = (),
+    env: dict[str, str] | None = None,
 ) -> dict:
     """Run a reproduction command through isolrun.run_restricted.
 
     Distinguishes genuine test failures (bug reproductions) from environmental errors
     (missing binary, timeout, runner failure). Returns dict with reproduction results.
+
+    Unless ``env`` is explicitly provided, uses :func:`proccap.target_env` so the
+    plugin's session-wide ``PYTHONSAFEPATH`` / ``PYTHONNOUSERSITE`` switches and
+    pinned ``PYTHONPATH`` do not leak into the target's reproduction command.
     """
     path_label = "coder" if runner_type == "coder" else "root"
     if isinstance(cmd, str):
@@ -158,6 +163,7 @@ def run_reproduction(
         argv = list(cmd)
 
     target_cwd = str(pathlib.Path(cwd).resolve())
+    child_env = proccap.target_env() if env is None else env
 
     # Run under requested restrictions
     isol_res = isolrun.run_restricted(
@@ -167,6 +173,7 @@ def run_reproduction(
         deny_network=deny_network,
         allow_writes=allow_writes if allow_writes is not None else [],
         timeout_s=timeout_s,
+        env=child_env,
         disabled=disabled,
     )
 

@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a defect, false green, false red, or host integration problem in atlas-orchestrator
+title: "[Bug]: "
+labels:
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** report security vulnerabilities here — use [GitHub Security Advisories](https://github.com/null0xxx/atlas-orchestrator/security/advisories/new) instead.
+        Strip any secrets, credentials, or proprietary source code before posting ledger excerpts.
+
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host CLI
+      description: Which host runtime were you running atlas-orchestrator on?
+      options:
+        - Claude Code
+        - Codex
+        - OpenCode
+        - Antigravity CLI
+        - Local CI / Scripts only (no host CLI)
+        - Multiple hosts
+    validations:
+      required: true
+
+  - type: input
+    id: atlas_version
+    attributes:
+      label: Atlas version / commit
+      description: Release tag (e.g. v5.1.0) or output of `git rev-parse --short HEAD`
+      placeholder: "v5.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS, kernel, Python, and host CLI versions
+      description: Include `uname -sr`, `python3 -V`, and your host CLI version
+      placeholder: "Linux 6.8.0 · Python 3.12.3 · Claude Code 2.1.x"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened vs. what you expected
+      description: Describe the observed behavior and whether this caused a false green, false red, stall, or crash.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, inputs, or fixture setup needed to reproduce the issue.
+      placeholder: |
+        1. ...
+        2. ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: ledger
+    attributes:
+      label: Sanitized `.atlas/<run_id>/` ledger or verdict excerpt
+      description: Optional. Paste relevant sanitized snippets from `.atlas/<run_id>/state.json`, `.atlas/<run_id>/merged_critic.json`, `.atlas/<run_id>/gate_results.json`, `.atlas/<run_id>/log.jsonl`, or command output (redact secrets/private code).
+      render: json
+    validations:
+      required: false
