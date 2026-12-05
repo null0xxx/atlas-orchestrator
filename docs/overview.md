@@ -6,7 +6,7 @@
 > coding request into implemented, reviewed, test-passing code — and never claims *done* unless a
 > deterministic gate agrees. **No language model ever computes pass or fail.**
 
-`Claude Code, Codex, OpenCode, and Antigravity CLI adapters` · `v5.1.0 · MIT` · `3 published skills per host`
+`Claude Code, Codex, OpenCode, and Antigravity CLI adapters` · `v5.1.1 · MIT` · `3 published skills per host`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 

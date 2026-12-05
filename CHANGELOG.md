@@ -4,6 +4,53 @@ All notable changes to **atlas-orchestrator** (formerly **kimi-atlas**) are docu
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.1.1] — 2026-12-05
+
+Patch release closing live-observed defects in the Antigravity destructive-command hook and in
+restricted Python test execution, syncing host-profile and architecture documentation to the
+four-host v5.1.x reality, and adding standard open-source community health files (#76).
+The Antigravity release evidence is taken on this release's own commit; the four-host B10
+acceptance matrix was not re-run.
+
+### Known issues — open for the next release
+- **S6 (plugin integrity):** `scripts/atlasrun.py` and the gate modules it imports still live
+  under the plugin root without a pre-execution copy or digest of the toolchain.
+- **#73:** the Claude Code `unavailable capability` cell of the v5.0.0 acceptance matrix remains
+  unproven under the corrected kit judge and awaits a re-run.
+
+### Fixed — Antigravity PreToolUse protojson contract & startup isolation (`hooks/guard-destructive.sh`)
+Under `IS_AGY=1`, `hooks/guard-destructive.sh` previously emitted Claude Code's
+`hookSpecificOutput` alongside Antigravity's `decision`/`reason` fields (tripping Antigravity's
+strict `protojson` parser with `unknown field "hookSpecificOutput"`), omitted `{"decision":"allow"}`
+on early `exit 0` paths (non-`run_command` tool calls and empty/missing `CommandLine`), escaped JSON
+with `sed` rather than `json.dumps`, and left ambient `PYTHONPATH`, `PYTHONUSERBASE`, and
+`PYTHONHOME` open in its `python3` subshells. It now emits strict Antigravity protojson via
+isolated `json.dumps` with a fail-closed literal fallback, emits `{"decision":"allow"}` on all
+allow/early-exit paths for `IS_AGY=1`, scrubs `PYTHONPATH`/`PYTHONUSERBASE`/`PYTHONHOME` and sets
+`PYTHONNOUSERSITE=1` in all three `python3` subshells, and keeps `dist/antigravity/hooks/guard-destructive.sh`
+regenerated via `make host-bundles` (`tests/test_guard_destructive.py`, `tests/test_syspath_isolation.py`).
+
+### Fixed — target environment containment in `scripts/redgreen.py` and `scripts/reproduction.py`
+Both `scripts/redgreen.py` and `scripts/reproduction.py` invoked `isolrun.run_restricted` without
+`proccap.target_env()`, leaking the plugin's `PYTHONSAFEPATH=1`, `PYTHONNOUSERSITE=1`, and
+plugin-pinned `PYTHONPATH` into target Python test suites and causing `python3 -m unittest discover`
+(without `-t .`) to degrade into false `import_error` / `claimed-only` outcomes. Both now default
+to `proccap.target_env()` (matching `scripts/runcheck.py`) with optional `env` override and
+regression coverage in `tests/test_redgreen.py` and `tests/test_reproduction.py`.
+
+### Changed — v5.1.x documentation alignment and community health files
+- Updated `references/host-profiles/antigravity.json` (`status_note`) from stale `agy 1.5.2`
+  unproven wording to verified Antigravity status and regenerated `dist/antigravity/`.
+- Updated `references/architecture.md` to the four-host v5.1.x architecture (preserving ADR-0001
+  and the `hooks/telemetry.sh` → `scripts/telemetry_route.py` / `scripts/ctxevents.py` flow), added
+  an archived-era banner to `references/live-validation.md`, and synced `AGENTS.md` and
+  `docs/overview.md` to all four supported hosts.
+- Added `CONTRIBUTING.md`, `SECURITY.md`, `.github/PULL_REQUEST_TEMPLATE.md`, and
+  `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml`; exempted the GitHub PR template
+  in `scripts/check_artifact_naming.py`'s `EXCLUSION_SET`
+  (`tests/test_docs_naming_scope.py`), linked the new docs from `README.md`, and updated
+  `AGENTS.md` to `103 tracked docs`.
+
 ## [5.1.0] — 2026-11-15
 
 Fixes for the issues that were open at v5.0.1 (#56–#63, #65, #67 c, #71).

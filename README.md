@@ -8,7 +8,7 @@
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)** — what it does and why, without the source.
 
-**Current release: v5.1.0** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.1.0), [CHANGELOG](CHANGELOG.md)). It is a breaking release: the vendored skill catalogue that v4.10.0 shipped is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup (a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
+**Current release: v5.1.1** ([release page](https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.1.1), [CHANGELOG](CHANGELOG.md)). Patch release over v5.1.0 (from v4.10.0, it remains a breaking release: the vendored skill catalogue is gone, and an `atlasctl` update moves what Atlas installed into a recorded backup; a Claude Code marketplace install is updated by `claude plugin update`) — see [Upgrading from v4.10.0](#upgrading-from-v4100).
 
 atlas-orchestrator turns a rough coding request into human-gated, *verified* implemented code. It publishes exactly three skills on every host (`atlas`, `atlas-weave`, `atlas-resume`) and applies a small, pinned set of engineering skills inside its own runs, by stage and role. It is five composable capabilities:
 
@@ -147,8 +147,8 @@ it after every update. Pin a release when you need reproducibility instead of tr
 default branch:
 
 ```bash
-git clone --branch v5.1.0 https://github.com/null0xxx/atlas-orchestrator.git   # or:
-# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.0.0
+git clone --branch v5.1.1 https://github.com/null0xxx/atlas-orchestrator.git   # or:
+# https://github.com/null0xxx/atlas-orchestrator/releases/tag/v5.1.1
 ```
 
 **The old `./scripts/install.sh` source-installer is gone** (it targeted
@@ -343,7 +343,7 @@ Full design + the 6-lens challenge record: [`docs/superpowers/specs/2026-07-20-a
 
 ## Known issues
 
-Open in v5.1.0 ([CHANGELOG](CHANGELOG.md)).
+Open in v5.1.1 ([CHANGELOG](CHANGELOG.md)).
 
 - **[#73](https://github.com/null0xxx/atlas-orchestrator/issues/73) — one cell of the v5.0.0 acceptance matrix is unproven.** The Claude Code `unavailable capability` run restricted a plugin copy the session did not load; it awaits a re-run.
 

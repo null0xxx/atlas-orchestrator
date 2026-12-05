@@ -1,6 +1,6 @@
 # atlas-orchestrator Architecture
 
-> Current multi-host architecture (`v5.1.0`). Historical note: the plugin originated on the Kimi CLI Node.js runtime (retired 2026-08-20; see [kimi-runtime.md](kimi-runtime.md) for that archived runtime record).
+> Current multi-host architecture (`v5.1.1`). Historical note: the plugin originated on the Kimi CLI Node.js runtime (retired 2026-08-20; see [kimi-runtime.md](kimi-runtime.md) for that archived runtime record).
 
 ## The problem
 

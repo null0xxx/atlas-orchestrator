@@ -1,6 +1,6 @@
 {
   "name": "atlas-orchestrator",
-  "version": "5.1.0",
+  "version": "5.1.1",
   "description": "Turns a rough coding request into elite, verified, human-gated implemented code. A root orchestrator drives a deterministic state machine over its own named context-scout/elite-coder/critic subagents — carried on a first-class agentic backbone (a live ContextGraph, an explicit finite-state machine, and forward-only worktree rollback) — gated by a 6-lens verification harness and a deterministic quality backbone. No LLM ever computes pass/fail.",
   "homepage": "https://atlasorchestrator.online/",
   "repository": "https://github.com/null0xxx/atlas-orchestrator",
