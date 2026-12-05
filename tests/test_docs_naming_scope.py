@@ -100,7 +100,7 @@ class TestGitHubHealthFilesAreNeverAFinding(unittest.TestCase):
     named SECURITY.md if one were ever added."""
 
     HEALTH = ("CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md",
-              "SUPPORT.md", "GOVERNANCE.md")
+              "SUPPORT.md", "GOVERNANCE.md", "PULL_REQUEST_TEMPLATE.md")
 
     def test_each_is_clean(self):
         with tempfile.TemporaryDirectory() as tmp:

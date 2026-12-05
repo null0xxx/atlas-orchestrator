@@ -1389,7 +1389,7 @@ class TestConventionIsSweptEverywhere(unittest.TestCase):
     # that the guarded line is the invoking line.
     INVOKING_FILES = {
         "agents/context-scout.md": 1,
-        "hooks/guard-destructive.sh": 2,
+        "hooks/guard-destructive.sh": 3,  # + isolated json.dumps deny payload emitter
         "hooks/init-env.sh": 1,
         "hooks/stop-completeness.sh": 1,  # B10: the Stop completeness control
         "hooks/telemetry.sh": 2,   # A3 (#31): + the isolated telemetry_route call

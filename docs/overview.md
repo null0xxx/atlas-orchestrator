@@ -1,12 +1,12 @@
-# atlas-orchestrator — verified, human-gated code for Claude Code
+# atlas-orchestrator — verified, human-gated code
 
 > **Rough request in. Verified code out. Or an honest "not yet."**
 >
-> A many-agent orchestrator for Claude Code that turns a loose coding request into implemented,
-> reviewed, test-passing code — and never claims *done* unless a deterministic gate agrees.
-> **No language model ever computes pass or fail.**
+> A many-agent orchestrator for Claude Code, Codex, OpenCode, and Antigravity CLI that turns a loose
+> coding request into implemented, reviewed, test-passing code — and never claims *done* unless a
+> deterministic gate agrees. **No language model ever computes pass or fail.**
 
-`Claude Code, Codex, and OpenCode adapters` · `v5.1.0 · MIT` · `3 published skills per host`
+`Claude Code, Codex, OpenCode, and Antigravity CLI adapters` · `v5.1.0 · MIT` · `3 published skills per host`
 
 **[atlasorchestrator.online](https://atlasorchestrator.online/)**
 
@@ -160,18 +160,18 @@ Then start a run: `/atlas-orchestrator:atlas` · `/atlas-orchestrator:atlas-weav
 To work on the plugin itself, load it straight from the working tree — no install, no registry, and
 **no version bump**: `claude --plugin-dir .`
 
-**OpenCode and Codex** — preview `python3 scripts/atlasctl.py plan`, then use `apply` to install or update all three hosts from the selected remote revision; `rollback` restores the previous managed revision. Each host gets the three Atlas skills: Codex through its native plugin manifest, OpenCode through links to its rendered skill and role files rather than raw root `skills/` instructions. An update over an install made before the old catalogue was removed moves only the entries Atlas can prove it installed into a recorded backup.
+**Codex, OpenCode, and Antigravity CLI** — preview `python3 scripts/atlasctl.py plan`, then use `apply` to install or update Claude Code, Codex, and OpenCode together (the default host set), or pass `--hosts antigravity` for Antigravity CLI (`dist/antigravity` via `agy plugin install`); `rollback` restores the previous managed revision. Each host gets the three Atlas skills: Codex through its native plugin manifest, OpenCode through links to its rendered skill and role files rather than raw root `skills/` instructions, and Antigravity CLI through its generated plugin bundle. An update over an install made before the old catalogue was removed moves only the entries Atlas can prove it installed into a recorded backup.
 
-Default installation fetches the official remote repository. Use `--repo /absolute/local/checkout --ref BRANCH --hosts codex opencode --home /absolute/test-home` to test a local committed branch without publishing; uncommitted workspace changes are not installed. [Skill install, migration and discovery](skill-install-and-discovery.md) gives local installation, migration and native inventory commands. Codex workers use the packaged Terra/Sol quality profile; missing capabilities or models stop the affected operation.
+Default installation fetches the official remote repository. Use `--repo /absolute/local/checkout --ref BRANCH --hosts codex opencode antigravity --home /absolute/test-home` to test a local committed branch without publishing; uncommitted workspace changes are not installed. [Skill install, migration and discovery](skill-install-and-discovery.md) gives local installation, migration and native inventory commands. Codex workers use the packaged Terra/Sol quality profile; missing capabilities or models stop the affected operation.
 
-`MIT licensed` · `stdlib-only Python 3.12` · Claude Code, Codex, and OpenCode adapters.
+`MIT licensed` · `stdlib-only Python 3.12` · Claude Code, Codex, OpenCode, and Antigravity CLI adapters.
 
 ---
 
 ## Honest scope
 
 atlas-orchestrator is for real implementation work you want verified — not throwaway snippets, and
-not a standalone IDE. It runs inside Claude Code, Codex, or OpenCode, never on its own. When it genuinely
+not a standalone IDE. It runs inside Claude Code, Codex, OpenCode, or Antigravity CLI, never on its own. When it genuinely
 can't verify a change, it labels the result `UNVERIFIED` instead of guessing. **That restraint is the
 feature.**
 

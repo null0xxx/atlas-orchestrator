@@ -1,14 +1,16 @@
 """Tests for B5 (#44): Red-to-green differential for test-first evidence."""
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
 from unittest import mock
 
-from scripts import activation_contract, ctxstore, redgreen
+from scripts import activation_contract, ctxstore, isolrun, redgreen
 
 
 class TestTestDiscoverySeam(unittest.TestCase):
@@ -674,6 +676,116 @@ class TestDifferentialCli(unittest.TestCase):
                 "--cmd", "python3 test_f.py",
             ])
             self.assertEqual(rc2, 1)
+
+
+class TestTargetEnvContainment(unittest.TestCase):
+    """Verify redgreen sanitizes the plugin env via proccap.target_env()."""
+
+    @staticmethod
+    def _make_capturing_runner(captured: dict, stdout: str):
+        def fake_run_restricted(argv, **kwargs):
+            captured["env"] = kwargs.get("env")
+            return {
+                "isolated": True,
+                "gaps": [],
+                "command": {
+                    "ran": True,
+                    "timed_out": False,
+                    "returncode": 0,
+                    "stdout": stdout,
+                    "stderr": "",
+                },
+            }
+
+        return fake_run_restricted
+
+    def test_run_differential_step_passes_sanitized_target_env_to_isolrun(self):
+        captured: dict = {}
+        fake_run_restricted = self._make_capturing_runner(
+            captured,
+            "test_x (tests.test_x.T) ... ok\n\nRan 1 test in 0.001s\n\nOK\n",
+        )
+
+        ambient = {
+            "PYTHONSAFEPATH": "1",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONPATH": "/fake/plugin/root",
+            "ATLAS_ORIG_PYTHONPATH": "/target/app",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.dict(os.environ, ambient, clear=False):
+                with mock.patch.object(isolrun, "run_restricted", side_effect=fake_run_restricted):
+                    res = redgreen.run_differential_step(
+                        ["python3", "-m", "unittest", "discover", "-s", "tests"],
+                        cwd=td,
+                        selected_tests=["tests/test_x.py"],
+                    )
+
+        self.assertEqual(res["status"], "green")
+        env = captured["env"]
+        self.assertIsInstance(env, dict)
+        self.assertNotIn("PYTHONSAFEPATH", env)
+        self.assertNotIn("PYTHONNOUSERSITE", env)
+        self.assertNotIn("ATLAS_ORIG_PYTHONPATH", env)
+        self.assertEqual(env.get("PYTHONPATH"), "/target/app")
+        self.assertNotIn("/fake/plugin/root", env.get("PYTHONPATH", ""))
+
+    def test_run_differential_step_respects_explicit_env_override(self):
+        captured: dict = {}
+        fake_run_restricted = self._make_capturing_runner(
+            captured,
+            "Ran 1 test in 0.001s\n\nOK\n",
+        )
+
+        custom_env = {"PATH": os.environ.get("PATH", "/usr/bin"), "CUSTOM_FLAG": "yes"}
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(isolrun, "run_restricted", side_effect=fake_run_restricted):
+                redgreen.run_differential_step(
+                    ["python3", "-m", "unittest", "discover", "-s", "tests"],
+                    cwd=td,
+                    env=custom_env,
+                )
+
+        self.assertEqual(captured["env"], custom_env)
+
+    def test_unittest_discover_without_top_level_survives_ambient_safepath_and_plugin_pythonpath(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td).resolve()
+            (root / "mypkg").mkdir()
+            (root / "mypkg" / "__init__.py").write_text("VALUE = 42\n", encoding="utf-8")
+            vendor = root / "vendor"
+            vendor.mkdir()
+            (vendor / "vmod.py").write_text("EXTRA = 99\n", encoding="utf-8")
+            tests_dir = root / "tests"
+            tests_dir.mkdir()
+            (tests_dir / "test_pkg.py").write_text(
+                "import unittest\n"
+                "from mypkg import VALUE\n"
+                "from vmod import EXTRA\n"
+                "class TestPkg(unittest.TestCase):\n"
+                "    def test_imports(self):\n"
+                "        self.assertEqual(VALUE + EXTRA, 141)\n",
+                encoding="utf-8",
+            )
+
+            ambient = {
+                "PYTHONSAFEPATH": "1",
+                "PYTHONNOUSERSITE": "1",
+                "PYTHONPATH": "/fake/plugin/root",
+                "ATLAS_ORIG_PYTHONPATH": str(vendor),
+            }
+            with mock.patch.dict(os.environ, ambient, clear=False):
+                res = redgreen.run_differential_step(
+                    [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+                    cwd=root,
+                    runner_type="root",
+                    selected_tests=["tests/test_pkg.py"],
+                )
+
+        self.assertEqual(res["status"], "green", res["output"])
+        self.assertEqual(res["exit_code"], 0, res["output"])
+        self.assertEqual(res["test_count"], 1)
+        self.assertTrue(res["selected_tests_evidenced"])
 
 
 if __name__ == "__main__":

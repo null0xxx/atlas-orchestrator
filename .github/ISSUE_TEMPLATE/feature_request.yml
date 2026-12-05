@@ -1,0 +1,50 @@
+name: Feature request
+description: Propose a new capability, verification lens, test runner signal, or host improvement
+title: "[Feature]: "
+labels:
+  - needs-triage
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem statement
+      description: What limitation, gap, or recurring friction are you running into?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Describe the proposed behavior, invariants, failure modes, and proof boundary (what it does and does not guarantee).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Host / subsystem affected
+      description: Which part of atlas-orchestrator does this touch?
+      options:
+        - atlas core (single-change state machine)
+        - atlas-weave (multi-agent DAG / integration)
+        - atlas-resume (ledger / resumption)
+        - Verification harness & lenses (runsignal, syntaxlens, astlens, sast)
+        - Isolation & resource caps (isolrun, proccap)
+        - Host adapter (Claude Code / Codex / OpenCode / Antigravity CLI)
+        - Installer & CLI (atlasctl, hostbundle)
+        - Benchmarks & documentation
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: pr_willingness
+    attributes:
+      label: Would you like to open a PR for this?
+      options:
+        - Yes, I would like to implement this
+        - Maybe, with design alignment first
+        - No, reporting the need only
+    validations:
+      required: true
